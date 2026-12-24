@@ -30,7 +30,11 @@ class _NoOptionalRuntimeImports(importlib.abc.MetaPathFinder):
         return None
 
 
-def main(repo_root: Path, *, wheel: Path | None = None) -> None:
+def main(repo_root: Path, *, wheel: Path | None = None,
+         sdk_wheel: Path | None = None, sdk_receipt: Path | None = None) -> None:
+    if (wheel is None) != (sdk_wheel is None) or (wheel is None) != (sdk_receipt is None):
+        raise ValueError("installed runtime consumer requires CMO wheel, SDK wheel and SDK receipt")
+    import echelon_forge_sdk as sdk_package
     sys.meta_path.insert(0, _NoOptionalRuntimeImports())
 
     import python as installed_package
@@ -55,8 +59,10 @@ def main(repo_root: Path, *, wheel: Path | None = None) -> None:
         assert python_package.is_relative_to(Path(sys.prefix).resolve()), python_package
         assert not python_package.is_relative_to(repo_root), python_package
 
+    sdk_root = Path(sdk_package.__file__).resolve().parent.parent
     inventory = {
-        name: ((python_package.parent if name.startswith("python/") else repo_root) / name).read_bytes()
+        name: ((sdk_root if name.startswith("echelon_forge_sdk/") else
+                python_package.parent if name.startswith("python/") else repo_root) / name).read_bytes()
         for name in package_provenance.SOURCE_INVENTORY_PATHS
     }
     resource_names = {
@@ -69,8 +75,22 @@ def main(repo_root: Path, *, wheel: Path | None = None) -> None:
         *(f"contracts/{name}" for name in package_provenance.provenance_schemas()),
     }
     if wheel is not None:
+        from importlib.metadata import distribution
+        sdk_dist = distribution("echelon-forge-consumer-sdk")
+        direct = json.loads(sdk_dist.read_text("direct_url.json") or "{}")
+        sdk = json.loads(sdk_receipt.read_text(encoding="utf-8"))
+        assert sdk["sdk_archive_scope"] == "passed"
+        assert sdk_root == python_package.parent and sdk_dist.version == sdk["version"]
+        assert hashlib.sha256(sdk_wheel.read_bytes()).hexdigest() == sdk["wheel_sha256"] == direct["archive_info"]["hashes"]["sha256"]
+        sdk_members = {name for name in inventory if name.startswith("echelon_forge_sdk/")}
+        with zipfile.ZipFile(sdk_wheel) as archive:
+            for name in sdk_members:
+                raw = archive.read(name)
+                assert hashlib.sha256(raw).hexdigest() == sdk["exact_sdk_source_members"][name]
+                assert raw == (sdk_root / name).read_bytes() == (repo_root / name).read_bytes()
         with zipfile.ZipFile(wheel) as archive:
             names = set(archive.namelist())
+            assert not sdk_members & names
             expected = {name for name in inventory if name.startswith("python/")}
             expected.update((resource_root / name).relative_to(python_package.parent).as_posix()
                             for name in resource_names)
@@ -224,5 +244,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repo_root", type=Path)
     parser.add_argument("--wheel", type=Path)
+    parser.add_argument("--sdk-wheel", type=Path)
+    parser.add_argument("--sdk-receipt", type=Path)
     args = parser.parse_args()
-    main(args.repo_root.resolve(strict=True), wheel=args.wheel)
+    main(args.repo_root.resolve(strict=True), wheel=args.wheel,
+         sdk_wheel=args.sdk_wheel, sdk_receipt=args.sdk_receipt)

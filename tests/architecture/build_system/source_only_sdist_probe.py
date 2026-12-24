@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import importlib
+import importlib.util
 import json
 import sys
 import tempfile
@@ -46,24 +47,24 @@ def run_probe(source_root: Path) -> dict[str, object]:
 
 def _exercise_common(root: Path, *, startup_modules: frozenset[str] = frozenset()) -> dict[str, str]:
     expected_path = tuple(sys.path)
-    common = root / "python" / "composition"
-    modules = ["python", "python.composition"]
+    common = root / "echelon_forge_sdk" / "composition"
+    modules = ["echelon_forge_sdk", "echelon_forge_sdk.composition"]
     modules.extend(
-        f"python.composition.{path.stem}"
+        f"echelon_forge_sdk.composition.{path.stem}"
         for path in sorted(common.glob("*.py"))
         if path.name != "__init__.py"
     )
     for name in modules:
         importlib.import_module(name)
 
-    from python.composition.byte_facts import raw_sha256
-    from python.composition.identity import canonical_v2_bytes
-    from python.composition.paths import (
+    from echelon_forge_sdk.composition.byte_facts import raw_sha256
+    from echelon_forge_sdk.composition.identity import canonical_v2_bytes
+    from echelon_forge_sdk.composition.paths import (
         ExistingPathError,
         lookup_dict_list_path,
         replace_dict_list_path,
     )
-    from python.composition.values import freeze_json_value, strict_json_equal, thaw_json_value
+    from echelon_forge_sdk.composition.values import freeze_json_value, strict_json_equal, thaw_json_value
 
     value = {"items": [{"name": "sample", "enabled": False}]}
     if lookup_dict_list_path(value, ("items", 0, "name")) != "sample":
@@ -87,7 +88,7 @@ def _exercise_common(root: Path, *, startup_modules: frozenset[str] = frozenset(
 
     origins = {}
     for name, module in sorted(sys.modules.items()):
-        if name == "python" or name == "python.composition" or name.startswith("python.composition."):
+        if name == "echelon_forge_sdk" or name == "echelon_forge_sdk.composition" or name.startswith("echelon_forge_sdk.composition."):
             location = getattr(module, "__file__", None)
             if location is None or not Path(location).resolve().is_relative_to(root):
                 raise AssertionError(f"project import did not come from selected artifact: {name}")
@@ -111,14 +112,14 @@ def _exercise_common(root: Path, *, startup_modules: frozenset[str] = frozenset(
 # implicit dependency of the detached client. Do not treat this as an inventory
 # of all public APIs or all files in the production distribution.
 OFFLINE_CONSUMER_MODULES = {
-    "python.consumer_sdk": "python/consumer_sdk/__init__.py",
-    "python.consumer_sdk.offline": "python/consumer_sdk/offline.py",
-    "python.runtime_contracts": "python/runtime_contracts/__init__.py",
-    "python.runtime_contracts.consumer_capabilities": "python/runtime_contracts/consumer_capabilities.py",
-    "python.runtime_contracts.runtime_identity_artifact_files":
-        "python/runtime_contracts/runtime_identity_artifact_files.py",
-    "python.runtime_contracts.runtime_identity_projection":
-        "python/runtime_contracts/runtime_identity_projection.py",
+    "echelon_forge_sdk.client": "echelon_forge_sdk/client/__init__.py",
+    "echelon_forge_sdk.client.offline": "echelon_forge_sdk/client/offline.py",
+    "echelon_forge_sdk.contracts": "echelon_forge_sdk/contracts/__init__.py",
+    "echelon_forge_sdk.contracts.consumer_capabilities": "echelon_forge_sdk/contracts/consumer_capabilities.py",
+    "echelon_forge_sdk.contracts.runtime_identity_artifact_files":
+        "echelon_forge_sdk/contracts/runtime_identity_artifact_files.py",
+    "echelon_forge_sdk.contracts.runtime_identity_projection":
+        "echelon_forge_sdk/contracts/runtime_identity_projection.py",
 }
 
 
@@ -127,12 +128,12 @@ def _exercise_offline_consumer(root: Path) -> dict[str, str]:
     # existing probe. Capture that verified baseline before importing SDK.
     startup = frozenset(sys.modules)
     expected_path = tuple(sys.path)
-    from python.composition.declarations import ContentPin
-    from python.consumer_sdk.offline import OfflineIdentityClient
-    from python.runtime_contracts.runtime_identity_artifact_files import (
+    from echelon_forge_sdk.composition.declarations import ContentPin
+    from echelon_forge_sdk.client.offline import OfflineIdentityClient
+    from echelon_forge_sdk.contracts.runtime_identity_artifact_files import (
         DIGEST_NAME, PAYLOAD_NAME, identity_digest_file_bytes,
     )
-    from python.runtime_contracts.runtime_identity_projection import (
+    from echelon_forge_sdk.contracts.runtime_identity_projection import (
         DIGEST_PROFILE, SCHEMA_VERSION, RuntimeIdentityArtifactSelection,
         RuntimeIdentityProjectionError, project_runtime_identity,
     )
@@ -168,16 +169,16 @@ def _exercise_offline_consumer(root: Path) -> dict[str, str]:
 # Separate from the offline closure. Importing an embedded client must not
 # start or import a Host/provider. Actual owner calls are qualified elsewhere.
 CONNECTED_CLIENT_MODULES = {
-    "python.consumer_sdk.transport": "python/consumer_sdk/transport.py",
-    "python.runtime_contracts.consumer_host": "python/runtime_contracts/consumer_host.py",
+    "echelon_forge_sdk.client.transport": "echelon_forge_sdk/client/transport.py",
+    "echelon_forge_sdk.contracts.consumer_host": "echelon_forge_sdk/contracts/consumer_host.py",
 }
 
 
 def _exercise_connected_client_import(root: Path) -> dict[str, str]:
     startup = frozenset(sys.modules)
     expected_path = tuple(sys.path)
-    from python.consumer_sdk.transport import EmbeddedConsumerTransport
-    from python.runtime_contracts.consumer_capabilities import ConsumerDeploymentMode
+    from echelon_forge_sdk.client.transport import EmbeddedConsumerTransport
+    from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerDeploymentMode
 
     if EmbeddedConsumerTransport().deployment_mode is not ConsumerDeploymentMode.EMBEDDED:
         raise AssertionError("connected client did not retain explicit embedded deployment")
@@ -208,24 +209,40 @@ def _verify_client_import_delta(
     return origins
 
 
-def run_installed_probe(wheel: Path, receipt: Path) -> dict[str, object]:
+def _verify_isolation(root: Path) -> None:
     if not (sys.flags.isolated and sys.flags.dont_write_bytecode) or sys.flags.no_site:
         raise RuntimeError("installed probe requires an isolated interpreter with venv site packages (-I -B)")
     if sys.prefix == sys.base_prefix:
         raise RuntimeError("installed probe requires a clean virtual environment")
-    from importlib.metadata import distribution
-
-    dist = distribution("cmo")
-    root = Path(dist.locate_file("")).resolve(strict=True)
     checkout = Path(__file__).resolve().parents[3]
     if not root.is_relative_to(Path(sys.prefix).resolve()) or Path.cwd().resolve().is_relative_to(checkout):
         raise RuntimeError("run the installed probe outside the checkout with an installed wheel")
     if any(Path(entry).resolve().is_relative_to(checkout) for entry in sys.path if entry):
         raise RuntimeError("checkout on installed interpreter import path")
 
+
+def verify_installed_product(wheel: Path, receipt: Path, *, sdk: bool):
+    """Verify installed bytes, installer origin and exact ownership; no imports."""
+    from importlib.metadata import distribution
+
+    name = "echelon-forge-consumer-sdk" if sdk else "cmo"
+    dist = distribution(name)
+    root = Path(dist.locate_file("")).resolve(strict=True)
+    _verify_isolation(root)
     report = json.loads(receipt.read_text(encoding="utf-8"))
-    if report["wheel_archive_integrity"] != "passed":
-        raise ValueError("installed probe requires a passing wheel archive receipt")
+    if report["wheel_archive_integrity"] != "passed" or report.get(
+        "sdk_archive_scope" if sdk else "production_archive_scope"
+    ) != "passed":
+        raise ValueError("installed probe requires a passing product archive receipt")
+    if (dist.metadata["Name"] != name or dist.version != "0.2.0"
+            or report.get("distribution") != name or report.get("version") != dist.version):
+        raise ValueError("installed distribution name/version mismatch")
+    requirements = dist.metadata.get_all("Requires-Dist", [])
+    if requirements != report["requires_dist"] or (sdk and requirements) or (
+        not sdk and [item for item in requirements if item.casefold().startswith("echelon-forge-consumer-sdk")]
+        != ["echelon-forge-consumer-sdk==0.2.0"]
+    ):
+        raise ValueError("installed distribution dependency metadata mismatch")
     digest = hashlib.sha256()
     with wheel.open("rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
@@ -236,43 +253,71 @@ def run_installed_probe(wheel: Path, receipt: Path) -> dict[str, object]:
     if direct.get("archive_info", {}).get("hashes", {}).get("sha256") != digest.hexdigest():
         raise ValueError("installed wheel provenance does not match the verified archive")
 
-    files = report["exact_common_source_members"]
-    actual = {"python/__init__.py"}
-    actual.update(path.relative_to(root).as_posix() for path in (root / "python/composition").glob("*.py"))
-    if set(files) != actual:
-        raise ValueError("installed common member inventory differs from wheel receipt")
-    for name, expected in files.items():
-        path = (root / name).resolve(strict=True)
-        if not path.is_relative_to(root) or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
-            raise ValueError(f"installed common source differs from wheel: {name}")
+    key = "exact_sdk_source_members" if sdk else "exact_installed_source_members"
+    files = report[key]
+    prefixes = ("echelon_forge_sdk",) if sdk else ("python", "gym_envs", "examples/config", "scenarios")
+    actual = {
+        path.relative_to(root).as_posix()
+        for prefix in prefixes
+        for path in (root / prefix).rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
+    }
+    expected = {member for member in files if member.startswith(tuple(prefix + "/" for prefix in prefixes))}
+    if actual != expected:
+        raise ValueError("installed product source/resource inventory differs from wheel receipt")
+    for member, expected_hash in files.items():
+        path = (root / member).resolve(strict=True)
+        if not path.is_relative_to(root) or hashlib.sha256(path.read_bytes()).hexdigest() != expected_hash:
+            raise ValueError(f"installed product source/resource differs from wheel: {member}")
+    native = {} if sdk else report["native_artifacts"]
+    for member, facts in native.items():
+        path = (root / member).resolve(strict=True)
+        if (not path.is_relative_to(root) or path.stat().st_size != facts["bytes"]
+                or hashlib.sha256(path.read_bytes()).hexdigest() != facts["sha256"]):
+            raise ValueError(f"installed native artifact differs from wheel: {member}")
 
-    # The production archive receipt additionally binds every installed owner,
-    # bundled resource, license and native artifact. The synthetic common-only
-    # test receipt intentionally has no such production scope claim.
-    production = report.get("exact_installed_source_members")
-    if production is not None:
-        if report.get("production_archive_scope") != "passed":
-            raise ValueError("installed production sources require a passing production archive scope")
-        actual_members = set()
-        for prefix in ("python", "gym_envs", "examples/config", "scenarios"):
-            actual_members.update(
-                path.relative_to(root).as_posix() for path in (root / prefix).rglob("*")
-                if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
-            )
-        expected_members = {name for name in production if name.startswith((
-            "python/", "gym_envs/", "examples/config/", "scenarios/",
-        ))}
-        if actual_members != expected_members:
-            raise ValueError("installed production source/resource inventory differs from wheel receipt")
-        for name, expected in production.items():
-            path = (root / name).resolve(strict=True)
-            if not path.is_relative_to(root) or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
-                raise ValueError(f"installed production source/resource differs from wheel: {name}")
-        for name, facts in report["native_artifacts"].items():
-            path = (root / name).resolve(strict=True)
-            if (not path.is_relative_to(root) or path.stat().st_size != facts["bytes"]
-                    or hashlib.sha256(path.read_bytes()).hexdigest() != facts["sha256"]):
-                raise ValueError(f"installed native artifact differs from wheel: {name}")
+    owned = {path.as_posix() for path in (dist.files or ()) if path.suffix != ".pyc"}
+    # pip adds its own installer/provenance/RECORD metadata. All other
+    # installed ownership must match this distribution's exact product scope.
+    metadata_roots = {member.split("/", 1)[0] for member in files if ".dist-info/" in member}
+    if len(metadata_roots) != 1:
+        raise ValueError("installed receipt lacks exactly one dist-info license root")
+    metadata_root = metadata_roots.pop()
+    generated = {f"{metadata_root}/{item}" for item in ("METADATA", "WHEEL", "RECORD",
+                 "INSTALLER", "REQUESTED", "direct_url.json")}
+    if sdk:
+        generated.add(f"{metadata_root}/top_level.txt")
+    expected_owned = set(files) | set(native)
+    if not expected_owned <= owned or owned - expected_owned - generated:
+        raise ValueError("installed distribution RECORD ownership differs from wheel receipt")
+    return root, report, owned
+
+
+def run_installed_probe(sdk_wheel: Path, sdk_receipt: Path, *,
+                        wheel: Path | None = None, receipt: Path | None = None) -> dict[str, object]:
+    from importlib.metadata import PackageNotFoundError, distribution
+
+    if (wheel is None) != (receipt is None):
+        raise ValueError("CMO wheel and receipt must be supplied together")
+    root, sdk, sdk_owned = verify_installed_product(sdk_wheel, sdk_receipt, sdk=True)
+    production = None
+    if wheel is not None:
+        cmo_root, production, cmo_owned = verify_installed_product(wheel, receipt, sdk=False)
+        if (root != cmo_root or sdk["revision"] != production["revision"]
+                or sdk["source_archive_sha256"] != production["source_archive_sha256"]):
+            raise ValueError("installed paired archive provenance mismatch")
+        if sdk_owned & cmo_owned:
+            raise ValueError("installed distributions overlap RECORD ownership")
+    else:
+        try:
+            distribution("cmo")
+        except PackageNotFoundError:
+            pass
+        else:
+            raise ValueError("standalone SDK probe must not have CMO installed")
+        for module in ("python", "gym_envs", "ef_py"):
+            if importlib.util.find_spec(module) is not None:
+                raise ValueError(f"standalone SDK interpreter exposes incumbent module: {module}")
 
     # Some venv providers load a packaging startup hook. Permit only modules
     # already loaded before the common imports, never a new non-stdlib dependency.
@@ -284,28 +329,28 @@ def run_installed_probe(wheel: Path, receipt: Path) -> dict[str, object]:
     if unexpected_startup:
         raise RuntimeError(f"installed interpreter was not fresh: {sorted(unexpected_startup)}")
     origins = _exercise_common(root, startup_modules=frozenset(sys.modules))
-    if set(origins.values()) != set(files):
+    if set(origins.values()) != set(sdk["exact_common_source_members"]):
         raise AssertionError("installed project module origins differ from wheel receipt")
-    # A common-only probe does not claim an installed SDK. The production
-    # receipt already binds all installed source members to the exact wheel;
-    # exercise the independently selected client only against those members.
-    consumer_origins = _exercise_offline_consumer(root) if production is not None else {}
-    connected_origins = _exercise_connected_client_import(root) if production is not None else {}
-    if production is not None and not set(
-        (*consumer_origins.values(), *connected_origins.values())
-    ).issubset(production):
-        raise AssertionError("installed consumer modules are outside the production receipt")
+    consumer_origins = _exercise_offline_consumer(root)
+    connected_origins = _exercise_connected_client_import(root)
+    if not set((*consumer_origins.values(), *connected_origins.values())).issubset(sdk["exact_sdk_source_members"]):
+        raise AssertionError("installed consumer modules are outside the SDK receipt")
     return {
         "installed_common_composition": "passed",
-        "installed_offline_consumer": "passed" if production is not None else None,
+        "installed_offline_consumer": "passed",
         "loaded_consumer_modules": consumer_origins,
-        "installed_connected_client_import": "passed" if production is not None else None,
+        "installed_connected_client_import": "passed",
         "loaded_connected_client_modules": connected_origins,
-        "wheel_sha256": digest.hexdigest(),
+        "wheel_sha256": sdk["wheel_sha256"] if production is None else production["wheel_sha256"],
+        "sdk_wheel_sha256": sdk["wheel_sha256"],
+        "standalone_sdk_installed": production is None,
+        "paired_sdk_cmo_installed": production is not None,
         "site_packages": str(root),
         "loaded_project_modules": origins,
         "interpreter": sys.executable,
-        "verified_installed_production_source_members": len(production) if production is not None else None,
+        "verified_installed_production_source_members": (
+            len(production["exact_installed_source_members"]) if production is not None else None
+        ),
         "native_or_domain_runtime_qualified": False,
     }
 
@@ -315,13 +360,16 @@ def main() -> int:
     parser.add_argument("source_root", type=Path, nargs="?")
     parser.add_argument("--installed-wheel", type=Path)
     parser.add_argument("--receipt", type=Path)
+    parser.add_argument("--sdk-wheel", type=Path)
+    parser.add_argument("--sdk-receipt", type=Path)
     args = parser.parse_args()
-    if args.installed_wheel and args.receipt and args.source_root is None:
-        result = run_installed_probe(args.installed_wheel, args.receipt)
-    elif args.source_root and args.installed_wheel is None and args.receipt is None:
+    if args.sdk_wheel and args.sdk_receipt and args.source_root is None:
+        result = run_installed_probe(args.sdk_wheel, args.sdk_receipt,
+                                     wheel=args.installed_wheel, receipt=args.receipt)
+    elif args.source_root and not any((args.installed_wheel, args.receipt, args.sdk_wheel, args.sdk_receipt)):
         result = run_probe(args.source_root)
     else:
-        parser.error("specify an extracted source_root or both --installed-wheel and --receipt")
+        parser.error("specify extracted source_root or --sdk-wheel/--sdk-receipt and optionally --installed-wheel/--receipt")
     print(json.dumps(result, indent=2))
     return 0
 

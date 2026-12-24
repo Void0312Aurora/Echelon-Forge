@@ -8,6 +8,8 @@ from __future__ import annotations
 import argparse
 import base64
 import csv
+from email.parser import BytesParser
+from email import policy
 import hashlib
 import io
 import json
@@ -81,17 +83,17 @@ def verify_common_source(
     commit = _git(root, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}").decode().strip()
     expected = [
         name for name in _git(
-            root, "ls-tree", "-r", "-z", "--name-only", commit, "--", "python/__init__.py", "python/composition"
+            root, "ls-tree", "-r", "-z", "--name-only", commit, "--", "echelon_forge_sdk/__init__.py", "echelon_forge_sdk/composition"
         ).decode("utf-8").split("\0")
         if name.endswith(".py")
     ]
-    if not {"python/__init__.py", "python/composition/__init__.py"}.issubset(expected):
+    if not {"echelon_forge_sdk/__init__.py", "echelon_forge_sdk/composition/__init__.py"}.issubset(expected):
         raise ValueError("common source controls missing in selected revision")
     with zipfile.ZipFile(wheel) as archive:
         inventory = inspect_record(archive)
     actual = {
         name for name in inventory if name.endswith(".py") and (
-            name == "python/__init__.py" or name.startswith("python/composition/")
+            name == "echelon_forge_sdk/__init__.py" or name.startswith("echelon_forge_sdk/composition/")
         )
     }
     if actual != set(expected):
@@ -100,6 +102,13 @@ def verify_common_source(
         source = _git(root, "show", f"{commit}:{name}")
         if inventory[name] != (hashlib.sha256(source).hexdigest(), len(source)):
             raise ValueError(f"wheel common source differs from Git: {name}")
+    return {
+        **_base_receipt(root, wheel, commit, excluded, inventory),
+        "exact_common_source_members": {name: inventory[name][0] for name in sorted(expected)},
+    }
+
+
+def _base_receipt(root, wheel, commit, excluded, inventory):
     if len(excluded) != len(set(excluded)):
         raise ValueError("repository-only resource expectation contains duplicates")
     if set(excluded) & inventory.keys():
@@ -114,10 +123,33 @@ def verify_common_source(
         "revision": commit,
         "wheel_sha256": wheel_sha256,
         "record_hashed_members": len(inventory),
-        "exact_common_source_members": {name: inventory[name][0] for name in sorted(expected)},
         "repository_only_resources_absent": len(excluded),
         "full_wheel_qualification": False,
     }
+
+
+SDK_DISTRIBUTION = "echelon-forge-consumer-sdk"
+SDK_VERSION = "0.2.0"
+
+
+def verify_product_metadata(archive, metadata_root, *, sdk):
+    metadata = BytesParser(policy=policy.default).parsebytes(archive.read(f"{metadata_root}/METADATA"))
+    name = SDK_DISTRIBUTION if sdk else "cmo"
+    if (metadata.get_all("Name") != [name] or metadata.get_all("Version") != [SDK_VERSION]):
+        raise ValueError(f"{name} distribution name/version mismatch")
+    requirements = metadata.get_all("Requires-Dist", [])
+    if sdk:
+        wheel = BytesParser(policy=policy.default).parsebytes(archive.read(f"{metadata_root}/WHEEL"))
+        if requirements or wheel.get_all("Root-Is-Purelib") != ["true"] or wheel.get_all("Tag") != ["py3-none-any"]:
+            raise ValueError("SDK must be pure Python with no runtime dependencies")
+        if metadata.get_all("Requires-Python") != [">=3.10"]:
+            raise ValueError("SDK Python compatibility metadata mismatch")
+    else:
+        sdk_requirements = [requirement for requirement in requirements
+                            if requirement.casefold().startswith(SDK_DISTRIBUTION)]
+        if sdk_requirements != [f"{SDK_DISTRIBUTION}=={SDK_VERSION}"]:
+            raise ValueError("CMO requires exactly the matching SDK distribution")
+    return {"distribution": name, "version": SDK_VERSION, "requires_dist": requirements}
 
 
 def verify_production_wheel(
@@ -125,8 +157,7 @@ def verify_production_wheel(
     source_archive: Path | None = None,
 ) -> dict[str, object]:
     """Bind every installed source/resource byte to Git, not just common code."""
-    report = verify_common_source(root, wheel, revision, excluded)
-    commit = report["revision"]
+    commit = _git(root, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}").decode().strip()
     source_roots = ("python/", "gym_envs/", "examples/config/", "scenarios/")
     entries = _git(root, "ls-tree", "-r", "-z", commit).split(b"\0")
     expected = {}
@@ -145,7 +176,9 @@ def verify_production_wheel(
     with zipfile.ZipFile(wheel) as archive:
         inventory = inspect_record(archive)
         records = [name for name in archive.namelist() if name.endswith(".dist-info/RECORD")]
-    metadata_root = records[0].rsplit("/", 1)[0]
+        metadata_root = records[0].rsplit("/", 1)[0]
+        product = verify_product_metadata(archive, metadata_root, sdk=False)
+    report = _base_receipt(root, wheel, commit, excluded, inventory)
     actual_source = {name for name in inventory if name.startswith(source_roots)}
     expected_source = set(expected) - {"LICENSE"}
     if actual_source != expected_source:
@@ -192,6 +225,7 @@ def verify_production_wheel(
         source_inventory = verify_production_archive_scope(root, source_archive, commit, excluded)
         report["source_archive_sha256"] = source_inventory["archive_sha256"]
     report.update({
+        **product,
         "exact_installed_source_members": dict(sorted(source_hashes.items())),
         "native_artifacts": {name: {"sha256": inventory[name][0], "bytes": inventory[name][1]}
                              for name in sorted(set(extensions) | backends)},

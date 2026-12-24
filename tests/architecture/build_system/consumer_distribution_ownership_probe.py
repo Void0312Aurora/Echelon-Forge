@@ -1,32 +1,23 @@
-"""Audit a same-path Python Consumer SDK split against an exact cmo wheel.
+"""Audit SDK source closure and distinct production wheel ownership.
 
-This is an ownership/dependency diagnostic, not a wheel builder. The existing
-production wheel probe verifies the selected archive first. The source-only
-import graph then inventories the actual installed owner modules without
-importing them. A same-path split is refused even if both wheels would contain
-identical bytes: installation/uninstallation ownership and Python module
-identity do not follow from byte equivalence.
+Static ownership is not installed runtime qualification: the separate pip
+matrix exercises actual standalone and paired import/installation semantics.
 """
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
-import tempfile
-import zipfile
 
-from tests.architecture.build_system.wheel_archive_probe import verify_production_wheel
-from tests.architecture.composition.authoring_owner_consumer import REPOSITORY_ONLY_RESOURCES
 from tools.architecture.dependency_inventory import DependencyEdge, python_inventory
 
 
-_OFFLINE = ("python.consumer_sdk.offline",)
+_OFFLINE = ("echelon_forge_sdk.client.offline",)
 # These additional roots cover connected client and domain contracts.
 # Account for source placement, never infer Host/transport qualification
 # or operational service availability from static import inclusion.
-_CLIENT_AND_DOMAIN = (*_OFFLINE, "python.consumer_sdk.transport",
-                            "python.runtime_contracts.consumer_services")
+_CLIENT_AND_DOMAIN = (*_OFFLINE, "echelon_forge_sdk.client.transport",
+                            "echelon_forge_sdk.contracts.consumer_services")
 
 
 def _closure(
@@ -57,16 +48,17 @@ def _closure(
 
 
 def inspect_consumer_source_ownership(source_root: Path) -> dict[str, object]:
-    """Inspect the extracted production source members, not live imports.
-
-    These paths are already owned by the verified incumbent wheel. The
-    hypothetical split considered here retains those exact import paths;
-    a real new namespace/owner migration must be adjudicated separately.
-    """
+    """Inspect the two disjoint installed Python trees without executing code."""
     modules, edges, unresolved, unresolved_dynamic = python_inventory(source_root)
     offline = _closure(modules, edges, _OFFLINE)
     combined = _closure(modules, edges, _CLIENT_AND_DOMAIN)
-    required_paths = {modules[name] for name in combined}
+    sdk_modules = {name for name in modules if name == "echelon_forge_sdk" or name.startswith("echelon_forge_sdk.")}
+    # Check the whole maintained SDK, not only modules reached by today's
+    # offline and connected import roots.
+    sdk_closure = _closure(modules, edges, tuple(sorted(sdk_modules)))
+    if sdk_closure != sdk_modules:
+        raise ValueError(f"SDK source closure depends on CMO or other project owner: {sorted(sdk_closure - sdk_modules)}")
+    required_paths = {modules[name] for name in sdk_modules}
     unresolved_required = [
         row for row in (*unresolved, *unresolved_dynamic) if row["path"] in required_paths
     ]
@@ -75,18 +67,18 @@ def inspect_consumer_source_ownership(source_root: Path) -> dict[str, object]:
 
     incoming: dict[str, set[str]] = {}
     for edge in edges:
-        if edge.source not in combined and edge.target in combined:
+        if edge.source not in sdk_modules and edge.target in sdk_modules:
             incoming.setdefault(edge.source, set()).add(edge.target)
     return {
         "offline_module_paths": {name: modules[name] for name in sorted(offline)},
         "additional_connected_client_and_domain_module_paths": {
             name: modules[name] for name in sorted(combined - offline)
         },
-        "overlapping_required_install_paths": sorted(required_paths),
+        "all_sdk_source_module_paths": sorted(required_paths),
         "retained_incumbent_importers": {
             name: sorted(targets) for name, targets in sorted(incoming.items())
         },
-        "same_path_split": "refused",
+        "sdk_internal_source_closure": "passed",
         "standalone_distribution_qualified": False,
         "analysis_scope": (
             "Syntactically resolved internal imports in verified installed source, including "
@@ -96,48 +88,19 @@ def inspect_consumer_source_ownership(source_root: Path) -> dict[str, object]:
     }
 
 
-def qualify(
-    root: Path, wheel: Path, revision: str, source_archive: Path | None = None,
-) -> dict[str, object]:
-    """Bind the ownership report to the actual verified production artifact."""
-    report = verify_production_wheel(
-        root, wheel, revision, REPOSITORY_ONLY_RESOURCES, source_archive,
-    )
-    with tempfile.TemporaryDirectory(prefix="ef-consumer-ownership-") as directory:
-        source_root = Path(directory)
-        # Read only the verified Python source members, never extract a wheel
-        # wholesale or import its native code. Verify bytes again against the
-        # selected receipt for the source observations used in this report.
-        with zipfile.ZipFile(wheel) as archive:
-            for path, expected in report["exact_installed_source_members"].items():
-                if path.startswith(("python/", "gym_envs/")) and path.endswith(".py"):
-                    raw = archive.read(path)
-                    if hashlib.sha256(raw).hexdigest() != expected:
-                        raise ValueError(f"selected wheel source member changed: {path}")
-                    target = source_root / path
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(raw)
-        ownership = inspect_consumer_source_ownership(source_root)
-    return {
-        "revision": report["revision"],
-        "wheel_sha256": report["wheel_sha256"],
-        "production_archive_scope": report["production_archive_scope"],
-        **ownership,
-    }
-
-
 def main() -> int:
+    from tests.architecture.build_system.consumer_sdk_distribution_probe import verify_pair
+
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("wheel", type=Path)
+    parser.add_argument("--cmo-wheel", type=Path, required=True)
+    parser.add_argument("--sdk-wheel", type=Path, required=True)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[3])
     parser.add_argument("--revision", default="HEAD")
-    parser.add_argument("--source-archive", type=Path)
-    parser.add_argument("--require-disjoint", action="store_true",
-                        help="fail if the same-path split has any incumbent-owned required path")
+    parser.add_argument("--source-archive", type=Path, required=True)
     args = parser.parse_args()
-    report = qualify(args.root, args.wheel, args.revision, args.source_archive)
+    report = verify_pair(args.root, args.cmo_wheel, args.sdk_wheel, args.source_archive, args.revision)
     print(json.dumps(report, indent=2))
-    return int(args.require_disjoint and bool(report["overlapping_required_install_paths"]))
+    return 0
 
 
 if __name__ == "__main__":

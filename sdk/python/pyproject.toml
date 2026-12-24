@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "echelon-forge-consumer-sdk"
+version = "0.2.0"
+description = "Echelon Forge consumer contracts and clients"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.setuptools.packages.find]
+include = ["echelon_forge_sdk", "echelon_forge_sdk.*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+"*" = ["*.md"]

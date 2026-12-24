@@ -61,7 +61,7 @@ REPOSITORY_ONLY_RESOURCES = (
 
 
 def _sha256(path: Path) -> str:
-    from python.composition.byte_facts import raw_file_facts
+    from echelon_forge_sdk.composition.byte_facts import raw_file_facts
 
     return raw_file_facts(path)[0]
 
@@ -84,10 +84,13 @@ def _linux_backend_paths(maps: str) -> set[Path]:
     return loaded
 
 
-def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
+def main(repo: Path, wheel: Path, manifests: Path, receipt: Path, *,
+         sdk_wheel: Path, sdk_receipt: Path) -> None:
+    from importlib.metadata import distribution
+    import echelon_forge_sdk as sdk_package
     import python as installed_package
     import ef_py
-    from python.composition.byte_facts import raw_file_facts
+    from echelon_forge_sdk.composition.byte_facts import raw_file_facts
     from python.content.platform_blueprint import (
         HardpointContract, LoadoutSelection, ModuleRecord, ModuleSelection,
         PlatformBlueprint, resolve_platform_assembly,
@@ -103,6 +106,13 @@ def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
     from python.tasking_contracts.common import decision_registry
 
     package_root = Path(installed_package.__file__).resolve().parent.parent
+    sdk_root = Path(sdk_package.__file__).resolve().parent.parent
+    sdk = json.loads(sdk_receipt.read_text(encoding="utf-8"))
+    sdk_dist = distribution("echelon-forge-consumer-sdk")
+    direct = json.loads(sdk_dist.read_text("direct_url.json") or "{}")
+    assert sdk["sdk_archive_scope"] == "passed"
+    assert sdk_root == package_root and sdk_dist.version == sdk["version"]
+    assert _sha256(sdk_wheel) == sdk["wheel_sha256"] == direct["archive_info"]["hashes"]["sha256"]
     assert sys.flags.isolated, "invoke with python -I"
     assert package_root.is_relative_to(Path(sys.prefix).resolve()), package_root
     assert not package_root.is_relative_to(repo)
@@ -115,7 +125,7 @@ def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
 
     results: dict[str, object] = {}
     source_modules = (
-        "python.composition.byte_facts", "python.composition.values",
+        "echelon_forge_sdk.composition.byte_facts", "echelon_forge_sdk.composition.values",
         "python.content.platform_blueprint", "python.content.unit_loadout",
         "python.experiment.resolved_input_lock", "python.scenario.compiler.service",
         "python.scenario.compiler.merge", "python.scenario.resource_paths",
@@ -126,7 +136,7 @@ def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
         "python.scenario.environment_substrate.projection_setup",
         "python.scenario.environment_substrate._eastern_plain_fixture_data",
     )
-    with zipfile.ZipFile(wheel) as archive:
+    with zipfile.ZipFile(wheel) as archive, zipfile.ZipFile(sdk_wheel) as sdk_archive:
         assert archive.testzip() is None
         assert archive.read(extension.relative_to(package_root).as_posix()) == extension.read_bytes()
         names = archive.namelist()
@@ -143,7 +153,11 @@ def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
             path = Path(module.__file__).resolve()
             assert path.is_relative_to(package_root), path
             relative = path.relative_to(package_root).as_posix()
-            assert archive.read(relative) == path.read_bytes() == (repo / relative).read_bytes(), relative
+            member_archive = sdk_archive if relative.startswith("echelon_forge_sdk/") else archive
+            if member_archive is sdk_archive:
+                assert sdk["exact_sdk_source_members"][relative] == _sha256(path)
+                assert relative not in names
+            assert member_archive.read(relative) == path.read_bytes() == (repo / relative).read_bytes(), relative
             observations[module_name] = {"path": relative, "sha256": _sha256(path)}
         results["installed_source_and_wheel_bytes"] = observations
         results["wheel_member_count"] = len(names)
@@ -269,6 +283,7 @@ def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
     receipt.parent.mkdir(parents=True, exist_ok=True)
     receipt.write_text(json.dumps({
         "wheel": wheel.name, "wheel_sha256": _sha256(wheel),
+        "sdk_wheel": sdk_wheel.name, "sdk_wheel_sha256": sdk["wheel_sha256"],
         "python_prefix": sys.prefix, "native_extension": str(extension),
         "results": results,
     }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -279,8 +294,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repo", type=Path)
     parser.add_argument("--wheel", required=True, type=Path)
+    parser.add_argument("--sdk-wheel", required=True, type=Path)
+    parser.add_argument("--sdk-receipt", required=True, type=Path)
     parser.add_argument("--manifests", required=True, type=Path)
     parser.add_argument("--receipt", required=True, type=Path)
     args = parser.parse_args()
     main(args.repo.resolve(strict=True), args.wheel.resolve(strict=True),
-         args.manifests.resolve(strict=True), args.receipt.resolve())
+         args.manifests.resolve(strict=True), args.receipt.resolve(),
+         sdk_wheel=args.sdk_wheel.resolve(strict=True), sdk_receipt=args.sdk_receipt.resolve(strict=True))

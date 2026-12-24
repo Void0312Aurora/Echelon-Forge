@@ -24,11 +24,12 @@ PROBE = Path("tests/architecture/build_system/source_only_sdist_probe.py")
 def extracted_root(tmp_path: Path) -> Path:
     """A small stand-in for an extracted artifact; real sdist is checked in CI."""
     root = tmp_path / "extracted"
+    (root / "echelon_forge_sdk").mkdir(parents=True)
     (root / "python").mkdir(parents=True)
-    shutil.copyfile(ROOT / "python/__init__.py", root / "python/__init__.py")
+    shutil.copyfile(ROOT / "echelon_forge_sdk/__init__.py", root / "echelon_forge_sdk/__init__.py")
     shutil.copytree(
-        ROOT / "python/composition",
-        root / "python/composition",
+        ROOT / "echelon_forge_sdk/composition",
+        root / "echelon_forge_sdk/composition",
         ignore=shutil.ignore_patterns("__pycache__"),
     )
     for relative in (*OFFLINE_CONSUMER_MODULES.values(), *CONNECTED_CLIENT_MODULES.values()):
@@ -58,10 +59,10 @@ def test_actual_common_module_origins_and_behavior(extracted_root: Path) -> None
     assert report["loaded_connected_client_modules"] == CONNECTED_CLIENT_MODULES
     assert report["loaded_consumer_modules"] == OFFLINE_CONSUMER_MODULES
     assert not report["wheel_or_domain_runtime_qualified"]
-    assert report["loaded_project_modules"]["python.composition.paths"] == "python/composition/paths.py"
+    assert report["loaded_project_modules"]["echelon_forge_sdk.composition.paths"] == "echelon_forge_sdk/composition/paths.py"
     assert set(report["loaded_project_modules"]) == {
-        "python", "python.composition",
-        *(f"python.composition.{p.stem}" for p in (extracted_root / "python/composition").glob("*.py")
+        "echelon_forge_sdk", "echelon_forge_sdk.composition",
+        *(f"echelon_forge_sdk.composition.{p.stem}" for p in (extracted_root / "echelon_forge_sdk/composition").glob("*.py")
           if p.name != "__init__.py"),
     }
 
@@ -84,7 +85,7 @@ def test_rejects_nonisolated_invocation(
 
 def test_rejects_transitive_nonstdlib_import(extracted_root: Path) -> None:
     (extracted_root / "foreign_fixture.py").write_text("VALUE = 1\n", encoding="utf-8")
-    with (extracted_root / "python/composition/__init__.py").open("a", encoding="utf-8") as stream:
+    with (extracted_root / "echelon_forge_sdk/composition/__init__.py").open("a", encoding="utf-8") as stream:
         stream.write("\nimport foreign_fixture\n")
     result = _run(extracted_root, extracted_root.parent, "-I", "-S", "-B")
     assert result.returncode != 0
@@ -93,7 +94,7 @@ def test_rejects_transitive_nonstdlib_import(extracted_root: Path) -> None:
 
 def test_rejects_archive_shadowing_a_stdlib_module(extracted_root: Path) -> None:
     (extracted_root / "statistics.py").write_text("VALUE = 1\n", encoding="utf-8")
-    with (extracted_root / "python/composition/__init__.py").open("a", encoding="utf-8") as stream:
+    with (extracted_root / "echelon_forge_sdk/composition/__init__.py").open("a", encoding="utf-8") as stream:
         stream.write("\nimport statistics\n")
     result = _run(extracted_root, extracted_root.parent, "-I", "-S", "-B")
     assert result.returncode != 0
@@ -111,10 +112,10 @@ def installed_fixture(extracted_root: Path) -> tuple[Path, Path, Path, Path]:
         [str(executable), "-I", "-c", 'import sysconfig; print(sysconfig.get_path("purelib"))'],
         text=True,
     ).strip())
-    shutil.copytree(extracted_root / "python", root / "python")
-    dist = root / "cmo-0.2.0.dist-info"
+    shutil.copytree(extracted_root / "echelon_forge_sdk", root / "echelon_forge_sdk")
+    dist = root / "echelon_forge_consumer_sdk-0.2.0.dist-info"
     dist.mkdir()
-    (dist / "METADATA").write_text("Metadata-Version: 2.1\nName: cmo\nVersion: 0.2.0\n", encoding="utf-8")
+    (dist / "METADATA").write_text("Metadata-Version: 2.1\nName: echelon-forge-consumer-sdk\nVersion: 0.2.0\n", encoding="utf-8")
     wheel = outside / "sample.whl"
     wheel.write_bytes(b"synthetic artifact")
     digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
@@ -123,22 +124,35 @@ def installed_fixture(extracted_root: Path) -> tuple[Path, Path, Path, Path]:
     )
     files = {
         path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
-        for path in (root / "python").rglob("*.py")
-        if path == root / "python/__init__.py" or path.is_relative_to(root / "python/composition")
+        for path in (root / "echelon_forge_sdk").rglob("*.py")
+        if path == root / "echelon_forge_sdk/__init__.py" or path.is_relative_to(root / "echelon_forge_sdk/composition")
     }
+    license_file = dist / "licenses/LICENSE"
+    license_file.parent.mkdir()
+    license_file.write_text("license", encoding="utf-8")
+    all_files = {
+        path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in (root / "echelon_forge_sdk").rglob("*") if path.is_file()
+    }
+    all_files[license_file.relative_to(root).as_posix()] = hashlib.sha256(license_file.read_bytes()).hexdigest()
+    (dist / "RECORD").write_text("".join(f"{name},,\n" for name in all_files), encoding="utf-8")
     receipt = outside / "wheel-receipt.json"
     receipt.write_text(json.dumps({
-        "wheel_archive_integrity": "passed", "wheel_sha256": digest,
-        "exact_common_source_members": files,
+        "wheel_archive_integrity": "passed", "sdk_archive_scope": "passed", "wheel_sha256": digest,
+        "distribution": "echelon-forge-consumer-sdk", "version": "0.2.0", "requires_dist": [],
+        "revision": "test", "source_archive_sha256": "test",
+        "exact_common_source_members": files, "exact_sdk_source_members": all_files,
     }), encoding="utf-8")
     return executable, wheel, receipt, root
 
 
 def _run_installed(extracted_root: Path, fixture: tuple[Path, Path, Path, Path]) -> subprocess.CompletedProcess[str]:
     executable, wheel, receipt, _ = fixture
+    pair_receipt = extracted_root.parent / "cmo-receipt.json"
+    args = ["--installed-wheel", str(extracted_root.parent / "cmo.whl"), "--receipt", str(pair_receipt)] if pair_receipt.exists() else []
     return subprocess.run(
         [str(executable), "-I", "-B", str(extracted_root / PROBE),
-         "--installed-wheel", str(wheel), "--receipt", str(receipt)],
+         "--sdk-wheel", str(wheel), "--sdk-receipt", str(receipt), *args],
         cwd=extracted_root.parent, text=True, capture_output=True, check=False,
     )
 
@@ -151,9 +165,10 @@ def test_installed_mode_verifies_common_module_origins(
     receipt = json.loads(result.stdout)
     assert receipt["installed_common_composition"] == "passed"
     assert not receipt["native_or_domain_runtime_qualified"]
-    assert receipt["installed_offline_consumer"] is None
-    assert receipt["installed_connected_client_import"] is None
-    assert receipt["loaded_project_modules"]["python.composition.identity"] == "python/composition/identity.py"
+    assert receipt["installed_offline_consumer"] == "passed"
+    assert receipt["installed_connected_client_import"] == "passed"
+    assert receipt["standalone_sdk_installed"]
+    assert receipt["loaded_project_modules"]["echelon_forge_sdk.composition.identity"] == "echelon_forge_sdk/composition/identity.py"
 
 
 @pytest.mark.parametrize("startup_module", ["sitecustomize", "foreign_startup"])
@@ -178,29 +193,40 @@ def test_installed_mode_rejects_modified_source(
     extracted_root: Path, installed_fixture: tuple[Path, Path, Path, Path],
 ) -> None:
     _, _, _, site = installed_fixture
-    with (site / "python/composition/paths.py").open("a", encoding="utf-8") as stream:
+    with (site / "echelon_forge_sdk/composition/paths.py").open("a", encoding="utf-8") as stream:
         stream.write("# modified\n")
     result = _run_installed(extracted_root, installed_fixture)
     assert result.returncode != 0
-    assert "installed common source differs from wheel" in result.stderr
+    assert "installed product source/resource differs from wheel" in result.stderr
 
 
 def _production_receipt(fixture: tuple[Path, Path, Path, Path]) -> tuple[Path, Path]:
-    _, _, receipt, root = fixture
+    _, _, _, root = fixture
     data = root / "examples/config/database/sample.json"
     data.parent.mkdir(parents=True)
     data.write_bytes(b'{"units":[]}\n')
-    report = json.loads(receipt.read_text(encoding="utf-8"))
-    report.update({
-        "production_archive_scope": "passed",
-        "exact_installed_source_members": {
-            **{path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
-               for path in (root / "python").rglob("*")
-               if path.is_file() and "__pycache__" not in path.parts},
-            data.relative_to(root).as_posix(): hashlib.sha256(data.read_bytes()).hexdigest(),
-        },
-        "native_artifacts": {},
-    })
+    dist = root / "cmo-0.2.0.dist-info"
+    dist.mkdir()
+    (dist / "METADATA").write_text("Metadata-Version: 2.1\nName: cmo\nVersion: 0.2.0\n"
+                                  "Requires-Dist: echelon-forge-consumer-sdk==0.2.0\n", encoding="utf-8")
+    license_file = dist / "licenses/LICENSE"
+    license_file.parent.mkdir()
+    license_file.write_text("license", encoding="utf-8")
+    # The test receipt stays synthetic; qualification uses real installed wheels.
+    wheel = fixture[1].parent / "cmo.whl"
+    wheel.write_bytes(b"synthetic cmo wheel")
+    digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+    (dist / "direct_url.json").write_text(json.dumps({"archive_info": {"hashes": {"sha256": digest}}}), encoding="utf-8")
+    files = {item.relative_to(root).as_posix(): hashlib.sha256(item.read_bytes()).hexdigest()
+             for item in (data, license_file)}
+    (dist / "RECORD").write_text("".join(f"{name},,\n" for name in files), encoding="utf-8")
+    report = {
+        "wheel_archive_integrity": "passed", "production_archive_scope": "passed",
+        "distribution": "cmo", "version": "0.2.0", "requires_dist": ["echelon-forge-consumer-sdk==0.2.0"],
+        "revision": "test", "source_archive_sha256": "test", "wheel_sha256": digest,
+        "exact_installed_source_members": files, "native_artifacts": {},
+    }
+    receipt = wheel.parent / "cmo-receipt.json"
     receipt.write_text(json.dumps(report), encoding="utf-8")
     return receipt, data
 
@@ -232,21 +258,21 @@ def test_installed_mode_rejects_production_resource_drift(
         (data.parent / "extra.json").write_bytes(b"extra")
     result = _run_installed(extracted_root, installed_fixture)
     assert result.returncode != 0
-    assert "installed production source/resource" in result.stderr
+    assert "installed product source/resource" in result.stderr
 
 
 def test_consumer_probe_rejects_new_owner_dependency(extracted_root: Path) -> None:
     (extracted_root / "python/owner_fixture.py").write_text("VALUE = 1\n", encoding="utf-8")
-    with (extracted_root / "python/consumer_sdk/offline.py").open("a", encoding="utf-8") as stream:
+    with (extracted_root / "echelon_forge_sdk/client/offline.py").open("a", encoding="utf-8") as stream:
         stream.write("\nimport python.owner_fixture\n")
     result = _run(extracted_root, extracted_root.parent, "-I", "-S", "-B")
     assert result.returncode != 0
-    assert "unexpected consumer dependency: python.owner_fixture" in result.stderr
+    assert "unexpected consumer dependency: python" in result.stderr
 
 
 def test_connected_import_probe_rejects_implicit_provider(extracted_root: Path) -> None:
     (extracted_root / "foreign_provider.py").write_text("VALUE = 1\n", encoding="utf-8")
-    with (extracted_root / CONNECTED_CLIENT_MODULES["python.consumer_sdk.transport"]).open(
+    with (extracted_root / CONNECTED_CLIENT_MODULES["echelon_forge_sdk.client.transport"]).open(
         "a", encoding="utf-8",
     ) as stream:
         stream.write("\nimport foreign_provider\n")

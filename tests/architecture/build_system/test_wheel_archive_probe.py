@@ -47,9 +47,9 @@ def source(tmp_path: Path) -> tuple[Path, dict[str, bytes]]:
     repo = tmp_path / "repo"
     repo.mkdir()
     files = {
-        "python/__init__.py": b"",
-        "python/composition/__init__.py": b"",
-        "python/composition/sample.py": b"VALUE = 1\n",
+        "echelon_forge_sdk/__init__.py": b"",
+        "echelon_forge_sdk/composition/__init__.py": b"",
+        "echelon_forge_sdk/composition/sample.py": b"VALUE = 1\n",
     }
     for name, raw in files.items():
         path = repo / name
@@ -69,7 +69,7 @@ def source(tmp_path: Path) -> tuple[Path, dict[str, bytes]]:
 def test_exact_source_and_record_against_git(source: tuple[Path, dict[str, bytes]], tmp_path: Path) -> None:
     repo, files = source
     wheel = _wheel(tmp_path / "sample.whl", {**files, "sample-1.dist-info/METADATA": b"Name: sample\n"})
-    (repo / "python/composition/sample.py").write_bytes(b"VALUE = 2\n")
+    (repo / "echelon_forge_sdk/composition/sample.py").write_bytes(b"VALUE = 2\n")
     receipt = verify_common_source(repo, wheel, "HEAD", ("repository-only.txt",))
     assert receipt["wheel_archive_integrity"] == "passed"
     assert receipt["record_hashed_members"] == 4
@@ -80,8 +80,8 @@ def test_exact_source_and_record_against_git(source: tuple[Path, dict[str, bytes
 @pytest.mark.parametrize(
     ("update", "reason"),
     [
-        ({"python/composition/sample.py": b"VALUE = 2\n"}, "differs from Git"),
-        ({"python/composition/extra.py": b""}, "member inventory mismatch"),
+        ({"echelon_forge_sdk/composition/sample.py": b"VALUE = 2\n"}, "differs from Git"),
+        ({"echelon_forge_sdk/composition/extra.py": b""}, "member inventory mismatch"),
         ({"repository-only.txt": b"historical"}, "repository-only resource present"),
     ],
 )
@@ -133,6 +133,7 @@ def production_source(source: tuple[Path, dict[str, bytes]]) -> tuple[Path, dict
     repo, files = source
     added = {
         "LICENSE": b"source license\n",
+        "python/__init__.py": b"",
         "python/scenario/reader.py": b"VALUE = 7\n",
         "python/simulation/composition/contracts/sample.json": b'{"type":"object"}\n',
         "gym_envs/reader.py": b"VALUE = 8\n",
@@ -149,9 +150,9 @@ def production_source(source: tuple[Path, dict[str, bytes]]) -> tuple[Path, dict
          "-c", "commit.gpgsign=false", "commit", "-qm", "production resources"], check=True,
     )
     return repo, {
-        **files, **{name: raw for name, raw in added.items() if name != "LICENSE"},
+        **{name: raw for name, raw in added.items() if name != "LICENSE"},
         "sample-1.dist-info/licenses/LICENSE": added["LICENSE"],
-        "sample-1.dist-info/METADATA": b"Name: cmo\nVersion: 0.2.0\n",
+        "sample-1.dist-info/METADATA": b"Name: cmo\nVersion: 0.2.0\nRequires-Dist: echelon-forge-consumer-sdk==0.2.0\n",
         "sample-1.dist-info/WHEEL": b"Wheel-Version: 1.0\n",
         "ef_py.cpython-311-x86_64-linux-gnu.so": b"native extension",
         "lib/libef_facade_backend.so": b"native backend",

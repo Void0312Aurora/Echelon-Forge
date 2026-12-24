@@ -8,6 +8,7 @@ version = "0.2.0"
 description = "CMO Simulation Engine"
 license = "Apache-2.0"
 requires-python = ">=3.10"
+dependencies = ["echelon-forge-consumer-sdk==0.2.0"]
 
 [project.optional-dependencies]
 test = [
