@@ -230,9 +230,10 @@ class RoomTemperatureBatchReading:
         if (type(self.values) is not OwnedFloat64Rows or self.values.columns != ROOM_TEMPERATURE_BATCH_COLUMNS
                 or self.values.row_count != len(self.members)):
             raise ValueError("batch schema or member count mismatch")
-        for index, member in enumerate(self.members):
-            pub = member.publication
-            expected = (pub.temperature_kelvin, pub.source_publication_interval_seconds) if pub else (None, None)
-            if self.values.row_values(index) != expected:
-                raise ValueError("batch buffer does not match member publication")
+        expected_rows = tuple(
+            (member.publication.temperature_kelvin, member.publication.source_publication_interval_seconds)
+            if member.publication is not None else (None, None) for member in self.members
+        )
+        if self.values != OwnedFloat64Rows.from_rows(ROOM_TEMPERATURE_BATCH_COLUMNS, expected_rows):
+            raise ValueError("batch buffer does not match exact member publication bytes")
 

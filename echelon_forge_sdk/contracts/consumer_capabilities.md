@@ -193,3 +193,12 @@ The old selected successful-completion, sampled observation and metadata-only
 contracts stay distinct. The policy candidate is a real scoped security
 mechanism, not a general Remote deployment qualification. No target or
 prerequisite of the full family ledger is removed.
+
+## Additional owner-backed evidence (WP2, WP3, WP4, WP7, WP8)
+
+- [Selected durable admission and recovery](consumer_durable_steps.md): actual pre-effect admission, committed execution intent, actual terminal persisted before releasing the Native slot, and independent offline recovery with explicit uncertainty after loss.
+- [Selected time facts and fixed-step control](consumer_time.md): actual configured cadence and publication facts; exact Native reservation competes with independently assembled control; no generalized clock or scheduling claim.
+- [Selected Agency member admission](consumer_agency.md): actual current member, role, Policy resource pins and declared interface; no executable Policy or general participation grant.
+- [Selected CPU batch](consumer_batch.md): ordered actual multi-World observations, explicit per-cell validity and independently pinned detached CPU buffer.
+
+None changes a full family status or waives any original exit.

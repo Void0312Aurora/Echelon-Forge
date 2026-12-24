@@ -126,6 +126,14 @@
     "tests/runtime/bindings/test_consumer_admitted_room_step.py",
     "tests/architecture/runtime_contracts/test_consumer_record_journal_contract.py",
     "tests/runtime/bindings/test_consumer_record_journal.py",
-    "tests/runtime/bindings/test_consumer_scoped_tls.py"
+    "tests/runtime/bindings/test_consumer_scoped_tls.py",
+    "tests/architecture/runtime_contracts/test_consumer_batch_contract.py",
+    "tests/runtime/bindings/test_consumer_batch.py",
+    "tests/architecture/runtime_contracts/test_consumer_time_contract.py",
+    "tests/runtime/bindings/test_consumer_selected_time.py",
+    "tests/architecture/runtime_contracts/test_consumer_agency_contract.py",
+    "tests/runtime/bindings/test_consumer_agency_admission.py",
+    "tests/architecture/runtime_contracts/test_consumer_durable_steps_contract.py",
+    "tests/runtime/bindings/test_consumer_durable_room_step.py"
   ]
 }

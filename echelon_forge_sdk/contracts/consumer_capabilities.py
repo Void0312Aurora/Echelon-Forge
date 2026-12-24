@@ -482,6 +482,67 @@ _SCOPED_TLS_PRINCIPAL_CANDIDATE = ConsumerCapabilityEvidence(
                "principal policy, dynamic registry, request deadline, arbitrary RPC or cross-release wire qualification."),
 )
 
+_DURABLE_ROOM_STEP = ConsumerCapabilityEvidence(
+  scope="Actual selected Native room step durable admission, pre-effect intent and actual terminal before release.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/runtime/bindings/test_consumer_durable_room_step.py",
+                       "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
+  limitations=("Trusted caller-serialized exclusive journal owner, SQLite local transaction, fixed source and bounded records; "
+               "not generalized Native execution, persistent control lease, distributed recovery or RunReceipt."),
+)
+_DURABLE_ROOM_STEP_RECOVERY = ConsumerCapabilityEvidence(
+  scope="ef.runtime.ordinary_room_temperature.durable_step_recovery 1: independently selected actual durable operation history.",
+  mode=ConsumerDeploymentMode.OFFLINE,
+  evidence_references=("tests/architecture/runtime_contracts/test_consumer_durable_steps_contract.py",
+                       "tests/runtime/bindings/test_consumer_durable_room_step.py",
+                       "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
+  limitations=("Exact selected durable facts only; ambiguous interrupted intent is status unavailable, not automatic retry, "
+               "effect determination, process reattachment, authenticated history or hardware power-loss qualification."),
+)
+_SELECTED_TIME_FACTS = ConsumerCapabilityEvidence(
+  scope="ef.runtime.ordinary_room_temperature.time_facts 1: actual selected Native cadence and publication time facts.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/architecture/runtime_contracts/test_consumer_time_contract.py",
+                       "tests/runtime/bindings/test_consumer_selected_time.py"),
+  limitations=("Trusted caller-serialized actual selected read; elapsed simulation clock and World step unavailable, "
+               "no generalized time domain/barrier or backend parity."),
+)
+_SELECTED_TIME_CONTROL = ConsumerCapabilityEvidence(
+  scope="ef.runtime.ordinary_room_temperature.fixed_step_control 1: actual exact pre-effect Native reservation and terminal control.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/runtime/bindings/test_consumer_selected_time.py",
+                       "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
+  limitations=("Trusted caller-serialized single owner-admitted fixed step, actual competing reservation refusal; no general "
+               "Window scheduling, pause/rate, persistent lease, concurrent arbitration, durable control or Remote authority."),
+)
+_SELECTED_AGENCY_ADMISSION = ConsumerCapabilityEvidence(
+  scope="ef.agency.selected_member_admission 1: actual prebound neutral Agency member/role/Policy resource admission description.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/architecture/runtime_contracts/test_consumer_agency_contract.py",
+                       "tests/runtime/bindings/test_consumer_agency_admission.py",
+                       "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
+  limitations=("Trusted caller-serialized actual selected member and bounded independently closeable read scope; "
+               "declared fields/action interface only, no observation values, general visibility, participant grant, "
+               "task submission or Policy execution."),
+)
+_SELECTED_CPU_BATCH = ConsumerCapabilityEvidence(
+  scope="ef.runtime.ordinary_room_temperature.selected_batch 1: actual ordered selected multi-World Native observations and CPU buffer.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/architecture/runtime_contracts/test_consumer_batch_contract.py",
+                       "tests/runtime/bindings/test_consumer_batch.py",
+                       "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
+  limitations=("Trusted caller-serialized actual selected room publications with individually masked owner refusal; detached owned "
+               "binary64 rows only, no atomic multi-World barrier, batch mutation, device, learning or throughput guarantee."),
+)
+_PINNED_CPU_BUFFER = ConsumerCapabilityEvidence(
+  scope="ef.consumer.owned_float64_rows.v1: independently pinned detached typed CPU numeric rows.",
+  mode=ConsumerDeploymentMode.OFFLINE,
+  evidence_references=("tests/architecture/runtime_contracts/test_consumer_batch_contract.py",
+                       "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
+  limitations=("Strict bounded canonical profile/layout/mask only; not source provenance or authority, general tensor/device "
+               "interoperation, cross-release or zero-copy qualification."),
+)
+
 
 # This inventory is descriptive target/accountability metadata. It has no
 # mutable registration, provider discovery, importing of domain owners, or
@@ -523,7 +584,7 @@ _CATALOG = (
     "Exact prebound local read sessions qualify only trusted serialized reader lifetimes; "
     "exact same-contract owner scopes do not establish general multi-scope attachment, retained/concurrent "
     "leases, authoritative operation cancellation and recovery.",
-    (_SELECTED_LOCAL_HOST_SESSIONS, _SELECTED_LOCAL_READ_ATTEMPTS, _DURABLE_LOCAL_READ_METADATA, _SCOPED_LOCAL_HOST_ACCESS, _SELECTED_COMPLETION_STATUS, _ADMITTED_ROOM_STEP_STATUS),
+    (_SELECTED_LOCAL_HOST_SESSIONS, _SELECTED_LOCAL_READ_ATTEMPTS, _DURABLE_LOCAL_READ_METADATA, _SCOPED_LOCAL_HOST_ACCESS, _SELECTED_COMPLETION_STATUS, _ADMITTED_ROOM_STEP_STATUS, _DURABLE_ROOM_STEP, _DURABLE_ROOM_STEP_RECOVERY),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.WORLD_AUTHORING,
@@ -592,6 +653,7 @@ _CATALOG = (
      "Authoritative completion, publication and failure facts"),
     "Selected synchronous execution paths do not establish generalized control arbitration, "
     "scheduling, cancellation, partial/unknown commitment or retained operation results.",
+    (_SELECTED_TIME_FACTS, _SELECTED_TIME_CONTROL),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.INFORMATION_VIEWS,
@@ -628,6 +690,7 @@ _CATALOG = (
      "Exact Policy resource and consuming-owner qualification", "Applicable state closure"),
     "Bounded policy/decision paths do not provide general external or human role participation, "
     "task and message admission, access or lifecycle.",
+    (_SELECTED_AGENCY_ADMISSION,),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.RESOURCES_CONTENT,
@@ -730,6 +793,7 @@ _CATALOG = (
      "Measured throughput and independent CPU/device profile qualification"),
     "Existing batch and learner adapters are not a general admitted consumer bulk interface, "
     "device borrow contract or throughput/zero-copy qualification.",
+    (_SELECTED_CPU_BATCH, _PINNED_CPU_BUFFER),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.DIAGNOSTICS_EVIDENCE,
