@@ -32,11 +32,13 @@ def run_probe(source_root: Path) -> dict[str, object]:
     origins = _exercise_common(root)
     consumer_origins = _exercise_offline_consumer(root)
     connected_origins = _exercise_connected_client_import(root)
+    full_sdk_origins = _exercise_full_sdk_imports(root)
     return {
         "source_only_composition": "passed",
         "source_only_offline_consumer": "passed",
         "loaded_consumer_modules": consumer_origins,
         "source_only_connected_client_import": "passed",
+        "source_only_full_sdk_import_closure": "passed", "loaded_full_sdk_modules": full_sdk_origins,
         "loaded_connected_client_modules": connected_origins,
         "source_root": str(root),
         "loaded_project_modules": origins,
@@ -209,6 +211,35 @@ def _verify_client_import_delta(
     return origins
 
 
+def _exercise_full_sdk_imports(root: Path) -> dict[str, str]:
+    """Import every portable Python member after the narrower behavior probes."""
+    startup, expected_path = frozenset(sys.modules), tuple(sys.path)
+    expected = {}
+    for path in sorted((root / "echelon_forge_sdk").rglob("*.py")):
+        member = path.relative_to(root)
+        parts = member.with_suffix("").parts
+        if parts[-1] == "__init__":
+            parts = parts[:-1]
+        expected[".".join(parts)] = member.as_posix()
+    for name in expected:
+        importlib.import_module(name)
+    origins = {}
+    for name, module in sorted(sys.modules.items()):
+        location = getattr(module, "__file__", None)
+        if name == "echelon_forge_sdk" or name.startswith("echelon_forge_sdk."):
+            if location is None or not Path(location).resolve().is_relative_to(root):
+                raise AssertionError(f"SDK import outside selected artifact: {name}")
+            origins[name] = Path(location).resolve().relative_to(root).as_posix()
+        elif name not in startup:
+            if name.partition(".")[0] not in sys.stdlib_module_names:
+                raise AssertionError(f"unexpected SDK dependency: {name}")
+            if location and Path(location).resolve().is_relative_to(root):
+                raise AssertionError(f"stdlib import shadowed by SDK artifact: {name}")
+    if origins != expected or tuple(sys.path) != expected_path:
+        raise AssertionError("full SDK module closure or import path changed")
+    return origins
+
+
 def _verify_isolation(root: Path) -> None:
     if not (sys.flags.isolated and sys.flags.dont_write_bytecode) or sys.flags.no_site:
         raise RuntimeError("installed probe requires an isolated interpreter with venv site packages (-I -B)")
@@ -368,13 +399,15 @@ def run_installed_probe(sdk_wheel: Path, sdk_receipt: Path, *,
         raise AssertionError("installed project module origins differ from wheel receipt")
     consumer_origins = _exercise_offline_consumer(root)
     connected_origins = _exercise_connected_client_import(root)
-    if not set((*consumer_origins.values(), *connected_origins.values())).issubset(sdk["exact_sdk_source_members"]):
+    full_sdk_origins = _exercise_full_sdk_imports(root)
+    if not set((*consumer_origins.values(), *connected_origins.values(), *full_sdk_origins.values())).issubset(sdk["exact_sdk_source_members"]):
         raise AssertionError("installed consumer modules are outside the SDK receipt")
     return {
         "installed_common_composition": "passed",
         "installed_offline_consumer": "passed",
         "loaded_consumer_modules": consumer_origins,
         "installed_connected_client_import": "passed",
+        "installed_full_sdk_import_closure": "passed", "loaded_full_sdk_modules": full_sdk_origins,
         "loaded_connected_client_modules": connected_origins,
         "wheel_sha256": sdk["wheel_sha256"] if production is None else production["wheel_sha256"],
         "sdk_wheel_sha256": sdk["wheel_sha256"],

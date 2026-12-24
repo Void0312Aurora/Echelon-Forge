@@ -96,9 +96,12 @@ class InlineScenarioInspectionService:
 
         try:
             compiled = ScenarioCompiler.compile_data(raw)
-        except ValueError as error:
+        except (ValueError, TypeError, OverflowError, RecursionError) as error:
+            # The current compiler uses numeric coercions and recursive document
+            # handling for input validation; malformed selected values must
+            # refuse at this exact boundary, rather than escape as input errors.
             raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, str(error)) from error
-        # Unexpected owner failures stay observable. A future compiler using
+        # Other unexpected owner failures stay observable. A future compiler using
         # external inputs cannot accidentally qualify the inline-only slice.
         if compiled.source_path != "<inline>" or compiled.dependencies:
             raise ConsumerRefusal(

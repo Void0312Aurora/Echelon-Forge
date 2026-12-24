@@ -1,6 +1,6 @@
 """Selected passive experiment evidence contracts, without experiment authority.
 
-The EF owner validates the full domain documents. These portable values retain
+The EF owner applies its maintained document and profile checks. These portable values retain
 exact file bytes and the independently selected expected identities; they do not
 verify execution, grant access, issue receipts, or describe restorable state.
 """

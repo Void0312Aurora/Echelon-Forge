@@ -80,7 +80,7 @@ class InputLockEvidenceConsumerService:
                 projection_path=projection_path, native_input_lock_path=native_path,
             )
             projection_bytes, native_bytes = projection_path.read_bytes(), native_path.read_bytes()
-        except (InputLockError, OSError) as error:
+        except (InputLockError, OSError, RecursionError) as error:
             raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, str(error)) from error
         if (
             candidate.digest != selection.native_input_lock_sha256

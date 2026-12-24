@@ -24,18 +24,8 @@ PROBE = Path("tests/architecture/build_system/source_only_sdist_probe.py")
 def extracted_root(tmp_path: Path) -> Path:
     """A small stand-in for an extracted artifact; real sdist is checked in CI."""
     root = tmp_path / "extracted"
-    (root / "echelon_forge_sdk").mkdir(parents=True)
     (root / "python").mkdir(parents=True)
-    shutil.copyfile(ROOT / "echelon_forge_sdk/__init__.py", root / "echelon_forge_sdk/__init__.py")
-    shutil.copytree(
-        ROOT / "echelon_forge_sdk/composition",
-        root / "echelon_forge_sdk/composition",
-        ignore=shutil.ignore_patterns("__pycache__"),
-    )
-    for relative in (*OFFLINE_CONSUMER_MODULES.values(), *CONNECTED_CLIENT_MODULES.values()):
-        target = root / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / relative, target)
+    shutil.copytree(ROOT / "echelon_forge_sdk", root / "echelon_forge_sdk", ignore=shutil.ignore_patterns("__pycache__"))
     (root / PROBE).parent.mkdir(parents=True)
     shutil.copyfile(ROOT / PROBE, root / PROBE)
     (root / "PKG-INFO").write_text("Metadata-Version: 2.1\nName: sample\n", encoding="utf-8")
@@ -57,6 +47,7 @@ def test_actual_common_module_origins_and_behavior(extracted_root: Path) -> None
     assert report["source_only_offline_consumer"] == "passed"
     assert report["source_only_connected_client_import"] == "passed"
     assert report["loaded_connected_client_modules"] == CONNECTED_CLIENT_MODULES
+    assert "echelon_forge_sdk.contracts.consumer_operations" in report["loaded_full_sdk_modules"]
     assert report["loaded_consumer_modules"] == OFFLINE_CONSUMER_MODULES
     assert not report["wheel_or_domain_runtime_qualified"]
     assert report["loaded_project_modules"]["echelon_forge_sdk.composition.paths"] == "echelon_forge_sdk/composition/paths.py"
@@ -242,6 +233,7 @@ def test_installed_mode_verifies_complete_production_members_when_supplied(
     assert report["installed_offline_consumer"] == "passed"
     assert report["installed_connected_client_import"] == "passed"
     assert report["loaded_connected_client_modules"] == CONNECTED_CLIENT_MODULES
+    assert "echelon_forge_sdk.contracts.consumer_operations" in report["loaded_full_sdk_modules"]
     assert report["loaded_consumer_modules"] == OFFLINE_CONSUMER_MODULES
 
 
@@ -311,3 +303,12 @@ def test_pip_resolver_report_requires_exact_non_direct_sdk_dependency(tmp_path, 
     else:
         with pytest.raises(ValueError, match="resolver report"):
             _verify_sdk_resolver_report(path, digest)
+
+
+def test_full_sdk_probe_rejects_dependency_outside_existing_client_closure(extracted_root):
+    (extracted_root / "foreign_fixture.py").write_text("VALUE = 1\n", encoding="utf-8")
+    with (extracted_root / "echelon_forge_sdk/contracts/consumer_authoring.py").open("a", encoding="utf-8") as stream:
+        stream.write("\nimport foreign_fixture\n")
+    result = _run(extracted_root, extracted_root.parent, "-I", "-S", "-B")
+    assert result.returncode != 0
+    assert "unexpected SDK dependency: foreign_fixture" in result.stderr

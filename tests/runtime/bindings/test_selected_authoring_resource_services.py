@@ -263,6 +263,18 @@ def test_authoring_invalid_input_refuses_even_if_its_raw_pin_matches(invalid_sou
     host.close()
 
 
+@pytest.mark.parametrize("width", (None, [], {}, 10 ** 400), ids=("null", "array", "object", "overflow"))
+def test_selected_inline_numeric_shape_refuses_at_compiler_boundary(source, width):
+    candidate = json.loads(source)
+    candidate["environment"]["zones"][0]["width"] = width
+    adapter = _authoring_reader(json.dumps(candidate).encode("utf-8"))
+    _refuses(ConsumerRefusalReason.OWNER_REFUSED, adapter.read)
+    host = EmbeddedReadHost(INLINE_SCENARIO_INSPECTION, lambda: adapter)
+    _refuses(ConsumerRefusalReason.OWNER_REFUSED, lambda: host.attach(INLINE_SCENARIO_INSPECTION))
+    assert adapter.closed and not host.closed
+    host.close()
+
+
 @pytest.mark.parametrize("external", [{"imports": []}, {"groups": []}])
 def test_external_dependency_resolution_is_not_attempted(source, external, monkeypatch):
     def should_not_compile(*args, **kwargs):

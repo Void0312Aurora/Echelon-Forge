@@ -264,3 +264,13 @@ def test_unexpected_owner_failure_is_not_an_authoritative_refusal(tmp_path, monk
     monkeypatch.setattr(consumer_evidence, "manifest_from_payload", broken_owner)
     with pytest.raises(RuntimeError, match="unexpected owner bug"):
         _trace_service(selection, path).read()
+
+
+def test_input_lock_malformed_deep_selected_object_refuses(tmp_path):
+    import sys
+    _, selection, projection, native = _lock_pair(tmp_path)
+    depth = sys.getrecursionlimit() + 100
+    raw = b'{"nested":' + b'[' * depth + b']' * depth + b'}'
+    projection.write_bytes(raw)
+    service = _lock_service(replace(selection, projection_sha256=raw_sha256(raw)), projection, native)
+    _refused(service)
