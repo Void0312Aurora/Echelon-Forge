@@ -53,3 +53,38 @@ selects the maintained Policy registration, verifies owner-pinned checkpoint ide
 and bytes, and requires a live endpoint-owner authorizer before native action
 projection. This artifact contains controller configuration, not trained weights.
 See the Policy ADR's post-stack consumer section for native parity and timings.
+
+The normal selection also consumes
+`air_execution_scripted.checkpoint.v1.json` through the existing
+`verify_checkpoint_resource` and `PolicyRuntimeBinding.from_checkpoint_resource`
+contract. The Air owner release pins its descriptor independently from the
+checkpoint body. Both immutable snapshots must match before the maintained model
+factory loads controller configuration; reissuing metadata and body together at
+the same name/version does not change that selection. A caller can supply an
+identical descriptor snapshot from another permitted location, but not a new pin.
+
+`legacy_body_only=True` explicitly selects the earlier body-pin-only path. It
+does not need a descriptor file, and cannot be combined with a descriptor or
+claim a resource-aware roster lookup. CMake/wheels install only the exact scripted
+body and descriptor in the same root-relative `examples/policies` layout used by
+the owning Python module; the linear qualification example is repository-only.
+No automatic download, executable
+checkpoint loader, model state restore, hot reload or new authorization service
+is added. Each factory call constructs independent mutable controller state;
+later source-file changes do not mutate an already loaded controller.
+
+## Actual consumer inventory and remaining adoption
+
+| Owner / selecting call point | Current consumption / evidence | Remaining implementation and acceptance |
+| --- | --- | --- |
+| `python.rl.runtime.air_policy.create_air_execution_policy_agent` | Explicit opt-in only; default `legacy_body_only=False` selects the release descriptor and caller-provided body, verifies both independent pins, then passes retained bytes through `PolicyRuntimeBinding.from_checkpoint_resource` to the registered controller. Missing descriptor fails before loading. | Installed resource layout is tested separately from native action parity. This is not the default Gym/SB3 path. |
+| Same factory, explicit `legacy_body_only=True` | Existing raw body pin and admission; descriptor absent by design, conflict with an explicit descriptor rejects. | Compatibility obligation for callers selecting the old body contract; retire only when those callers migrate and native action/lifecycle parity holds. No descriptor-aware claim. |
+| `gym_envs.leader_env_parts.scripted_exec.ScriptedExecutiveController` and `python.rl.control.wrappers` | Existing direct scripted-registry construction; no independently selected checkpoint descriptor. | Execution/Gym owners must supply real endpoint binding/authorization and the matching observation/action contract before adopting resource construction. Gate native reset/decision/submission parity, release rejection and independent lifetimes; do not pass a synthetic all-allow authorizer. |
+| `python.rl.policy_checkpoint.load_sb3_policy`, `python.rl.runtime.simulation_provider.load_execution_policy`, `train.py` test/resume/init | Existing trusted SB3 loading and launch-decision compatibility/sidecar validation; not migrated by this layer. | Training/Policy owners must define exact model+sidecar member closure and independently selected release metadata, hand retained verified members to their maintained loader, then qualify actual installed/trained consumers and missing/wrong/incompatible members. This layer does not admit arbitrary model deserialization. |
+| Live Policy / scheduler / Joint private state | New factory call means fresh controller, not restore; other current private state remains with its actual owner. | AG6/AG7 owners must define and test complete model/scheduler/inbox/native continuation and explicit unsupported state failure. A body pin is not private-state closure. |
+
+These are open UA1/UA3/UA6/UA7 and AG6/AG7 owner obligations under #549/#564,
+not completed work inferred from this consumer. Distribution of the selected
+two JSON files does not distribute or admit trained weights, sidecars or the
+repository-only qualification model. Replacement is explicit fresh construction;
+already loaded controllers retain the bytes/configuration they consumed.

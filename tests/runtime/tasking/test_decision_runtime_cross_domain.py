@@ -75,7 +75,8 @@ def _native_policy_state(facade, ref):
     return result
 
 
-def test_selectable_air_policy_native_parity_overhead_and_fail_closed(monkeypatch):
+@pytest.mark.parametrize("legacy_body_only", [False, True], ids=["selected-resource", "legacy-body"])
+def test_selectable_air_policy_native_parity_overhead_and_fail_closed(monkeypatch, legacy_body_only):
     ensure_repo_imports()
     import ef_py
     from python.rl.runtime.air_policy import (
@@ -105,7 +106,8 @@ def test_selectable_air_policy_native_parity_overhead_and_fail_closed(monkeypatc
 
     def create(**overrides):
         kwargs = dict(policy_id=AIR_SCRIPTED_EXECUTION_MODEL_ID, artifact=payload,
-                      action_authorizer=authorize, instrument_state=instruments)
+                      action_authorizer=authorize, instrument_state=instruments,
+                      legacy_body_only=legacy_body_only)
         kwargs.update(overrides)
         return create_air_execution_policy_agent(**kwargs)
 
