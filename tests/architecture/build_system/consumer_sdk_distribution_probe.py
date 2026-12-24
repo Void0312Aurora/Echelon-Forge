@@ -246,8 +246,11 @@ def qualify_install(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
         def install(wheel):
             pip("install", "--no-deps", "--no-index", str(wheel.resolve(strict=True)))
 
-        def sdk_probe(paired=False):
-            return json.loads(run(str(probe), *sdk_args, *(pair_args if paired else [])))
+        def sdk_probe(paired=False, resolver_report=None):
+            report_args = ["--sdk-install-report", str(resolver_report)] if resolver_report is not None else []
+            return json.loads(run(str(probe), *sdk_args, *(pair_args if paired else []), *report_args))
+
+        resolver_report = None
 
         if order == "resolver":
             empty = stage / "empty-wheelhouse"
@@ -259,7 +262,9 @@ def qualify_install(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
                           str(cmo_wheel.resolve(strict=True)), expected=1)
             if SDK_DISTRIBUTION not in missing.casefold():
                 raise RuntimeError("resolver without SDK did not identify missing dependency")
-            pip("install", "--no-index", "--find-links", str(wheelhouse), str(cmo_wheel.resolve(strict=True)))
+            resolver_report = stage / "resolver-install-report.json"
+            pip("install", "--no-index", "--find-links", str(wheelhouse),
+                "--report", str(resolver_report), str(cmo_wheel.resolve(strict=True)))
         elif order == "sdk-first":
             install(sdk_wheel)
             pip("check")
@@ -272,7 +277,7 @@ def qualify_install(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
                 raise RuntimeError("CMO alone did not report its required SDK")
             install(sdk_wheel)
         pip("check")
-        paired = sdk_probe(paired=True)
+        paired = sdk_probe(paired=True, resolver_report=resolver_report)
         pip("uninstall", "-y", SDK_DISTRIBUTION)
         missing = pip("check", expected=1)
         if SDK_DISTRIBUTION not in missing.casefold():

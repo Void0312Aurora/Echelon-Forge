@@ -279,3 +279,35 @@ def test_connected_import_probe_rejects_implicit_provider(extracted_root: Path) 
     result = _run(extracted_root, extracted_root.parent, "-I", "-S", "-B")
     assert result.returncode != 0
     assert "unexpected consumer dependency: foreign_provider" in result.stderr
+
+
+@pytest.mark.parametrize("change", ["none", "direct", "requested", "hash", "version", "missing", "duplicate"])
+def test_pip_resolver_report_requires_exact_non_direct_sdk_dependency(tmp_path, change):
+    from tests.architecture.build_system.source_only_sdist_probe import _verify_sdk_resolver_report
+
+    digest = "a" * 64
+    entry = {
+        "metadata": {"name": "echelon-forge-consumer-sdk", "version": "0.2.0"},
+        "download_info": {"url": "file:///local/wheel.whl", "archive_info": {"hashes": {"sha256": digest}}},
+        "requested": False, "is_direct": False,
+    }
+    report = {"version": "1", "install": [entry]}
+    if change == "direct":
+        entry["is_direct"] = True
+    elif change == "requested":
+        entry["requested"] = True
+    elif change == "hash":
+        entry["download_info"]["archive_info"]["hashes"]["sha256"] = "b" * 64
+    elif change == "version":
+        entry["metadata"]["version"] = "0.1.0"
+    elif change == "missing":
+        report["install"] = []
+    elif change == "duplicate":
+        report["install"].append(entry)
+    path = tmp_path / "resolver-report.json"
+    path.write_text(json.dumps(report), encoding="utf-8")
+    if change == "none":
+        _verify_sdk_resolver_report(path, digest)
+    else:
+        with pytest.raises(ValueError, match="resolver report"):
+            _verify_sdk_resolver_report(path, digest)

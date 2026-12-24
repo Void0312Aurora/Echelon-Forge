@@ -221,7 +221,31 @@ def _verify_isolation(root: Path) -> None:
         raise RuntimeError("checkout on installed interpreter import path")
 
 
-def verify_installed_product(wheel: Path, receipt: Path, *, sdk: bool):
+def _verify_sdk_resolver_report(report_path: Path, digest: str) -> None:
+    """A dependency resolved by name has no PEP 610 direct URL metadata.
+
+    Use the actual isolated pip invocation's report, not a filename or
+    installed version inference, and require the selected exact archive hash.
+    All independent installed-byte/RECORD/metadata checks still apply.
+    """
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    entries = [
+        item for item in report.get("install", ())
+        if item.get("metadata", {}).get("name") == "echelon-forge-consumer-sdk"
+    ]
+    if report.get("version") != "1" or len(entries) != 1:
+        raise ValueError("resolver report has no unique SDK selection")
+    item = entries[0]
+    location = item.get("download_info", {})
+    actual_digest = location.get("archive_info", {}).get("hashes", {}).get("sha256")
+    if (item.get("metadata", {}).get("version") != "0.2.0"
+            or item.get("requested") is not False or item.get("is_direct") is not False
+            or actual_digest != digest or not location.get("url", "").startswith("file:")):
+        raise ValueError("resolver report does not identify the exact SDK dependency archive")
+
+
+def verify_installed_product(wheel: Path, receipt: Path, *, sdk: bool,
+                             sdk_install_report: Path | None = None):
     """Verify installed bytes, installer origin and exact ownership; no imports."""
     from importlib.metadata import distribution
 
@@ -249,9 +273,15 @@ def verify_installed_product(wheel: Path, receipt: Path, *, sdk: bool):
             digest.update(chunk)
     if digest.hexdigest() != report["wheel_sha256"]:
         raise ValueError("wheel archive receipt does not identify this wheel")
-    direct = json.loads(dist.read_text("direct_url.json") or "{}")
-    if direct.get("archive_info", {}).get("hashes", {}).get("sha256") != digest.hexdigest():
-        raise ValueError("installed wheel provenance does not match the verified archive")
+    direct_text = dist.read_text("direct_url.json")
+    if sdk and sdk_install_report is not None:
+        if direct_text is not None:
+            raise ValueError("resolver SDK unexpectedly has direct-install provenance")
+        _verify_sdk_resolver_report(sdk_install_report, digest.hexdigest())
+    else:
+        direct = json.loads(direct_text or "{}")
+        if direct.get("archive_info", {}).get("hashes", {}).get("sha256") != digest.hexdigest():
+            raise ValueError("installed wheel provenance does not match the verified archive")
 
     key = "exact_sdk_source_members" if sdk else "exact_installed_source_members"
     files = report[key]
@@ -294,12 +324,17 @@ def verify_installed_product(wheel: Path, receipt: Path, *, sdk: bool):
 
 
 def run_installed_probe(sdk_wheel: Path, sdk_receipt: Path, *,
-                        wheel: Path | None = None, receipt: Path | None = None) -> dict[str, object]:
+                        wheel: Path | None = None, receipt: Path | None = None,
+                        sdk_install_report: Path | None = None) -> dict[str, object]:
     from importlib.metadata import PackageNotFoundError, distribution
 
     if (wheel is None) != (receipt is None):
         raise ValueError("CMO wheel and receipt must be supplied together")
-    root, sdk, sdk_owned = verify_installed_product(sdk_wheel, sdk_receipt, sdk=True)
+    if sdk_install_report is not None and wheel is None:
+        raise ValueError("resolver evidence requires the paired CMO wheel")
+    root, sdk, sdk_owned = verify_installed_product(
+        sdk_wheel, sdk_receipt, sdk=True, sdk_install_report=sdk_install_report,
+    )
     production = None
     if wheel is not None:
         cmo_root, production, cmo_owned = verify_installed_product(wheel, receipt, sdk=False)
@@ -362,11 +397,13 @@ def main() -> int:
     parser.add_argument("--receipt", type=Path)
     parser.add_argument("--sdk-wheel", type=Path)
     parser.add_argument("--sdk-receipt", type=Path)
+    parser.add_argument("--sdk-install-report", type=Path)
     args = parser.parse_args()
     if args.sdk_wheel and args.sdk_receipt and args.source_root is None:
         result = run_installed_probe(args.sdk_wheel, args.sdk_receipt,
-                                     wheel=args.installed_wheel, receipt=args.receipt)
-    elif args.source_root and not any((args.installed_wheel, args.receipt, args.sdk_wheel, args.sdk_receipt)):
+                                     wheel=args.installed_wheel, receipt=args.receipt,
+                                     sdk_install_report=args.sdk_install_report)
+    elif args.source_root and not any((args.installed_wheel, args.receipt, args.sdk_wheel, args.sdk_receipt, args.sdk_install_report)):
         result = run_probe(args.source_root)
     else:
         parser.error("specify extracted source_root or --sdk-wheel/--sdk-receipt and optionally --installed-wheel/--receipt")
