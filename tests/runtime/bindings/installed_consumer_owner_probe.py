@@ -492,7 +492,15 @@ def exercise_process_installation(
     evidence = json.loads(result.stdout)
     assert evidence["actual_content_over_private_pipe"] == "passed"
     assert evidence["remote_authority_or_network_transport_qualified"] is False
+    binary_command = [*command, "--profile", "binary"]
+    binary_command[binary_command.index("--server-evidence") + 1] = str(directory / "binary-pipe-server.json")
+    binary = json.loads(subprocess.run(binary_command, cwd=directory, check=True,
+                                      capture_output=True, text=True, timeout=90).stdout)
+    assert binary["actual_content_over_private_pipe"] == "passed"
+    assert binary["payload_profile"] == "ef.consumer.presentation_resource_read.binary_chunks.v1"
     return {
+        "actual_independent_sdk_only_binary_process_adoption": "passed",
+        "binary_pipe_evidence": binary,
         "actual_independent_sdk_only_process_adoption": "passed",
         "private_pipe_evidence": evidence,
     }

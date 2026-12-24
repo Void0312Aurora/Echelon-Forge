@@ -63,3 +63,29 @@ and authorization, authentication/TLS where appropriate, safe error visibility,
 operation status/recovery, request budgets, timeouts and lifecycle, asynchronous
 streaming, other negotiated profiles, performance and cross-version/platform
 matrices. These remain held; the candidate does not qualify any of them.
+
+## Additional selected binary and TLS candidates (round 8)
+
+The legacy Base64 profile is unchanged. Select
+`resource_bulk_pipe_offer(max_frame_bytes, max_payload_bytes)` explicitly for
+`ef.consumer.presentation_resource_read.binary_chunks.v1`. The selected
+aggregate descriptor/body budget is at most 64 MiB, independent of the
+512..8 MiB per-frame ceiling. Exactly correlated JSON metadata is followed
+by raw length-prefixed chunks with independently known lengths, in
+descriptor-then-content order. The SDK exposes neither bytes nor a result
+until both exact independent pins verify. There is no automatic downgrade,
+incremental public stream, random access, compression or resumable transfer.
+
+`SelectedResourceTLSClient` and
+`python.simulation.consumer_process_tls.serve_selected_resource_tls` reuse
+these same negotiated profiles on already connected TLS 1.3 sockets.
+Both endpoints require certificate verification and independently pinned
+DER leaf certificate SHA-256, plus hostname verification on the client and
+a finite socket timeout. Trusted assembly binds the expected peer to the
+exact resource and actual owner factory. Only after peer verification and
+exact negotiation may the server obtain the selected reader. The socket and
+reader are closed on exit; the underlying owner/Host is not. The caller
+provisions trust, certificates, and the connected socket. A certificate pin
+is not general authorization or a principal/lease registry. This is only a
+selected TLS route candidate, not a qualified Remote Host, PKI lifecycle,
+distributed authority, deadline/cancellation, discovery or public service.

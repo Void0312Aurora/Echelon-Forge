@@ -40,8 +40,12 @@ def selected_swatch():
     )
 
 
-def serve_swatch(incoming, outgoing):
-    from echelon_forge_sdk.contracts.consumer_process import resource_pipe_offer
+def _offer(profile):
+    from echelon_forge_sdk.contracts.consumer_process import resource_bulk_pipe_offer, resource_pipe_offer
+    return resource_bulk_pipe_offer(4096, 8192) if profile == "binary" else resource_pipe_offer(4096)
+
+
+def serve_swatch(incoming, outgoing, profile="base64"):
     from echelon_forge_sdk.contracts.consumer_resources import PRESENTATION_RESOURCE_READ
     from python.simulation.consumer_host import EmbeddedReadHost
     from python.simulation.consumer_process import serve_selected_resource_pipe
@@ -62,17 +66,16 @@ def serve_swatch(incoming, outgoing):
         session = host.attach(contract)
         reader = session.service(contract.family, contract_ref=contract.contract_ref,
                                  contract_version=contract.contract_version)
-        serve_selected_resource_pipe(incoming, outgoing, offer=resource_pipe_offer(4096),
+        serve_selected_resource_pipe(incoming, outgoing, offer=_offer(profile),
                                      selection=selection, reader=reader)
         assert reader.closed and session.closed and not host.closed
     finally:
         host.close()
 
 
-def exercise_client(server_command: list[str], cwd: Path) -> dict:
+def exercise_client(server_command: list[str], cwd: Path, profile="base64") -> dict:
     from echelon_forge_sdk.client.process_read import SelectedResourcePipeClient
     from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
-    from echelon_forge_sdk.contracts.consumer_process import resource_pipe_offer
 
     with TemporaryDirectory(prefix="ef-selected-pipe-", dir=cwd) as logs:
         with (Path(logs) / "stderr").open("w+b") as stderr, subprocess.Popen(
@@ -82,7 +85,7 @@ def exercise_client(server_command: list[str], cwd: Path) -> dict:
                 assert process.stdin is not None and process.stdout is not None
                 selection = selected_swatch()
                 client = SelectedResourcePipeClient(
-                    process.stdout, process.stdin, offer=resource_pipe_offer(4096), selection=selection,
+                    process.stdout, process.stdin, offer=_offer(profile), selection=selection,
                 )
                 first = client.read()
                 assert first.selection == selection and first.data == b"P3\n1 1\n255\n0 128 0\n"
@@ -106,7 +109,7 @@ def exercise_client(server_command: list[str], cwd: Path) -> dict:
                     process.kill()
                     process.wait(timeout=15)
     return {"actual_content_over_private_pipe": "passed", "independent_expected_resource_pins": "passed",
-            "remote_authority_or_network_transport_qualified": False}
+            "remote_authority_or_network_transport_qualified": False, "payload_profile": _offer(profile).payload_profile}
 
 
 def _installed(args, *, server):
@@ -153,12 +156,13 @@ def main():
     for name in ("sdk-wheel", "sdk-receipt", "cmo-wheel", "cmo-receipt", "server-evidence"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--server-python", type=Path)
+    parser.add_argument("--profile", choices=("base64", "binary"), default="base64")
     args = parser.parse_args()
     server = args.role == "server"
     root, sdk, cmo = _installed(args, server=server)
     startup, expected_path = frozenset(sys.modules), tuple(sys.path)
     if server:
-        serve_swatch(sys.stdin.buffer, sys.stdout.buffer)
+        serve_swatch(sys.stdin.buffer, sys.stdout.buffer, args.profile)
         origins = _origins(root, sdk, cmo, startup, expected_path)
         assert "python.simulation.consumer_process" in origins and "python.content.presentation_resource" in origins
         args.server_evidence.write_text(json.dumps({
@@ -171,7 +175,8 @@ def main():
         command = [str(args.server_python), "-I", "-B", str(Path(__file__).resolve()), "server"]
         for name in ("sdk-wheel", "sdk-receipt", "cmo-wheel", "cmo-receipt", "server-evidence"):
             command += ["--" + name, str(getattr(args, name.replace("-", "_")).resolve())]
-        result = exercise_client(command, Path.cwd())
+        command += ["--profile", args.profile]
+        result = exercise_client(command, Path.cwd(), args.profile)
         origins = _origins(root, sdk, None, startup, expected_path)
         assert "echelon_forge_sdk.client.process_read" in origins
         peer = json.loads(args.server_evidence.read_text(encoding="utf-8"))

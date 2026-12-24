@@ -9,3 +9,24 @@
 当前选定展示资源 profile 以规范 base64 传输实际 Content Owner 验证的不可变描述符/正文，SDK 在返回之前重新校验两组 pin 和字节长度。SDK 不复刻 Content schema；source/license 是可信对端的声明元数据，并非 SDK 独立认证其真实性、版权或准入。Owner 侧以已有选定读取服务装配，仅关闭对应 reader，不关闭底层 Host/World。实际 Owner 拒绝只传类型，不泄露诊断；协议错误/EOF 使客户端失效，不自动重执行，也不作为权威操作状态。
 
 参见[英文接口及示例](process_read.md)。实际中性资源的独立进程采用测试调用方启动，并在 SDK-only 与 CMO+SDK 两套隔离环境中验证。生产接口本身没有外部程序运行功能。完整 Remote Host 仍须完成 Owner 准入、作用域及 principal 安全、传输认证/TLS、限额及时限、可恢复操作、其他编码与异步流、多平台和跨版本验收，均未被本候选实现替代。
+
+## 新增二进制与 TLS 候选（第八轮）
+
+原 Base64 profile 保持不变。显式使用
+`resource_bulk_pipe_offer(max_frame_bytes, max_payload_bytes)`
+选择 `ef.consumer.presentation_resource_read.binary_chunks.v1`。
+描述符和内容合计最多 64 MiB，独立于单帧 512..8 MiB 上限；
+先传相关 JSON 元数据，再按描述符、内容的顺序传输已知长度的原始分块。
+只有两份独立 pin 都通过才返回结果；不支持自动降级、公开增量流、
+随机访问、压缩或断点续传。
+
+`SelectedResourceTLSClient` 与
+`python.simulation.consumer_process_tls.serve_selected_resource_tls`
+在已经连接的 TLS 1.3 socket 上复用相同 profile。
+两端均需证书验证和独立选取的 DER 叶证书 SHA-256 pin，
+客户端另需主机名验证，socket 需有限正超时。
+可信组装方把预期对端绑定到精确资源与实际 Owner 工厂；
+只有对端和精确协商均通过后才取得读取权限，退出时关闭选定
+读取与 socket，不关闭底层 Owner/Host。证书、信任配置和连接由调用者提供。
+这不是通用授权、PKI 生命周期、分布式权威、期限/取消或服务发现机制，
+不能将其视为已验收的 Remote Host。
