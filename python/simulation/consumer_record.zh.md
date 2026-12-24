@@ -66,3 +66,7 @@ record owner、service 及其他消费者与 lifecycle 操作进行外部串行�
 的资格验证使用现有真实 resource/member 准入及 native World/branch fixture，不伪造
 current expectation。单室读取与中性记录读取是不同的选定 owner 路径。
 广义 Information、资源获取、state transfer 仍需 owner 单独取得资格，否则保持 held。
+
+独立的[所有者提交日志服务](../../echelon_forge_sdk/contracts/consumer_record_journal.zh.md)
+读取明确选定的记录所有者 generation，包括一致记录快照及实际保留提交。该服务不宣称
+本固定读取所要求的精确当前 Native World/attachment，两者的准入和当前性范围不同。

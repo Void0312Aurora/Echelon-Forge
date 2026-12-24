@@ -85,3 +85,9 @@ fixtures, not a fabricated current expectation. The room-read service and
 this inert record service are distinct selected owner paths. General
 Information, resource access and state transfer remain separately held
 unless actually qualified by their owners.
+
+A separate [owner commit-journal service](../../echelon_forge_sdk/contracts/consumer_record_journal.md)
+reads one explicitly selected record-owner generation, including its
+coherent record snapshot and actual retained commits. It deliberately
+does not claim the exact current Native World/attachment read of this
+fixed service. Their admission and currentness scopes are distinct.

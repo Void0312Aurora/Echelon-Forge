@@ -158,3 +158,10 @@ or mismatched/stale World is refused; an actual recorded empty string is a
 valid text value. The same external serialized owner-call discipline applies.
 See the [selected consumer service](consumer_record.md) for its exact
 profile, independent local lifecycle and limits.
+
+The maintained neutral record owner also co-publishes each successful
+write/transfer/restore commit with its record state and generation, exposed
+through the separate [selected record journal](../../echelon_forge_sdk/contracts/consumer_record_journal.md).
+This commit sequence observes actual record mutations, not Native World
+steps. Reset retires the previous record generation; it does not produce
+a reliable cross-generation event or general state-transfer receipt.

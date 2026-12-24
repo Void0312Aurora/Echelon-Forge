@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
+from uuid import UUID, uuid4
 from weakref import ReferenceType, ref
 
 import ef_py
@@ -17,6 +18,19 @@ import ef_py
 from echelon_forge_sdk.composition.byte_facts import raw_sha256
 from echelon_forge_sdk.composition.declarations import ContentPin
 from echelon_forge_sdk.contracts.consumer_checkpoint import NeutralRecordCheckpointMetadata
+from echelon_forge_sdk.contracts.consumer_record_journal import (
+    MAX_RECORD_REVISION,
+    NEUTRAL_RECORD_JOURNAL_CAPACITY,
+    NEUTRAL_RECORD_JOURNAL_SERVICE,
+    NeutralRecordCommit,
+    NeutralRecordJournalPage,
+    NeutralRecordJournalSnapshot,
+    RecordCommitKind,
+    RecordJournalCursor,
+    RecordJournalRefusal,
+    RecordJournalRefusalCode,
+    RecordJournalSource,
+)
 from python.simulation.native_identity_projection import project_native_world_ref
 from python.tasking_contracts.common.decision_runtime import (
     DecisionRuntimeAgent,
@@ -83,6 +97,22 @@ class NeutralRecordExpectation:
         raise TypeError("neutral_record.expectation_not_transferable")
 
 
+@dataclass(frozen=True, eq=False)
+class _RecordPublicationState:
+    """One indivisible caller-serialized owner-state publication.
+
+    The opaque revision expectation, actual record value, generation,
+    monotonically indexed commit and bounded history publish together.
+    No consumer observes a separate journal append or synthetic event.
+    """
+
+    generation: UUID
+    revision_token: object
+    revision: int
+    value: NeutralTextRecordValue | None
+    commits: tuple[NeutralRecordCommit, ...]
+
+
 class NeutralTextRecordOwner:
     """A concrete resource-loadable local text record, with no decisions.
 
@@ -96,12 +126,12 @@ class NeutralTextRecordOwner:
         if type(artifact) is not bytes or artifact != NEUTRAL_TEXT_RECORD_ARTIFACT:
             raise NeutralRecordTransferError("neutral_record.artifact_unsupported")
         self._closed = False
-        self._current: tuple[object, NeutralTextRecordValue | None] | None = None
+        self._current: _RecordPublicationState | None = None
 
     def reset(self, *, context: Any) -> None:
         if self._closed:
             raise NeutralRecordTransferError("neutral_record.closed")
-        self._current = (object(), None)
+        self._current = _RecordPublicationState(uuid4(), object(), 0, None, ())
 
     def decide(self, *, observation: Any, context: Any, dt: float) -> Any:
         raise NeutralRecordTransferError("neutral_record.decision_unsupported")
@@ -113,8 +143,7 @@ class NeutralTextRecordOwner:
     def capture(self) -> NeutralRecordExpectation:
         if self._current is None:
             raise NeutralRecordTransferError("neutral_record.not_live")
-        revision, value = self._current
-        return NeutralRecordExpectation(value, ref(self), revision)
+        return NeutralRecordExpectation(self._current.value, ref(self), self._current.revision_token)
 
     def is_current(self, expected: NeutralRecordExpectation) -> bool:
         return (
@@ -122,8 +151,8 @@ class NeutralTextRecordOwner:
             and isinstance(expected._owner, ReferenceType)
             and expected._owner() is self
             and self._current is not None
-            and self._current[0] is expected._revision
-            and self._current[1] is expected.value
+            and self._current.revision_token is expected._revision
+            and self._current.value is expected.value
         )
 
     def __reduce_ex__(self, protocol: int) -> Any:
@@ -215,23 +244,29 @@ class NeutralRecordCheckpoint:
         raise TypeError("neutral_record.checkpoint_not_transferable")
 
 
-def _resolve_endpoint(
-    endpoint: NeutralRecordEndpoint,
+def _resolve_record_member(
+    roster: DecisionRuntimeRoster, member: DecisionRuntimeMemberRef,
+    descriptor_pin: ContentPin, artifact_pin: ContentPin,
 ) -> tuple[DecisionRuntimeAgent, PolicyRuntimeBinding, NeutralTextRecordOwner]:
+    """Resolve the exact actual admitted member/resource, without a revision refresh.
+
+    Selected mutation and fixed read paths additionally require the original
+    record expectation. Only the explicit progressing journal checks its
+    independently bound owner generation instead of that record revision.
+    """
     if (
-        type(endpoint) is not NeutralRecordEndpoint
-        or type(endpoint.roster) is not DecisionRuntimeRoster
-        or type(endpoint.member) is not DecisionRuntimeMemberRef
-        or type(endpoint.descriptor_pin) is not ContentPin
-        or type(endpoint.artifact_pin) is not ContentPin
-        or endpoint.artifact_pin != _NEUTRAL_ARTIFACT_PIN
+        type(roster) is not DecisionRuntimeRoster
+        or type(member) is not DecisionRuntimeMemberRef
+        or type(descriptor_pin) is not ContentPin
+        or type(artifact_pin) is not ContentPin
+        or artifact_pin != _NEUTRAL_ARTIFACT_PIN
     ):
         raise NeutralRecordTransferError("neutral_record.endpoint_unsupported")
     try:
-        agent = endpoint.roster.agent(
-            endpoint.member,
-            expected_checkpoint_descriptor_pin=endpoint.descriptor_pin,
-            expected_checkpoint_artifact_pin=endpoint.artifact_pin,
+        agent = roster.agent(
+            member,
+            expected_checkpoint_descriptor_pin=descriptor_pin,
+            expected_checkpoint_artifact_pin=artifact_pin,
         )
     except DecisionRuntimeMemberReferenceError as exc:
         raise NeutralRecordTransferError("neutral_record.member_rejected", exc.code) from exc
@@ -243,10 +278,84 @@ def _resolve_endpoint(
         or type(binding.model) is not NeutralTextRecordOwner
     ):
         raise NeutralRecordTransferError("neutral_record.owner_unsupported")
-    record = binding.model
+    return agent, binding, binding.model
+
+
+def _resolve_endpoint(
+    endpoint: NeutralRecordEndpoint,
+) -> tuple[DecisionRuntimeAgent, PolicyRuntimeBinding, NeutralTextRecordOwner]:
+    if type(endpoint) is not NeutralRecordEndpoint:
+        raise NeutralRecordTransferError("neutral_record.endpoint_unsupported")
+    agent, binding, record = _resolve_record_member(
+        endpoint.roster, endpoint.member, endpoint.descriptor_pin, endpoint.artifact_pin,
+    )
     if not record.is_current(endpoint.expected):
         raise NeutralRecordTransferError("neutral_record.record_stale")
     return agent, binding, record
+
+
+class SelectedNeutralRecordJournal:
+    """Owner-side selection of one actual record reset generation.
+
+    Independent exact member/resource expectations are checked at selection
+    and for every read. Unlike the fixed record path this explicitly allows
+    progressing revisions but never rebinding to another owner/generation.
+    """
+
+    def __init__(self, endpoint: NeutralRecordEndpoint) -> None:
+        _, _, owner = _resolve_endpoint(endpoint)
+        current = owner._current
+        if current is None:
+            raise NeutralRecordTransferError("neutral_record.not_live")
+        # Hold the route, not the initial record value or Native expectation.
+        self._roster = endpoint.roster
+        self._member = endpoint.member
+        self._owner = owner
+        self._source = RecordJournalSource(
+            NEUTRAL_RECORD_JOURNAL_SERVICE, current.generation, endpoint.member.agent_id,
+            endpoint.member.reset_index, endpoint.descriptor_pin, endpoint.artifact_pin,
+        )
+
+    def _current(self) -> _RecordPublicationState:
+        _, _, owner = _resolve_record_member(
+            self._roster, self._member, self._source.descriptor_pin, self._source.artifact_pin,
+        )
+        state = owner._current
+        if owner is not self._owner or state is None or state.generation != self._source.generation:
+            raise NeutralRecordTransferError("neutral_record.journal_generation_not_current")
+        return state
+
+    def snapshot(self) -> NeutralRecordJournalSnapshot:
+        state = self._current()
+        # One immutable owner-state publication: no separate calls for the
+        # current value and cursor, regardless of earlier eviction.
+        return NeutralRecordJournalSnapshot(
+            RecordJournalCursor(self._source, state.revision),
+            state.commits[-1] if state.commits else None,
+        )
+
+    def read_events(self, *, after: RecordJournalCursor, limit: int) -> NeutralRecordJournalPage:
+        state = self._current()
+        if type(after) is not RecordJournalCursor:
+            raise RecordJournalRefusal(RecordJournalRefusalCode.INVALID_CURSOR)
+        if after.source != self._source:
+            raise RecordJournalRefusal(RecordJournalRefusalCode.WRONG_SOURCE)
+        if type(limit) is not int or limit <= 0:
+            raise RecordJournalRefusal(RecordJournalRefusalCode.INVALID_LIMIT)
+        if after.revision > state.revision:
+            raise RecordJournalRefusal(RecordJournalRefusalCode.CURSOR_AHEAD)
+        oldest = state.commits[0].revision if state.commits else None
+        if oldest is not None and after.revision < oldest - 1:
+            raise RecordJournalRefusal(RecordJournalRefusalCode.CURSOR_EXPIRED)
+        # Earlier commit(s) may have been evicted, but the caller can resume
+        # when the immediate next contiguous commit is still retained.
+        offset = 0 if oldest is None else after.revision - oldest + 1
+        return NeutralRecordJournalPage(
+            after,
+            RecordJournalCursor(self._source, state.revision),
+            oldest,
+            state.commits[offset:offset + limit],
+        )
 
 
 def _resource(endpoint: NeutralRecordEndpoint, binding: PolicyRuntimeBinding) -> _RecordResource:
@@ -329,9 +438,27 @@ def read_world_record(
 def _prepare_record(
     owner: NeutralTextRecordOwner,
     value: NeutralTextRecordValue,
-) -> tuple[tuple[object, NeutralTextRecordValue], NeutralRecordExpectation]:
-    revision = object()
-    return (revision, value), NeutralRecordExpectation(value, ref(owner), revision)
+    kind: RecordCommitKind,
+) -> tuple[_RecordPublicationState, NeutralRecordExpectation]:
+    # Prepare evidence with the values that the actual owner is about to
+    # commit. Neither preparation nor a failed mutation appends an event.
+    current = owner._current
+    if current is None:
+        raise NeutralRecordTransferError("neutral_record.not_live")
+    if current.revision == MAX_RECORD_REVISION:
+        raise NeutralRecordTransferError("neutral_record.revision_exhausted")
+    revision = current.revision + 1
+    world_identity, _ = project_native_world_ref(value.world_ref)
+    copied_from = None
+    if value.copied_from is not None:
+        copied_from, _ = project_native_world_ref(value.copied_from)
+    commit = NeutralRecordCommit(revision, kind, value.text, world_identity, copied_from)
+    revision_token = object()
+    state = _RecordPublicationState(
+        current.generation, revision_token, revision, value,
+        (*current.commits[-(NEUTRAL_RECORD_JOURNAL_CAPACITY - 1):], commit),
+    )
+    return state, NeutralRecordExpectation(value, ref(owner), revision_token)
 
 
 def record_world_text(
@@ -346,7 +473,7 @@ def record_world_text(
     _, _, owner = _resolve_endpoint(endpoint)
     _check_world(world)
     state, expected = _prepare_record(
-        owner, NeutralTextRecordValue(text, world.world_ref, world.expectation),
+        owner, NeutralTextRecordValue(text, world.world_ref, world.expectation), RecordCommitKind.WRITE,
     )
     # Recheck the selected actual member immediately before owner publication.
     _resolve_endpoint(endpoint)
@@ -426,6 +553,7 @@ def transfer_world_record(
         NeutralTextRecordValue(
             source_value.text, child.world_ref, child.expectation, source_value.world_ref,
         ),
+        RecordCommitKind.TRANSFER,
     )
     result = NeutralRecordTransferResult(child.owner, expected)
     # Do not expose the child or replace an independently updated receiver.
@@ -525,6 +653,7 @@ def restore_world_record_checkpoint(
         owner, NeutralTextRecordValue(
             captured.text, child.world_ref, child.expectation, captured.source_ref,
         ),
+        RecordCommitKind.RESTORE,
     )
     result = NeutralRecordTransferResult(child.owner, expected)
     if _current_checkpoint(checkpoint) is not captured:
@@ -544,6 +673,7 @@ __all__ = [
     "NeutralRecordTransferResult",
     "NeutralTextRecordOwner",
     "NeutralTextRecordValue",
+    "SelectedNeutralRecordJournal",
     "capture_world_record_checkpoint",
     "describe_world_record_checkpoint",
     "record_world_text",
