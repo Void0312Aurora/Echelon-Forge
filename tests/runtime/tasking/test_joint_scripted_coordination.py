@@ -544,3 +544,64 @@ def test_joint_revocation_before_delivery_is_distinct_from_transport_delivery(mo
         assert not received
     finally:
         consumer.close()
+
+
+@pytest.mark.parametrize("reason", ["authority", "expiry", "transport"])
+def test_reused_caller_context_cannot_republish_consumed_or_invalid_inboxes(monkeypatch, reason):
+    allowed = {"value": True}
+    consumer = _consumer(command_authorizer=lambda *_: allowed["value"])
+    observation = {"instruments": np.zeros(31, dtype=np.float32),
+                   "mission": np.asarray([1, 90, 1000, 120], dtype=np.float32)}
+    observations = {"air:lead": observation, "naval:screen": None, "joint:director": {}}
+    external = []
+    contexts = {"air:lead": {"joint_command_inbox": external},
+                "naval:screen": {"joint_command_inbox": external}}
+    received = []
+    model = consumer.roster.agent("air:lead").model
+    decide = model.decide
+
+    def witness(*, observation, context, dt):
+        received.append(context["joint_command_inbox"])
+        return decide(observation=observation, context=context, dt=dt)
+
+    monkeypatch.setattr(model, "decide", witness)
+    try:
+        consumer.reset(context_by_node={"air:lead": {"observation": observation}})
+        first = consumer.route_intent(_intent(), clock_s=0, ttl_s=0.5)[0]
+        consumer.step(observations=observations, context_by_node=contexts, clock_s=0)
+        assert received == [(first,)]
+        assert external == []
+        assert consumer.pending_command_inboxes == {}
+        # Next command arrives between decisions, but is invalidated before
+        # the real model's next decision. Caller context is reused unchanged.
+        second = consumer.route_intent(_intent(), clock_s=0.1, ttl_s=0.5 if reason == "expiry" else 5)[0]
+        consumer.step(observations=observations, context_by_node=contexts, clock_s=0.1)
+        if reason == "authority":
+            allowed["value"] = False
+        elif reason == "transport":
+            consumer.command_link.set_edge_available("joint:director", "air:lead", available=False, clock_s=0.2)
+        consumer.step(observations=observations, context_by_node=contexts, clock_s=1)
+        assert received[-1] == ()
+        assert consumer.command_rejections[-1].envelope == second
+        assert external == []
+        assert contexts["naval:screen"]["joint_command_inbox"] == []
+    finally:
+        consumer.close()
+
+
+def test_external_envelope_inbox_is_rejected_before_transport_mutation():
+    consumer = _consumer()
+    try:
+        envelope = consumer.route_intent(_intent(), clock_s=0, delay_s=1)[0]
+        contexts = {"air:lead": {"joint_command_inbox": [envelope]}}
+        with pytest.raises(ValueError, match="owner-reserved"):
+            consumer.step(observations={}, context_by_node=contexts, clock_s=1)
+        assert consumer.command_link.pending == (envelope,)
+        assert consumer.last_delivered_commands == ()
+        assert contexts["air:lead"]["joint_command_inbox"] == [envelope]
+        # A bad context did not advance the owner clock or drain the queue.
+        assert consumer.route_intent(_intent(), clock_s=0)[0].sequence == 2
+        with pytest.raises(ValueError, match="owner-reserved"):
+            consumer.reset(context_by_node=contexts)
+    finally:
+        consumer.close()

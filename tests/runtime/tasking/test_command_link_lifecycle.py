@@ -258,3 +258,36 @@ def test_checkpoint_is_owner_issued_and_not_serializable():
         _link().restore({})
     with pytest.raises(AttributeError, match="checkpoint_immutable"):
         checkpoint._state = None
+
+
+def test_checkpoint_rejects_non_field_inherited_slot_storage():
+    from dataclasses import dataclass
+
+    class InheritedStorage:
+        __slots__ = ("pending",)
+
+    @dataclass(frozen=True)
+    class Payload(InheritedStorage):
+        value: tuple
+
+    payload = Payload(("immutable-field",))
+    object.__setattr__(payload, "pending", [])
+    link = _link()
+    link.send(source_node_id="lead", target_node_id="wing", payload=payload, clock_s=0)
+    for operation in (link.snapshot, link.fork):
+        with pytest.raises(TypeError, match="mutable_payload_unsupported"):
+            operation()
+
+
+def test_checkpoint_supports_closed_frozen_field_slots():
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True, slots=True)
+    class Payload:
+        value: tuple
+
+    link = _link()
+    envelope = link.send(source_node_id="lead", target_node_id="wing", payload=Payload((1, b"ok")), clock_s=0)
+    fork = link.fork()
+    assert fork.deliver(clock_s=0) == (envelope,)
+    assert link.pending == (envelope,)

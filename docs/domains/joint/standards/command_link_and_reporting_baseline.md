@@ -150,6 +150,12 @@ not upgraded into live incumbent or cross-World authority. Actual native endpoin
 authorization remains independent and final. The owner callback supplies current
 facts; this is not a new grant registry or authority-conflict algorithm.
 
+`joint_command_inbox` is owner-reserved. Reset/step reject nonempty externally
+supplied inboxes before changing transport state; empty legacy placeholders are
+accepted but never mutated or reused. Every step supplies a new immutable tuple
+per recipient after checking current authority, transport availability and exact
+TTL expiry. A caller reusing its context cannot republish a consumed/revoked order.
+
 The actual `JointFacadeCommandRouter` accepts the same owner callback with an
 explicit current `clock_s`. It checks due time, expiry and current authority
 before invoking any selected builder, rechecks authority after all builders,
@@ -158,6 +164,10 @@ only the old static graph compatibility profile and is an error when a current
 authorizer is selected. No transport receipt is treated as a live grant or proof
 of prior delivery; callers still select actual delivered envelopes. Final native
 validation and its enqueue-versus-execution distinction are unchanged.
+Delivery and submission share `command_is_due` (absolute 1e-12 boundary tolerance,
+no relative tolerance). Expiry remains exact `now >= expires_at_s`, taking
+precedence over delivery. Ordinary fractional clocks such as `.1 + .2` at `.3`
+therefore have one owner contract, without widening TTL.
 
 Transport receipts distinguish queue/drop/delivery/expiry/cancellation. The
 Joint consumer separately retains bounded `command_rejections` for expiry before
@@ -173,6 +183,9 @@ seed and Python RNG state. Payloads must have the supported immutable closure
 (scalars/bytes, tuples/frozensets and recursively immutable frozen dataclasses).
 Mutable arrays/maps, mapping proxies over potentially mutable maps and arbitrary
 model objects are refused. There is no arbitrary-object serialization; checkpoints
+also reject inherited non-field slot storage whose immutable closure is absent
+from the frozen dataclass fields. Closed recursively immutable field-only slots
+remain supported. Checkpoints
 are opaque, non-serializable history, not current command grants. Restore stages
 validation before replacing state and rejects a different topology or closed
 owner. It can resume historical transport after the original owner closes, but
@@ -185,6 +198,15 @@ rejects that incomplete closure rather than treating a transport checkpoint as
 whole-organization continuation. Incumbent succession, host/embodiment migration,
 general relation state and information-distribution grants remain unimplemented
 objective-level work under #549, not implicitly satisfied or N/A.
+
+For AG-2/3, these checks cover current command routing, opaque transport and the
+actual decision/submission seam, not persistent position/incumbent/appointment
+or an information-access owner. Those owners still need explicit identity,
+appointment/succession and domain-owned report/permission contracts plus real
+Air/Naval parity tests. AG-6 still needs coordinated inbox, scheduler/private
+Policy and native owner continuation; link-only history is intentionally not
+that implementation. The cross-owner work remains in #549/#564 with #643 as
+the scoped runtime repair, not organization-level acceptance.
 
 ## 5. `DataLink`
 
