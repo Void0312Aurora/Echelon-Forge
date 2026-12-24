@@ -39,6 +39,18 @@ void RuntimeFacade::set_pilot_reports_maintained_batch(
     (void)runtime_->inject(runtime::backend::InputBatch{.pilot_reports = assignments});
 }
 
+namespace {
+void finish_unpublished_room_step(RuntimeSelectedRoomStepStatus &record,
+                                  RuntimeSelectedRoomStepState state) {
+    // This is the actual owner adjudication of the admitted operation, not
+    // a current room publication. There is exactly one terminal identity
+    // for each admitted request even when publication/effects are unavailable.
+    record.result = echelon_forge::runtime_contracts::v1::RuntimeResultRef{record.request};
+    record.publication_index.reset();
+    record.state = state;
+}
+} // namespace
+
 echelon_forge::runtime_contracts::v1::RuntimeRequestRef RuntimeFacade::admit_selected_room_step(
     const echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef &episode,
     const echelon_forge::runtime_contracts::v1::RuntimeEntityRef &source) {
@@ -91,7 +103,7 @@ std::optional<RuntimeSelectedRoomStepStatus> RuntimeFacade::selected_room_step_s
             // No safe pre-effect boundary remains; the request was not executed.
         }
         if (!current) {
-            record.state = RuntimeSelectedRoomStepState::NotExecuted;
+            finish_unpublished_room_step(record, RuntimeSelectedRoomStepState::NotExecuted);
         }
     }
     return record;
@@ -112,7 +124,8 @@ void RuntimeFacade::cancel_admitted_room_step_before_execution(
     if (!status || status->state != RuntimeSelectedRoomStepState::Admitted) {
         throw std::invalid_argument("exact pending selected room request required");
     }
-    identity_->admitted_room_step->state = RuntimeSelectedRoomStepState::NotExecuted;
+    finish_unpublished_room_step(*identity_->admitted_room_step,
+                                 RuntimeSelectedRoomStepState::NotExecuted);
 }
 
 void RuntimeFacade::release_selected_room_step_status(
@@ -129,7 +142,8 @@ void RuntimeFacade::step_batch() {
     // execute an explicitly admitted request or inherit its correlation.
     if (identity_ && identity_->admitted_room_step &&
         identity_->admitted_room_step->state == RuntimeSelectedRoomStepState::Admitted) {
-        identity_->admitted_room_step->state = RuntimeSelectedRoomStepState::NotExecuted;
+        finish_unpublished_room_step(*identity_->admitted_room_step,
+                                     RuntimeSelectedRoomStepState::NotExecuted);
     }
     step_batch_impl(std::nullopt);
 }
@@ -176,7 +190,7 @@ void RuntimeFacade::step_batch_impl(
     if (admitted) {
         auto &record = *identity_->admitted_room_step;
         if (!attempt) {
-            record.state = RuntimeSelectedRoomStepState::NotExecuted;
+            finish_unpublished_room_step(record, RuntimeSelectedRoomStepState::NotExecuted);
             throw std::invalid_argument("admitted room step boundary retired before execution");
         }
         identity_->selected_room_episode->completion.reset();
@@ -184,8 +198,17 @@ void RuntimeFacade::step_batch_impl(
         // is NOT proof of failure, rollback or successful completion.
         record.state = RuntimeSelectedRoomStepState::OutcomeUnavailable;
     }
-    // Native exceptions still propagate. Explicit admission remains known.
-    (void)runtime_->advance(runtime::backend::AdvanceRequest{});
+    // Native exceptions still propagate. Explicit admission remains known
+    // and receives its terminal identity at the end of this synchronous call.
+    try {
+        (void)runtime_->advance(runtime::backend::AdvanceRequest{});
+    } catch (...) {
+        if (admitted) {
+            finish_unpublished_room_step(*identity_->admitted_room_step,
+                                         RuntimeSelectedRoomStepState::OutcomeUnavailable);
+        }
+        throw;
+    }
     if (attempt) {
         auto &selection = *identity_->selected_room_episode;
         try {
@@ -204,8 +227,18 @@ void RuntimeFacade::step_batch_impl(
                 }
             }
         } catch (const std::exception &) {
-            // No exact new published source means no supported public result.
+            // No exact new published source means no supported live publication.
+        } catch (...) {
+            if (admitted) {
+                finish_unpublished_room_step(*identity_->admitted_room_step,
+                                             RuntimeSelectedRoomStepState::OutcomeUnavailable);
+            }
+            throw;
         }
+    }
+    if (admitted && identity_->admitted_room_step->state != RuntimeSelectedRoomStepState::Published) {
+        finish_unpublished_room_step(*identity_->admitted_room_step,
+                                     RuntimeSelectedRoomStepState::OutcomeUnavailable);
     }
 }
 
