@@ -245,19 +245,25 @@ def tracking_records(text: str) -> dict[str, set[str]]:
     return records
 
 
+def tracker_files(build: Path, category: str, *, multi_tool_task: bool,
+                  exclude_configure: bool = False) -> list[Path]:
+    # Hosted VS 18 MultiToolTask uses the fully qualified CL task name for
+    # read/write, while its command tracker retains the ordinary name.
+    # Never substitute conventional read/write records for missing MTT ones.
+    prefix = "microsoft.build.cpptasks.cl" if multi_tool_task and category != "command" else "cl"
+    return sorted(path for path in build.rglob("*.tlog")
+                  if path.name.casefold().startswith(f"{prefix}.{category}.")
+                  and not (exclude_configure and any(
+                      part.casefold() == "cmakefiles" for part in path.relative_to(build).parts)))
+
+
 def fixture_tracking(build: Path, sources: tuple[str, ...], headers: tuple[str, ...],
                      *, multi_tool_task: bool = False) -> dict:
     # Read/write tracker logs must account for each distinct object and the
     # actual transitive header, not merely replay an include message on stdout.
     logs = {}
     for category in ("read", "write", "command"):
-        # Hosted VS 18 MultiToolTask uses the fully qualified CL task name
-        # for read/write, while its command tracker retains the ordinary name.
-        # Select the observed family explicitly; do not fill a missing MTT
-        # dependency with unrelated conventional CL records.
-        prefix = "microsoft.build.cpptasks.cl" if multi_tool_task and category != "command" else "cl"
-        files = [path for path in build.rglob("*.tlog")
-                 if path.name.casefold().startswith(f"{prefix}.{category}.")]
+        files = tracker_files(build, category, multi_tool_task=multi_tool_task)
         if not files:
             raise RuntimeError(f"missing MSBuild CL {category} tracker logs")
         logs[category] = {}
@@ -282,8 +288,8 @@ def fixture_tracking(build: Path, sources: tuple[str, ...], headers: tuple[str, 
             "tracker_family": "MultiToolTask" if multi_tool_task else "CL"}
 
 
-def retain_fixture_tracking(build: Path, receipt: Path, stage: str) -> None:
-    """Keep every fixture tracker file even when its CL proof rejects it."""
+def retain_tracking(build: Path, receipt: Path, stage: str) -> None:
+    """Keep tracker files even when the CL evidence gate rejects them."""
     destination = receipt.parent / "vs-cache-tracking" / stage
     for path in sorted(build.rglob("*.tlog")):
         if path.is_file():
@@ -399,7 +405,7 @@ def probe(launcher: Path, directory: Path, env: dict[str, str], receipt: Path, e
                     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
                         diagnostic["error"] = str(exc)
                     finally:
-                        retain_fixture_tracking(control, receipt, name)
+                        retain_tracking(control, receipt, name)
                         record(name, diagnostic)
 
             def configure(name: str, offset: int) -> None:
@@ -424,7 +430,7 @@ def probe(launcher: Path, directory: Path, env: dict[str, str], receipt: Path, e
                 print(completed.stdout, file=sys.stderr)
                 counters = stats(launcher, active)
                 record(name, counters)
-                retain_fixture_tracking(build, receipt, name)
+                retain_tracking(build, receipt, name)
                 if fence:
                     require_counts(counters, allow_bypass=True)
                     requests = sum(counters[key] for key in ("cache_miss", "preprocessed_cache_hit", *BYPASS))
@@ -477,7 +483,7 @@ def probe(launcher: Path, directory: Path, env: dict[str, str], receipt: Path, e
                            env=active, check=True, stdout=sys.stderr)
             counts = stats(launcher, active)
             record("clean_warm", counts)
-            retain_fixture_tracking(build, receipt, "clean_warm")
+            retain_tracking(build, receipt, "clean_warm")
             require_counts(counts, hits=3, misses=0)
             if output([str(build / "Release/cache_probe.exe")], active) != "100":
                 raise RuntimeError("MSBuild Clean/warm executable incorrect")
@@ -565,11 +571,9 @@ def product_tracking(build: Path) -> dict:
     counts = {}
     flags = {key: 0 for key in ("forced_include", "multiprocess", "separate_pdb", "embedded_debug")}
     for category in ("read", "write", "command"):
-        files = [path for path in build.rglob("*.tlog") if path.name.casefold().startswith(f"cl.{category}.")]
+        files = tracker_files(build, category, multi_tool_task=True, exclude_configure=True)
         counts[category] = 0
         for path in files:
-            if any(part.casefold() == "cmakefiles" for part in path.relative_to(build).parts):
-                continue
             records = tracking_records(tracking_text(path))
             counts[category] += len(records)
             if category == "command":
@@ -579,7 +583,7 @@ def product_tracking(build: Path) -> dict:
                         flags[label] += any(re.search(r"(?<!\S)" + flag, line) for line in lines)
     if not all(value > 2 for value in counts.values()):
         raise RuntimeError(f"product MSBuild tracker evidence missing: {counts}")
-    return {"records": counts, "flags": flags}
+    return {"records": counts, "flags": flags, "tracker_family": "MultiToolTask"}
 
 
 def run(kind: str, root: Path, receipt: Path, command: list[str]) -> int:
@@ -634,6 +638,10 @@ def run(kind: str, root: Path, receipt: Path, command: list[str]) -> int:
         if result["returncode"]:
             return result["returncode"]
         evidence["configured_build"] = actual_compiler(build, active, generator)
+        report(receipt, evidence)
+        # Retain actual product tracker files (including alternative names)
+        # before validating their family, counts and mandatory fence.
+        retain_tracking(build, receipt, "product")
         evidence["product_tracking"] = product_tracking(build)
         report(receipt, evidence)
         if kind == "native" and not evidence["product_tracking"]["flags"]["forced_include"]:

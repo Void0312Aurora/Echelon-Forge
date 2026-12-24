@@ -302,6 +302,34 @@ class VisualStudioCacheTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "distinct /Fo object"):
                 vs_cache.fixture_tracking(root, sources, headers, multi_tool_task=True)
 
+    def test_product_tracker_requires_mtt_read_write_and_real_command_flags(self):
+        with TemporaryDirectory() as temp:
+            build = Path(temp)
+            target = build / "ef_core.dir" / "Release" / "ef_core.tlog"
+            target.mkdir(parents=True)
+            configure = build / "CMakeFiles" / "CompilerId.tlog"
+            configure.mkdir(parents=True)
+            command = "\n".join(f"^D:/src/{i}.cpp\n/c /FIforced.h /MP /Z7" for i in range(3))
+            reads = "\n".join(f"^D:/src/{i}.cpp\nD:/src/header.h" for i in range(3))
+            writes = "\n".join(f"^D:/src/{i}.cpp\nD:/build/{i}.obj" for i in range(3))
+            for name, data in (
+                ("CL.command.1.tlog", command),
+                ("Microsoft.Build.CPPTasks.CL.read.1.tlog", reads),
+                ("Microsoft.Build.CPPTasks.CL.write.1.tlog", writes),
+            ):
+                (target / name).write_text(data, encoding="utf-16")
+                (configure / name).write_text(data, encoding="utf-16")
+            result = vs_cache.product_tracking(build)
+            self.assertEqual(result["records"], {"read": 3, "write": 3, "command": 3})
+            self.assertEqual(result["flags"], {"forced_include": 3, "multiprocess": 3,
+                                             "separate_pdb": 0, "embedded_debug": 3})
+            self.assertEqual(result["tracker_family"], "MultiToolTask")
+            # Conventional and configure-only read records may not make an
+            # absent real product MTT tracker pass.
+            (target / "Microsoft.Build.CPPTasks.CL.read.1.tlog").rename(target / "CL.read.1.tlog")
+            with self.assertRaisesRegex(RuntimeError, "product MSBuild tracker evidence missing"):
+                vs_cache.product_tracking(build)
+
     def test_tracker_diagnostics_preserve_inputs_when_individual_proof_rejects(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)
@@ -315,7 +343,7 @@ class VisualStudioCacheTest(unittest.TestCase):
                 (logs / f"CL.{category}.1.tlog").write_bytes(content)
             (logs / "link.read.1.tlog").write_bytes(b"other tracker")
             receipt = root / "verification-results" / "vs-cache-probe.json"
-            vs_cache.retain_fixture_tracking(build, receipt, "cold")
+            vs_cache.retain_tracking(build, receipt, "cold")
             snapshot = receipt.parent / "vs-cache-tracking" / "cold"
             self.assertEqual(sum(path.is_file() for path in snapshot.rglob("*.tlog")), 4)
             self.assertEqual((snapshot / logs.relative_to(build) /

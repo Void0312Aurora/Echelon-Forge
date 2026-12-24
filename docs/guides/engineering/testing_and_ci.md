@@ -367,6 +367,9 @@ build logs when this occurs. All of the fixture's raw tlogs are retained under
 `vs-cache-tracking/`; when the first cached build fails its tracker proof,
 the diagnostic-only uncached fixture builds with and without MultiToolTask
 retain their own tlogs and results. Neither can replace the failed gate.
+The real product gate reuses exactly the same MTT tracker-family selector,
+excludes configure-only tracking, and retains the product tlogs under
+`vs-cache-tracking/product/` before validating counts and compiler fences.
 
 Only each profile's compiler entries under a dedicated user-temporary folder
 are restored/saved. The namespace includes profile, compiler/frontend/linker
