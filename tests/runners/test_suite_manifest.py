@@ -173,6 +173,7 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
         "tests/runtime/bindings/test_consumer_agency_admission.py",
         "tests/architecture/runtime_contracts/test_consumer_durable_steps_contract.py",
         "tests/runtime/bindings/test_consumer_durable_room_step.py",
+        "tests/runtime/bindings/test_consumer_operation_owner_integration.py",
         "tests/content/test_presentation_resource.py",
         "tests/content/test_presentation_resource_authoring.py",
         "tests/architecture/mechanisms/test_ground_effects_qualification.py",
