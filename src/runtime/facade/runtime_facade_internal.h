@@ -39,9 +39,9 @@ issue_native_runtime_incarnation();
 
 // A bounded owner record for ONE actual selected room and active world episode.
 // The internal attempt sequence is reserved at the existing step boundary.
-// Public request/result admission is only at successful completion with the
-// actual owner-produced publication, not a value reconstructed from the
-// sequence number or a detached digest.
+// Legacy admission occurs at successful completion. Explicit pre-effect
+// admission also reserves this monotonic sequence, but keeps its status
+// separately from live publication currentness.
 struct RuntimeSelectedRoomEpisode {
     echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef episode;
     echelon_forge::runtime_contracts::v1::RuntimeEntityRef source;
@@ -69,6 +69,9 @@ struct RuntimeFacadeIdentity {
     // facade-owned incarnation makes shrink/regrow evidence identities ABA-safe.
     std::uint64_t composition_incarnation = 1;
     std::optional<RuntimeSelectedRoomEpisode> selected_room_episode;
+    // Bounded one-slot actual admission record survives publication/episode
+    // retirement until trusted owner explicitly releases its nonpending status.
+    std::optional<RuntimeSelectedRoomStepStatus> admitted_room_step;
 };
 
 namespace runtime_facade_internal {

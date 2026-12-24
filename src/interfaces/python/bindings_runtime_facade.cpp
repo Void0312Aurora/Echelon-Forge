@@ -16,6 +16,19 @@
 
 void bind_runtime_facade(nb::module_ &m) {
     // Maintained runtime facade surface for frontend-facing batch use cases.
+    nb::enum_<RuntimeSelectedRoomStepState>(m, "RuntimeSelectedRoomStepState")
+        .value("Admitted", RuntimeSelectedRoomStepState::Admitted)
+        .value("Published", RuntimeSelectedRoomStepState::Published)
+        .value("NotExecuted", RuntimeSelectedRoomStepState::NotExecuted)
+        .value("OutcomeUnavailable", RuntimeSelectedRoomStepState::OutcomeUnavailable);
+    nb::class_<RuntimeSelectedRoomStepStatus>(m, "RuntimeSelectedRoomStepStatus")
+        .def_prop_ro("source", [](const RuntimeSelectedRoomStepStatus &status) { return status.source; })
+        .def_prop_ro("request", [](const RuntimeSelectedRoomStepStatus &status) { return status.request; })
+        .def_ro("before_publication_index", &RuntimeSelectedRoomStepStatus::before_publication_index)
+        .def_ro("state", &RuntimeSelectedRoomStepStatus::state)
+        .def_prop_ro("result", [](const RuntimeSelectedRoomStepStatus &status) { return status.result; })
+        .def_ro("publication_index", &RuntimeSelectedRoomStepStatus::publication_index);
+
     nb::class_<RuntimeBatchFailureStatus>(m, "RuntimeBatchFailureStatus")
         .def_ro("healthy", &RuntimeBatchFailureStatus::healthy)
         .def_ro("generation", &RuntimeBatchFailureStatus::generation)
@@ -111,6 +124,16 @@ void bind_runtime_facade(nb::module_ &m) {
              nb::arg("expected"))
         .def("runtime_result_ref", &RuntimeFacade::runtime_result_ref, nb::arg("readout"))
         .def("runtime_result_ref_is_current", &RuntimeFacade::runtime_result_ref_is_current,
+             nb::arg("expected"))
+        .def("admit_selected_room_step", &RuntimeFacade::admit_selected_room_step,
+             nb::arg("episode"), nb::arg("source"))
+        .def("execute_admitted_room_step", &RuntimeFacade::execute_admitted_room_step,
+             nb::arg("expected"))
+        .def("selected_room_step_status", &RuntimeFacade::selected_room_step_status,
+             nb::arg("expected"))
+        .def("cancel_admitted_room_step_before_execution",
+             &RuntimeFacade::cancel_admitted_room_step_before_execution, nb::arg("expected"))
+        .def("release_selected_room_step_status", &RuntimeFacade::release_selected_room_step_status,
              nb::arg("expected"))
         .def("native_snapshot_facts", &RuntimeFacade::native_snapshot_facts,
              nb::arg("world_index") = 0)

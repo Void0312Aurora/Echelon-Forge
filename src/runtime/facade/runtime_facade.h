@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,24 @@ struct RecentEngagementEvents;
 namespace runtime::facade::testing {
 class RuntimeFacadeTestAccess;
 }
+
+// Owner-issued record for one explicitly admitted ordinary-room step.
+// Historical status does not establish Native currentness or a live grant.
+enum class RuntimeSelectedRoomStepState : std::uint8_t {
+    Admitted,
+    Published,
+    NotExecuted,
+    OutcomeUnavailable,
+};
+
+struct RuntimeSelectedRoomStepStatus {
+    echelon_forge::runtime_contracts::v1::RuntimeEntityRef source;
+    echelon_forge::runtime_contracts::v1::RuntimeRequestRef request;
+    std::uint64_t before_publication_index;
+    RuntimeSelectedRoomStepState state;
+    std::optional<echelon_forge::runtime_contracts::v1::RuntimeResultRef> result;
+    std::optional<std::uint64_t> publication_index;
+};
 
 class EF_RUNTIME_FACADE_API RuntimeFacade {
   public:
@@ -76,9 +95,10 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
         const echelon_forge::runtime_contracts::v1::RuntimeEntityRef &expected) const;
 
     // Selected ordinary-room episode, on one actual single-world facade.
-    // Selection does not advance or grant access to the world. Existing step_batch
-    // tracks internal attempts; it admits the public request/result together only
-    // after successful exact publication. Only the latest completion is current.
+    // Selection does not advance or grant access to the world. Legacy step_batch
+    // admits the public request/result together after successful publication.
+    // Explicit trusted-owner admission below can reserve one request before effects.
+    // Only the latest completion is current; retained status is separate.
     [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef runtime_episode_ref(
         const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout);
     [[nodiscard]] bool runtime_episode_ref_is_current(
@@ -91,6 +111,22 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
         const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
     [[nodiscard]] bool runtime_result_ref_is_current(
         const echelon_forge::runtime_contracts::v1::RuntimeResultRef &expected) const;
+
+    // One explicitly admitted operation retained until exact release. All these
+    // calls require caller serialization and trusted owner access. The request
+    // is scoped to the existing selected source and exact prior publication.
+    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeRequestRef
+    admit_selected_room_step(
+        const echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef &episode,
+        const echelon_forge::runtime_contracts::v1::RuntimeEntityRef &source);
+    void execute_admitted_room_step(
+        const echelon_forge::runtime_contracts::v1::RuntimeRequestRef &expected);
+    [[nodiscard]] std::optional<RuntimeSelectedRoomStepStatus> selected_room_step_status(
+        const echelon_forge::runtime_contracts::v1::RuntimeRequestRef &expected);
+    void cancel_admitted_room_step_before_execution(
+        const echelon_forge::runtime_contracts::v1::RuntimeRequestRef &expected);
+    void release_selected_room_step_status(
+        const echelon_forge::runtime_contracts::v1::RuntimeRequestRef &expected);
 
     [[nodiscard]] RuntimeNativeSnapshotFacts
     native_snapshot_facts(std::size_t world_index = 0) const;
@@ -183,6 +219,8 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     RuntimeWindowResult run_window(const RuntimeWindowRequest &request);
 
   private:
+    void step_batch_impl(
+        std::optional<echelon_forge::runtime_contracts::v1::RuntimeRequestRef> admitted);
     struct DevelopmentCompositionTag {};
     RuntimeFacade(DevelopmentCompositionTag, std::size_t world_count, std::string domain_profile,
                   std::string pipeline_phase_policy);
