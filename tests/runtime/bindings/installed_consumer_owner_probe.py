@@ -853,12 +853,60 @@ def exercise_round10_operation_adoption(fixtures, plan_path: Path, directory: Pa
     }
 
 
+def exercise_round10_record_history_adoption(fixtures, directory: Path) -> dict:
+    """Actual owner commit boundary and independent durable selected history."""
+    from dataclasses import replace
+    import ef_py
+    from echelon_forge_sdk.contracts.consumer_record_history import NeutralRecordHistoryReader, RecordHistoryRetirement
+    from echelon_forge_sdk.contracts.consumer_record_journal import RecordCommitKind
+    from python.simulation.neutral_record_transfer import (
+        SelectedNeutralRecordJournal, enable_neutral_record_durable_history, record_world_text,
+    )
+
+    endpoint, owner = fixtures._endpoint()
+    world = fixtures._selection(ef_py.RuntimeFacade(1))
+    path = directory / "selected-record-history-round10.sqlite"
+    live = SelectedNeutralRecordJournal(endpoint)
+    source = enable_neutral_record_durable_history(endpoint, path)
+    offline = NeutralRecordHistoryReader(path, source=source)
+    try:
+        baseline = offline.recover()
+        assert baseline.snapshot == live.snapshot()
+        assert baseline.retirement is RecordHistoryRetirement.UNKNOWN
+        for text in ("actual selected record", "actual durable selected record Ω"):
+            endpoint = replace(endpoint, expected=record_world_text(endpoint, world, text))
+        committed = offline.recover()
+        assert committed.snapshot == live.snapshot()
+        assert committed.snapshot.cursor.revision == 2
+        assert tuple(commit.kind for commit in committed.commits) == (RecordCommitKind.WRITE,) * 2
+        assert committed.commits[-1].text == "actual durable selected record Ω"
+        assert owner.is_current(endpoint.expected)
+        endpoint.roster.reset(episode_seed=4)
+        retired = offline.recover()
+        assert retired.retirement is RecordHistoryRetirement.RESET
+        assert retired.snapshot == committed.snapshot and retired.commits == committed.commits
+    finally:
+        offline.close()
+        endpoint.roster.close()
+    return {
+        "actual_neutral_record_durable_commit_history": "passed",
+        "actual_record_history_retirement": "passed",
+        "general_native_durable_event_stream_or_restore_qualified": False,
+        "record_history_selection": {
+            "generation": source.generation.hex, "agent_id": source.agent_id,
+            "reset_index": source.reset_index,
+            "descriptor": [source.descriptor_pin.profile, source.descriptor_pin.digest],
+            "artifact": [source.artifact_pin.profile, source.artifact_pin.digest],
+        },
+    }
+
+
 def exercise_process_installation(
     directory: Path, *, cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
     sdk_receipt: Path, sdk_client_python: Path | None, checkpoint_pin: str, checkpoint_size: int,
     checkpoint_text_state_pin: str, checkpoint_text_state_size: int,
     batch_buffer_pin: str, batch_buffer_size: int, durable_recovery_selection: dict,
-    read_metadata_recovery_selection: dict,
+    read_metadata_recovery_selection: dict, record_history_selection: dict,
 ) -> dict:
     # Prefer the previously verified SDK-only interpreter. A direct standalone
     # invocation can provision an exact SDK-only environment, never a paired
@@ -906,6 +954,8 @@ from echelon_forge_sdk.contracts.consumer_read_journal_files import LocalReadAtt
 from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerCapabilityFamily
 from echelon_forge_sdk.contracts.consumer_host import ConsumerServiceSelection
 from echelon_forge_sdk.contracts.consumer_operations import LocalReadAttemptRef, LocalReadAttemptState
+from echelon_forge_sdk.contracts.consumer_record_history import NeutralRecordHistoryReader, RecordHistoryRetirement
+from echelon_forge_sdk.contracts.consumer_record_journal import NEUTRAL_RECORD_JOURNAL_SERVICE, RecordJournalSource, RecordCommitKind
 from echelon_forge_sdk.contracts.runtime_identity_projection import (
     DIGEST_PROFILE, SCHEMA_VERSION, RuntimeIdentityArtifactSelection, read_verified_runtime_identity,
 )
@@ -954,6 +1004,19 @@ try:
     assert not hasattr(metadata, "reading") and not hasattr(metadata_reader, "prepare_read")
 finally:
     metadata_reader.close()
+history_selected = json.loads(sys.argv[18])
+history_source = RecordJournalSource(
+    NEUTRAL_RECORD_JOURNAL_SERVICE, UUID(hex=history_selected["generation"]), history_selected["agent_id"],
+    history_selected["reset_index"], ContentPin(*history_selected["descriptor"]), ContentPin(*history_selected["artifact"]),
+)
+history_reader = NeutralRecordHistoryReader(pathlib.Path(sys.argv[17]), source=history_source)
+try:
+    history = history_reader.recover()
+    assert history.retirement is RecordHistoryRetirement.RESET and history.snapshot.cursor.revision == 2
+    assert tuple(commit.kind for commit in history.commits) == (RecordCommitKind.WRITE,) * 2
+    assert history.commits[-1].text == "actual durable selected record Ω"
+finally:
+    history_reader.close()
 origins = {}
 for name, module in sys.modules.items():
     if name.partition('.')[0] == 'echelon_forge_sdk':
@@ -961,7 +1024,7 @@ for name, module in sys.modules.items():
         assert member in receipt['exact_sdk_source_members']
         origins[name] = member
 assert 'echelon_forge_sdk.contracts.consumer_checkpoint_artifacts' in origins
-print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'actual_sdk_only_checkpoint_text_state_reopen': 'passed', 'actual_sdk_only_numeric_buffer_reopen': 'passed', 'actual_sdk_only_durable_operation_recovery': 'passed', 'actual_sdk_only_read_attempt_recovery': 'passed', 'origins': origins}))
+print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'actual_sdk_only_checkpoint_text_state_reopen': 'passed', 'actual_sdk_only_numeric_buffer_reopen': 'passed', 'actual_sdk_only_durable_operation_recovery': 'passed', 'actual_sdk_only_read_attempt_recovery': 'passed', 'actual_sdk_only_record_commit_history': 'passed', 'origins': origins}))
 """
     artifact = json.loads(subprocess.run(
         [str(sdk_client_python.absolute()), "-I", "-B", "-c", artifact_worker, str(script),
@@ -970,7 +1033,8 @@ print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'actua
          checkpoint_text_state_pin, str(checkpoint_text_state_size), str(directory / "selected-numeric-batch-round10.bin"),
          batch_buffer_pin, str(batch_buffer_size), str(directory / "selected-durable-steps-round10.sqlite"),
          json.dumps(durable_recovery_selection), str(directory / "round6/owner-attempts.db"),
-         json.dumps(read_metadata_recovery_selection)], cwd=directory, check=True, capture_output=True, text=True, timeout=90,
+         json.dumps(read_metadata_recovery_selection), str(directory / "selected-record-history-round10.sqlite"),
+         json.dumps(record_history_selection)], cwd=directory, check=True, capture_output=True, text=True, timeout=90,
     ).stdout)
     tls_probe = _load_test_helper("_installed_tls_resource_probe", script)
     tls = tls_probe.exercise_tls()
@@ -1017,6 +1081,7 @@ def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
         result.update(exercise_round10_batch_adoption(fixtures, plan, Path(directory)))
         result.update(exercise_round10_agency_adoption(fixtures))
         result.update(exercise_round10_operation_adoption(fixtures, plan, Path(directory)))
+        result.update(exercise_round10_record_history_adoption(fixtures, Path(directory)))
         result.update(exercise_process_installation(
             Path(directory), cmo_wheel=cmo_wheel, cmo_receipt=cmo_receipt, sdk_wheel=sdk_wheel,
             sdk_receipt=sdk_receipt, sdk_client_python=sdk_client_python,
@@ -1026,6 +1091,7 @@ def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
             batch_buffer_pin=result["batch_buffer_pin"], batch_buffer_size=result["batch_buffer_size"],
             durable_recovery_selection=result["durable_recovery_selection"],
             read_metadata_recovery_selection=result["read_metadata_recovery_selection"],
+            record_history_selection=result["record_history_selection"],
         ))
     if tuple(sys.path) != initial_path:
         raise AssertionError("installed consumer changed its isolated import path")

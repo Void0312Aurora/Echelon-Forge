@@ -482,6 +482,23 @@ _SCOPED_TLS_PRINCIPAL_CANDIDATE = ConsumerCapabilityEvidence(
                "principal policy, dynamic registry, request deadline, arbitrary RPC or cross-release wire qualification."),
 )
 
+_DURABLE_RECORD_COMMITS = ConsumerCapabilityEvidence(
+  scope="Actual selected neutral record owner durable commit history at the existing WRITE/TRANSFER/RESTORE boundary.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/runtime/bindings/test_consumer_record_history.py",
+                       "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
+  limitations=("Trusted caller-serialized one opt-in independently admitted empty generation, contiguous last 64 commits, "
+               "committed before in-memory publication; fault quarantines owner; no Native World barrier or general event service."),
+)
+_DURABLE_RECORD_HISTORY = ConsumerCapabilityEvidence(
+  scope="Independent SDK-only selected durable neutral record owner commit history and explicit retirement markers.",
+  mode=ConsumerDeploymentMode.OFFLINE,
+  evidence_references=("tests/runtime/bindings/test_consumer_record_history.py",
+                       "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
+  limitations=("Exact selected historical source, bounded commit retention, unknown lifetime without marker; no live publication "
+               "proof, reset acknowledgment, restored owner, authenticated journal or general Native durable replay."),
+)
+
 _SDK_READ_METADATA_RECOVERY = ConsumerCapabilityEvidence(
   scope="Independent SDK-only recovery of exact actual Host-owned local read-attempt journal v1 metadata.",
   mode=ConsumerDeploymentMode.OFFLINE,
@@ -733,7 +750,7 @@ _CATALOG = (
      "Bounded stream delivery/retention/resume and gap qualification"),
     "A selected owner publication is not a coherent general snapshot/cursor pair, durable event "
     "history, subscriber authority or reconnect/recovery contract.",
-    (_SELECTED_LATEST_PUBLICATION, _SAMPLED_PUBLICATION, _RECORD_COMMIT_JOURNAL),
+    (_SELECTED_LATEST_PUBLICATION, _SAMPLED_PUBLICATION, _RECORD_COMMIT_JOURNAL, _DURABLE_RECORD_COMMITS, _DURABLE_RECORD_HISTORY),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.STATE_TRANSFER,

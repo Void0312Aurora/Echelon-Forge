@@ -135,3 +135,12 @@ def test_round10_actual_durable_operation_and_time_adoption(tmp_path):
     result = exercise_round10_operation_adoption(fixtures, fixtures.PLAN_PATH, tmp_path)
     assert result["actual_durable_admission_terminal_ordering"] == "passed"
     assert result["actual_time_control_shared_native_reservation"] == "passed"
+
+
+def test_round10_actual_record_history_adoption(tmp_path):
+    from tests.runtime.bindings.installed_consumer_owner_probe import exercise_round10_record_history_adoption
+
+    result = exercise_round10_record_history_adoption(fixtures, tmp_path)
+    assert result["actual_neutral_record_durable_commit_history"] == "passed"
+    assert result["actual_record_history_retirement"] == "passed"
+    assert result["general_native_durable_event_stream_or_restore_qualified"] is False

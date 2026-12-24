@@ -165,6 +165,7 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
         "tests/runtime/bindings/test_consumer_admitted_room_step.py",
         "tests/architecture/runtime_contracts/test_consumer_record_journal_contract.py",
         "tests/runtime/bindings/test_consumer_record_journal.py",
+        "tests/runtime/bindings/test_consumer_record_history.py",
         "tests/runtime/bindings/test_consumer_scoped_tls.py",
         "tests/architecture/runtime_contracts/test_consumer_batch_contract.py",
         "tests/runtime/bindings/test_consumer_batch.py",
