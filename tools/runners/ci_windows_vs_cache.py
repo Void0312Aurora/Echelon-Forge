@@ -54,6 +54,7 @@ NON_OUTCOMES = {
     "cache_size_kibibyte", "cleanups_performed", "direct_cache_miss",
     "files_in_cache", "local_storage_hit", "local_storage_miss",
     "local_storage_read_hit", "local_storage_read_miss", "local_storage_write",
+    "max_cache_size_kibibyte", "max_files_in_cache",
     "obsolete_max_files", "obsolete_max_size", "preprocessed_cache_miss",
     "stats_zeroed_timestamp", "stats_updated_timestamp",
 }
@@ -133,8 +134,17 @@ def cache_env(launcher: Path, directory: Path, env: dict[str, str]):
                       cache_dir=str(directory), temporary_dir=str(root / "tmp"),
                       stats_log=str(root / "requests.log"))
         path = root / "config"
-        path.write_text("".join(f"{key} = {value}\n" for key, value in config.items()), encoding="utf-8")
+        # ccache 4.14.4's ConfigReader consumes the following lines when a
+        # value is empty. An explicit CONFIGPATH bypasses system and
+        # directory-specific config, and clean_environment removed ambient
+        # CCACHE_* settings, so the empty defaults can safely be omitted.
+        # Still verify *every* expected value below, including empty ones.
+        path.write_text("".join(f"{key} = {value}\n" for key, value in config.items() if value),
+                        encoding="utf-8", newline="\n")
         env["CCACHE_CONFIGPATH"] = str(path)
+        # Make the cache namespace explicit in the highest-priority inherited
+        # settings; ccache may otherwise ignore cache_dir in its config file.
+        env["CCACHE_DIR"] = str(directory)
         for key, value in config.items():
             actual = output([str(launcher), "--get-config", key], env)
             # ccache formats sizes in human-readable units and may normalize

@@ -141,6 +141,50 @@ class WindowsCacheTest(unittest.TestCase):
 
 
 class VisualStudioCacheTest(unittest.TestCase):
+    def test_pinned_ccache_omits_empty_assignments_but_verifies_all_effective_settings(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            launcher = root / "ccache.exe"
+            launcher.write_bytes(b"ccache")
+            wrapper = root / "wrapper" / "cl.exe"
+            wrapper.parent.mkdir()
+            wrapper.write_bytes(launcher.read_bytes())
+            compiler = root / "compiler" / "cl.exe"
+            compiler.parent.mkdir()
+            compiler.write_bytes(b"real compiler")
+            directory = root / "product-cache"
+            strict = vs_cache.strict_configuration("ccache version 4.14.4")
+            seen = set()
+
+            def get_config(args, env):
+                if args[-1] == "--version":
+                    return "ccache version 4.14.4"
+                self.assertEqual(args[1], "--get-config")
+                key = args[-1]
+                seen.add(key)
+                self.assertEqual(env["CCACHE_DIR"], str(directory))
+                self.assertNotIn("CCACHE_REMOTE_STORAGE", env)
+                data = Path(env["CCACHE_CONFIGPATH"]).read_bytes()
+                self.assertNotIn(b"\r\n", data)
+                entries = dict(line.split(" = ", 1) for line in data.decode().splitlines())
+                self.assertTrue(all(entries.values()))
+                return "1.0 GB" if key == "max_size" else entries.get(key, "")
+
+            with patch.object(vs_cache, "compiler_path", return_value=compiler), \
+                    patch.object(vs_cache, "output", side_effect=get_config):
+                with vs_cache.cache_env(launcher, directory, {"CCACHE_REMOTE_STORAGE": "bad"}):
+                    self.assertTrue(set(strict) <= seen)
+                    self.assertIn("cache_dir", seen)
+
+            def unexpected_remote(args, env):
+                return "unexpected" if args[-1] == "remote_storage" else get_config(args, env)
+
+            with patch.object(vs_cache, "compiler_path", return_value=compiler), \
+                    patch.object(vs_cache, "output", side_effect=unexpected_remote):
+                with self.assertRaisesRegex(RuntimeError, "remote_storage"):
+                    with vs_cache.cache_env(launcher, directory, {}):
+                        self.fail("unexpected effective setting was accepted")
+
     def test_only_explicit_manual_same_generator_profile_can_prepare(self):
         env = {"GITHUB_EVENT_NAME": "workflow_dispatch",
                "EF_CI_WINDOWS_MEASURE": "true", "EF_CI_WINDOWS_VS_CACHE": "true"}
@@ -170,6 +214,9 @@ class VisualStudioCacheTest(unittest.TestCase):
         raw = "\n".join(f"{key}\t{value}" for key, value in values.items())
         self.assertEqual(vs_cache.parse_stats(raw), values)
         vs_cache.require_counts(values, hits=0, misses=3)
+        # The pinned ccache emits cache-limit metadata even before a compile.
+        vs_cache.require_counts({**values, "max_cache_size_kibibyte": 976562,
+                                 "max_files_in_cache": 100}, hits=0, misses=3)
         with self.assertRaises(ValueError):
             vs_cache.parse_stats(raw + "\ncache_miss\t3")
         with self.assertRaises(ValueError):
