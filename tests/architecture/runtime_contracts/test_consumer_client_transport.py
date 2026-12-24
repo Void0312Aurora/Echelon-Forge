@@ -7,8 +7,10 @@ from echelon_forge_sdk.client.transport import (
     ConsumerTransport,
     EmbeddedConsumerTransport,
 )
-from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerDeploymentMode
-from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
+from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerCapabilityFamily, ConsumerDeploymentMode
+from echelon_forge_sdk.contracts.consumer_host import (
+    ConsumerHostSelectionAccess, ConsumerRefusal, ConsumerRefusalReason, ConsumerServiceSelection,
+)
 
 
 @pytest.mark.parametrize("boundary", (ConsumerConnection, ConsumerTransport))
@@ -103,3 +105,41 @@ def test_connection_cleanup_attempts_all_sessions_even_on_unexpected_failure():
         access.attach("again")
     assert exc.value.reason is ConsumerRefusalReason.LOCAL_ACCESS_CLOSED
     connection.close()  # already disconnected; never claims owner effect rollback
+
+
+def test_discovery_is_exact_connection_scoped_and_optional():
+    selection = ConsumerServiceSelection(ConsumerCapabilityFamily.WORLD_ENTITY_ACCESS, "example.read", "1")
+
+    class _SelectionEndpoint(_ProbeEndpoint):
+        def available_selections(self):
+            return (selection,)
+
+    endpoint = _SelectionEndpoint()
+    first = EmbeddedConsumerTransport().connect(endpoint)
+    second = EmbeddedConsumerTransport().connect(endpoint)
+    access = first.host
+    assert isinstance(access, ConsumerHostSelectionAccess)
+    assert access.available_selections() == first.available_selections() == (selection,)
+    assert endpoint.selections == []  # discovery never attaches
+    first.close()
+    with pytest.raises(ConsumerRefusal) as exc:
+        access.available_selections()
+    assert exc.value.reason is ConsumerRefusalReason.LOCAL_ACCESS_CLOSED
+    assert second.available_selections() == (selection,)
+    second.close()
+    legacy = EmbeddedConsumerTransport().connect(_ProbeEndpoint())
+    with pytest.raises(ConsumerRefusal) as exc:
+        legacy.available_selections()
+    assert exc.value.reason is ConsumerRefusalReason.UNIMPLEMENTED
+
+
+@pytest.mark.parametrize("offers", ([], ("not a selection",)))
+def test_discovery_rejects_malformed_endpoint_offers(offers):
+    class _SelectionEndpoint(_ProbeEndpoint):
+        def available_selections(self):
+            return offers
+
+    connection = EmbeddedConsumerTransport().connect(_SelectionEndpoint())
+    with pytest.raises(ConsumerRefusal) as exc:
+        connection.available_selections()
+    assert exc.value.reason is ConsumerRefusalReason.UNSUPPORTED_CONTRACT

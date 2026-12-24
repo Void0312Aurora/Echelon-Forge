@@ -1,8 +1,9 @@
 """Connected client lifetimes and the trusted in-process transport adapter.
 
 The embedded adapter connects only to an explicitly supplied Host access
-endpoint. It performs no discovery, owner construction, authorization, wire
-encoding or operation management. Remote transport remains held; the offline
+endpoint. Optional selection discovery reports only that endpoint's exact
+prebound routes. It performs no host search, owner construction, authorization,
+wire encoding or operation management. Remote transport remains held; the offline
 client is separate and never falls back to either mode.
 """
 
@@ -14,8 +15,10 @@ from typing import Generic, Protocol, TypeVar
 from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerDeploymentMode
 from echelon_forge_sdk.contracts.consumer_host import (
     ConsumerHostAccess,
+    ConsumerHostSelectionAccess,
     ConsumerRefusal,
     ConsumerRefusalReason,
+    ConsumerServiceSelection,
     ConsumerSession,
 )
 
@@ -68,6 +71,19 @@ class _ConnectionHostAccess(Generic[_EmbeddedAttachT]):
         self._sessions.append(session)
         return session
 
+    def available_selections(self) -> tuple[ConsumerServiceSelection, ...]:
+        if self._endpoint is None:
+            raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
+        if not isinstance(self._endpoint, ConsumerHostSelectionAccess):
+            raise ConsumerRefusal(ConsumerRefusalReason.UNIMPLEMENTED, "endpoint selection discovery")
+        offers = self._endpoint.available_selections()
+        if (type(offers) is not tuple
+            or any(type(offer) is not ConsumerServiceSelection for offer in offers)
+            or len(set(offers)) != len(offers)
+        ):
+            raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT, "invalid selection offers")
+        return offers
+
     def _release(self) -> None:
         # Invalidate saved access references even if an unexpected cleanup
         # exception occurs. ExitStack attempts all child closes and preserves
@@ -102,8 +118,12 @@ class EmbeddedConsumerConnection(Generic[_EmbeddedAttachT]):
 
     @property
     def host(self) -> ConsumerHostAccess[_EmbeddedAttachT]:
-        """Attach-only view, including after close (then attachment refuses)."""
+        """Connection-scoped access, excluding host termination."""
         return self._access
+
+    def available_selections(self) -> tuple[ConsumerServiceSelection, ...]:
+        """Exact prebound local selections, never proof of admission or liveness."""
+        return self._access.available_selections()
 
     def close(self) -> None:
         """Release this connection's sessions and prevent further attachment."""
@@ -111,7 +131,7 @@ class EmbeddedConsumerConnection(Generic[_EmbeddedAttachT]):
 
 
 class EmbeddedConsumerTransport(Generic[_EmbeddedAttachT]):
-    """Direct in-process client bridge; no discovery or remote fallback."""
+    """Direct in-process client bridge; no host search or remote fallback."""
 
     @property
     def deployment_mode(self) -> ConsumerDeploymentMode:
