@@ -1,7 +1,14 @@
 # Runtime composition owner
 
+当前 producer 生成 `runtime_package_provenance.v2.json` 与 `producer_metadata.v2.json`，
+采用对应 v2 schema ID 与实际源码闭合清单。SDK namespace 迁移改变源码事实，不改变 Runtime
+request/lock/projection 或分离身份产物字节。历史 v1 provenance 与 producer metadata schema
+文件保留迁移前精确字节；当前 producer/validator 不将 v1 收据准入为当前证据。历史核验需使用其
+精确旧源码／解释器／schema 上下文，不能通过源码别名或静默重写收据伪造证据。diagnostics v1
+结构不变。
+
 此纯标准库 value 层拥有维护中的 Runtime composition 合同，不拥有原生执行。
-它不同于无领域准入的通用 [`python/composition/`](../../composition/) 机制，也独立于
+它不同于无领域准入的通用 [`echelon_forge_sdk/composition/`](../../../echelon_forge_sdk/composition/) 机制，也独立于
 [Authority 与 RunReceipt](../../runtime_contracts/)。
 
 | Owner | 职责 |

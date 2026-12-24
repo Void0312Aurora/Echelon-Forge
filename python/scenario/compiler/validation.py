@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from python.composition.declarations import Declaration, DeclarationIndex, DeclarationKey
+from echelon_forge_sdk.composition.declarations import Declaration, DeclarationIndex, DeclarationKey
 from python.scenario.normalization import normalized_text
 
 from .common import (

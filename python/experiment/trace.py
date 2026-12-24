@@ -33,9 +33,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from python.composition.declarations import Declaration, DeclarationError, DeclarationIndex, DeclarationKey
-from python.composition.references import ExplicitReference, FrozenBindings, bind_references
-from python.composition.values import inspect_field_keys
+from echelon_forge_sdk.composition.declarations import Declaration, DeclarationError, DeclarationIndex, DeclarationKey
+from echelon_forge_sdk.composition.references import ExplicitReference, FrozenBindings, bind_references
+from echelon_forge_sdk.composition.values import inspect_field_keys
 from python.experiment.contracts import BranchRef
 from python.experiment.contracts import ContractError
 from python.experiment.contracts import SessionSpec

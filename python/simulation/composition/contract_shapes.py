@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterator, Set
 from dataclasses import dataclass
 from typing import Any, Iterable
 
-from python.composition.values import inspect_field_keys
+from echelon_forge_sdk.composition.values import inspect_field_keys
 
 
 ASCII_PATTERN = r"^[\u0000-\u007F]*$"

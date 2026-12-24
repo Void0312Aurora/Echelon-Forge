@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from python.runtime_contracts import authority, run_receipt
-from python.composition.identity import authority_digest_sha256, canonical_v2_bytes
+from echelon_forge_sdk.composition.identity import authority_digest_sha256, canonical_v2_bytes
 from python.runtime_contracts.run_receipt import RunReceiptError, validate_run_receipt, validate_run_receipt_payload
 from tests.support.run_receipt_qualification import build_run_receipt
 from python.runtime_contracts.run_receipt_specifications import DOMAIN, MEDIA_TYPE, run_receipt_schema

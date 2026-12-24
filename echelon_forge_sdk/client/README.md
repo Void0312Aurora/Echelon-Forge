@@ -53,9 +53,9 @@ A trusted embedding application receives an already owner-bound endpoint from
 EF assembly; the consumer need not import the simulation provider. For example:
 
 ```python
-from python.consumer_sdk.transport import EmbeddedConsumerTransport
-from python.runtime_contracts.consumer_capabilities import ConsumerCapabilityFamily
-from python.runtime_contracts.consumer_host import ConsumerServiceSelection, SelectedReadService
+from echelon_forge_sdk.client.transport import EmbeddedConsumerTransport
+from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerCapabilityFamily
+from echelon_forge_sdk.contracts.consumer_host import ConsumerServiceSelection, SelectedReadService
 
 def read_selected_room(endpoint):
     selection = ConsumerServiceSelection(

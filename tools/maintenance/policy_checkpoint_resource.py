@@ -7,7 +7,7 @@ import json
 import sys
 from pathlib import Path
 
-from python.composition.declarations import ContentPin
+from echelon_forge_sdk.composition.declarations import ContentPin
 from python.tasking_contracts.policy_checkpoint_resource import (
     RAW_FILE_PROFILE,
     VerifiedCheckpointResource,

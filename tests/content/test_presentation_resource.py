@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from python.composition.declarations import ContentPin, Declaration, DeclarationKey
+from echelon_forge_sdk.composition.declarations import ContentPin, Declaration, DeclarationKey
 from python.content.presentation_resource import (
     parse_presentation_resource,
     verify_presentation_resource,

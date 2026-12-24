@@ -135,7 +135,7 @@ The supported format is `ef.runtime-identity-projection.v1` and
 It preserves closed v1 fields and full uint64 decimal text, and rejects
 other versions/profiles rather than selecting a new format from input.
 The maintained owner, file-pair compatibility and refusal contract is
-specified in [public identity projection](../../../python/runtime_contracts/README.md#public-identity-projection-p3-b-maintained-detached-v1-contract).
+specified in [public identity projection](../../../echelon_forge_sdk/contracts/README.md#public-identity-projection-p3-b-maintained-detached-v1-contract).
 
 The passive adapter also projects independently pinned bare JSON integer-token
 source values through the same shape visitor. The native maintenance tool
@@ -153,7 +153,7 @@ standalone checker offers `read-pair`, sending the owned exact body to stdout
 without rereading or reserialization. A selected `project-source` overload
 checks version and source-pin profile before authoring. The existing Python
 maintenance publisher can consume the independently checked body unchanged;
-see [selected immutable detached handoff](../../../python/runtime_contracts/README.md#selected-immutable-detached-handoff).
+see [selected immutable detached handoff](../../../echelon_forge_sdk/contracts/README.md#selected-immutable-detached-handoff).
 The approved publication scope is the repository-local maintenance pair
 only. The actual native facade use of public identity DTOs does not consume
 this adapter and does not require live-produced artifact publication. The

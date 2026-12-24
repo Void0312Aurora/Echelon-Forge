@@ -10,7 +10,7 @@ from types import MappingProxyType
 
 import pytest
 
-from python.composition.values import (
+from echelon_forge_sdk.composition.values import (
     ensure_json_value,
     freeze_json_mapping,
     freeze_json_value,
@@ -163,7 +163,7 @@ def test_deep_finite_thaw_does_not_add_a_generator_frame_per_level(profile) -> N
     script = """
 import sys
 sys.path.insert(0, sys.argv[1])
-from python.composition.values import thaw_json_value, thaw_metadata
+from echelon_forge_sdk.composition.values import thaw_json_value, thaw_metadata
 sys.setrecursionlimit(1500)
 # CPython 3.12+ inlines comprehensions. Retain the older implementations' frame
 # cost on both sides of that change, without changing the caller recursion limit.
@@ -203,10 +203,10 @@ class NoRuntime(importlib.abc.MetaPathFinder):
         if fullname.split('.')[0] in {'ef_py', 'numpy', 'gymnasium', 'torch', 'stable_baselines3', 'jsonschema'} or fullname == 'python.runtime_bootstrap':
             raise AssertionError('unexpected runtime import: ' + fullname)
 sys.meta_path.insert(0, NoRuntime())
-from python.composition.values import freeze_json_mapping, freeze_metadata, thaw_metadata
+from echelon_forge_sdk.composition.values import freeze_json_mapping, freeze_metadata, thaw_metadata
 from python.experiment.definition import ConfigComposition
 from python.tasking_contracts.common.agent_contracts import DecisionBelief
-import python.composition.values as values
+import echelon_forge_sdk.composition.values as values
 assert ConfigComposition('base_v1', {'x': [1]}).delta['x'] == (1,)
 assert thaw_metadata(freeze_metadata({1: {2, 3}})) == {'1': [2, 3]}
 assert values.__file__.startswith(sys.argv[1])

@@ -14,7 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from python.composition.identity import encode_ascii_finite_json_bytes  # noqa: E402
+from echelon_forge_sdk.composition.identity import encode_ascii_finite_json_bytes  # noqa: E402
 from python.mechanisms.reference_physics import (  # noqa: E402
     DRAG_NATIVE_STAGE_BINDINGS,
     ROOM_INPUT_BINDINGS,

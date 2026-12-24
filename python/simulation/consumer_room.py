@@ -9,11 +9,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from python.runtime_contracts.consumer_capabilities import (
+from echelon_forge_sdk.contracts.consumer_capabilities import (
     ConsumerCapabilityFamily,
     ConsumerDeploymentMode,
 )
-from python.runtime_contracts.consumer_host import (
+from echelon_forge_sdk.contracts.consumer_host import (
     ConsumerRefusal, ConsumerRefusalReason, ConsumerServiceSelection,
 )
 from python.simulation.consumer_host import EmbeddedReadHost

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from python.composition.identity import encode_codepoint_finite_json_bytes
+from echelon_forge_sdk.composition.identity import encode_codepoint_finite_json_bytes
 
 from .clone import (
     _clone_runtime_context_scenario_data,

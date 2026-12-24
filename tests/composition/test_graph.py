@@ -8,8 +8,8 @@ import sys
 
 import pytest
 
-from python.composition.diagnostics import Diagnostic
-from python.composition.graph import DependencyEdge, cycle_witnesses, order_dependencies, rooted_cycle_witnesses
+from echelon_forge_sdk.composition.diagnostics import Diagnostic
+from echelon_forge_sdk.composition.graph import DependencyEdge, cycle_witnesses, order_dependencies, rooted_cycle_witnesses
 
 
 def test_empty_and_disconnected_graphs_use_unsigned_utf8_order() -> None:
@@ -232,8 +232,8 @@ class NoRuntime(importlib.abc.MetaPathFinder):
         if fullname.split('.')[0] in {'ef_py', 'numpy', 'gymnasium', 'torch', 'stable_baselines3', 'jsonschema', 'tools'} or fullname == 'python.runtime_bootstrap':
             raise AssertionError('unexpected runtime import: ' + fullname)
 sys.meta_path.insert(0, NoRuntime())
-from python.composition.graph import DependencyEdge, order_dependencies
-import python.composition.graph as graph
+from echelon_forge_sdk.composition.graph import DependencyEdge, order_dependencies
+import echelon_forge_sdk.composition.graph as graph
 report = order_dependencies(['b', 'a'], [DependencyEdge('a', 'b')])
 assert report.valid and report.order == ('a', 'b')
 assert graph.__file__.startswith(sys.argv[1])

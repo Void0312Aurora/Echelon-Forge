@@ -20,8 +20,8 @@ from typing import Any
 
 import numpy as np
 
-from python.composition.byte_facts import raw_file_facts
-from python.composition.values import thaw_json_value
+from echelon_forge_sdk.composition.byte_facts import raw_file_facts
+from echelon_forge_sdk.composition.values import thaw_json_value
 from python.scenario.environment_substrate import _eastern_plain_fixture_data as frozen
 from python.scenario.resource_paths import (
     UnsafeResourcePath,

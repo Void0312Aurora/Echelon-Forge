@@ -12,9 +12,9 @@ import argparse
 import sys
 from pathlib import Path
 
-from python.composition.declarations import ContentPin
-from python.consumer_sdk.offline import OfflineIdentityClient
-from python.runtime_contracts.runtime_identity_projection import RuntimeIdentityArtifactSelection
+from echelon_forge_sdk.composition.declarations import ContentPin
+from echelon_forge_sdk.client.offline import OfflineIdentityClient
+from echelon_forge_sdk.contracts.runtime_identity_projection import RuntimeIdentityArtifactSelection
 
 
 def main(argv: list[str] | None = None) -> int:

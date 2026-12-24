@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from python.composition.byte_facts import raw_sha256
-from python.composition.declarations import Declaration, DeclarationError, DeclarationIndex, DeclarationKey
+from echelon_forge_sdk.composition.byte_facts import raw_sha256
+from echelon_forge_sdk.composition.declarations import Declaration, DeclarationError, DeclarationIndex, DeclarationKey
 from python.content.capability_bundles.registry import (
     ExpandedCapability,
     ExpandedCapabilityBundle,

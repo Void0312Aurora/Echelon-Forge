@@ -16,7 +16,7 @@ ensure_repo_imports()
 
 import ef_py  # noqa: E402
 
-from python.composition.declarations import ContentPin  # noqa: E402
+from echelon_forge_sdk.composition.declarations import ContentPin  # noqa: E402
 from python.simulation.neutral_record_transfer import (  # noqa: E402
     NEUTRAL_TEXT_RECORD_ARTIFACT,
     NativeRecordWorldSelection,

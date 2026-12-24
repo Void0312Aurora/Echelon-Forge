@@ -21,7 +21,7 @@ from types import MappingProxyType
 
 import pytest
 
-from python.composition.identity import (
+from echelon_forge_sdk.composition.identity import (
     AUTHORITY_DOMAIN_SEPARATOR,
     CANONICAL_JSON_V2,
     MAX_SAFE_INTEGER,
@@ -551,7 +551,7 @@ import subprocess
 def no_process(*args, **kwargs):
     raise AssertionError('identity must not start Node or another process')
 subprocess.Popen = no_process
-from python.composition.identity import canonical_v2_bytes
+from echelon_forge_sdk.composition.identity import canonical_v2_bytes
 from python.experiment.contracts import canonical_bytes
 assert canonical_v2_bytes({'n':.125}) == b'{"n":0.125}'
 assert canonical_bytes({'':(True,None,7)}) == b'{"":[true,null,7]}'
@@ -565,7 +565,7 @@ assert canonical_bytes({'':(True,None,7)}) == b'{"":[true,null,7]}'
     {"text": "é中", "exponent": 1e-7, "n": 9007199254740992},
 ])
 def test_distinct_python_number_profiles_preserve_legacy_bytes(value):
-    from python.composition.identity import (
+    from echelon_forge_sdk.composition.identity import (
         encode_ascii_escaped_python_json_v1_bytes,
         encode_codepoint_finite_json_bytes,
     )
@@ -578,13 +578,13 @@ def test_distinct_python_number_profiles_preserve_legacy_bytes(value):
 
 
 def test_finite_profile_does_not_reseal_nonfinite_value():
-    from python.composition.identity import encode_codepoint_finite_json_bytes
+    from echelon_forge_sdk.composition.identity import encode_codepoint_finite_json_bytes
     with pytest.raises(ValueError):
         encode_codepoint_finite_json_bytes({"invalid": float("inf")})
 
 
 def test_runtime_v1_nfc_int64_profile_is_distinct_and_detached():
-    from python.composition.identity import canonical_v1_bytes, normalize_v1_value
+    from echelon_forge_sdk.composition.identity import canonical_v1_bytes, normalize_v1_value
     value = {"z": [-(2**63), 2**63 - 1], "e\u0301": "e\u0301", "a": True}
     expected = '{"a":true,"z":[-9223372036854775808,9223372036854775807],"é":"é"}'.encode("utf-8")
     assert canonical_v1_bytes(value) == expected
@@ -601,6 +601,6 @@ def test_runtime_v1_nfc_int64_profile_is_distinct_and_detached():
 
 
 def test_duplicate_decoded_json_keys_rejected():
-    from python.composition.identity import reject_duplicate_json_pairs
+    from echelon_forge_sdk.composition.identity import reject_duplicate_json_pairs
     with pytest.raises(ValueError, match="duplicate decoded object key"):
         json.loads(r'{"x": 1, "\u0078": 2}', object_pairs_hook=reject_duplicate_json_pairs)

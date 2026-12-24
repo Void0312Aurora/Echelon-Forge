@@ -11,8 +11,8 @@ from __future__ import annotations
 from contextlib import ExitStack
 from typing import Generic, Protocol, TypeVar
 
-from python.runtime_contracts.consumer_capabilities import ConsumerDeploymentMode
-from python.runtime_contracts.consumer_host import (
+from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerDeploymentMode
+from echelon_forge_sdk.contracts.consumer_host import (
     ConsumerHostAccess,
     ConsumerRefusal,
     ConsumerRefusalReason,

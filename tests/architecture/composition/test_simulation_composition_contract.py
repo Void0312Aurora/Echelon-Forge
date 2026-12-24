@@ -10,8 +10,8 @@ import shutil
 import pytest
 
 from tests.architecture.helpers import REPO_ROOT, compile_cpp_snippet
-from python.composition.diagnostics import Diagnostic
-from python.composition.graph import DagReport
+from echelon_forge_sdk.composition.diagnostics import Diagnostic
+from echelon_forge_sdk.composition.graph import DagReport
 from python.simulation.composition import manifest as contract
 
 

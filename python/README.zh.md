@@ -41,10 +41,7 @@ python/simulation/facade_batch（不依赖 RL）
 
 - `architecture/`
   - 供架构验证复用的信息层与消费者分类声明（`information_layer.py`、`consumer_classification.py`）。
-- `composition/`
-  - 仅依赖标准库的快照、声明元数据/owner 序号、精确引用绑定、有限依赖排序、两个固定复制域的 overlay、existing-only 路径和命名身份编码机制。领域准入、callable 存储、profile 选择及执行仍归各 owner；现有可变 host 注册表只共用私有键机制。
-- `consumer_sdk/`
-  - 公共契约上的消费端 API；缺失能力显式保留，并按实际证据限定独立源码/wheel 验证。参见 [Consumer SDK 消费端边界](consumer_sdk/README.zh.md)。
+- [Consumer SDK 源码树](../echelon_forge_sdk/README.zh.md) 拥有可移植组合机制、公共合同与客户端模块；不依赖 EF runtime 支撑包。
 - `runtime_contracts/`
   - 纯标准库 Authority 和 RunReceipt 语义验证、命名身份／framing、kind/domain/media/writer 与不可变字段声明，生成受版本控制的 schema 和 native 元数据。显式 qualification 适配与生产准入分离；Experiment 拥有 input-lock 文档。
 - `content/`
@@ -94,7 +91,7 @@ python/simulation/facade_batch（不依赖 RL）
     - 无上层依赖的规范标量转换辅助。
   - [env_config.py](env_config.py)
     - 训练配置到 env 设置的解析入口与确定性无随机化覆盖辅助。
-  - [composition/values.py](composition/values.py)
+  - [composition/values.py](../echelon_forge_sdk/composition/values.py)
     - 共享 JSON 校验/快照及 Tasking 元数据容器遍历；opaque 叶仍为 owner 值，不是任意载荷的深复制。
   - [mission_obs_taxonomy.py](mission_obs_taxonomy.py)
     - mission observation 维度、字段索引、模式枚举。

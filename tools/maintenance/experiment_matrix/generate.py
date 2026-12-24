@@ -33,7 +33,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
   sys.path.insert(0, str(REPO_ROOT))
 
-from python.composition.values import strict_json_equal  # noqa: E402
+from echelon_forge_sdk.composition.values import strict_json_equal  # noqa: E402
 from python.experiment import cooperative_flight_matrix  # noqa: E402
 from python.experiment.air_combat_matrix import (  # noqa: E402
   CONFIG_BASE_ID,

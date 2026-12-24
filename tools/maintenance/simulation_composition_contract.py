@@ -13,7 +13,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if __package__ in (None, ""):
   sys.path.insert(0, str(REPO_ROOT))
 
-from python.composition.identity import reject_duplicate_json_pairs
+from echelon_forge_sdk.composition.identity import reject_duplicate_json_pairs
 from python.simulation.composition import manifest as contract
 
 

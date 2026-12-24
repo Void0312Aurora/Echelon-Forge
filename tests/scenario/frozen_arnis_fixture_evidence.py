@@ -9,7 +9,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Mapping
 
-from python.composition.byte_facts import RawFileSnapshot, raw_file_facts, read_raw_file_snapshot
+from echelon_forge_sdk.composition.byte_facts import RawFileSnapshot, raw_file_facts, read_raw_file_snapshot
 from python.scenario.resource_paths import (
     UnsafeResourcePath,
     confine_resolved_resource_path,

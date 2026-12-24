@@ -9,7 +9,7 @@ without declaring its remaining Host capabilities available.
 
 ## Contract and owner assembly
 
-The stdlib-only [host contracts](../runtime_contracts/consumer_host.py) separate
+The stdlib-only [host contracts](../../echelon_forge_sdk/contracts/consumer_host.py) separate
 `ConsumerHostAccess` (mode and attach) from the trusted owner-side
 `ConsumerHost` (which can close this Host boundary), `ConsumerSession`, and
 `SelectedReadService`/`SelectedReadSession`. Only the Host creates an actual

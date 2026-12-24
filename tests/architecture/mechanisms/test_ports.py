@@ -102,7 +102,7 @@ def _example_binding_graph():
 
 def test_binding_graph_input_projects_common_key_and_profile_pin_without_wire_change(monkeypatch):
     import python.mechanisms.ports as ports
-    from python.composition.declarations import ContentPin, DeclarationKey
+    from echelon_forge_sdk.composition.declarations import ContentPin, DeclarationKey
 
     graph = _example_binding_graph()
     actual = ports._binding_graph_facts
@@ -1060,7 +1060,7 @@ def test_projection_rejects_stale_native_manifest_version_under_new_binding():
 
 def test_projection_consumes_the_common_bound_owner_records(monkeypatch):
     import python.mechanisms.ports as ports
-    from python.composition.references import FrozenBindings
+    from echelon_forge_sdk.composition.references import FrozenBindings
 
     graph, manifests = _native_projection_fixture()
     actual_bind = ports.bind_references

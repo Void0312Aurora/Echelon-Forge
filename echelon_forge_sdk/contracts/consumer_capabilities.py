@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
-from python.runtime_contracts.runtime_identity_projection import (
+from echelon_forge_sdk.contracts.runtime_identity_projection import (
   RuntimeIdentityProjectionError,
   RuntimeIdentityReadContract,
   negotiate_runtime_identity_read_contract,
@@ -214,7 +214,7 @@ _CATALOG = (
     "capabilities, admitted composition profiles, limits, fidelity, health and refusal reasons; "
     "explicit negotiation without raw-internal fallback.",
     (
-      "python/runtime_contracts/runtime_identity_projection.py",
+      "echelon_forge_sdk/contracts/runtime_identity_projection.py",
       "src/runtime/facade/internal/world_batch_backend_provider.h",
       "python/simulation/backend.py",
       "docs/architecture/standards/python_runtime_facade_capability_admission.md",
@@ -351,8 +351,8 @@ _CATALOG = (
     "scope; metadata, variants, dependencies, provenance, rights/admission, bulk/chunked transfer, "
     "immutable verification, bounded client caches and independent consumer interpretation/rendering.",
     (
-      "python/composition/declarations.py",
-      "python/composition/byte_facts.py",
+      "echelon_forge_sdk/composition/declarations.py",
+      "echelon_forge_sdk/composition/byte_facts.py",
       "python/content/presentation_resource.py",
       "python/content/platform_blueprint.py",
     ),
@@ -400,8 +400,8 @@ _CATALOG = (
     "Read-only historical access cannot mutate live World state; presentation history is not "
     "executable replay.",
     (
-      "python/runtime_contracts/runtime_identity_projection.py",
-      "python/runtime_contracts/runtime_identity_artifact_files.py",
+      "echelon_forge_sdk/contracts/runtime_identity_projection.py",
+      "echelon_forge_sdk/contracts/runtime_identity_artifact_files.py",
       "python/rl/runtime/csg_replay.py",
       "python/experiment/runtime_facade_backend.py",
     ),
@@ -468,7 +468,7 @@ _CATALOG = (
     (
       "src/runtime/facade/runtime_facade.h",
       "python/tasking_contracts/policy.py",
-      "python/composition/byte_facts.py",
+      "echelon_forge_sdk/composition/byte_facts.py",
       "docs/specifications/engineering/release_and_dependency_policy.md",
     ),
     ("Reviewed principal/access and domain authority trust boundaries", "Actual Host/session owner",

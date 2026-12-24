@@ -14,8 +14,8 @@ from copy import deepcopy
 import json
 from typing import Any, Mapping
 
-from python.composition.declarations import Declaration, DeclarationIndex, DeclarationKey
-from python.composition.references import ExplicitReference, RequiredSlots, bind_references
+from echelon_forge_sdk.composition.declarations import Declaration, DeclarationIndex, DeclarationKey
+from echelon_forge_sdk.composition.references import ExplicitReference, RequiredSlots, bind_references
 from python.runtime_contracts import authority
 from python.simulation.composition.contract_shapes import duplicate_ordinals, inspect_closed_object, string_schema, string_array_schema
 from python.simulation.composition import projection

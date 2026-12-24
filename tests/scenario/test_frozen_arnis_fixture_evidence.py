@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from python.composition.byte_facts import raw_file_facts
+from echelon_forge_sdk.composition.byte_facts import raw_file_facts
 from tests.scenario import frozen_arnis_fixture_evidence as frozen_evidence
 from tests.scenario.frozen_arnis_fixture_evidence import (
     FROZEN_CHECKSUM_ENVELOPE_SHA256,

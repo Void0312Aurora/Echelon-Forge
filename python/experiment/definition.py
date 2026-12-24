@@ -30,11 +30,11 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, cast
 
-from python.composition.declarations import (
+from echelon_forge_sdk.composition.declarations import (
     Declaration, DeclarationError, DeclarationIndex, DeclarationKey, FrozenDeclarations,
 )
-from python.composition.references import ExplicitReference, RequiredSlots, bind_references, register_bound
-from python.composition.values import freeze_json_mapping
+from echelon_forge_sdk.composition.references import ExplicitReference, RequiredSlots, bind_references, register_bound
+from echelon_forge_sdk.composition.values import freeze_json_mapping
 from python.experiment.composition import compose_config
 
 _IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9_]*\Z")

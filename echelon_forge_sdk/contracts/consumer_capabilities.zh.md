@@ -8,7 +8,7 @@ schema、wire protocol 或读取器。
 
 ## 完整目标与当前可用性分离
 
-已验证的[本地 World 读取服务](../simulation/consumer_room.md)仅提供一个具体 embedded
+已验证的[本地 World 读取服务](../../python/simulation/consumer_room.md)仅提供一个具体 embedded
 切片：可信本地调用者串行化访问、明确视图/版本、实际 Owner 当前性校验与不可变结果。
 该适配器不是 Host 会话，也不代表已协商通用 embedded 服务；整类 World 访问及相关
 Owner、安全和生命周期义务仍保留。
@@ -52,16 +52,16 @@ World/Dynamics（#545）、Agency/Information（#549）、UAA（#564）、身份
 流/cursor、状态转移闭包或全域支持。既有 owner 特定路径继续拥有原语义及实际验证。
 缺失能力明确 held，不因当前消费者需求删除 family、目标模式或 owner 路径。
 
-新增的[中性记录读取](../simulation/consumer_record.zh.md)限定于实际 resource/member 准入、
+新增的[中性记录读取](../../python/simulation/consumer_record.zh.md)限定于实际 resource/member 准入、
 固定记录版本与 World attachment；客户端不推断最新记录。预绑定单个具体 owner
-的本地 read Host 与[嵌入式客户端](../consumer_sdk/README.zh.md)仅验证可信串行调用、
+的本地 read Host 与[嵌入式客户端](../client/README.zh.md)仅验证可信串行调用、
 精确服务选择、session/connection/reader 独立关闭与 World 保留。静态清单不能开启端点、
 授予角色权限、分配租约或控制，通用发现、并发、远端及 operation 恢复仍 held。
 
 ## 合同发现与精确本地选择
 
 ```python
-from python.runtime_contracts.consumer_capabilities import (
+from echelon_forge_sdk.contracts.consumer_capabilities import (
     RUNTIME_IDENTITY_READ_OPERATION,
     ConsumerCapabilityFamily,
     ConsumerDeploymentMode,

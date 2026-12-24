@@ -1,6 +1,6 @@
 """Exact raw bytes are distinct from owner semantic validation."""
 
-from python.composition.byte_facts import matches_raw_bytes, raw_sha256
+from echelon_forge_sdk.composition.byte_facts import matches_raw_bytes, raw_sha256
 
 
 def test_raw_byte_facts_keep_exact_digest_and_optional_size():

@@ -14,7 +14,7 @@ import json
 import re
 from typing import Any, Iterable
 
-from python.composition.identity import (
+from echelon_forge_sdk.composition.identity import (
   SORTED_UTF8_JSON_V1 as CANONICALIZATION_ID,
   INT64_MIN,
   INT64_MAX,
@@ -23,11 +23,11 @@ from python.composition.identity import (
   normalize_v1_nfc as normalize_nfc,
   normalize_v1_value as normalize_value,
 )
-from python.composition.declarations import (
+from echelon_forge_sdk.composition.declarations import (
   Declaration, DeclarationError, DeclarationIndex, DeclarationKey, FrozenDeclarations,
 )
-from python.composition.references import ExplicitReference, RequiredSlots, bind_references
-from python.composition.graph import DagReport, DependencyEdge, order_dependencies
+from echelon_forge_sdk.composition.references import ExplicitReference, RequiredSlots, bind_references
+from echelon_forge_sdk.composition.graph import DagReport, DependencyEdge, order_dependencies
 from python.simulation.composition._native_registry_metadata_generated import REGISTRY_METADATA
 from python.simulation.composition.registry_metadata import ComponentRegistration, RegistryMetadata
 from python.simulation.composition._header_emission import cpp_raw_string_chunks

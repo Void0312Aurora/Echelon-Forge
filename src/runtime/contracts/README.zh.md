@@ -88,7 +88,7 @@ P3-B 已维护的八种值形状原生规范投影及字节读取，与 Runtime 
 `ef.runtime-identity-projection.v1` 和基于完整精确规范产物字节的
 `raw-file-sha256.v1`。保留闭合 v1 字段及完整 uint64 十进制文本；
 拒绝其他版本或 profile，不从输入中选择新格式。维护 owner、文件对兼容及拒绝合同
-详见 [公开身份投影](../../../python/runtime_contracts/README.zh.md#公开身份投影p3-b-已维护的分离-v1-合同)。
+详见 [公开身份投影](../../../echelon_forge_sdk/contracts/README.zh.md#公开身份投影p3-b-已维护的分离-v1-合同)。
 唯一使用者为独立维护检查器及定向资格测试。公开 DTO 目标依然无依赖；实际原生 facade owner 对 public identity 的有限准入不消费此被动适配器。产物摘要亦不构成 P4 有效性或运行时准入证明。
 
 该适配器还通过相同字段访问逻辑读取独立 pin 指定的 bare JSON 整数值；
@@ -101,7 +101,7 @@ version 与 Kernel `ContentPin`）及持有所选精确字节和被动值的
 profile 以及不一致的 pin、形状或规范字节。相同独立检查器的 `read-pair` 将持有的
 确切字节输出到 stdout，不重读文件或序列化；`project-source` 的显式选择重载在
 创作之前验证 version 与源 pin profile。既有 Python 维护发布器可直接消费经独立验证
-的原始字节，见 [显式选定的不可变分离产物交接](../../../python/runtime_contracts/README.zh.md#显式选定的不可变分离产物交接)。
+的原始字节，见 [显式选定的不可变分离产物交接](../../../echelon_forge_sdk/contracts/README.zh.md#显式选定的不可变分离产物交接)。
 批准的发布范围仅为仓库内维护文件对。原生 facade 对 public identity DTO 的实际使用不消费
 该适配器，也不要求活动 owner 发布此类产物。产物路径不赋予 P4 有效性、活动权威、
 facade/engine 产物迁移、已安装 ABI/wire/storage 支持或跨版本兼容保证。

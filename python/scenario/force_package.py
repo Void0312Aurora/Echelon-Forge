@@ -12,13 +12,13 @@ from collections import deque
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Mapping
 
-from python.composition.byte_facts import raw_sha256
-from python.composition.declarations import (
+from echelon_forge_sdk.composition.byte_facts import raw_sha256
+from echelon_forge_sdk.composition.declarations import (
     Declaration, DeclarationError, DeclarationIndex, DeclarationKey, FrozenDeclarations,
 )
-from python.composition.graph import DependencyEdge, rooted_cycle_witnesses
-from python.composition.identity import encode_ascii_escaped_python_json_v1_bytes
-from python.composition.references import ExplicitReference, RequiredSlots, bind_references
+from echelon_forge_sdk.composition.graph import DependencyEdge, rooted_cycle_witnesses
+from echelon_forge_sdk.composition.identity import encode_ascii_escaped_python_json_v1_bytes
+from echelon_forge_sdk.composition.references import ExplicitReference, RequiredSlots, bind_references
 
 SCHEMA_VERSION = "echelon_forge.force_package.v1"
 _SUPPORTED_FRAMES = frozenset({"local_enu", "geodetic"})

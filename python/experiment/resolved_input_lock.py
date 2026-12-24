@@ -14,10 +14,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from python.composition.values import freeze_json_mapping, inspect_field_keys, thaw_json_value
+from echelon_forge_sdk.composition.values import freeze_json_mapping, inspect_field_keys, thaw_json_value
 from python.experiment.definition import Experiment, ExperimentRegistry, resolve_experiment
-from python.composition.identity import encode_codepoint_finite_json_bytes
-from python.composition.byte_facts import matches_raw_bytes, raw_sha256
+from echelon_forge_sdk.composition.identity import encode_codepoint_finite_json_bytes
+from echelon_forge_sdk.composition.byte_facts import matches_raw_bytes, raw_sha256
 from python.runtime_contracts.run_receipt import validate_run_receipt
 from python.tasking_contracts.failure_domains import BatchOperationOutcome, BatchResult
 

@@ -14,9 +14,9 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from python.composition.byte_facts import matches_raw_bytes, raw_sha256
-from python.composition.identity import encode_codepoint_finite_json_bytes
-from python.composition.declarations import ContentPin, Declaration, DeclarationKey
+from echelon_forge_sdk.composition.byte_facts import matches_raw_bytes, raw_sha256
+from echelon_forge_sdk.composition.identity import encode_codepoint_finite_json_bytes
+from echelon_forge_sdk.composition.declarations import ContentPin, Declaration, DeclarationKey
 
 _SCHEMA_VERSION = "ef.presentation-resource.v1"
 _KIND = "presentation.visual_asset"

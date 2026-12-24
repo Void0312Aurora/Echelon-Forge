@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from python.runtime_contracts.consumer_capabilities import ConsumerCapabilityFamily, ConsumerDeploymentMode
-from python.runtime_contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
+from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerCapabilityFamily, ConsumerDeploymentMode
+from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
 from python.simulation.neutral_record_transfer import (
     NEUTRAL_TEXT_RECORD_CONTRACT_REF,
     NEUTRAL_TEXT_RECORD_CONTRACT_VERSION,

@@ -9,8 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from python.composition.identity import CANONICAL_JSON_V2
-from python.composition.values import freeze_json_value, thaw_json_value
+from echelon_forge_sdk.composition.identity import CANONICAL_JSON_V2
+from echelon_forge_sdk.composition.values import freeze_json_value, thaw_json_value
 from python.runtime_contracts.contract_scalars import (
     GENERATION_PATTERN, IDENTIFIER_PATTERN, SHA256_PATTERN, SIGNATURE_FIELDS,
 )

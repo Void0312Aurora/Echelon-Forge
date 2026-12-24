@@ -4,7 +4,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from python.composition.declarations import (
+from echelon_forge_sdk.composition.declarations import (
     ContentPin,
     Declaration,
     DeclarationError,
@@ -14,8 +14,8 @@ from python.composition.declarations import (
     FrozenDeclarations,
     union_owned_declarations,
 )
-from python.composition.references import ExplicitReference, RequiredSlots, bind_references, register_bound
-from python.composition.values import strict_json_equal
+from echelon_forge_sdk.composition.references import ExplicitReference, RequiredSlots, bind_references, register_bound
+from echelon_forge_sdk.composition.values import strict_json_equal
 
 
 def key(name: str, version: str | None = None, namespace: str = "assets") -> DeclarationKey:

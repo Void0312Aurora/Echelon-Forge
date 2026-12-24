@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from python.composition.declarations import ContentPin
-from python.runtime_contracts.consumer_capabilities import (
+from echelon_forge_sdk.composition.declarations import ContentPin
+from echelon_forge_sdk.contracts.consumer_capabilities import (
   RUNTIME_IDENTITY_READ_OPERATION,
   ConsumerCapabilityFamily,
   ConsumerCapabilityRefusal,
@@ -20,7 +20,7 @@ from python.runtime_contracts.consumer_capabilities import (
   detached_identity_capability,
   negotiate_detached_identity_capability,
 )
-from python.runtime_contracts.runtime_identity_projection import (
+from echelon_forge_sdk.contracts.runtime_identity_projection import (
   RuntimeIdentityArtifactSelection,
   RuntimeIdentityProjectionError,
   project_runtime_identity,

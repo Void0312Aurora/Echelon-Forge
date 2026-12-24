@@ -18,9 +18,9 @@ OUTPUT_NAMES = (
     "default_compatibility_manifest.requested.json",
     "default_compatibility_manifest.resolved.json",
     "default_resolved_execution_plan.v1.json",
-    "runtime_package_provenance.v1.json",
+    "runtime_package_provenance.v2.json",
     "runtime_package_diagnostics.v1.json",
-    "producer_metadata.json",
+    "producer_metadata.v2.json",
 )
 
 

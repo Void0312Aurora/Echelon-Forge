@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from python.composition.byte_facts import matches_raw_bytes, raw_file_facts, read_raw_file_snapshot
+from echelon_forge_sdk.composition.byte_facts import matches_raw_bytes, raw_file_facts, read_raw_file_snapshot
 from tests.scenario.frozen_arnis_fixture_evidence import (
     FrozenFixtureVerificationError,
     verify_checksum_manifest,

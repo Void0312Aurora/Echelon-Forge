@@ -23,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Hashable, Mapping, Protocol
 
-from python.composition.declarations import _insert_unique, _lookup
+from echelon_forge_sdk.composition.declarations import _insert_unique, _lookup
 from python.experiment.contracts import BranchRef
 from python.experiment.contracts import SessionSpec
 from python.experiment.contracts import SnapshotRef

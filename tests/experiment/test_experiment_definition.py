@@ -13,7 +13,7 @@ from python.experiment.composition import (
   compose_config,
   normalize_trailing_keys,
 )
-from python.composition.values import ensure_json_value, freeze_json_mapping
+from echelon_forge_sdk.composition.values import ensure_json_value, freeze_json_mapping
 from python.experiment.definition import (
   ConfigComposition,
   EvaluationProtocol,

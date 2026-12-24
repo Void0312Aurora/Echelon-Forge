@@ -6,8 +6,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
-from python.composition.declarations import DeclarationKey
-from python.composition.identity import encode_ascii_finite_json_bytes
+from echelon_forge_sdk.composition.declarations import DeclarationKey
+from echelon_forge_sdk.composition.identity import encode_ascii_finite_json_bytes
 from python.scenario.normalization import finite_float_or_none
 
 from ._resource_index import _ResourceIndex

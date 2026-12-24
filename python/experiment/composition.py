@@ -22,8 +22,8 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from python.composition.overlay import merge_json_mapping
-from python.composition.values import thaw_json_value
+from echelon_forge_sdk.composition.overlay import merge_json_mapping
+from echelon_forge_sdk.composition.values import thaw_json_value
 
 
 def compose_config(base: Mapping[str, Any], delta: Mapping[str, Any]) -> dict[str, Any]:

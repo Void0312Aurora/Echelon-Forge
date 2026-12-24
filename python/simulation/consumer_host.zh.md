@@ -8,7 +8,7 @@
 
 ## 合同与 owner 组装
 
-纯标准库的 [Host 合同](../runtime_contracts/consumer_host.py) 区分 `ConsumerHostAccess`
+纯标准库的 [Host 合同](../../echelon_forge_sdk/contracts/consumer_host.py) 区分 `ConsumerHostAccess`
 （mode 与 attach）、可信 owner 侧 `ConsumerHost`（可关闭该 Host 访问边界）、
 `ConsumerSession` 和 `SelectedReadService`／`SelectedReadSession`。实际本地 session 仅由 Host 创建，
 具体构造器为内部实现。`ConsumerServiceSelection` 包含确切 family、

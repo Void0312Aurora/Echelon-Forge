@@ -164,7 +164,7 @@ def test_python_producer_matches_frozen_owner_artifacts(tmp_path: Path) -> None:
     assert (output / output_name).read_bytes() == (FIXTURES / fixture_name).read_bytes(), output_name
   assert len(list(output.iterdir())) == 10
 
-  metadata = json.loads((output / "producer_metadata.json").read_bytes())
+  metadata = json.loads((output / "producer_metadata.v2.json").read_bytes())
   lock = json.loads((output / "admitted_catalog_lock.v1.json").read_bytes())
   assert metadata["request_sha256"] == lock["request_sha256"]
   assert metadata["request_lock_binding"] == "validated"
@@ -187,12 +187,12 @@ def test_python_producer_matches_frozen_owner_artifacts(tmp_path: Path) -> None:
   ]
   assert metadata["artifact_source"] == "repository_fixture_bundle"
 
-  provenance = json.loads((output / "runtime_package_provenance.v1.json").read_bytes())
+  provenance = json.loads((output / "runtime_package_provenance.v2.json").read_bytes())
   diagnostics = json.loads((output / "runtime_package_diagnostics.v1.json").read_bytes())
   for schema_name, document in (
-    ("runtime_package_provenance.v1.schema.json", provenance),
+    ("runtime_package_provenance.v2.schema.json", provenance),
     ("runtime_package_diagnostics.v1.schema.json", diagnostics),
-    ("runtime_package_producer_metadata.v1.schema.json", metadata),
+    ("runtime_package_producer_metadata.v2.schema.json", metadata),
   ):
     schema = json.loads((PACKAGE_CONTRACTS / schema_name).read_bytes())
     Draft202012Validator.check_schema(schema)

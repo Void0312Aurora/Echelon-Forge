@@ -11,7 +11,7 @@ from types import MappingProxyType, ModuleType
 
 import pytest
 
-from python.composition.paths import (
+from echelon_forge_sdk.composition.paths import (
     ExistingPathError,
     lookup_dict_list_path,
     lookup_mapping_path,
@@ -420,7 +420,7 @@ class NoRuntime(importlib.abc.MetaPathFinder):
         if fullname.split('.')[0] in {'ef_py', 'numpy', 'gymnasium', 'torch', 'stable_baselines3', 'jsonschema', 'tools'} or fullname == 'python.runtime_bootstrap':
             raise AssertionError('unexpected runtime import: ' + fullname)
 sys.meta_path.insert(0, NoRuntime())
-from python.composition.paths import lookup_dict_list_path, replace_mapping_path
+from echelon_forge_sdk.composition.paths import lookup_dict_list_path, replace_mapping_path
 from python.content.platform_blueprint import LegacyUnitProjection
 document = {'branch': [{'leaf': 1}]}
 assert lookup_dict_list_path(document, ('branch', 0, 'leaf')) == 1

@@ -15,7 +15,7 @@ from math import isfinite
 from typing import Any, Mapping, Sequence
 from weakref import ReferenceType, WeakValueDictionary, ref
 
-from python.composition.declarations import ContentPin
+from echelon_forge_sdk.composition.declarations import ContentPin
 
 from .decision_registry import Policy, PolicyRegistry
 from ..policy import PolicyRuntimeBinding, validate_policy_admission

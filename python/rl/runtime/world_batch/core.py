@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Callable, ClassVar, Mapping
 
-from python.composition.declarations import _insert_unique, _lookup
+from echelon_forge_sdk.composition.declarations import _insert_unique, _lookup
 from python.tasking_contracts.common.runtime_contract import ScenarioLoaderRuntime
 
 

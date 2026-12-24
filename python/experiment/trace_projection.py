@@ -17,7 +17,7 @@ from dataclasses import dataclass
 import re
 from typing import Any, Mapping, Sequence
 
-from python.composition.values import inspect_field_keys
+from echelon_forge_sdk.composition.values import inspect_field_keys
 from python.experiment.contracts import ContractError, content_digest
 from python.experiment.trace import TraceManifest
 

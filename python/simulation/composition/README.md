@@ -1,8 +1,18 @@
 # Runtime composition owner
 
+The active producer emits `runtime_package_provenance.v2.json` and
+`producer_metadata.v2.json`, with their corresponding v2 schema IDs and
+closed actual source inventory. The SDK namespace relocation changes source
+facts, not the Runtime request/lock/projection or detached identity bytes.
+The historical v1 provenance and producer metadata schema files retain their
+exact pre-migration bytes; the current producer/validator does not admit v1
+receipts as current evidence. Verifying historical receipts requires their
+exact prior source/interpreter/schema context; no source alias or silent
+receipt rewrite supplies that evidence. The diagnostics v1 layout is unchanged.
+
 This dependency-light, stdlib-only value layer owns the maintained Runtime
 composition contracts, not native execution. It is separate from generic
-[`python/composition/`](../../composition/), whose reusable mechanics carry no
+[`echelon_forge_sdk/composition/`](../../../echelon_forge_sdk/composition/), whose reusable mechanics carry no
 domain admission, and from [Authority and RunReceipt](../../runtime_contracts/).
 
 | Owner | Responsibility |

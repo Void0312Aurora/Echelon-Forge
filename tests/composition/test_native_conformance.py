@@ -21,15 +21,15 @@ from typing import Any
 
 import pytest
 
-from python.composition.declarations import (
+from echelon_forge_sdk.composition.declarations import (
     ContentPin,
     Declaration,
     DeclarationError,
     DeclarationIndex,
     DeclarationKey,
 )
-from python.composition.graph import DependencyEdge, order_dependencies
-from python.composition.references import ExplicitReference, RequiredSlots, bind_references, register_bound
+from echelon_forge_sdk.composition.graph import DependencyEdge, order_dependencies
+from echelon_forge_sdk.composition.references import ExplicitReference, RequiredSlots, bind_references, register_bound
 
 
 Key = tuple[str, str, str | None]

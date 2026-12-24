@@ -10,7 +10,7 @@ import re
 from collections.abc import Callable, Set
 from typing import Any, TypeGuard
 
-from python.composition.identity import MAX_SAFE_INTEGER
+from echelon_forge_sdk.composition.identity import MAX_SAFE_INTEGER
 from python.simulation.composition.contract_shapes import inspect_closed_object
 
 

@@ -18,7 +18,7 @@ import hashlib
 from types import MappingProxyType
 from typing import Any, Mapping
 
-from python.composition.identity import encode_codepoint_finite_json_bytes
+from echelon_forge_sdk.composition.identity import encode_codepoint_finite_json_bytes
 from python.mechanisms.ports import (
     CompiledMechanismGraph,
     GraphEdge,

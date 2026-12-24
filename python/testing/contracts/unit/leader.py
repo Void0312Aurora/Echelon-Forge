@@ -8,7 +8,7 @@ from typing import Any
 
 from python.angles import bearing_between_deg
 from python.artifact_paths import resolve_artifact_path
-from python.composition.overlay import merge_contract_spec
+from echelon_forge_sdk.composition.overlay import merge_contract_spec
 from python.runtime_bootstrap import resolve_repo_path
 
 from ..common import (

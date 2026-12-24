@@ -25,7 +25,7 @@ from tools.architecture.graph_algorithms import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-PYTHON_ROOTS = ("python", "gym_envs", "_world_model_train_impl", "tests", "tools", "examples", "scripts")
+PYTHON_ROOTS = ("echelon_forge_sdk", "python", "gym_envs", "_world_model_train_impl", "tests", "tools", "examples", "scripts")
 PYTHON_ENTRYPOINTS = ("train.py", "evaluate.py", "world_model_train.py")
 
 

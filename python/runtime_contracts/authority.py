@@ -5,12 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, Mapping
 
-from python.composition.identity import (
+from echelon_forge_sdk.composition.identity import (
   CANONICAL_JSON_V2,
   IdentityEncodingError,
   normalize_canonical_v2,
 )
-from python.composition.values import inspect_field_keys
+from echelon_forge_sdk.composition.values import inspect_field_keys
 from python.runtime_contracts.authority_identity import (
   AuthorityContractError,
   authority_digest_sha256,

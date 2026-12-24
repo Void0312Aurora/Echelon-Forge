@@ -19,9 +19,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, List, Mapping, Optional, Sequence, Tuple
 
-from python.composition.byte_facts import raw_sha256
-from python.composition.declarations import Declaration, DeclarationError, DeclarationIndex, DeclarationKey
-from python.composition.identity import encode_content_finite_json_bytes
+from echelon_forge_sdk.composition.byte_facts import raw_sha256
+from echelon_forge_sdk.composition.declarations import Declaration, DeclarationError, DeclarationIndex, DeclarationKey
+from echelon_forge_sdk.composition.identity import encode_content_finite_json_bytes
 
 CONTENT_CAPABILITY_BUNDLE_SCHEMA_VERSION = "t11.content_capability_bundle.v1"
 

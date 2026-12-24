@@ -11,15 +11,15 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
-from python.composition.byte_facts import matches_raw_bytes, raw_sha256
-from python.composition.declarations import (
+from echelon_forge_sdk.composition.byte_facts import matches_raw_bytes, raw_sha256
+from echelon_forge_sdk.composition.declarations import (
     ContentPin, Declaration, DeclarationError, DeclarationIndex, DeclarationKey,
     DeclarationUnionConflict, FrozenDeclarations, union_owned_declarations,
 )
-from python.composition.graph import DependencyEdge, cycle_witnesses
-from python.composition.identity import encode_codepoint_finite_json_bytes
-from python.composition.references import ExplicitReference, RequiredSlots, bind_references
-from python.composition.values import (
+from echelon_forge_sdk.composition.graph import DependencyEdge, cycle_witnesses
+from echelon_forge_sdk.composition.identity import encode_codepoint_finite_json_bytes
+from echelon_forge_sdk.composition.references import ExplicitReference, RequiredSlots, bind_references
+from echelon_forge_sdk.composition.values import (
     freeze_json_mapping, freeze_json_value, inspect_field_keys, thaw_json_value,
 )
 

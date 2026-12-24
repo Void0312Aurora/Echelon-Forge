@@ -12,6 +12,8 @@ Owner: `architecture/runtime-contracts` 与 `engineering/release`（拟联合评
 Host 或 release 已具备。全部原能力 family、owner 关口和部署模式仍为目标要求。
 此提案不授权新增分发、强制依赖、namespace、wire codec 或二进制 API。
 
+**本地实施说明：** 下文源码路径与 census 对应迁移前精确候选。拟议 namespace 迁移只将规范实现移至 [`echelon_forge_sdk`](../../echelon_forge_sdk/README.zh.md) 一次；实际打包与兼容仍需适用独立安装验证。历史收据／schema 字节不重写。
+
 ## 1. 现状与具体冲突
 
 [`pyproject.toml`](../../pyproject.toml) 声明 `cmo`、scikit-build-core 原生构建和

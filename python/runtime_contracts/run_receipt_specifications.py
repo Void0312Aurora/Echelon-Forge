@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from python.composition.identity import CANONICAL_JSON_V2, MAX_SAFE_INTEGER
-from python.composition.values import freeze_json_value, thaw_json_value
+from echelon_forge_sdk.composition.identity import CANONICAL_JSON_V2, MAX_SAFE_INTEGER
+from echelon_forge_sdk.composition.values import freeze_json_value, thaw_json_value
 from python.runtime_contracts.authority_specifications import ENVELOPE_VERSION
 from python.runtime_contracts.contract_scalars import (
   GENERATION_PATTERN,

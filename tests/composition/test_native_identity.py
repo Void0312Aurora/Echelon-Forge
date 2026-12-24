@@ -15,7 +15,7 @@ import subprocess
 
 import pytest
 
-from python.composition.identity import canonical_v2_bytes
+from echelon_forge_sdk.composition.identity import canonical_v2_bytes
 
 
 CASES = (

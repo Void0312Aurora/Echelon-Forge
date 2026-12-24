@@ -45,7 +45,7 @@ def test_published_actual_compiler_product_and_source_receipt(tmp_path):
     assert receipt["product"]["profile"] == "raw-file-sha256.v1"
     assert "python/mechanisms/reference_physics.py" in receipt["sources"]
     assert "python/mechanisms/ports.py" in receipt["sources"]
-    assert "python/composition/identity.py" in receipt["sources"]
+    assert "echelon_forge_sdk/composition/identity.py" in receipt["sources"]
     for path, facts in receipt["sources"].items():
         source = (ROOT / path).read_bytes()
         assert facts == {"profile": "raw-file-sha256.v1", "digest": hashlib.sha256(source).hexdigest(),

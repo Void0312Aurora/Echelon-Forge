@@ -11,11 +11,11 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Callable, Generic, Iterable, Mapping, TypeVar, overload
 
-from python.runtime_contracts.consumer_capabilities import (
+from echelon_forge_sdk.contracts.consumer_capabilities import (
     ConsumerCapabilityFamily,
     ConsumerDeploymentMode,
 )
-from python.runtime_contracts.consumer_host import (
+from echelon_forge_sdk.contracts.consumer_host import (
     ConsumerRefusal,
     ConsumerRefusalReason,
     ConsumerServiceSelection,

@@ -11,17 +11,17 @@ import json
 import sys
 from pathlib import Path
 
-from python.composition.byte_facts import matches_raw_bytes
-from python.composition.declarations import ContentPin
-from python.composition.identity import reject_duplicate_json_pairs
-from python.runtime_contracts.runtime_identity_artifact_files import (
+from echelon_forge_sdk.composition.byte_facts import matches_raw_bytes
+from echelon_forge_sdk.composition.declarations import ContentPin
+from echelon_forge_sdk.composition.identity import reject_duplicate_json_pairs
+from echelon_forge_sdk.contracts.runtime_identity_artifact_files import (
     DIGEST_NAME,
     PAYLOAD_NAME,
     identity_digest_file_bytes,
     read_identity_artifact_files,
     read_identity_artifact_payload_candidate,
 )
-from python.runtime_contracts.runtime_identity_projection import (
+from echelon_forge_sdk.contracts.runtime_identity_projection import (
     DIGEST_PROFILE,
     SCHEMA_VERSION,
     RuntimeIdentityArtifactSelection,

@@ -41,16 +41,9 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
 
 - `architecture/`
   - Architecture classification declarations (`information_layer.py`, `consumer_classification.py`) shared by architecture verification.
-- `composition/`
-  - Dependency-terminal, stdlib-only snapshots, declaration metadata/owner
-    ordinals, exact-reference binding, finite dependency ordering, two fixed
-    overlay copy profiles, existing-only paths and named canonical identity
-    byte mechanics. Domain admission, callable storage, profile selection and execution stay with
-    their owners; existing mutable host registries share only private key mechanics.
-- `consumer_sdk/`
-  - Explicit consumer-side APIs over public contracts, with held/unsupported
-    capabilities and independent source/wheel qualification scoped by actual
-    evidence. See [Consumer SDK client boundary](consumer_sdk/README.md).
+- The [Consumer SDK source tree](../echelon_forge_sdk/README.md) owns portable
+  composition mechanics, public contracts and client modules. It does not
+  import the EF runtime support package.
 - `runtime_contracts/`
   - Stdlib Authority and RunReceipt semantic validation, named identity/framing,
     kind/domain/media/writer and immutable field declarations, generating checked-in
@@ -115,7 +108,7 @@ The native runtime remains authoritative. Training/evaluation chooses `backend_i
     - Canonical dependency-free scalar coercion helpers.
   - [env_config.py](env_config.py)
     - Entry point for resolving training configs into environment settings and deterministic no-randomization overrides.
-  - [composition/values.py](composition/values.py)
+  - [composition/values.py](../echelon_forge_sdk/composition/values.py)
     - Shared JSON validation/snapshots and Tasking metadata container traversal;
       opaque leaves remain owner values, not universally deep-copied payloads.
   - [mission_obs_taxonomy.py](mission_obs_taxonomy.py)

@@ -5,14 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from python.runtime_contracts.consumer_capabilities import (
+from echelon_forge_sdk.contracts.consumer_capabilities import (
     RUNTIME_IDENTITY_READ_OPERATION,
     ConsumerCapabilityFamily,
     ConsumerDeploymentMode,
     negotiate_detached_identity_capability,
 )
-from python.runtime_contracts.runtime_identity_artifact_files import read_identity_artifact_files
-from python.runtime_contracts.runtime_identity_projection import (
+from echelon_forge_sdk.contracts.runtime_identity_artifact_files import read_identity_artifact_files
+from echelon_forge_sdk.contracts.runtime_identity_projection import (
     RuntimeIdentityArtifactSelection,
     RuntimeIdentityProjectionError,
     VerifiedRuntimeIdentityArtifact,

@@ -18,12 +18,12 @@ bounded previous checks only; they neither close the family nor imply the
 same evidence in another mode, owner, provider, build, ABI, platform or
 release. Value-only native distribution evidence has no deployment mode.
 No active Host is discovered and no scope is authorized by the inventory. The
-selected trusted local [World read service](../simulation/consumer_room.md)
+selected trusted local [World read service](../../python/simulation/consumer_room.md)
 adds bounded embedded evidence (exact ordinary-room view/version, current
 owner guard and immutable result, caller-serialized). The selected neutral
-[text record](../simulation/consumer_record.md) adds a second distinct owner
+[text record](../../python/simulation/consumer_record.md) adds a second distinct owner
 read with fixed admitted resource/member, record revision and World attachment.
-The local read Host and [embedded client](../consumer_sdk/README.md) qualify
+The local read Host and [embedded client](../client/README.md) qualify
 only explicit owner-prebound exact service attachment and isolated session,
 connection and reader close, with no World destruction. The static inventory
 does not open any endpoint or imply role authorization, control, general
@@ -72,7 +72,7 @@ current consumer demands.
 ## Contract discovery and exact local selection
 
 ```python
-from python.runtime_contracts.consumer_capabilities import (
+from echelon_forge_sdk.contracts.consumer_capabilities import (
     RUNTIME_IDENTITY_READ_OPERATION,
     ConsumerCapabilityFamily,
     ConsumerDeploymentMode,

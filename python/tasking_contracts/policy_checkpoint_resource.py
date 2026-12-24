@@ -11,10 +11,10 @@ import string
 from dataclasses import dataclass, field
 from typing import Mapping
 
-from python.composition.byte_facts import matches_raw_bytes, raw_sha256
-from python.composition.declarations import ContentPin, Declaration, DeclarationKey
-from python.composition.identity import reject_duplicate_json_pairs
-from python.composition.values import inspect_field_keys
+from echelon_forge_sdk.composition.byte_facts import matches_raw_bytes, raw_sha256
+from echelon_forge_sdk.composition.declarations import ContentPin, Declaration, DeclarationKey
+from echelon_forge_sdk.composition.identity import reject_duplicate_json_pairs
+from echelon_forge_sdk.composition.values import inspect_field_keys
 
 
 RAW_FILE_PROFILE = "raw-file-sha256.v1"

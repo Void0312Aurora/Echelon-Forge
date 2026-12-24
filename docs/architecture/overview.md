@@ -87,7 +87,8 @@ validation evidence:
 
 ## 4. Python Layer Layout
 
-- `python/composition/` — stdlib-only JSON/Tasking snapshots, immutable declaration metadata with owner ordinals, exact-reference binding, finite dependency ordering, fixed JSON/Contract overlays, existing-only paths and named identity byte mechanics. Mutable host registries share private keyed mechanics; domain admission, profile selection, cloning and execution policy stay with their owners.
+- `echelon_forge_sdk/composition/` — stdlib-only JSON/Tasking snapshots, immutable declaration metadata with owner ordinals, exact-reference binding, finite dependency ordering, fixed JSON/Contract overlays, existing-only paths and named identity byte mechanics. Mutable host registries share private keyed mechanics; domain admission, profile selection, cloning and execution policy stay with their owners.
+- [`echelon_forge_sdk/contracts/` and `client/`](../../echelon_forge_sdk/README.md) — portable public values/selected-read contracts and clients; neither imports EF runtime owners nor grants authority.
 - `python/runtime_contracts/` — five existing Authority kind/owner/field declarations emit both Authority schemas and the native exact-field/owner table. Semantic validators remain independent; completing their tool ownership migration is a separate responsibility.
 - `python/scenario/` — scenario compilation, environment substrate/projection, force-package/CSG composition, runtime instantiation.
 - `python/simulation/` — backend selection (`facade_batch`), no-RL demos, replay/export helpers.

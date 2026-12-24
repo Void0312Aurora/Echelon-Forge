@@ -13,7 +13,7 @@ import json
 import sys
 from pathlib import Path
 
-from python.composition.byte_facts import read_raw_file_snapshot
+from echelon_forge_sdk.composition.byte_facts import read_raw_file_snapshot
 from python.mechanisms.room_temperature_readout import (
     RoomTemperatureSnapshot,
     parse_room_temperature_snapshot,

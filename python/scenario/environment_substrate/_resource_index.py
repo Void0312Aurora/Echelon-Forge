@@ -10,13 +10,13 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Mapping
 from typing import TypeVar
 
-from python.composition.declarations import (
+from echelon_forge_sdk.composition.declarations import (
     Declaration,
     DeclarationError,
     DeclarationIndex,
     DeclarationKey,
 )
-from python.composition.references import ExplicitReference, bind_references
+from echelon_forge_sdk.composition.references import ExplicitReference, bind_references
 
 _T = TypeVar("_T")
 

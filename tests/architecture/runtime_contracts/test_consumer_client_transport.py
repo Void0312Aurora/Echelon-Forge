@@ -2,13 +2,13 @@
 
 import pytest
 
-from python.consumer_sdk.transport import (
+from echelon_forge_sdk.client.transport import (
     ConsumerConnection,
     ConsumerTransport,
     EmbeddedConsumerTransport,
 )
-from python.runtime_contracts.consumer_capabilities import ConsumerDeploymentMode
-from python.runtime_contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
+from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerDeploymentMode
+from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
 
 
 @pytest.mark.parametrize("boundary", (ConsumerConnection, ConsumerTransport))

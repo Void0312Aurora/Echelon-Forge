@@ -13,9 +13,9 @@ from dataclasses import InitVar, dataclass, field
 from statistics import mean
 from typing import Any
 
-from python.composition.byte_facts import raw_sha256
-from python.composition.identity import reject_duplicate_json_pairs
-from python.composition.values import inspect_field_keys
+from echelon_forge_sdk.composition.byte_facts import raw_sha256
+from echelon_forge_sdk.composition.identity import reject_duplicate_json_pairs
+from echelon_forge_sdk.composition.values import inspect_field_keys
 
 SNAPSHOT_SCHEMA = "room_temperature_snapshot.v1"
 READOUT_SCHEMA = "room_temperature_readout.v1"

@@ -5,8 +5,8 @@ import random
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Iterable
 
-from python.composition.identity import encode_ascii_finite_json_bytes
-from python.composition.paths import (
+from echelon_forge_sdk.composition.identity import encode_ascii_finite_json_bytes
+from echelon_forge_sdk.composition.paths import (
     ExistingPathError,
     lookup_dict_list_path,
     replace_dict_list_path,

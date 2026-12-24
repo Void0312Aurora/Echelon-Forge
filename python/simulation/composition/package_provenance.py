@@ -17,15 +17,17 @@ import platform
 from typing import Any
 import unicodedata
 
-from python.composition.byte_facts import matches_raw_bytes, raw_sha256
-from python.composition.values import thaw_json_value
+from echelon_forge_sdk.composition.byte_facts import matches_raw_bytes, raw_sha256
+from echelon_forge_sdk.composition.values import thaw_json_value
 from python.simulation.composition import manifest, package, plan, projection
 from python.simulation.composition.contract_shapes import object_schema
 
 
-PROVENANCE_SCHEMA_VERSION = "echelon_forge.runtime_package_provenance.v1"
+# Version 2 records the actual relocated SDK source paths. The historical
+# closed v1 schema files remain immutable; current validation is revision-exact.
+PROVENANCE_SCHEMA_VERSION = "echelon_forge.runtime_package_provenance.v2"
 DIAGNOSTICS_SCHEMA_VERSION = "echelon_forge.runtime_package_diagnostics.v1"
-METADATA_SCHEMA_VERSION = "echelon_forge.runtime_package_producer_metadata.v1"
+METADATA_SCHEMA_VERSION = "echelon_forge.runtime_package_producer_metadata.v2"
 PRODUCER_PACKAGE = "python.simulation.composition"
 PRODUCER = "python"
 READY_FOR_NATIVE_VALIDATION = "ready_for_native_validation"
@@ -38,15 +40,16 @@ DIAGNOSTIC_SEVERITY = "info"
 # Never include produced receipts (which would create a self-hash cycle).
 SOURCE_INVENTORY_PATHS = tuple(sorted((
     "python/__init__.py",
-    "python/composition/__init__.py",
-    "python/composition/byte_facts.py",
-    "python/composition/declarations.py",
-    "python/composition/diagnostics.py",
-    "python/composition/graph.py",
-    "python/composition/identity.py",
-    "python/composition/paths.py",
-    "python/composition/references.py",
-    "python/composition/values.py",
+    "echelon_forge_sdk/__init__.py",
+    "echelon_forge_sdk/composition/__init__.py",
+    "echelon_forge_sdk/composition/byte_facts.py",
+    "echelon_forge_sdk/composition/declarations.py",
+    "echelon_forge_sdk/composition/diagnostics.py",
+    "echelon_forge_sdk/composition/graph.py",
+    "echelon_forge_sdk/composition/identity.py",
+    "echelon_forge_sdk/composition/paths.py",
+    "echelon_forge_sdk/composition/references.py",
+    "echelon_forge_sdk/composition/values.py",
     "python/runtime_contracts/__init__.py",
     "python/runtime_contracts/authority.py",
     "python/runtime_contracts/authority_identity.py",
@@ -322,6 +325,8 @@ def _verified_provenance(
     source_inventory: Mapping[str, bytes],
     raw_artifacts: Mapping[str, bytes],
 ) -> tuple[Mapping[str, Any], dict[str, Any]]:
+    if not isinstance(provenance, Mapping) or provenance.get("schema_version") != PROVENANCE_SCHEMA_VERSION:
+        raise ValueError("unsupported runtime package provenance schema version")
     _require_sealed(provenance, "provenance_sha256", "runtime package provenance")
     verified, artifacts = _artifact_bindings(
         resolved_package, request, catalog_lock, profile_projection, raw_artifacts,
@@ -567,7 +572,7 @@ def runtime_package_producer_metadata_schema() -> dict[str, Any]:
 def provenance_schemas() -> dict[str, dict[str, Any]]:
     """Return fresh, pure schema values for the central artifact graph."""
     return {
-        "runtime_package_provenance.v1.schema.json": runtime_package_provenance_schema(),
+        "runtime_package_provenance.v2.schema.json": runtime_package_provenance_schema(),
         "runtime_package_diagnostics.v1.schema.json": runtime_package_diagnostics_schema(),
-        "runtime_package_producer_metadata.v1.schema.json": runtime_package_producer_metadata_schema(),
+        "runtime_package_producer_metadata.v2.schema.json": runtime_package_producer_metadata_schema(),
     }

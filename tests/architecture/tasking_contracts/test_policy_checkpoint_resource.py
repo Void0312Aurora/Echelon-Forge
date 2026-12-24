@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from python.composition.declarations import ContentPin, DeclarationKey
+from echelon_forge_sdk.composition.declarations import ContentPin, DeclarationKey
 from python.tasking_contracts import policy as owner
 from python.tasking_contracts import policy_checkpoint_resource as resources
 from python.tasking_contracts.common.decision_runtime import (

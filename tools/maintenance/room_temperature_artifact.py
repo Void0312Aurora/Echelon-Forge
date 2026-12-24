@@ -9,12 +9,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from python.composition.byte_facts import (
+from echelon_forge_sdk.composition.byte_facts import (
     matches_raw_bytes,
     read_raw_file_snapshot,
 )
-from python.composition.declarations import ContentPin, Declaration, DeclarationKey
-from python.composition.identity import encode_codepoint_finite_json_bytes
+from echelon_forge_sdk.composition.declarations import ContentPin, Declaration, DeclarationKey
+from echelon_forge_sdk.composition.identity import encode_codepoint_finite_json_bytes
 from python.mechanisms.reference_physics import graph_identity_json, room_temperature_graph
 from tools.maintenance.artifact_publication import publish_products
 
@@ -36,14 +36,15 @@ _SOURCE_ROOT = Path(__file__).resolve().parents[2]
 # This is a repository source inventory, not a complete build/environment lock.
 _SOURCE_PATHS = (
     "python/__init__.py",
-    "python/composition/__init__.py",
-    "python/composition/byte_facts.py",
-    "python/composition/declarations.py",
-    "python/composition/diagnostics.py",
-    "python/composition/graph.py",
-    "python/composition/identity.py",
-    "python/composition/references.py",
-    "python/composition/values.py",
+    "echelon_forge_sdk/__init__.py",
+    "echelon_forge_sdk/composition/__init__.py",
+    "echelon_forge_sdk/composition/byte_facts.py",
+    "echelon_forge_sdk/composition/declarations.py",
+    "echelon_forge_sdk/composition/diagnostics.py",
+    "echelon_forge_sdk/composition/graph.py",
+    "echelon_forge_sdk/composition/identity.py",
+    "echelon_forge_sdk/composition/references.py",
+    "echelon_forge_sdk/composition/values.py",
     "python/mechanisms/__init__.py",
     "python/mechanisms/ports.py",
     "python/mechanisms/reference_physics.py",

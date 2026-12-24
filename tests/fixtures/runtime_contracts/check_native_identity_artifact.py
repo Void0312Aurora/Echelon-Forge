@@ -12,11 +12,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
-from python.composition.declarations import ContentPin  # noqa: E402
-from python.runtime_contracts.runtime_identity_projection import (  # noqa: E402
+from echelon_forge_sdk.composition.declarations import ContentPin  # noqa: E402
+from echelon_forge_sdk.contracts.runtime_identity_projection import (  # noqa: E402
     SCHEMA_VERSION, DIGEST_PROFILE, RuntimeIdentityArtifactSelection,
 )
-from python.runtime_contracts.runtime_identity_artifact_files import (  # noqa: E402
+from echelon_forge_sdk.contracts.runtime_identity_artifact_files import (  # noqa: E402
     DIGEST_NAME,
     PAYLOAD_NAME,
     read_identity_artifact_files,

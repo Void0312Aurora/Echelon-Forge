@@ -14,15 +14,15 @@ from collections.abc import Iterator, Set
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from python.composition.byte_facts import raw_sha256 as _raw_sha256
-from python.composition.declarations import (
+from echelon_forge_sdk.composition.byte_facts import raw_sha256 as _raw_sha256
+from echelon_forge_sdk.composition.declarations import (
     ContentPin, Declaration, DeclarationError, DeclarationIndex, DeclarationKey,
 )
-from python.composition.references import ExplicitReference, RequiredSlots, bind_references
-from python.composition.graph import DependencyEdge, order_dependencies
-from python.composition.identity import MAX_SAFE_INTEGER, reject_duplicate_json_pairs
-from python.composition.paths import replace_mapping_path
-from python.composition.values import freeze_json_value, thaw_json_value
+from echelon_forge_sdk.composition.references import ExplicitReference, RequiredSlots, bind_references
+from echelon_forge_sdk.composition.graph import DependencyEdge, order_dependencies
+from echelon_forge_sdk.composition.identity import MAX_SAFE_INTEGER, reject_duplicate_json_pairs
+from echelon_forge_sdk.composition.paths import replace_mapping_path
+from echelon_forge_sdk.composition.values import freeze_json_value, thaw_json_value
 from python.simulation.composition import manifest, projection
 from python.simulation.composition.contract_shapes import (
     duplicate_ordinals, inspect_closed_object, object_schema, string_schema,

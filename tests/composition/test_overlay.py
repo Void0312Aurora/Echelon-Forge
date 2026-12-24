@@ -9,7 +9,7 @@ from types import MappingProxyType
 
 import pytest
 
-from python.composition.overlay import merge_contract_spec, merge_json_mapping
+from echelon_forge_sdk.composition.overlay import merge_contract_spec, merge_json_mapping
 from python.experiment.composition import compose_config
 
 
@@ -181,7 +181,7 @@ class Block(importlib.abc.MetaPathFinder):
         if fullname.split('.')[0] in {'ef_py','numpy','gymnasium','torch','jsonschema','tools'} or fullname.startswith(('python.rl','python.runtime_bootstrap')):
             raise AssertionError('unexpected import:'+fullname)
 sys.meta_path.insert(0,Block())
-from python.composition.overlay import merge_json_mapping,merge_contract_spec
+from echelon_forge_sdk.composition.overlay import merge_json_mapping,merge_contract_spec
 from python.experiment.composition import compose_config
 assert compose_config({'a':{'x':1}}, {'a':{'y':2}})=={'a':{'x':1,'y':2}}
 assert merge_contract_spec({'v':[1]}, {'v':[2]})=={'v':[2]}

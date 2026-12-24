@@ -12,14 +12,14 @@ import math
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Mapping, Sequence
 
-from python.composition.byte_facts import raw_sha256
-from python.composition.declarations import (
+from echelon_forge_sdk.composition.byte_facts import raw_sha256
+from echelon_forge_sdk.composition.declarations import (
     Declaration, DeclarationKey, DeclarationUnionConflict, FrozenDeclarations, union_owned_declarations,
 )
-from python.composition.identity import encode_content_finite_json_bytes
-from python.composition.paths import ExistingPathError, lookup_mapping_path, replace_mapping_path
-from python.composition.references import ExplicitReference, bind_references
-from python.composition.values import freeze_json_mapping, freeze_json_value, thaw_json_value
+from echelon_forge_sdk.composition.identity import encode_content_finite_json_bytes
+from echelon_forge_sdk.composition.paths import ExistingPathError, lookup_mapping_path, replace_mapping_path
+from echelon_forge_sdk.composition.references import ExplicitReference, bind_references
+from echelon_forge_sdk.composition.values import freeze_json_mapping, freeze_json_value, thaw_json_value
 from python.mechanisms.ports import MechanismBindingReference, MechanismGraphError
 
 SCHEMA_VERSION = "echelon_forge.platform_assembly.v1"

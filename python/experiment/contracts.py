@@ -39,8 +39,8 @@ import re
 from dataclasses import dataclass, field, fields
 from typing import Any, Mapping
 
-from python.composition.identity import encode_float_free_v2_bytes
-from python.composition.values import inspect_field_keys
+from echelon_forge_sdk.composition.identity import encode_float_free_v2_bytes
+from echelon_forge_sdk.composition.values import inspect_field_keys
 from python.tasking_contracts.common.agent_contracts import (
     LAW14_MAINTAINED_READ_LABEL_ALLOWLIST,
 )

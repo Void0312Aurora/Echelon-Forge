@@ -176,7 +176,7 @@ def test_codepoint_finite_profile_preserves_measured_pre_migration_file_facts(tm
 
 
 def test_input_lock_profile_retains_distinct_owner_admission_and_number_spelling():
-    from python.composition.identity import canonical_v2_bytes
+    from echelon_forge_sdk.composition.identity import canonical_v2_bytes
 
     sample = {"\U00010000": 1.0, "\ue000": -0.0}
     assert canonical_json_bytes(sample) == '{"\ue000":-0.0,"\U00010000":1.0}'.encode()

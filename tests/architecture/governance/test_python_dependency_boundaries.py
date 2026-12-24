@@ -243,9 +243,12 @@ def test_scripted_opponent_has_a_scenario_owner_and_retired_examples_shim_is_abs
   [
     ("gym_envs.synthetic", "examples.agents", "gym_envs/synthetic.py"),
     ("python.simulation.backend", "python.rl.runtime.simulation_provider", "python/simulation/backend.py"),
-    ("python.consumer_sdk.offline", "python.simulation.backend", "python/consumer_sdk/offline.py"),
-    ("python.runtime_contracts.runtime_identity_projection", "python.consumer_sdk.offline",
-     "python/runtime_contracts/runtime_identity_projection.py"),
+    ("echelon_forge_sdk.client.offline", "python.simulation.backend", "echelon_forge_sdk/client/offline.py"),
+    ("echelon_forge_sdk.client.offline", "python.runtime_contracts.authority", "echelon_forge_sdk/client/offline.py"),
+    ("echelon_forge_sdk.contracts.runtime_identity_projection", "python.runtime_contracts.authority", "echelon_forge_sdk/contracts/runtime_identity_projection.py"),
+    ("echelon_forge_sdk.composition.declarations", "echelon_forge_sdk.contracts.consumer_capabilities", "echelon_forge_sdk/composition/declarations.py"),
+    ("echelon_forge_sdk.contracts.runtime_identity_projection", "echelon_forge_sdk.client.offline",
+     "echelon_forge_sdk/contracts/runtime_identity_projection.py"),
     ("gym_envs.leader_env", "python.rl.runtime.simulation_provider", "gym_envs/leader_env.py"),
   ],
 )
@@ -365,7 +368,7 @@ def test_transition_growth_is_rejected(inventory: Inventory) -> None:
   ("target", "edge_present", "expected_code"),
   [
     ("python.rl.runtime.simulation_provider", False, "stale_transition"),
-    ("python.composition.declarations", True, "unnecessary_transition"),
+    ("echelon_forge_sdk.composition.declarations", True, "unnecessary_transition"),
   ],
 )
 def test_transition_entry_must_retire_when_no_longer_needed(target: str, edge_present: bool, expected_code: str) -> None:

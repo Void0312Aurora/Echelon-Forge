@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from typing import Any
 
-from python.composition.identity import encode_ascii_escaped_python_json_v1_bytes
+from echelon_forge_sdk.composition.identity import encode_ascii_escaped_python_json_v1_bytes
 
 
 def stable_ref_id(payload: Any) -> int:

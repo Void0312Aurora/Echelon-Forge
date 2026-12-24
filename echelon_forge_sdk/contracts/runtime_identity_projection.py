@@ -11,10 +11,10 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
-from python.composition.byte_facts import matches_raw_bytes, raw_sha256
-from python.composition.declarations import ContentPin
-from python.composition.identity import canonical_v2_bytes, reject_duplicate_json_pairs
-from python.composition.values import freeze_json_value, thaw_json_value
+from echelon_forge_sdk.composition.byte_facts import matches_raw_bytes, raw_sha256
+from echelon_forge_sdk.composition.declarations import ContentPin
+from echelon_forge_sdk.composition.identity import canonical_v2_bytes, reject_duplicate_json_pairs
+from echelon_forge_sdk.composition.values import freeze_json_value, thaw_json_value
 
 
 SCHEMA_VERSION = "ef.runtime-identity-projection.v1"

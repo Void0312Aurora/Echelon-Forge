@@ -7,7 +7,7 @@ from types import MappingProxyType
 
 import pytest
 
-from python.composition.identity import (
+from echelon_forge_sdk.composition.identity import (
     encode_ascii_finite_json_bytes,
     encode_content_finite_json_bytes,
     encode_codepoint_finite_json_bytes,
@@ -140,7 +140,7 @@ def test_environment_projection_keeps_actual_first_profile_and_last_component() 
 def test_environment_binding_reads_actual_effective_occurrence_and_hides_consumer():
     from dataclasses import dataclass
 
-    from python.composition.declarations import DeclarationKey
+    from echelon_forge_sdk.composition.declarations import DeclarationKey
     from python.scenario.environment_substrate._resource_index import _ResourceIndex
 
     @dataclass(frozen=True)

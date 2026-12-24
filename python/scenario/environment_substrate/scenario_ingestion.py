@@ -5,9 +5,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from python.scenario.normalization import clone_scenario_value, finite_float_or_none, normalized_text
-from python.composition.declarations import Declaration, DeclarationError, DeclarationIndex, DeclarationKey
-from python.composition.identity import encode_ascii_finite_json_bytes
-from python.composition.references import ExplicitReference, bind_references
+from echelon_forge_sdk.composition.declarations import Declaration, DeclarationError, DeclarationIndex, DeclarationKey
+from echelon_forge_sdk.composition.identity import encode_ascii_finite_json_bytes
+from echelon_forge_sdk.composition.references import ExplicitReference, bind_references
 
 from .projection_setup import (
     ENVIRONMENT_SUBSTRATE_PROJECTION_SETUP_CONTRACT_VERSION,

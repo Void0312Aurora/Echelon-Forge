@@ -7,7 +7,7 @@ import tempfile
 from typing import Any
 
 from python.angles import wrap_signed_deg
-from python.composition.overlay import merge_contract_spec
+from echelon_forge_sdk.composition.overlay import merge_contract_spec
 from python.runtime_bootstrap import resolve_repo_path
 
 class ContractSkipped(RuntimeError):

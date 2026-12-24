@@ -4,8 +4,8 @@ import json
 import os
 from typing import Any
 
-from python.composition.declarations import Declaration, DeclarationIndex, DeclarationKey
-from python.composition.references import BoundReference, ExplicitReference, register_bound
+from echelon_forge_sdk.composition.declarations import Declaration, DeclarationIndex, DeclarationKey
+from echelon_forge_sdk.composition.references import BoundReference, ExplicitReference, register_bound
 
 from .clone import _clone_scenario_value
 from .validation import validate_scenario_compiler_shape

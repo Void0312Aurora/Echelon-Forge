@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from python.runtime_contracts.runtime_identity_projection import (
+from echelon_forge_sdk.contracts.runtime_identity_projection import (
     MAX_ARTIFACT_BYTES,
     RuntimeIdentityArtifactSelection,
     RuntimeIdentityProjectionError,

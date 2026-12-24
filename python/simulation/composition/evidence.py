@@ -11,8 +11,8 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-from python.composition.declarations import Declaration, DeclarationError, DeclarationIndex, DeclarationKey
-from python.composition.references import ExplicitReference, RequiredSlots, bind_references
+from echelon_forge_sdk.composition.declarations import Declaration, DeclarationError, DeclarationIndex, DeclarationKey
+from echelon_forge_sdk.composition.references import ExplicitReference, RequiredSlots, bind_references
 from python.simulation.composition import manifest as low_level
 from python.simulation.composition.plan import ClosedPlanError, validate_plan_inputs
 from python.simulation.composition.contract_shapes import (

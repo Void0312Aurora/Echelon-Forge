@@ -5,7 +5,7 @@ interpretation, raster math and geometry policy remain with their owners.
 """
 from pathlib import Path
 
-from python.composition.byte_facts import RawFileSnapshot, read_raw_file_snapshot
+from echelon_forge_sdk.composition.byte_facts import RawFileSnapshot, read_raw_file_snapshot
 from python.scenario.environment_substrate import _eastern_plain_fixture_data as frozen
 from python.scenario.resource_paths import UnsafeResourcePath, resolve_resource_child
 

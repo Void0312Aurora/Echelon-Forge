@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
 
-from python.composition.declarations import _insert_unique, _lookup
+from echelon_forge_sdk.composition.declarations import _insert_unique, _lookup
 
 @runtime_checkable
 class SimulationBatchBackend(Protocol):

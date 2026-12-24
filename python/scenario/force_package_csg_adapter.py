@@ -12,13 +12,13 @@ from dataclasses import dataclass, fields, replace
 from typing import Any, Iterable, Mapping, Protocol, Sequence
 from weakref import WeakKeyDictionary, WeakValueDictionary
 
-from python.composition.byte_facts import raw_sha256
-from python.composition.declarations import (
+from echelon_forge_sdk.composition.byte_facts import raw_sha256
+from echelon_forge_sdk.composition.declarations import (
     Declaration, DeclarationError, DeclarationIndex, DeclarationKey, FrozenDeclarations, _insert_unique,
 )
-from python.composition.identity import encode_codepoint_finite_json_text
-from python.composition.references import BindingReport, ExplicitReference, RequiredSlots, bind_references
-from python.composition.values import freeze_json_mapping
+from echelon_forge_sdk.composition.identity import encode_codepoint_finite_json_text
+from echelon_forge_sdk.composition.references import BindingReport, ExplicitReference, RequiredSlots, bind_references
+from echelon_forge_sdk.composition.values import freeze_json_mapping
 from python.scenario.compiler import CompiledScenario
 
 from .force_package import (

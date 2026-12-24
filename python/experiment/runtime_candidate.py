@@ -23,7 +23,7 @@ from importlib.util import find_spec
 from types import ModuleType
 from typing import Mapping, Protocol, Sequence
 
-from python.composition.declarations import _insert_unique, _lookup
+from echelon_forge_sdk.composition.declarations import _insert_unique, _lookup
 from python.experiment.contracts import BranchRef
 from python.experiment.contracts import POLICY_INPUT_PROVENANCE_LABELS
 from python.experiment.contracts import SessionSpec

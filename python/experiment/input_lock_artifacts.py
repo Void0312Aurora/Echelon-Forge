@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from python.composition.byte_facts import matches_raw_bytes
+from echelon_forge_sdk.composition.byte_facts import matches_raw_bytes
 from python.experiment.resolved_input_lock import (
     InputLockError,
     ResolvedInputLock,

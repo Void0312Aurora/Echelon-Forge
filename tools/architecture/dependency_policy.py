@@ -17,6 +17,7 @@ EXCEPTION_PATH = REPO_ROOT / "tests/architecture/fixtures/python_dependency_tran
 # explicit architectural role rather than falling back to a broad catch-all.
 _EXACT_ROLES: dict[str, str] = {
   "python": "shared",
+  "echelon_forge_sdk": "sdk_values",
 }
 
 # These are responsibility groups, not top-level package names. In particular,
@@ -29,10 +30,11 @@ _PREFIX_ROLES = (
   ("python.architecture", "contracts"),
   ("python.angles", "contracts"),
   ("python.coercion", "contracts"),
-  ("python.composition", "contracts"),
+  ("echelon_forge_sdk.composition", "sdk_values"),
   ("python.runtime_contracts", "contracts"),
+  ("echelon_forge_sdk.contracts", "sdk_contracts"),
   # Client code may consume admitted contracts, not owner/provider internals.
-  ("python.consumer_sdk", "consumer_client"),
+  ("echelon_forge_sdk.client", "consumer_client"),
   ("python.mission_obs_taxonomy", "contracts"),
   ("python.scenario", "substrate"),
   ("python.content", "substrate"),
@@ -67,21 +69,26 @@ _PREFIX_ROLES = (
   ("world_model_train", "external"),
 )
 
+# The independently distributable SDK cannot depend on *any* EF package,
+# even one whose runtime role is itself contracts. Composition mechanics are
+# terminal, public contracts may use them, clients may use both.
 ALLOWED_TARGETS = {
-  "contracts": frozenset({"contracts"}),
-  "consumer_client": frozenset({"contracts", "consumer_client"}),
-  "substrate": frozenset({"contracts", "substrate", "shared"}),
-  "shared": frozenset({"contracts", "substrate", "shared"}),
-  "environment": frozenset({"contracts", "substrate", "shared", "environment", "compatibility"}),
-  "compatibility": frozenset({"contracts", "substrate", "shared", "policy", "runtime_adapter", "compatibility"}),
-  "policy": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "compatibility"}),
-  "runtime_adapter": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "compatibility"}),
-  "orchestration": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "compatibility"}),
+  "sdk_values": frozenset({"sdk_values"}),
+  "sdk_contracts": frozenset({"sdk_values", "sdk_contracts"}),
+  "contracts": frozenset({"contracts", "sdk_values", "sdk_contracts"}),
+  "consumer_client": frozenset({"sdk_values", "sdk_contracts", "consumer_client"}),
+  "substrate": frozenset({"contracts", "sdk_values", "sdk_contracts", "substrate", "shared"}),
+  "shared": frozenset({"contracts", "sdk_values", "sdk_contracts", "substrate", "shared"}),
+  "environment": frozenset({"contracts", "sdk_values", "sdk_contracts", "substrate", "shared", "environment", "compatibility"}),
+  "compatibility": frozenset({"contracts", "sdk_values", "sdk_contracts", "substrate", "shared", "policy", "runtime_adapter", "compatibility"}),
+  "policy": frozenset({"contracts", "sdk_values", "sdk_contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "compatibility"}),
+  "runtime_adapter": frozenset({"contracts", "sdk_values", "sdk_contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "compatibility"}),
+  "orchestration": frozenset({"contracts", "sdk_values", "sdk_contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "compatibility"}),
   "tool_shared": frozenset({"tool_shared"}),
-  "tool_eval": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "compatibility", "tool_shared", "tool_eval", "external"}),
-  "tool_diagnostics": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "compatibility", "tool_shared", "tool_diagnostics", "external"}),
-  "test_support": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "test_support", "compatibility", "tool_shared", "tool_eval", "tool_diagnostics", "external"}),
-  "external": frozenset({"contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "test_support", "compatibility", "tool_shared", "tool_eval", "tool_diagnostics", "consumer_client", "external"}),
+  "tool_eval": frozenset({"contracts", "sdk_values", "sdk_contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "compatibility", "tool_shared", "tool_eval", "external"}),
+  "tool_diagnostics": frozenset({"contracts", "sdk_values", "sdk_contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "compatibility", "tool_shared", "tool_diagnostics", "external"}),
+  "test_support": frozenset({"contracts", "sdk_values", "sdk_contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "test_support", "compatibility", "tool_shared", "tool_eval", "tool_diagnostics", "external"}),
+  "external": frozenset({"contracts", "sdk_values", "sdk_contracts", "substrate", "shared", "environment", "policy", "runtime_adapter", "orchestration", "test_support", "compatibility", "tool_shared", "tool_eval", "tool_diagnostics", "consumer_client", "external"}),
 }
 
 

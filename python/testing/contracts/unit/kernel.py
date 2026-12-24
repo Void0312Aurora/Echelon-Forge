@@ -5,7 +5,7 @@ import math
 import os
 from typing import Any
 
-from python.composition.overlay import merge_contract_spec
+from echelon_forge_sdk.composition.overlay import merge_contract_spec
 from python.runtime_bootstrap import resolve_repo_path
 
 from ..common import _check_optional_range, _materialize_scenario_path, _wrap_deg

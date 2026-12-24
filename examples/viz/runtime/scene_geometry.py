@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from python.composition.byte_facts import matches_raw_bytes
+from echelon_forge_sdk.composition.byte_facts import matches_raw_bytes
 
 
 VIZ_SCENE_GEOMETRY_CONTRACT_VERSION = "examples.viz.scene_geometry.arnis_static_scene.v1"

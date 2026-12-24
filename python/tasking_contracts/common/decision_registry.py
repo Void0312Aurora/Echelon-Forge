@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Callable, Mapping
 
-from python.composition.declarations import _insert_unique, _lookup
+from echelon_forge_sdk.composition.declarations import _insert_unique, _lookup
 from ..policy import Policy
 
 POLICY_REGISTRATION_STATUSES: frozenset[str] = frozenset(

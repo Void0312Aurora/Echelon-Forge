@@ -56,7 +56,7 @@ def test_scenario_owner_clone_policies_are_materially_distinct():
 
     ensure_repo_imports()
     from python.scenario.compiler.clone import _clone_scenario_value
-    from python.composition.values import freeze_json_value, thaw_json_value
+    from echelon_forge_sdk.composition.values import freeze_json_value, thaw_json_value
 
     shared = ["sample"]
     source = {"left": shared, "right": shared, "tuple": ("x", "y")}

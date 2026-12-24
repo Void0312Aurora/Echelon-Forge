@@ -10,7 +10,7 @@ import unicodedata
 from jsonschema import Draft202012Validator
 import pytest
 
-from python.composition.values import freeze_json_value, thaw_json_value
+from echelon_forge_sdk.composition.values import freeze_json_value, thaw_json_value
 from python.simulation.composition import manifest, package, package_provenance as owner, producer
 from tests.architecture.helpers import REPO_ROOT
 
@@ -309,7 +309,7 @@ def test_neutral_schema_files_are_fresh_and_detached():
         assert path.read_bytes() == manifest.pretty_json_text(schema).encode("utf-8")
         Draft202012Validator.check_schema(schema)
     schemas = owner.provenance_schemas()
-    schemas["runtime_package_provenance.v1.schema.json"]["properties"].clear()
+    schemas["runtime_package_provenance.v2.schema.json"]["properties"].clear()
     assert owner.runtime_package_provenance_schema()["properties"]
 
 
@@ -333,3 +333,40 @@ def test_emitted_receipt_root_fields_must_match_owner_declaration(receipt_inputs
     monkeypatch.setattr(owner, schema_name, add_declared_field)
     with pytest.raises(ValueError, match="emitted fields differ from its declaration"):
         build(*args, **inputs)
+
+
+def test_relocated_inventory_is_versioned_without_rewriting_historical_schema(receipt_inputs):
+    # The previous closed source-path contracts remain byte-identical for
+    # historical consumers; new source facts must not masquerade as v1.
+    prior = {
+        "runtime_package_provenance.v1.schema.json": "b9505863b9e9d7183e4bec0a041f1cf688542a36bf8e78921b42b24ac0e4b68a",
+        "runtime_package_producer_metadata.v1.schema.json": "ca8a286cf33b8fcc3422dd38cca67cac8ce652b5ed7a15e8f800b24f20b3df04",
+    }
+    for name, digest in prior.items():
+        raw = (RESOURCE_ROOT / "contracts" / name).read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == digest
+        Draft202012Validator.check_schema(json.loads(raw))
+        assert name not in owner.provenance_schemas()
+
+    resolved, inputs = receipt_inputs
+    current = owner.build_runtime_package_provenance(resolved, **inputs)
+    metadata = owner.build_producer_metadata(resolved, current, **inputs)
+    assert current["schema_version"] == "echelon_forge.runtime_package_provenance.v2"
+    assert metadata["schema_version"] == "echelon_forge.runtime_package_producer_metadata.v2"
+    actual = current["producer"]["source_inventory"]
+    assert "echelon_forge_sdk/__init__.py" in actual
+    assert "echelon_forge_sdk/composition/identity.py" in actual
+    assert not any(path.startswith("python/composition/") for path in actual)
+
+    current["schema_version"] = "echelon_forge.runtime_package_provenance.v1"
+    _reseal(current, "provenance_sha256")
+    with pytest.raises(ValueError, match="unsupported runtime package provenance schema version"):
+        owner.validate_runtime_package_provenance(resolved, current, **inputs)
+    with pytest.raises(ValueError, match="unsupported runtime package provenance schema version"):
+        owner.build_producer_metadata(resolved, current, **inputs)
+    # Even a byte-identical relocated source with its old path is a distinct
+    # source selection, not a legal source inventory for the current producer.
+    source = inputs["source_inventory"]
+    source["python/composition/identity.py"] = source.pop("echelon_forge_sdk/composition/identity.py")
+    with pytest.raises(ValueError, match="source inventory"):
+        owner.build_runtime_package_provenance(resolved, **inputs)

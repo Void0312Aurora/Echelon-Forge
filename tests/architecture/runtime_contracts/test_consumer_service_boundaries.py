@@ -7,8 +7,8 @@ from typing import Literal, get_args, get_origin, get_type_hints
 
 import pytest
 
-from python.runtime_contracts import consumer_services
-from python.runtime_contracts.consumer_capabilities import (
+from echelon_forge_sdk.contracts import consumer_services
+from echelon_forge_sdk.contracts.consumer_capabilities import (
     ConsumerCapabilityFamily,
     ConsumerCapabilityRefusal,
     ConsumerCapabilityStatus,
@@ -16,7 +16,7 @@ from python.runtime_contracts.consumer_capabilities import (
     consumer_capability_family,
     negotiate_detached_identity_capability,
 )
-from python.runtime_contracts.runtime_identity_projection import DIGEST_PROFILE, SCHEMA_VERSION
+from echelon_forge_sdk.contracts.runtime_identity_projection import DIGEST_PROFILE, SCHEMA_VERSION
 
 
 def test_every_domain_service_concern_is_tied_to_the_canonical_family():
@@ -128,14 +128,14 @@ root = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(root))
 path = tuple(sys.path)
 initial = frozenset(sys.modules)
-from python.runtime_contracts import consumer_services
+from echelon_forge_sdk.contracts import consumer_services
 from typing import get_type_hints
 for name in consumer_services.__all__:
     get_type_hints(getattr(consumer_services, name))
 assert tuple(sys.path) == path
 for name, module in sys.modules.items():
-    if name == "python" or name.startswith("python."):
-        assert name == "python" or name.startswith(("python.runtime_contracts", "python.composition")), name
+    if name == "echelon_forge_sdk" or name.startswith("echelon_forge_sdk."):
+        assert name == "echelon_forge_sdk" or name.startswith(("echelon_forge_sdk.contracts", "echelon_forge_sdk.composition")), name
         assert Path(module.__file__).resolve().is_relative_to(root)
     elif name not in initial:
         assert name.split(".", 1)[0] in sys.stdlib_module_names, name

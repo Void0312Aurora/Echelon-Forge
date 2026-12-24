@@ -37,7 +37,7 @@ from python.content.platform_blueprint_adapter import (
     to_expanded_typed_platform_request,
     validate_factory_resolved_capability_plan,
 )
-from python.composition.values import thaw_json_value
+from echelon_forge_sdk.composition.values import thaw_json_value
 from python.mechanisms.ports import MechanismBindingReference, MechanismSpec, PortSpec, compile_mechanism_graph
 
 

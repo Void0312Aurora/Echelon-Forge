@@ -550,7 +550,7 @@ def test_host_published_receipt_path_requires_canonical_owner_bytes(tmp_path) ->
 
 
 def test_receipt_file_transport_keeps_unicode_bytes_and_independent_framing(tmp_path):
-    from python.composition.identity import authority_digest_sha256, canonical_v2_bytes
+    from echelon_forge_sdk.composition.identity import authority_digest_sha256, canonical_v2_bytes
     from python.runtime_contracts.run_receipt import RunReceiptError
 
     candidate = build_resolved_input_lock(_experiment(), _registry())
@@ -594,7 +594,7 @@ def test_receipt_file_transport_keeps_unicode_bytes_and_independent_framing(tmp_
 
 
 def test_receipt_file_preserves_float_token_but_owner_rejects_retyped_integer(tmp_path):
-    from python.composition.identity import canonical_v2_bytes
+    from echelon_forge_sdk.composition.identity import canonical_v2_bytes
     from python.runtime_contracts.run_receipt import RunReceiptError
 
     candidate = build_resolved_input_lock(_experiment(), _registry())

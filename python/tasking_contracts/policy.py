@@ -12,8 +12,8 @@ import math
 from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
 from weakref import WeakValueDictionary
 
-from python.composition.declarations import ContentPin
-from python.composition.values import freeze_metadata
+from echelon_forge_sdk.composition.declarations import ContentPin
+from echelon_forge_sdk.composition.values import freeze_metadata
 
 from . import policy_checkpoint_resource
 # The static resource module owns checkpoint metadata; retain the public Policy API.

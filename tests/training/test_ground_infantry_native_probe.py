@@ -113,7 +113,7 @@ def test_native_ground_gym_position_height_uses_source_bounds_through_reset_and_
 ) -> None:
     import ef_py
 
-    from python.composition.byte_facts import RawFileSnapshot
+    from echelon_forge_sdk.composition.byte_facts import RawFileSnapshot
     from python.rl.ground import native_env
 
     # A constant-height source keeps the native slope/movement behavior fixed.

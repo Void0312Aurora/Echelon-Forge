@@ -11,11 +11,11 @@ from python.runtime_bootstrap import ensure_repo_imports
 
 ensure_repo_imports()
 
-from python.runtime_contracts.consumer_capabilities import (  # noqa: E402
+from echelon_forge_sdk.contracts.consumer_capabilities import (  # noqa: E402
     ConsumerCapabilityFamily,
     ConsumerDeploymentMode,
 )
-from python.runtime_contracts.consumer_host import (  # noqa: E402
+from echelon_forge_sdk.contracts.consumer_host import (  # noqa: E402
     ConsumerRefusal,
     ConsumerRefusalReason,
     ConsumerServiceSelection,

@@ -10,11 +10,11 @@ from copy import deepcopy
 import json
 from typing import Any
 
-from python.composition.declarations import (
+from echelon_forge_sdk.composition.declarations import (
   ContentPin, Declaration, DeclarationError, DeclarationIndex, DeclarationKey,
 )
-from python.composition.references import ExplicitReference, bind_references
-from python.composition.identity import reject_duplicate_json_pairs
+from echelon_forge_sdk.composition.references import ExplicitReference, bind_references
+from echelon_forge_sdk.composition.identity import reject_duplicate_json_pairs
 from python.simulation.composition import manifest as low_level
 from python.simulation.composition.contract_shapes import (
   ContractIssuesError,

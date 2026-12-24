@@ -14,6 +14,8 @@ Host or release. All original capability families, owner gates and deployment
 modes remain target requirements. No new distribution, mandatory dependency,
 namespace, wire codec or binary API is authorized by this proposal.
 
+**Local implementation note:** the source paths and census below describe the exact pre-migration baseline. The proposed namespace transition moves canonical sources once into [`echelon_forge_sdk`](../../echelon_forge_sdk/README.md); actual packaging and compatibility still require the applicable independent installed qualification. Historical receipt/schema bytes are not rewritten.
+
 ## 1. Observed distribution boundary and concrete conflict
 
 The current [`pyproject.toml`](../../pyproject.toml) declares `cmo`, the

@@ -17,8 +17,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal, NoReturn, Protocol, final
 
-from python.runtime_contracts.consumer_capabilities import ConsumerCapabilityFamily
-from python.runtime_contracts.runtime_identity_projection import VerifiedRuntimeIdentityArtifact
+from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerCapabilityFamily
+from echelon_forge_sdk.contracts.runtime_identity_projection import VerifiedRuntimeIdentityArtifact
 
 __all__ = [
     "HeldServiceEndpoint",

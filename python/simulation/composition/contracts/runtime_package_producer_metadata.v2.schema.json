@@ -1,0 +1,302 @@
+{
+  "$defs": {
+    "ascii": {
+      "minLength": 1,
+      "pattern": "^[\\u0000-\\u007F]*$",
+      "type": "string"
+    },
+    "semver": {
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?(?![\\s\\S])",
+      "type": "string"
+    },
+    "sha256": {
+      "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+      "type": "string"
+    }
+  },
+  "$id": "echelon_forge.runtime_package_producer_metadata.v2",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "applied_configuration_overlays": {
+      "items": {
+        "$ref": "#/$defs/ascii"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "artifact_source": {
+      "const": "repository_fixture_bundle"
+    },
+    "dependency_lock": {
+      "type": "null"
+    },
+    "lock_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "low_level_manifest_fixture": {
+      "$ref": "#/$defs/ascii"
+    },
+    "package": {
+      "const": "python.simulation.composition"
+    },
+    "producer": {
+      "const": "python"
+    },
+    "profile_bundle_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "profile_definition_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "profile_id": {
+      "$ref": "#/$defs/ascii"
+    },
+    "profile_projection_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "python_implementation": {
+      "$ref": "#/$defs/ascii"
+    },
+    "python_version": {
+      "$ref": "#/$defs/ascii"
+    },
+    "request_lock_binding": {
+      "const": "validated"
+    },
+    "request_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "resolved_manifest_fixture": {
+      "$ref": "#/$defs/ascii"
+    },
+    "runtime_package_dependency_graph_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "runtime_package_descriptor_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "runtime_package_id": {
+      "$ref": "#/$defs/ascii"
+    },
+    "runtime_package_provenance_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "runtime_package_version": {
+      "$ref": "#/$defs/semver"
+    },
+    "schema_version": {
+      "const": "echelon_forge.runtime_package_producer_metadata.v2"
+    },
+    "source_inventory": {
+      "additionalProperties": false,
+      "properties": {
+        "echelon_forge_sdk/__init__.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "echelon_forge_sdk/composition/__init__.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "echelon_forge_sdk/composition/byte_facts.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "echelon_forge_sdk/composition/declarations.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "echelon_forge_sdk/composition/diagnostics.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "echelon_forge_sdk/composition/graph.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "echelon_forge_sdk/composition/identity.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "echelon_forge_sdk/composition/paths.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "echelon_forge_sdk/composition/references.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "echelon_forge_sdk/composition/values.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/__init__.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/runtime_contracts/__init__.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/runtime_contracts/authority.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/runtime_contracts/authority_identity.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/runtime_contracts/authority_specifications.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/runtime_contracts/contract_scalars.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/runtime_contracts/run_receipt_specifications.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/simulation/__init__.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/simulation/backend.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/simulation/composition/__init__.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/simulation/composition/_header_emission.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/simulation/composition/_native_registry_metadata_generated.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/simulation/composition/artifacts.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/simulation/composition/contract_shapes.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/simulation/composition/evidence.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/simulation/composition/manifest.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/simulation/composition/package.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/simulation/composition/package_provenance.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/simulation/composition/plan.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/simulation/composition/producer.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/simulation/composition/profile.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/simulation/composition/projection.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "python/simulation/composition/registry_metadata.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "src/core/engine/system_contribution_registry_rows.inc": {
+          "$ref": "#/$defs/sha256"
+        },
+        "tools/__init__.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "tools/maintenance/__init__.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "tools/maintenance/artifact_publication.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "tools/maintenance/generate_engine_registration_metadata.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "tools/maintenance/generate_run_receipt_contract.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "tools/maintenance/generate_runtime_authority_contracts.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "tools/maintenance/generated_file_checks.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "tools/maintenance/mechanism_reference_composition.py": {
+          "$ref": "#/$defs/sha256"
+        },
+        "tools/maintenance/runtime_composition_artifacts.py": {
+          "$ref": "#/$defs/sha256"
+        }
+      },
+      "required": [
+        "echelon_forge_sdk/__init__.py",
+        "echelon_forge_sdk/composition/__init__.py",
+        "echelon_forge_sdk/composition/byte_facts.py",
+        "echelon_forge_sdk/composition/declarations.py",
+        "echelon_forge_sdk/composition/diagnostics.py",
+        "echelon_forge_sdk/composition/graph.py",
+        "echelon_forge_sdk/composition/identity.py",
+        "echelon_forge_sdk/composition/paths.py",
+        "echelon_forge_sdk/composition/references.py",
+        "echelon_forge_sdk/composition/values.py",
+        "python/__init__.py",
+        "python/runtime_contracts/__init__.py",
+        "python/runtime_contracts/authority.py",
+        "python/runtime_contracts/authority_identity.py",
+        "python/runtime_contracts/authority_specifications.py",
+        "python/runtime_contracts/contract_scalars.py",
+        "python/runtime_contracts/run_receipt_specifications.py",
+        "python/simulation/__init__.py",
+        "python/simulation/backend.py",
+        "python/simulation/composition/__init__.py",
+        "python/simulation/composition/_header_emission.py",
+        "python/simulation/composition/_native_registry_metadata_generated.py",
+        "python/simulation/composition/artifacts.py",
+        "python/simulation/composition/contract_shapes.py",
+        "python/simulation/composition/evidence.py",
+        "python/simulation/composition/manifest.py",
+        "python/simulation/composition/package.py",
+        "python/simulation/composition/package_provenance.py",
+        "python/simulation/composition/plan.py",
+        "python/simulation/composition/producer.py",
+        "python/simulation/composition/profile.py",
+        "python/simulation/composition/projection.py",
+        "python/simulation/composition/registry_metadata.py",
+        "src/core/engine/system_contribution_registry_rows.inc",
+        "tools/__init__.py",
+        "tools/maintenance/__init__.py",
+        "tools/maintenance/artifact_publication.py",
+        "tools/maintenance/generate_engine_registration_metadata.py",
+        "tools/maintenance/generate_run_receipt_contract.py",
+        "tools/maintenance/generate_runtime_authority_contracts.py",
+        "tools/maintenance/generated_file_checks.py",
+        "tools/maintenance/mechanism_reference_composition.py",
+        "tools/maintenance/runtime_composition_artifacts.py"
+      ],
+      "type": "object"
+    },
+    "unicode_database_version": {
+      "$ref": "#/$defs/ascii"
+    }
+  },
+  "required": [
+    "schema_version",
+    "producer",
+    "package",
+    "python_implementation",
+    "python_version",
+    "unicode_database_version",
+    "source_inventory",
+    "dependency_lock",
+    "profile_id",
+    "request_sha256",
+    "lock_sha256",
+    "profile_projection_sha256",
+    "request_lock_binding",
+    "runtime_package_id",
+    "runtime_package_version",
+    "runtime_package_descriptor_sha256",
+    "runtime_package_dependency_graph_sha256",
+    "runtime_package_provenance_sha256",
+    "applied_configuration_overlays",
+    "profile_definition_sha256",
+    "profile_bundle_sha256",
+    "artifact_source",
+    "low_level_manifest_fixture",
+    "resolved_manifest_fixture"
+  ],
+  "type": "object"
+}

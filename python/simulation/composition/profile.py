@@ -11,10 +11,10 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-from python.composition.declarations import (
+from echelon_forge_sdk.composition.declarations import (
   ContentPin, Declaration, DeclarationError, DeclarationIndex, DeclarationKey,
 )
-from python.composition.references import ExplicitReference, RequiredSlots, bind_references
+from echelon_forge_sdk.composition.references import ExplicitReference, RequiredSlots, bind_references
 
 from python.simulation.composition import projection
 from python.simulation.composition import manifest as low_level

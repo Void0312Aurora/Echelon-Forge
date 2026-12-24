@@ -10,13 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from python.composition.declarations import ContentPin
-from python.runtime_contracts.runtime_identity_artifact_files import (
+from echelon_forge_sdk.composition.declarations import ContentPin
+from echelon_forge_sdk.contracts.runtime_identity_artifact_files import (
     DIGEST_NAME,
     PAYLOAD_NAME,
     read_identity_artifact_files,
 )
-from python.runtime_contracts.runtime_identity_projection import (
+from echelon_forge_sdk.contracts.runtime_identity_projection import (
     DIGEST_PROFILE,
     MAX_ARTIFACT_BYTES,
     SCHEMA_VERSION,

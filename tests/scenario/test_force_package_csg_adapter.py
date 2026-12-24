@@ -1076,7 +1076,7 @@ def _authored_ford():
         bind_native_platform_definition, resolve_platform_assembly,
     )
 
-    from python.composition.values import thaw_json_value
+    from echelon_forge_sdk.composition.values import thaw_json_value
 
     records = {}
     for path in Path(resolve_repo_path("examples", "config", "database")).rglob("*.json"):

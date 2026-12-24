@@ -18,7 +18,7 @@ Owner: `architecture/composition`
 
 | 职责 | 维护中的实现或入口 |
 | --- | --- |
-| 共享结构机制与身份 | [Python composition](../../../python/composition/README.md) 和 [Native kernel](../../../native/kernel/README.md) |
+| 共享结构机制与身份 | [Python composition](../../../echelon_forge_sdk/composition/README.md) 和 [Native kernel](../../../native/kernel/README.md) |
 | Runtime 语义所有权、authoring 与 producer | [Runtime composition owner](../../../python/simulation/composition/README.zh.md)、[Runtime value contracts](../../../python/runtime_contracts/README.zh.md)、[producer](../../../python/simulation/composition/producer.py)与[产物图 CLI](../../../tools/maintenance/runtime_composition_artifacts.py) |
 | 正常消费者所有权 | [Experiment](../../../python/experiment/)（包括其 [InputLock owner](../../../python/experiment/resolved_input_lock.py)）、[Scenario compiler](../../../python/scenario/compiler/)与[Scenario runtime](../../../python/scenario/runtime/) |
 | 生产准入验证（测试而非准入权威 owner） | [生产 Authority 测试](../../../src/tests/test_runtime_authority_production.cpp)、[Authority 合同测试](../../../src/tests/test_runtime_authority_contract.cpp)与[独立 JS oracle](../../../tests/composition/authority_oracle.test.mjs) |

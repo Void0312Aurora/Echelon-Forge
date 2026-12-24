@@ -14,7 +14,7 @@ def test_consumer_host_contract_is_stdlib_and_does_not_allocate_authority(tmp_pa
         [sys.executable, "-I", "-S", "-B", "-c", """
 import sys
 sys.path.insert(0, sys.argv[1])
-from python.runtime_contracts.consumer_host import (
+from echelon_forge_sdk.contracts.consumer_host import (
     ConsumerHost, ConsumerHostAccess, ConsumerSession, ConsumerOperationAccess, ConsumerOperationStatus,
     ConsumerRefusal, ConsumerRefusalReason, ConsumerServiceSelection, SelectedReadService, SelectedReadSession,
 )
@@ -26,7 +26,7 @@ for held in (ConsumerHost, ConsumerHostAccess, ConsumerSession, ConsumerOperatio
         pass
     else:
         raise AssertionError(f"{held.__name__}: unexpected concrete capability")
-from python.runtime_contracts.consumer_capabilities import ConsumerCapabilityFamily
+from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerCapabilityFamily
 selection = ConsumerServiceSelection(ConsumerCapabilityFamily.WORLD_ENTITY_ACCESS, "view", "1")
 assert selection.matches(ConsumerCapabilityFamily.WORLD_ENTITY_ACCESS, contract_ref="view", contract_version="1")
 assert not selection.matches("world_entity_access", contract_ref="view", contract_version="1")

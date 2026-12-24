@@ -20,7 +20,7 @@ from typing import Any, Mapping, NamedTuple, Sequence
 
 import numpy as np
 
-from python.composition.values import thaw_json_value
+from echelon_forge_sdk.composition.values import thaw_json_value
 from python.scenario.environment_substrate import _eastern_plain_fixture_data as frozen
 
 from .fixture_case_contract import (

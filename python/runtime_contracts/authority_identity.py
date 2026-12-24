@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from python.composition.identity import (
+from echelon_forge_sdk.composition.identity import (
   IdentityEncodingError,
   DuplicateJsonKeyError,
   reject_duplicate_json_pairs,

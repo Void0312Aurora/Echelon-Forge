@@ -10,7 +10,7 @@ from pathlib import Path
 import jsonschema
 import pytest
 
-from python.composition.values import freeze_json_value, thaw_json_value
+from echelon_forge_sdk.composition.values import freeze_json_value, thaw_json_value
 from python.simulation.composition import package, package_provenance, producer, projection
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -496,7 +496,7 @@ def test_producer_attests_a_legitimate_repacked_overlay_not_a_fixed_fixture():
         source_inventory={path: (ROOT / path).read_bytes()
                           for path in package_provenance.SOURCE_INVENTORY_PATHS},
     )
-    provenance = json.loads(products["runtime_package_provenance.v1.json"])
+    provenance = json.loads(products["runtime_package_provenance.v2.json"])
     assert provenance["package"]["descriptor_sha256"] == package.raw_sha256(inputs["descriptor_bytes"])
     assert provenance["configuration_overlays"] == [{
         "overlay_id": overlay["overlay_id"],

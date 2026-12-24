@@ -23,7 +23,7 @@ from typing import Any
 
 import pytest
 
-from python.composition.paths import ExistingPathError, lookup_dict_list_path
+from echelon_forge_sdk.composition.paths import ExistingPathError, lookup_dict_list_path
 
 
 Step = str | int

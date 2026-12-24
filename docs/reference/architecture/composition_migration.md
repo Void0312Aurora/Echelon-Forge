@@ -21,7 +21,7 @@ when they disagree.
 
 | Responsibility | Maintained implementation or entry point |
 | --- | --- |
-| Shared structural mechanics and identity | [Python composition](../../../python/composition/README.md) and the [native kernel](../../../native/kernel/README.md) |
+| Shared structural mechanics and identity | [Python composition](../../../echelon_forge_sdk/composition/README.md) and the [native kernel](../../../native/kernel/README.md) |
 | Runtime semantic ownership, authoring and producer | [Runtime composition owner](../../../python/simulation/composition/README.md), [Runtime value contracts](../../../python/runtime_contracts/README.md), [producer](../../../python/simulation/composition/producer.py) and [artifact graph CLI](../../../tools/maintenance/runtime_composition_artifacts.py) |
 | Normal consumer ownership | [Experiment](../../../python/experiment/) (including its [InputLock owner](../../../python/experiment/resolved_input_lock.py)), [Scenario compiler](../../../python/scenario/compiler/) and [Scenario runtime](../../../python/scenario/runtime/) |
 | Verification of production admission (tests, not authority owners) | [Production Authority test](../../../src/tests/test_runtime_authority_production.cpp), [Authority contract test](../../../src/tests/test_runtime_authority_contract.cpp) and [independent JS oracle](../../../tests/composition/authority_oracle.test.mjs) |

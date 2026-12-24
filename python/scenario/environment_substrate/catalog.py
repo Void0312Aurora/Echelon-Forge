@@ -23,7 +23,7 @@ from .manifest import (
 )
 
 
-from python.composition.declarations import DeclarationKey
+from echelon_forge_sdk.composition.declarations import DeclarationKey
 from python.scenario.normalization import (
     normalized_text as _normalized_text,
     normalized_unique_texts as _normalized_unique_texts,

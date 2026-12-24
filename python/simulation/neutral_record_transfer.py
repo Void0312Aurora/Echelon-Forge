@@ -14,8 +14,8 @@ from weakref import ReferenceType, ref
 
 import ef_py
 
-from python.composition.byte_facts import raw_sha256
-from python.composition.declarations import ContentPin
+from echelon_forge_sdk.composition.byte_facts import raw_sha256
+from echelon_forge_sdk.composition.declarations import ContentPin
 from python.tasking_contracts.common.decision_runtime import (
     DecisionRuntimeAgent,
     DecisionRuntimeMemberRef,
