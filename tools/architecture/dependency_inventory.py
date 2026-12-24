@@ -27,6 +27,14 @@ from tools.architecture.graph_algorithms import (
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PYTHON_ROOTS = ("echelon_forge_sdk", "python", "gym_envs", "_world_model_train_impl", "tests", "tools", "examples", "scripts")
 PYTHON_ENTRYPOINTS = ("train.py", "evaluate.py", "world_model_train.py")
+# Imports of these owned library namespaces must resolve statically. Keep
+# routing for literal dynamic imports across all PYTHON_ROOTS unchanged.
+_STRICT_IMPORT_ROOTS = frozenset({"echelon_forge_sdk", "python", "gym_envs"})
+
+
+def _strict_import_root(spelling: str) -> bool:
+  return spelling.partition(".")[0] in _STRICT_IMPORT_ROOTS
+
 
 
 @dataclass(frozen=True, order=True)
@@ -222,14 +230,14 @@ class _ImportVisitor(ast.NodeVisitor):
             "path": self.path, "line": line, "import": spelling, "scope": self.scope,
           })
         return
-      if strict and (spelling.startswith(("python.", "gym_envs.")) or spelling in {"python", "gym_envs"}):
+      if strict and _strict_import_root(spelling):
         self.unresolved.append({"path": self.path, "line": line, "import": spelling})
       return
     self.edges.append(DependencyEdge("python_dynamic" if dynamic else "python_import", self.source, target, self.path, line, self.scope))
 
   def visit_Import(self, node: ast.Import) -> None:
     for alias in node.names:
-      self._record(alias.name, node.lineno, strict=alias.name.startswith(("python.", "gym_envs.")))
+      self._record(alias.name, node.lineno, strict=_strict_import_root(alias.name))
 
   def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
     base = _absolute_from_base(self.source, self.is_package, node.level, node.module)
@@ -240,7 +248,7 @@ class _ImportVisitor(ast.NodeVisitor):
     # child only when it exists; otherwise the package/module owns the import.
     for alias in node.names:
       child = f"{base}.{alias.name}"
-      self._record(child if child in self.modules else base, node.lineno, strict=base.startswith(("python", "gym_envs")))
+      self._record(child if child in self.modules else base, node.lineno, strict=_strict_import_root(base))
 
   def _package_argument(self, node: ast.Call) -> str | None:
     package = _call_argument(node, 1, "package")

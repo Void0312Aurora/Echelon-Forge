@@ -614,3 +614,34 @@ def test_tasking_bridge_and_runtime_adapters_do_not_reexport_neutral_contracts()
     check=False,
   )
   assert result.returncode == 0, result.stderr
+
+
+def test_portable_sdk_missing_static_and_dynamic_imports_fail_closed(tmp_path: Path) -> None:
+  from tools.architecture.dependency_inventory import python_inventory
+
+  sources = {
+    "echelon_forge_sdk/__init__.py": "",
+    "echelon_forge_sdk/contracts/__init__.py": "",
+    "echelon_forge_sdk/contracts/existing.py": "",
+    "echelon_forge_sdk/client/probe.py": (
+      'import echelon_forge_sdk.contracts.existing\n'
+      'import echelon_forge_sdk.contracts.missing_direct\n'
+      'from echelon_forge_sdk.contracts.missing_from import value\n'
+      'from ..contracts.missing_relative import value\n'
+      'from importlib import import_module\n'
+      'import_module("echelon_forge_sdk.contracts.missing_dynamic")\n'
+    ),
+  }
+  for relative, source in sources.items():
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source, encoding="utf-8")
+  modules, edges, unresolved, dynamic = python_inventory(tmp_path)
+  assert "echelon_forge_sdk.client.probe" in modules
+  assert [edge.target for edge in edges] == ["echelon_forge_sdk.contracts.existing"]
+  assert [row["import"] for row in unresolved] == [
+    "echelon_forge_sdk.contracts.missing_direct",
+    "echelon_forge_sdk.contracts.missing_from",
+    "echelon_forge_sdk.contracts.missing_relative",
+  ]
+  assert [row["import"] for row in dynamic] == ["echelon_forge_sdk.contracts.missing_dynamic"]
