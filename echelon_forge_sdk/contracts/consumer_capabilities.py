@@ -277,6 +277,67 @@ _SELECTED_RECORDED_TRACE = ConsumerCapabilityEvidence(
 )
 
 
+
+_DURABLE_LOCAL_READ_METADATA = ConsumerCapabilityEvidence(
+  scope="Opt-in durable selected local read-attempt metadata with exact journal identity and recovery.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=(
+    "tests/architecture/runtime_contracts/test_consumer_read_journal_contract.py",
+    "tests/runtime/bindings/test_consumer_read_journal.py",
+  ),
+  limitations=(
+    "Trusted caller-serialized local SQLite journal, metadata only; no retained read payload, authority, "
+    "mutation, concurrent access, distributed operations, authentication or power-loss guarantee."
+  ),
+)
+_PREBOUND_PREFAB_AUTHORING = ConsumerCapabilityEvidence(
+  scope="ef.scenario.prebound_prefab_compiled_inspection 1: independently pinned source and "
+        "top-level prefab closure through the actual ScenarioCompiler.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=(
+    "tests/architecture/runtime_contracts/test_consumer_prebound_authoring.py",
+    "tests/runtime/bindings/test_prebound_prefab_consumer_authoring.py",
+  ),
+  limitations=(
+    "Trusted caller-serialized exact preselected top-level prefab imports only; no general resource "
+    "dependency closure, groups, nested imports, generation, materialization, write or execution authority."
+  ),
+)
+_SELECTED_RECORDED_TRACE_HISTORY = ConsumerCapabilityEvidence(
+  scope="echelon_forge.experiment.recorded_trace_history 1: selected branch transition and snapshot "
+        "reference paging, seeking and comparison through actual validated recorded evidence.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/experiment/test_consumer_history.py", "python/experiment/trace.py"),
+  limitations=(
+    "Trusted caller-serialized detached local history references; no snapshot state, raw action, live "
+    "stream, restore, executable replay, authorization or transport."
+  ),
+)
+_NATIVE_C_VALUE_CANDIDATE = ConsumerCapabilityEvidence(
+  scope="Opt-in versioned standalone shared C11 detached identity value API candidate with "
+        "relocated installed C and ctypes consumers.",
+  mode=None,
+  evidence_references=(
+    "tests/architecture/build_system/runtime_contracts_distribution_probe.py",
+    "native/runtime_contracts/consumer/identity_c.c",
+  ),
+  limitations="Same-build value-only candidate; not a frozen cross-release ABI, wire format or live owner API.",
+)
+
+_SELECTED_STATIC_ENVIRONMENT_PROJECTION = ConsumerCapabilityEvidence(
+  scope="ef.environment_substrate.world_zone_projection_inspection 1: actual selected authored "
+        "local-frame manifest and independently pinned projection setup product.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=(
+    "tests/scenario/test_consumer_environment_projection.py",
+    "python/scenario/environment_substrate/projection_setup.py",
+  ),
+  limitations=(
+    "Trusted caller-serialized static rectangle surface projection; no map generation, geometry provider, "
+    "GIS, materialization, physical environment facts or dynamic sampling."
+  ),
+)
+
 # This inventory is descriptive target/accountability metadata. It has no
 # mutable registration, provider discovery, importing of domain owners, or
 # dispatch table. The owner references are source navigation, not callable
@@ -317,7 +378,7 @@ _CATALOG = (
     "Exact prebound local read sessions qualify only trusted serialized reader lifetimes; "
     "bounded local read attempts do not establish general multi-scope attachment, retained/concurrent "
     "leases, authoritative operation cancellation and recovery.",
-    (_SELECTED_LOCAL_HOST_SESSIONS, _SELECTED_LOCAL_READ_ATTEMPTS),
+    (_SELECTED_LOCAL_HOST_SESSIONS, _SELECTED_LOCAL_READ_ATTEMPTS, _DURABLE_LOCAL_READ_METADATA),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.WORLD_AUTHORING,
@@ -334,7 +395,7 @@ _CATALOG = (
      "Actual producer-to-adopter and materialized-result qualification"),
     "Existing selected compile and setup paths do not qualify a general generation/materialization "
     "service or the required World/asset consuming-owner handoff.",
-    (_SELECTED_INLINE_AUTHORING,),
+    (_SELECTED_INLINE_AUTHORING, _PREBOUND_PREFAB_AUTHORING),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.WORLD_ENTITY_ACCESS,
@@ -369,6 +430,7 @@ _CATALOG = (
      "Provider-specific coverage, bulk/resolution and refusal qualification"),
     "Default/empty query methods and bounded candidate metadata cannot establish physical facts, "
     "navigation, general GIS or environment provider coverage.",
+    (_SELECTED_STATIC_ENVIRONMENT_PROJECTION,),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.DYNAMICS_TIME,
@@ -487,7 +549,7 @@ _CATALOG = (
      "Actual replay/branch execution and state closure where claimed"),
     "Exact detached identity and selected recorded trace manifest reads only; recorded-source discovery, "
     "history/seek/compare and executable replay/branch remain held.",
-    (_DETACHED_READ, _SELECTED_RECORDED_TRACE),
+    (_DETACHED_READ, _SELECTED_RECORDED_TRACE, _SELECTED_RECORDED_TRACE_HISTORY),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.EXPERIMENT_RESEARCH,
@@ -570,7 +632,7 @@ _CATALOG = (
      "Actual installed developer tools and distinct adopter qualification"),
     "Independent value-package and detached examples do not establish general domain extension "
     "registration, supported cross-language bindings, release tooling or Provider SPI access.",
-    (_DETACHED_READ, _NATIVE_VALUE_DISTRIBUTION),
+    (_DETACHED_READ, _NATIVE_VALUE_DISTRIBUTION, _NATIVE_C_VALUE_CANDIDATE),
   ),
 )
 

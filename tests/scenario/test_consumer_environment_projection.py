@@ -28,6 +28,8 @@ from python.scenario.environment_substrate.manifest import (
 from python.scenario.environment_substrate.projection_setup import build_world_zone_projection_setup_payload
 from python.simulation.consumer_host import EmbeddedReadHost
 
+from tests.runtime.bindings.consumer_passive_owner_fixtures import selected_environment_projection
+
 PROFILE = "garden-rectangle-v1"
 
 
@@ -36,38 +38,7 @@ def _pin(raw):
 
 
 def _fixture(*, empty=False):
-    # Explicit neutral authored garden rectangle, using real manifest owner
-    # types and real projection owner (no generator, compiler or World).
-    zone = EnvironmentObject(
-        object_id="garden:plot", catalog_ref="garden:soil", geometry=EnvironmentGeometry(
-            "rect", {"x": 4.0, "y": 5.0, "width": 2.5, "length": 3.5, "heading": 0.0},
-        ), branch_membership=(EnvironmentBranchMembership("terrain", "projectable", projection_profile_refs=(PROFILE,)),),
-        components=(EnvironmentComponent("garden:surface", "surface_material", {"surface": "SoftDirt"}),),
-        layer_membership=("terrain_surface",), projection_profile_ids=(PROFILE,),
-        provenance={"source": "authored garden Ω", "notes": ["static", {"sample": 1}]},
-    )
-    profile = EnvironmentProjectionProfile(
-        profile_id=PROFILE, target="world_zone_definition", branch_id="terrain",
-        allowed_geometry_types=("rect",), required_components=("surface_material",),
-        surface_code_mapping={"SoftDirt": "SoftDirt"}, geometry_simplification="rectangle_only",
-    )
-    manifest = EnvironmentManifest(
-        manifest_id="garden:manifest", schema_version="1", coordinate_frame="local_enu_m",
-        region_extent=EnvironmentRegionExtent(0.0, 0.0, 20.0, 20.0),
-        generation=EnvironmentGenerationMetadata("manual_garden", "1", 23, ("authored-static",)),
-        objects=() if empty else (zone,), projection_profiles=(profile,), catalogs=("garden:soil",),
-    )
-    product = build_world_zone_projection_setup_payload(manifest, profile_id=PROFILE)
-    assert product.valid and product.payload is not None
-    # Preserve authored whitespace and Unicode as exact independent raw source
-    # facts. Compare the expected product in the adapter's stated finite ASCII
-    # JSON representation (not a semantic digest claimed by setup owner).
-    raw = json.dumps(manifest.to_metadata(), ensure_ascii=False, indent=2).encode("utf-8")
-    product_bytes = encode_ascii_finite_json_bytes(product.payload.to_metadata())
-    selection = StaticEnvironmentProjectionSelection(
-        "authored:static-garden", manifest.manifest_id, PROFILE, manifest.coordinate_frame, _pin(raw), _pin(product_bytes),
-    )
-    return manifest, product.payload, selection, raw, product_bytes
+    return selected_environment_projection(empty=empty)
 
 
 def _service(selection, source, *, contract=STATIC_ENVIRONMENT_PROJECTION, source_budget=65536, product_budget=65536):

@@ -62,5 +62,6 @@ def test_round6_adoption_integrates_actual_closure_history_and_durable_read(tmp_
     result = exercise_round6_owner_adoption(passive_fixtures, tmp_path)
     assert result["actual_prebound_prefab_source_closure"] == "passed"
     assert result["actual_recorded_reference_history"] == "passed"
+    assert result["actual_static_environment_projection"] == "passed"
     assert result["durable_local_read_metadata_reopen"] == "passed"
     assert result["historical_result_or_live_owner_reopened"] is False

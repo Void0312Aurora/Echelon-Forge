@@ -93,6 +93,14 @@ def test_inventory_preserves_every_target_family_and_holds_incomplete_scope() ->
      "tests/experiment/test_consumer_evidence.py"),
     (ConsumerCapabilityFamily.REPLAY_OFFLINE, "echelon_forge.experiment.recorded_trace_manifest 1",
      "tests/experiment/test_consumer_evidence.py"),
+    (ConsumerCapabilityFamily.SESSION_LIFECYCLE, "Opt-in durable selected local read-attempt metadata",
+     "tests/runtime/bindings/test_consumer_read_journal.py"),
+    (ConsumerCapabilityFamily.WORLD_AUTHORING, "ef.scenario.prebound_prefab_compiled_inspection 1",
+     "tests/runtime/bindings/test_prebound_prefab_consumer_authoring.py"),
+    (ConsumerCapabilityFamily.REPLAY_OFFLINE, "echelon_forge.experiment.recorded_trace_history 1",
+     "tests/experiment/test_consumer_history.py"),
+    (ConsumerCapabilityFamily.ENVIRONMENT, "ef.environment_substrate.world_zone_projection_inspection 1",
+     "tests/scenario/test_consumer_environment_projection.py"),
   )
   assert len(embedded) == len(expected)
   for family, scope, check in expected:
@@ -103,6 +111,12 @@ def test_inventory_preserves_every_target_family_and_holds_incomplete_scope() ->
       assert "two actual" in evidence.scope
       assert "one exact service per session" in evidence.limitations
       assert "tests/runtime/bindings/test_multi_service_consumer_host.py" in evidence.evidence_references
+  c_candidates = [
+    evidence for evidence in consumer_capability_family(ConsumerCapabilityFamily.EXTENSIBILITY_TOOLING).qualified_slices
+    if "C11" in evidence.scope
+  ]
+  assert len(c_candidates) == 1 and c_candidates[0].mode is None
+  assert "not a frozen cross-release ABI" in c_candidates[0].limitations
   assert isinstance(catalog, tuple)
   with pytest.raises(FrozenInstanceError):
     catalog[0].held_reason = "pretend qualified"

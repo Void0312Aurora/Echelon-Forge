@@ -99,15 +99,19 @@ independent native World scopes, without replacing either owner. The
 verify both owner kinds in one immutable prebound Host with distinct sessions.
 
 The `ConsumerTransport` and `ConsumerConnection` protocols remain structural;
-there is no remote transport, wire schema, authentication, lease or durable
-operation implementation. The offline client remains disconnected and never
+there is no remote transport, wire schema, authentication, lease or authoritative
+durable operation implementation. A separate opt-in local read-attempt metadata
+journal supports explicit historical recovery, not replay or retained result data. The offline client remains disconnected and never
 falls back to the embedded bridge. Its constructor preserves owner selection
 errors and explicit static capability refusal. Outside-source and verified
 wheel probes additionally verify that importing the connected client does not
 load any provider or non-stdlib dependency. The independent [installed owner probe](../../tests/runtime/bindings/installed_consumer_owner_probe.py)
 additionally executes the actual selected room, neutral record, inline authoring,
 presentation resource, InputLock and recorded trace owners against exact installed
-products. This is qualification only on the exact receipts of each passing run.
+products. The extended probe additionally exercises prebound prefab compilation,
+recorded reference history, static authored environment projection and journal
+restart from the same exact products. These remain selected services, not
+general owner APIs. Qualification applies only to exact receipts of passing runs.
 
 A successful static capability negotiation is not principal authentication,
 contract selection is not World/role admission, and a valid digest is not a

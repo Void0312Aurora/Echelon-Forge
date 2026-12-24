@@ -245,11 +245,13 @@ def exercise_round6_owner_adoption(fixtures, directory: Path) -> dict:
     from uuid import uuid4
     from echelon_forge_sdk.client.transport import EmbeddedConsumerTransport
     from echelon_forge_sdk.contracts.consumer_authoring import PREBOUND_PREFAB_SCENARIO_INSPECTION
+    from echelon_forge_sdk.contracts.consumer_environment import STATIC_ENVIRONMENT_PROJECTION
     from echelon_forge_sdk.contracts.consumer_history import (
         TRACE_HISTORY_SERVICE, RecordedHistoryKind, compare_recorded_snapshot_references,
     )
     from echelon_forge_sdk.contracts.consumer_operations import LocalReadAttemptState, SelectedReadOperationAccess
     from python.experiment.consumer_history import RecordedTraceHistoryConsumerService
+    from python.scenario.environment_substrate.consumer_environment import StaticEnvironmentProjectionConsumerService
     from python.simulation.consumer_authoring import PreboundPrefabScenarioInspectionService
     from python.simulation.consumer_host import EmbeddedReadBinding, EmbeddedReadHost
     from python.simulation.consumer_read_journal import LocalReadAttemptJournal
@@ -258,6 +260,8 @@ def exercise_round6_owner_adoption(fixtures, directory: Path) -> dict:
     source_pin, source, prefabs = fixtures.selected_prefab_sources()
     _, manifest, child, trace_pin, trace_path = fixtures._trace(directory)
     prefab_offer, trace_offer = PREBOUND_PREFAB_SCENARIO_INSPECTION, TRACE_HISTORY_SERVICE
+    env_offer = STATIC_ENVIRONMENT_PROJECTION
+    _, _, env_pin, env_source, env_product = fixtures.selected_environment_projection()
     journal_id, journal_path = uuid4(), directory / "owner-attempts.db"
     journal = LocalReadAttemptJournal.create(journal_path, journal_id=journal_id, selection=prefab_offer, capacity=3)
 
@@ -272,11 +276,18 @@ def exercise_round6_owner_adoption(fixtures, directory: Path) -> dict:
         EmbeddedReadBinding(prefab_offer, open_prefab, retained_read_limit=2, attempt_journal=journal),
         EmbeddedReadBinding(trace_offer, lambda: RecordedTraceHistoryConsumerService(
             trace_pin, manifest_path=trace_path, contract=trace_offer)),
+        EmbeddedReadBinding(env_offer, lambda: StaticEnvironmentProjectionConsumerService(
+            env_pin, env_source, contract=env_offer, max_source_bytes=65536, max_product_bytes=65536)),
     ))
     transport = EmbeddedConsumerTransport()
     connection = transport.connect(host)
     try:
-        assert connection.available_selections() == (prefab_offer, trace_offer)
+        assert connection.available_selections() == (prefab_offer, trace_offer, env_offer)
+        environment_session = connection.host.attach(env_offer)
+        environment_reader = environment_session.service(env_offer.family, contract_ref=env_offer.contract_ref, contract_version=env_offer.contract_version)
+        projected = environment_reader.read()
+        assert projected.selection == env_pin and projected.source_bytes == env_source and projected.setup_bytes == env_product
+        assert len(projected.zones) == 1 and projected.target == "world_zone_definition"
         session = connection.host.attach(prefab_offer)
         reader = session.service(prefab_offer.family, contract_ref=prefab_offer.contract_ref, contract_version=prefab_offer.contract_version)
         assert isinstance(reader, SelectedReadOperationAccess)
@@ -319,6 +330,7 @@ def exercise_round6_owner_adoption(fixtures, directory: Path) -> dict:
         reopened.close()
     return {
         "actual_prebound_prefab_source_closure": "passed", "actual_recorded_reference_history": "passed",
+        "actual_static_environment_projection": "passed",
         "durable_local_read_metadata_reopen": "passed", "historical_result_or_live_owner_reopened": False,
     }
 
@@ -374,6 +386,7 @@ def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
         "python.simulation.consumer_authoring", "python.simulation.consumer_resources",
         "python.experiment.consumer_evidence", "echelon_forge_sdk.contracts.consumer_operations",
         "python.experiment.consumer_history", "python.simulation.consumer_read_journal",
+        "python.scenario.environment_substrate.consumer_environment", "echelon_forge_sdk.contracts.consumer_environment",
         "python.scenario.compiler.prebound",
     ))
     return {

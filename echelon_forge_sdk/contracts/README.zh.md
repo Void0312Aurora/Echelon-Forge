@@ -162,3 +162,7 @@ consistency、并发或分布式发布。
 [Consumer 领域服务边界](consumer_services.zh.md) 将 held 的 World、Agency、Resource、
 Publication、Experiment 等领域职责与实际取得资格的狭窄 owner 接口区分。
 这些声明不是可调用的广义 API 或 Host 权限。
+
+### 新增选定读取契约及独立 C 接口候选
+
+参见[能力目录](consumer_capabilities.md)、[记录引用历史](consumer_history.zh.md)、[静态环境投影](consumer_environment.zh.md)、[预绑定 prefab 编译](../../python/simulation/consumer_prebound_authoring.zh.md)及[持久元数据日志](../../python/simulation/consumer_host.zh.md)。这些为独立的 Owner 只读切片，不代表通用 World 状态获取、权限、远端传输或完整能力族验收。[独立 native 值包](../../native/runtime_contracts/README.md)可选择 C11/ctypes 动态接口候选，未冻结跨版本 ABI。

@@ -20,7 +20,7 @@
 
 `connection.available_selections()` 对实现 `ConsumerHostSelectionAccess` 的显式连接端点查询精确、不可变的预绑定服务列表。旧端点、已关闭连接显式拒绝；没有 catalog fallback、Owner 调用或权限推断。列出的服务仍可拒绝 attach/read。可信组装方可对单一选定 detached read 启用 `SelectedReadOperationAccess`，参见[本地 Host 契约](../../python/simulation/consumer_host.zh.md)：有界 session 内保留 prepare、调用、结果、调用前取消及不确定失败，不等同于通用权威/持久操作生命周期。
 
-`ConsumerTransport` 与 `ConsumerConnection` 仍是结构型 Protocol；没有远端传输、wire schema、认证、租约或持久 operation。离线客户端不连接 Host，不回退到嵌入式桥接，并保留 Owner 选择错误及显式静态能力拒绝。[英文示例](README.md)展示从可信 EF 组装方传入已绑定 endpoint 后的独立客户端用法；[实际集成测试](../../tests/runtime/bindings/test_embedded_consumer_client.py)覆盖两个不同的真实中性服务与独立 World scope。源码归档与带完整凭据的 wheel 测试还检查连接客户端的导入不引入 Provider 或非标准库依赖；[独立安装 Owner 验收](../../tests/runtime/bindings/installed_consumer_owner_probe.py) 还从经过精确验证的安装产品执行选定普通房间、记录、inline 创作、展示资源、InputLock 与 trace Owner；每次通过只对对应精确构建及范围有效。
+`ConsumerTransport` 与 `ConsumerConnection` 仍是结构型 Protocol；没有远端传输、wire schema、认证、租约或权威持久 operation；可选本地读取尝试元数据日志支持明确的历史恢复，不保留读取结果或自动重新执行。离线客户端不连接 Host，不回退到嵌入式桥接，并保留 Owner 选择错误及显式静态能力拒绝。[英文示例](README.md)展示从可信 EF 组装方传入已绑定 endpoint 后的独立客户端用法；[实际集成测试](../../tests/runtime/bindings/test_embedded_consumer_client.py)覆盖两个不同的真实中性服务与独立 World scope。源码归档与带完整凭据的 wheel 测试还检查连接客户端的导入不引入 Provider 或非标准库依赖；[独立安装 Owner 验收](../../tests/runtime/bindings/installed_consumer_owner_probe.py) 还从经过精确验证的安装产品执行选定普通房间、记录、inline 创作、展示资源、InputLock 与 trace Owner；扩展验收还执行预绑定 prefab 编译、记录引用历史、静态环境投影及日志重开恢复。每次通过只对对应精确构建及范围有效。
 
 静态能力协商不等于身份认证；契约选择不等于 World/角色准入；摘要正确不等于签名有效。缺失能力显式拒绝，不得回退至原始 Runtime、诊断路径或其他模式。普通错误不泄露未获准的 Owner 状态。客户端不另建权限注册表；RFC 原定安全、管理、生命周期与兼容/发布义务均保留。
 

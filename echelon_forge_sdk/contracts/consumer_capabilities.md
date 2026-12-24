@@ -49,6 +49,15 @@ These use trusted caller serialization; none establishes general discovery,
 admission, dependency closure/materialization, rights, execution/replay, or
 durable owner outcomes. All seventeen full families remain held.
 
+Additional independent bounded checks cover:
+- [Prebound prefab compile inspection](../../python/simulation/consumer_prebound_authoring.md): exact independently selected top-level prefab dependencies via the existing compiler, not general dependency closure or materialization.
+- [Durable local read-attempt metadata](../../python/simulation/consumer_host.md): opt-in SQLite journal, explicit recovery of earlier exact attempt metadata (not the reading, operation authority, or automatic retry).
+- [Recorded reference history](consumer_history.md): selected exact trace/branch transition and snapshot-reference pages, seek and comparison, not stored World snapshots, playback or a live stream.
+- [Static authored environment projection](consumer_environment.md): independently pinned source and expected projection, existing Environment owner, not dynamic sampling, materialization or generation.
+- [Standalone C identity value candidate](../../native/runtime_contracts/README.md): optional shared package, C11 and ctypes installed checks, no live services or stable ABI.
+
+They supplement, never replace, the original full targets and gates.
+
 | Stable family ID | Original capability family | Primary work packages |
 | --- | --- | --- |
 | `platform_discovery` | Platform, host and discovery | 1, 2, 8, 9 |

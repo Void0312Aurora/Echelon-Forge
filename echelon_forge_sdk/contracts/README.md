@@ -265,3 +265,7 @@ decision; it is not a prerequisite imposed on the existing P4 live contract.
 World, Agency, Resource, Publication, Experiment and other service concerns
 from any actual qualified narrow owner interface. The declarations are not
 callable broad APIs or Host grants.
+
+### Additional selected read contracts and standalone C candidate
+
+See the [capability inventory](consumer_capabilities.md), [history contract](consumer_history.md), [static environment projection](consumer_environment.md), [prebound prefab compiler](../../python/simulation/consumer_prebound_authoring.md) and [durable metadata journal](../../python/simulation/consumer_host.md). These qualify bounded owner-specific opt-in reads, not general World state, authority, remote transport, or full family closure. The [standalone native value package](../../native/runtime_contracts/README.md) adds an opt-in C11/ctypes shared API candidate without freezing a cross-release ABI.

@@ -117,3 +117,46 @@ def selected_prefab_sources():
         _pin(source), tuple(PrefabSourceSelection(ref, _pin(data)) for ref, data in prefabs.items()),
     )
     return selected, source, prefabs
+
+
+def selected_environment_projection(*, empty=False):
+    from echelon_forge_sdk.composition.identity import encode_ascii_finite_json_bytes
+    from echelon_forge_sdk.contracts.consumer_environment import StaticEnvironmentProjectionSelection
+    from python.scenario.environment_substrate.manifest import (
+        EnvironmentBranchMembership, EnvironmentComponent, EnvironmentGenerationMetadata,
+        EnvironmentGeometry, EnvironmentManifest, EnvironmentObject, EnvironmentProjectionProfile, EnvironmentRegionExtent,
+    )
+    from python.scenario.environment_substrate.projection_setup import build_world_zone_projection_setup_payload
+    profile_id = "garden-rectangle-v1"
+    # Explicit neutral authored garden rectangle, using real manifest owner
+    # types and real projection owner (no generator, compiler or World).
+    zone = EnvironmentObject(
+        object_id="garden:plot", catalog_ref="garden:soil", geometry=EnvironmentGeometry(
+            "rect", {"x": 4.0, "y": 5.0, "width": 2.5, "length": 3.5, "heading": 0.0},
+        ), branch_membership=(EnvironmentBranchMembership("terrain", "projectable", projection_profile_refs=(profile_id,)),),
+        components=(EnvironmentComponent("garden:surface", "surface_material", {"surface": "SoftDirt"}),),
+        layer_membership=("terrain_surface",), projection_profile_ids=(profile_id,),
+        provenance={"source": "authored garden Ω", "notes": ["static", {"sample": 1}]},
+    )
+    profile = EnvironmentProjectionProfile(
+        profile_id=profile_id, target="world_zone_definition", branch_id="terrain",
+        allowed_geometry_types=("rect",), required_components=("surface_material",),
+        surface_code_mapping={"SoftDirt": "SoftDirt"}, geometry_simplification="rectangle_only",
+    )
+    manifest = EnvironmentManifest(
+        manifest_id="garden:manifest", schema_version="1", coordinate_frame="local_enu_m",
+        region_extent=EnvironmentRegionExtent(0.0, 0.0, 20.0, 20.0),
+        generation=EnvironmentGenerationMetadata("manual_garden", "1", 23, ("authored-static",)),
+        objects=() if empty else (zone,), projection_profiles=(profile,), catalogs=("garden:soil",),
+    )
+    product = build_world_zone_projection_setup_payload(manifest, profile_id=profile_id)
+    assert product.valid and product.payload is not None
+    # Preserve authored whitespace and Unicode as exact independent raw source
+    # facts. Compare the expected product in the adapter's stated finite ASCII
+    # JSON representation (not a semantic digest claimed by setup owner).
+    raw = json.dumps(manifest.to_metadata(), ensure_ascii=False, indent=2).encode("utf-8")
+    product_bytes = encode_ascii_finite_json_bytes(product.payload.to_metadata())
+    selection = StaticEnvironmentProjectionSelection(
+        "authored:static-garden", manifest.manifest_id, profile_id, manifest.coordinate_frame, _pin(raw), _pin(product_bytes),
+    )
+    return manifest, product.payload, selection, raw, product_bytes
