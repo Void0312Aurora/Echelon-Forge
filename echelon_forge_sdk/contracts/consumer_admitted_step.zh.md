@@ -49,7 +49,8 @@ English: [Selected admitted Native step status](consumer_admitted_step.md).
 partial 或 commit 状态。释放记录不否定先前准入。分离身份或构造等价值无法
 授予 owner 权限或生成权威状态。
 
-仍保留跨 owner 通用效果前准入、多 pending 并发、通用取消、持久化终态历史/
+实际选定 owner 的有界本地持久化及恢复由[独立持久协议](consumer_durable_steps.zh.md)提供。
+仍保留跨 owner 通用效果前准入、多 pending 并发、通用取消、通用持久化终态历史/
 重连恢复（包括进程死亡）、任意操作路由、partial/commit/失败/效果权威判定、
 中断恢复、远程 operation/wire/ABI 等门槛。本范围仅为复用现有执行机制的一个
 选定中性 Native step 的有界内存精确状态，并非完整 `ConsumerOperationAccess`。

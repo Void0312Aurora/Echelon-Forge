@@ -67,9 +67,10 @@ rollback, partial or commit disposition. A released record does not disprove
 earlier admission. Detaching identities or constructing equivalent values
 cannot grant owner access or produce authoritative status.
 
-The maintained scope still holds general pre-effect admission across
+A separate [selected durable admission and recovery protocol](consumer_durable_steps.md)
+keeps bounded exact local owner evidence. The maintained scope still holds general pre-effect admission across
 owners, multiple concurrent pending requests, general cancellation,
-durable terminal history/reconnect recovery (including process death),
+general durable terminal history/reconnect recovery (including process death),
 arbitrary operation routing, partial/commit/failure/effect adjudication,
 interruption recovery and remote operation/wire/ABI. The actual assertion
 here is one selected neutral Native step using existing owner execution,
