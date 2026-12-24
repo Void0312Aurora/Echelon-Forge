@@ -287,3 +287,10 @@ supplies generation freshness, a lease, publication by a live host, or runtime
 authority. Live-owner production of detached artifacts or adoption beyond
 this maintained route requires its own explicit owner and compatibility
 decision; it is not a prerequisite imposed on the existing P4 live contract.
+
+### Proposed Consumer domain service boundaries
+
+[Consumer domain service boundaries](consumer_services.md) separates the held
+World, Agency, Resource, Publication, Experiment and other service concerns
+from any actual qualified narrow owner interface. The declarations are not
+callable broad APIs or Host grants.

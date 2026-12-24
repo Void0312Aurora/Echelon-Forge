@@ -185,3 +185,9 @@ consistency、并发或分布式发布。
 均不证明 generation freshness、lease、活动 host 发布或运行时权威。活动 owner 实际生产
 分离产物或超出本维护路径的采用需要独立的明确 owner 与兼容裁决，不是既有 P4 活动合同
 附加的前置条件。
+
+### 拟议 Consumer 领域服务边界
+
+[Consumer 领域服务边界](consumer_services.zh.md) 将 held 的 World、Agency、Resource、
+Publication、Experiment 等领域职责与实际取得资格的狭窄 owner 接口区分。
+这些声明不是可调用的广义 API 或 Host 权限。
