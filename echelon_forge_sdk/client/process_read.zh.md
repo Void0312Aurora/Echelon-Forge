@@ -30,3 +30,25 @@
 读取与 socket，不关闭底层 Owner/Host。证书、信任配置及原始连接由调用者提供，禁止并发修改 TLS Context。
 这不是通用授权、PKI 生命周期、分布式权威、期限/取消或服务发现机制，
 不能将其视为已验收的 Remote Host。
+
+### 选定证书主体准入（第九轮候选）
+
+显式 `ScopedResourceTLSSelection` 合并精确 Host incarnation、Owner
+scope、资源 pins 及 offer。新增独立 scoped 初始选择 profile，握手
+最多 16 KiB，不会自动回落；旧无 scope Base64/二进制协议不变。
+客户端只提供独立选定路由与预期服务器证书 pin，不能自行声明主体、
+权限、任意定位符或底层 Owner。
+
+可信服务端组装通过专用实际 `EmbeddedReadHost` 和有限不可变
+`ScopedResourceGrant` 集合建立 `ScopedResourceTLSAuthority`。
+实际验证的 TLS 1.3 叶证书映射至唯一可信主体，授权对应精确路由。
+不存在、未配置、过期、撤销、占用或预算耗尽的授权统一拒绝，
+且只有验证对端和路由后才获取读取权限。每授权同时最多一个访问，
+读取尝试预算跨重连累积；可信撤销关闭读取而非 Host。
+租期自组装起按单调时间计算，打开前、读取前和成功读取后检查。
+专用 Host 操作与撤销串行；不将拒绝或超时解释为执行终态。
+
+并非通用 Remote Host、PKI 管理或外部监听器；可信调用者负责证书、
+信任、socket、主体映射、独立 scope 与资源选择。租期不能中断阻塞
+Owner 调用或撤回已经发送的 detached 字节；socket 空闲超时并非完整
+请求 deadline。未宣称分布式授权、持久策略、通用配额限流或 token 签发。

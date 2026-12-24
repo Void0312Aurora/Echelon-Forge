@@ -89,3 +89,36 @@ provisions trust, certificates, and the connected raw socket; no concurrent TLS 
 is not general authorization or a principal/lease registry. This is only a
 selected TLS route candidate, not a qualified Remote Host, PKI lifecycle,
 distributed authority, deadline/cancellation, discovery or public service.
+
+### Selected certificate-principal admission (round 9 candidate)
+
+The new **explicit** `ScopedResourceTLSSelection` combines the full exact
+Host incarnation and owner scope, resource pins and offer. It uses a distinct
+scoped initial selection profile with a 16 KiB maximum handshake, never falling
+back to the prior unscoped profile. The previously qualified unscoped Base64
+and binary profiles are unchanged. The client supplies only this independently
+selected route and the expected server leaf pin; it cannot supply its own
+principal identity, credential grant, locator or raw owner.
+
+Trusted server assembly creates a `ScopedResourceTLSAuthority` over one
+dedicated actual `EmbeddedReadHost` and a finite immutable tuple of
+`ScopedResourceGrant` policies. A verified TLS 1.3 leaf certificate maps to
+exactly one trusted principal, whose grant covers one exact route. Missing,
+unknown, expired, revoked, occupied or exhausted grant requests all receive
+the same initial refusal. No reader opens before exact peer/route admission.
+The trusted authority permits one active attachment per grant; the finite
+read-attempt budget is cumulative across attachments. Trusted explicit grant
+revocation closes that reader, not the Host. A new grant cannot implicitly
+rebind a previously revoked one. Leases use monotonic time from assembly,
+checked before opening, before Owner read, and after a successful Owner read;
+expiry/refusal never asserts an authoritative execution outcome. All Owner
+calls through this dedicated Host and grant revocation are serialized.
+
+This is an actual narrowly scoped administration mechanism, not general
+Remote Host/PKI management or an externally accessible listener. The
+caller provisions trust, socket, principal mapping, and independently
+selected Host scopes and resource expectations. The lease does not bound
+the duration of a blocking Owner call, interrupt an in-progress read, or
+retract accepted detached bytes already being sent. Idle socket timeout is
+not a complete request/transport deadline. No cross-process durable policy,
+distributed grant, general quota/rate limiting or token issuance is claimed.

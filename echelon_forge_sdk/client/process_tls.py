@@ -10,7 +10,7 @@ import ssl
 import socket
 
 from echelon_forge_sdk.client.process_read import SelectedResourcePipeClient
-from echelon_forge_sdk.contracts.consumer_process import SelectedPipeOffer
+from echelon_forge_sdk.contracts.consumer_process import SelectedPipeOffer, ScopedResourceTLSSelection
 from echelon_forge_sdk.contracts.consumer_tls import PinnedTLSPeer as PinnedTLSPeer, open_selected_tls_socket
 from echelon_forge_sdk.contracts.consumer_resources import PresentationResourceSelection
 
@@ -21,7 +21,8 @@ class SelectedResourceTLSClient:
     """Own one supplied TLS socket and one independently selected resource access."""
 
     def __init__(self, sock: socket.socket, *, context: ssl.SSLContext,
-                 server_hostname: str, peer: PinnedTLSPeer, offer: SelectedPipeOffer, selection: PresentationResourceSelection) -> None:
+                 server_hostname: str, peer: PinnedTLSPeer, offer: SelectedPipeOffer, selection: PresentationResourceSelection,
+                 scoped_selection: ScopedResourceTLSSelection | None = None) -> None:
         self._stack = ExitStack()
         try:
             sock = self._stack.enter_context(open_selected_tls_socket(
@@ -29,7 +30,9 @@ class SelectedResourceTLSClient:
             ))
             incoming = self._stack.enter_context(sock.makefile("rb"))
             outgoing = self._stack.enter_context(sock.makefile("wb"))
-            self._client = SelectedResourcePipeClient(incoming, outgoing, offer=offer, selection=selection)
+            self._client = SelectedResourcePipeClient(
+                incoming, outgoing, offer=offer, selection=selection, scoped_selection=scoped_selection,
+            )
         except BaseException:
             self._stack.close()
             raise

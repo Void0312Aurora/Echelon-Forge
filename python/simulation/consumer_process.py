@@ -42,7 +42,7 @@ def _initial_selection(incoming, outgoing, offer, selection) -> dict | None:
     return expected
 
 
-def _serve_selected(incoming, outgoing, offer, selection, reader, expected):
+def _serve_selected(incoming, outgoing, offer, selection, reader, expected, *, terminal_closed_refusal=False):
     if not isinstance(reader, SelectedReadService):
         raise TypeError("selected read access required")
     if (
@@ -70,6 +70,8 @@ def _serve_selected(incoming, outgoing, offer, selection, reader, expected):
             reading = reader.read()
         except ConsumerRefusal as refusal:
             write_frame(outgoing, frame(seq, "refused", {"reason": refusal.reason.value}), limit)
+            if terminal_closed_refusal and refusal.reason is ConsumerRefusalReason.LOCAL_ACCESS_CLOSED:
+                return
         else:
             if offer.payload_profile == PRESENTATION_RESOURCE_BULK_CODEC:
                 write_bulk_resource_reading(outgoing, seq, reading, selection, offer)

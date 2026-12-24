@@ -16,7 +16,7 @@ from echelon_forge_sdk.composition.identity import (
     encode_ascii_finite_json_bytes,
     reject_duplicate_json_pairs,
 )
-from echelon_forge_sdk.contracts.consumer_host import ConsumerServiceSelection
+from echelon_forge_sdk.contracts.consumer_host import ConsumerServiceSelection, LocalOwnerServiceSelection
 from echelon_forge_sdk.contracts.consumer_resources import (
     PRESENTATION_RESOURCE_READ,
     PresentationResourceReading,
@@ -112,6 +112,42 @@ def resource_handshake(offer: SelectedPipeOffer, selection: PresentationResource
         if sum(4 * ((n + 2) // 3) for n in sizes) >= offer.max_frame_bytes:
             raise ValueError("resource sizes cannot fit the selected frame budget")
     return {"offer": offer.to_payload(), "selection": payload}
+
+
+MAX_SCOPED_HANDSHAKE_BYTES = 16 * 1024
+SCOPED_RESOURCE_PROFILE = "ef.consumer.selected_resource.scope.v1"
+
+
+@dataclass(frozen=True)
+class ScopedResourceTLSSelection:
+    """Independent exact Host scope, resource pins and transport offer.
+
+    This detached selector is never a grant, and no host or resource lookup
+    happens on the client. The server separately admits its verified peer.
+    """
+
+    scope: LocalOwnerServiceSelection
+    resource: PresentationResourceSelection
+    offer: SelectedPipeOffer
+
+    def __post_init__(self) -> None:
+        if (type(self.scope) is not LocalOwnerServiceSelection or type(self.offer) is not SelectedPipeOffer
+                or type(self.resource) is not PresentationResourceSelection or self.scope.selection != self.offer.service):
+            raise ValueError("scoped selector must match exact service offer")
+        expected = self.to_payload()
+        size = len(encode_ascii_finite_json_bytes(frame(0, "select_scoped", expected)))
+        if size > min(self.offer.max_frame_bytes, MAX_SCOPED_HANDSHAKE_BYTES):
+            raise ValueError("scope handshake exceeds selected budget")
+
+    def to_payload(self) -> dict:
+        return {
+            "admission_profile": SCOPED_RESOURCE_PROFILE,
+            "scope": {
+                "host_incarnation": str(self.scope.scope.host_incarnation),
+                "owner_scope_id": str(self.scope.scope.owner_scope_id),
+            },
+            **resource_handshake(self.offer, self.resource),
+        }
 
 
 def _valid_peer_text(value: object) -> bool:

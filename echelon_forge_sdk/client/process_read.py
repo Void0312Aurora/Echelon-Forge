@@ -15,6 +15,7 @@ from echelon_forge_sdk.contracts.consumer_process import (
     PRESENTATION_RESOURCE_BULK_CODEC,
     PipeProtocolError,
     SelectedPipeOffer,
+    ScopedResourceTLSSelection,
     decode_resource_reading,
     frame,
     read_frame,
@@ -34,8 +35,15 @@ class SelectedResourcePipeClient:
     def __init__(
         self, incoming: BinaryIO, outgoing: BinaryIO, *,
         offer: SelectedPipeOffer, selection: PresentationResourceSelection,
+        scoped_selection: ScopedResourceTLSSelection | None = None,
     ) -> None:
-        expected = resource_handshake(offer, selection)
+        if scoped_selection is not None and (
+            type(scoped_selection) is not ScopedResourceTLSSelection
+            or scoped_selection.offer != offer or scoped_selection.resource != selection
+        ):
+            raise ValueError("exact matching scoped selection required")
+        self._scoped = scoped_selection is not None
+        expected = scoped_selection.to_payload() if self._scoped else resource_handshake(offer, selection)
         self._incoming = incoming
         self._outgoing = outgoing
         self._offer = offer
@@ -43,7 +51,7 @@ class SelectedResourcePipeClient:
         self._sequence = 0
         self._closed = False
         try:
-            reply = self._exchange("select", expected, "selected")
+            reply = self._exchange("select_scoped" if self._scoped else "select", expected, "selected")
             if encode_ascii_finite_json_bytes(reply) != encode_ascii_finite_json_bytes(expected):
                 raise PipeProtocolError("peer selection differs from independent expectation")
         except BaseException:
@@ -74,6 +82,8 @@ class SelectedResourcePipeClient:
                     reason = ConsumerRefusalReason(refusal["reason"])
                 except ValueError as error:
                     raise PipeProtocolError("unknown refusal reason") from error
+                if self._scoped and reason is ConsumerRefusalReason.LOCAL_ACCESS_CLOSED:
+                    self._closed = True
                 raise ConsumerRefusal(reason)
             if result["kind"] != expected_kind:
                 raise PipeProtocolError("unexpected response kind")
