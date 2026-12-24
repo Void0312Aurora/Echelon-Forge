@@ -69,4 +69,3 @@ def open_selected_tls_socket(
     except BaseException:
         sock.close()
         raise
-
