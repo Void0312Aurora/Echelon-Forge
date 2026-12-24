@@ -7,7 +7,7 @@ identity, authorization, or publication. It is not yet the separately
 released Python SDK product. The executable dependency policy permits this
 layer to consume the contract layer and itself, not owner implementations.
 
-## Actually supported client slice
+## Actually supported client slices
 
 `offline.OfflineIdentityClient` accepts the existing
 `RuntimeIdentityArtifactSelection`; every read delegates to the maintained
@@ -32,14 +32,67 @@ within that artifact, not a separate wheel or native/live/remote release.
 | Mode | Current trust boundary | Required owner/release work before further support |
 | --- | --- | --- |
 | Offline | Caller-controlled local regular files; independently supplied pins; bounded exact read and parse; no write. | Verified source selection, authorization/rights if required, declared history/provenance and manifest closure; untrusted filesystem confinement, resource and time limits, consistent concurrent publication and artifact release policy are not promised. |
-| Embedded | Trusted local owner calls only where that exact owner service is qualified; a client object or identity value grants no access. | Explicit Host/session lifetime, lease/role/control separation and invalidation, scheduler and owner effect boundary, thread/callback/close rules, scoped errors/faults and actual owner verification. |
+| Embedded | Explicit in-process connection to an owner-prebound selected read Host. Trusted caller serialization of all actual owner access; no principal or lease authority. | General composition/Host discovery, multi-scope admission and authorization, lease/role/control separation and invalidation, scheduler and owner effect boundary, concurrent access/callback/close rules, scoped errors/faults and actual owner verification. |
 | Remote | Not available. No socket, credential, auth, transport or failover implementation. | Reviewed principal bootstrap/rotation/revocation and authorization, per-call scope/session/capability, transport security, parser/resource bounds, quotas/admission, cancellation/dedup/status recovery, safe telemetry/audit, isolation, teardown, hostile and fault-injection tests. |
 
-`transport.py` contains only the proposed connected client/connection lifetime
-protocols. They are non-instantiable, do not define endpoint wire schemas, do
-not provide a remote transport, and do not create Host sessions or authority.
-The offline client remains disconnected. Its constructor preserves owner
-selection errors as well as explicit static capability refusal.
+`transport.EmbeddedConsumerTransport` connects only to an explicitly supplied
+embedded `ConsumerHostAccess`. It neither discovers a host nor constructs
+owners, and does not return the owner-side Host termination interface. Each
+connection tracks only sessions attached through that connection. Connection
+close prevents further attachment through retained connection access, closes
+those sessions (including their selected readers), and does not close the
+owner Host, other connections, or the World. The maintained local Host revokes each route before fallible
+cleanup. Unexpected cleanup failures remain observable; a nonconforming
+external endpoint whose close fails before revocation cannot be forced to
+revoke by this client. The owner controls every service selection and revalidates
+the actual selected source rather than accepting static capability evidence.
+These rules require trusted caller serialization of all access, not concurrent
+or remote session security.
+
+A trusted embedding application receives an already owner-bound endpoint from
+EF assembly; the consumer need not import the simulation provider. For example:
+
+```python
+from python.consumer_sdk.transport import EmbeddedConsumerTransport
+from python.runtime_contracts.consumer_capabilities import ConsumerCapabilityFamily
+from python.runtime_contracts.consumer_host import ConsumerServiceSelection, SelectedReadService
+
+def read_selected_room(endpoint):
+    selection = ConsumerServiceSelection(
+        ConsumerCapabilityFamily.WORLD_ENTITY_ACCESS,
+        "runtime.ordinary_room_temperature", "1.0",
+    )
+    connection = EmbeddedConsumerTransport().connect(endpoint)
+    try:
+        session = connection.host.attach(selection)
+        reader = session.service(
+            selection.family, contract_ref=selection.contract_ref,
+            contract_version=selection.contract_version,
+        )
+        if not isinstance(reader, SelectedReadService) or not selection.matches(
+            reader.family, contract_ref=reader.contract_ref,
+            contract_version=reader.contract_version,
+        ):
+            raise RuntimeError("unexpected selected read contract")
+        return reader.read()
+    finally:
+        connection.close()
+```
+
+The exact domain contract determines the returned immutable value; a structural
+type check alone does not establish access. The
+[actual independent client tests](../../tests/runtime/bindings/test_embedded_consumer_client.py)
+exercise this routing/lifetime pattern with two real neutral services and
+independent native World scopes, without replacing either owner.
+
+The `ConsumerTransport` and `ConsumerConnection` protocols remain structural;
+there is no remote transport, wire schema, authentication, lease or durable
+operation implementation. The offline client remains disconnected and never
+falls back to the embedded bridge. Its constructor preserves owner selection
+errors and explicit static capability refusal. Outside-source and verified
+wheel probes additionally verify that importing the connected client does not
+load any provider or non-stdlib dependency. That import check does not prove
+installed embedded owner behavior.
 
 A successful static capability negotiation is not principal authentication,
 contract selection is not World/role admission, and a valid digest is not a
@@ -63,7 +116,6 @@ source-level package matching does not establish stable ABI.
 
 Keep the public contract version, package/source version, transport/wire
 version, ABI and owner semantic profile separate. Only exact compatibility
-that has been negotiated and tested may be advertised. No transport, extra
-binding, external dependency or ABI freeze is implied by this layout. See
+that has been negotiated and tested may be advertised. No remote transport, extra binding, external dependency or ABI freeze is implied by this layout. See
 [#636](https://github.com/Void0312Aurora/Echelon-Forge/issues/636) and the
 existing Runtime and public contract owner documentation.

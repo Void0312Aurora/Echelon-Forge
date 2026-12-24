@@ -30,10 +30,13 @@ def run_probe(source_root: Path) -> dict[str, object]:
     sys.path.insert(0, str(root))
     origins = _exercise_common(root)
     consumer_origins = _exercise_offline_consumer(root)
+    connected_origins = _exercise_connected_client_import(root)
     return {
         "source_only_composition": "passed",
         "source_only_offline_consumer": "passed",
         "loaded_consumer_modules": consumer_origins,
+        "source_only_connected_client_import": "passed",
+        "loaded_connected_client_modules": connected_origins,
         "source_root": str(root),
         "loaded_project_modules": origins,
         "interpreter": sys.executable,
@@ -157,9 +160,39 @@ def _exercise_offline_consumer(root: Path) -> dict[str, str]:
         else:
             raise AssertionError("detached identity client accepted tampered payload")
 
+    return _verify_client_import_delta(
+        root, startup, expected_path, OFFLINE_CONSUMER_MODULES,
+    )
+
+
+# Separate from the offline closure. Importing an embedded client must not
+# start or import a Host/provider. Actual owner calls are qualified elsewhere.
+CONNECTED_CLIENT_MODULES = {
+    "python.consumer_sdk.transport": "python/consumer_sdk/transport.py",
+    "python.runtime_contracts.consumer_host": "python/runtime_contracts/consumer_host.py",
+}
+
+
+def _exercise_connected_client_import(root: Path) -> dict[str, str]:
+    startup = frozenset(sys.modules)
+    expected_path = tuple(sys.path)
+    from python.consumer_sdk.transport import EmbeddedConsumerTransport
+    from python.runtime_contracts.consumer_capabilities import ConsumerDeploymentMode
+
+    if EmbeddedConsumerTransport().deployment_mode is not ConsumerDeploymentMode.EMBEDDED:
+        raise AssertionError("connected client did not retain explicit embedded deployment")
+    return _verify_client_import_delta(
+        root, startup, expected_path, CONNECTED_CLIENT_MODULES,
+    )
+
+
+def _verify_client_import_delta(
+    root: Path, startup: frozenset[str], expected_path: tuple[str, ...],
+    expected_modules: dict[str, str],
+) -> dict[str, str]:
     origins = {}
     for name, module in sorted(sys.modules.items()):
-        if name in OFFLINE_CONSUMER_MODULES:
+        if name in expected_modules:
             location = getattr(module, "__file__", None)
             if location is None or not Path(location).resolve().is_relative_to(root):
                 raise AssertionError(f"consumer import did not come from selected artifact: {name}")
@@ -170,9 +203,10 @@ def _exercise_offline_consumer(root: Path) -> dict[str, str]:
             location = getattr(module, "__file__", None)
             if location and Path(location).resolve().is_relative_to(root):
                 raise AssertionError(f"stdlib import was shadowed by consumer artifact: {name}")
-    if origins != OFFLINE_CONSUMER_MODULES or tuple(sys.path) != expected_path:
-        raise AssertionError("detached SDK import closure or import path changed")
+    if origins != expected_modules or tuple(sys.path) != expected_path:
+        raise AssertionError("detached or connected SDK import closure or import path changed")
     return origins
+
 
 def run_installed_probe(wheel: Path, receipt: Path) -> dict[str, object]:
     if not (sys.flags.isolated and sys.flags.dont_write_bytecode) or sys.flags.no_site:
@@ -256,12 +290,17 @@ def run_installed_probe(wheel: Path, receipt: Path) -> dict[str, object]:
     # receipt already binds all installed source members to the exact wheel;
     # exercise the independently selected client only against those members.
     consumer_origins = _exercise_offline_consumer(root) if production is not None else {}
-    if production is not None and not set(consumer_origins.values()).issubset(production):
+    connected_origins = _exercise_connected_client_import(root) if production is not None else {}
+    if production is not None and not set(
+        (*consumer_origins.values(), *connected_origins.values())
+    ).issubset(production):
         raise AssertionError("installed consumer modules are outside the production receipt")
     return {
         "installed_common_composition": "passed",
         "installed_offline_consumer": "passed" if production is not None else None,
         "loaded_consumer_modules": consumer_origins,
+        "installed_connected_client_import": "passed" if production is not None else None,
+        "loaded_connected_client_modules": connected_origins,
         "wheel_sha256": digest.hexdigest(),
         "site_packages": str(root),
         "loaded_project_modules": origins,

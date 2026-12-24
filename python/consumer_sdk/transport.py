@@ -1,17 +1,23 @@
-"""Proposed connected-client boundary; no transport implementation is supplied.
+"""Connected client lifetimes and the trusted in-process transport adapter.
 
-Endpoint and attach selectors remain owner-reviewed types. These structural
-interfaces deliberately define neither serialized payloads nor a concrete
-transport, credential, session token or operation result. The offline client
-is not a connection and never falls back to one.
+The embedded adapter connects only to an explicitly supplied Host access
+endpoint. It performs no discovery, owner construction, authorization, wire
+encoding or operation management. Remote transport remains held; the offline
+client is separate and never falls back to either mode.
 """
 
 from __future__ import annotations
 
-from typing import Protocol, TypeVar
+from contextlib import ExitStack
+from typing import Generic, Protocol, TypeVar
 
 from python.runtime_contracts.consumer_capabilities import ConsumerDeploymentMode
-from python.runtime_contracts.consumer_host import ConsumerHost
+from python.runtime_contracts.consumer_host import (
+    ConsumerHostAccess,
+    ConsumerRefusal,
+    ConsumerRefusalReason,
+    ConsumerSession,
+)
 
 
 _AttachT = TypeVar("_AttachT", contravariant=True)
@@ -22,7 +28,7 @@ class ConsumerConnection(Protocol[_AttachT]):
     """Client connection lifetime, separate from the admitted host session."""
 
     @property
-    def host(self) -> ConsumerHost[_AttachT]: ...
+    def host(self) -> ConsumerHostAccess[_AttachT]: ...
 
     def close(self) -> None:
         """Release a connection, not implicitly destroy the host/world."""
@@ -30,9 +36,88 @@ class ConsumerConnection(Protocol[_AttachT]):
 
 
 class ConsumerTransport(Protocol[_EndpointT, _AttachT]):
-    """Held connected transport shape; connection is never an access grant."""
+    """Connected transport contract; connection is never an access grant."""
 
     @property
     def deployment_mode(self) -> ConsumerDeploymentMode: ...
 
     def connect(self, endpoint: _EndpointT) -> ConsumerConnection[_AttachT]: ...
+
+
+_EmbeddedAttachT = TypeVar("_EmbeddedAttachT")
+
+
+class _ConnectionHostAccess(Generic[_EmbeddedAttachT]):
+    """Connection-scoped attach access, not the owner-side Host lifecycle."""
+
+    def __init__(self, endpoint: ConsumerHostAccess[_EmbeddedAttachT]) -> None:
+        self._endpoint: ConsumerHostAccess[_EmbeddedAttachT] | None = endpoint
+        self._sessions: list[ConsumerSession] = []
+
+    @property
+    def deployment_mode(self) -> ConsumerDeploymentMode:
+        return ConsumerDeploymentMode.EMBEDDED
+
+    def attach(self, selection: _EmbeddedAttachT) -> ConsumerSession:
+        if self._endpoint is None:
+            raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
+        # The actual Host owns the scope checks, admission and access lifetime.
+        # The connection tracks only the sessions it successfully attached.
+        self._sessions = [session for session in self._sessions if not session.closed]
+        session = self._endpoint.attach(selection)
+        self._sessions.append(session)
+        return session
+
+    def _release(self) -> None:
+        # Invalidate saved access references even if an unexpected cleanup
+        # exception occurs. ExitStack attempts all child closes and preserves
+        # failures rather than falsely reporting a successful teardown.
+        self._endpoint = None
+        sessions, self._sessions = self._sessions, []
+        with ExitStack() as cleanup:
+            for session in sessions:
+                # Local session close is idempotent. Do not run a fallible
+                # status query before registering remaining cleanup callbacks.
+                cleanup.callback(session.close)
+
+
+class EmbeddedConsumerConnection(Generic[_EmbeddedAttachT]):
+    """A local connection owning only the sessions opened through its access.
+
+    The trusted assembly/caller must serialize all endpoint and owner access.
+    Closing the connection requests close of attached local sessions; the
+    maintained Host revokes its local routes before fallible cleanup. This
+    client cannot force revocation in a nonconforming external endpoint and
+    reports cleanup errors. It cannot stop the provider Host or destroy,
+    reset or advance any World. Holding the connection is not principal
+    authentication or lease admission.
+    """
+
+    def __init__(self, endpoint: ConsumerHostAccess[_EmbeddedAttachT]) -> None:
+        if endpoint.deployment_mode is not ConsumerDeploymentMode.EMBEDDED:
+            raise ConsumerRefusal(
+                ConsumerRefusalReason.UNSUPPORTED_CONTRACT, "embedded endpoint required",
+            )
+        self._access = _ConnectionHostAccess(endpoint)
+
+    @property
+    def host(self) -> ConsumerHostAccess[_EmbeddedAttachT]:
+        """Attach-only view, including after close (then attachment refuses)."""
+        return self._access
+
+    def close(self) -> None:
+        """Release this connection's sessions and prevent further attachment."""
+        self._access._release()
+
+
+class EmbeddedConsumerTransport(Generic[_EmbeddedAttachT]):
+    """Direct in-process client bridge; no discovery or remote fallback."""
+
+    @property
+    def deployment_mode(self) -> ConsumerDeploymentMode:
+        return ConsumerDeploymentMode.EMBEDDED
+
+    def connect(
+        self, endpoint: ConsumerHostAccess[_EmbeddedAttachT],
+    ) -> EmbeddedConsumerConnection[_EmbeddedAttachT]:
+        return EmbeddedConsumerConnection(endpoint)

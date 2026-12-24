@@ -10,7 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.architecture.build_system.source_only_sdist_probe import OFFLINE_CONSUMER_MODULES
+from tests.architecture.build_system.source_only_sdist_probe import (
+    CONNECTED_CLIENT_MODULES,
+    OFFLINE_CONSUMER_MODULES,
+)
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -28,7 +31,7 @@ def extracted_root(tmp_path: Path) -> Path:
         root / "python/composition",
         ignore=shutil.ignore_patterns("__pycache__"),
     )
-    for relative in OFFLINE_CONSUMER_MODULES.values():
+    for relative in (*OFFLINE_CONSUMER_MODULES.values(), *CONNECTED_CLIENT_MODULES.values()):
         target = root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / relative, target)
@@ -51,6 +54,8 @@ def test_actual_common_module_origins_and_behavior(extracted_root: Path) -> None
     report = json.loads(result.stdout)
     assert report["source_only_composition"] == "passed"
     assert report["source_only_offline_consumer"] == "passed"
+    assert report["source_only_connected_client_import"] == "passed"
+    assert report["loaded_connected_client_modules"] == CONNECTED_CLIENT_MODULES
     assert report["loaded_consumer_modules"] == OFFLINE_CONSUMER_MODULES
     assert not report["wheel_or_domain_runtime_qualified"]
     assert report["loaded_project_modules"]["python.composition.paths"] == "python/composition/paths.py"
@@ -147,6 +152,7 @@ def test_installed_mode_verifies_common_module_origins(
     assert receipt["installed_common_composition"] == "passed"
     assert not receipt["native_or_domain_runtime_qualified"]
     assert receipt["installed_offline_consumer"] is None
+    assert receipt["installed_connected_client_import"] is None
     assert receipt["loaded_project_modules"]["python.composition.identity"] == "python/composition/identity.py"
 
 
@@ -208,6 +214,8 @@ def test_installed_mode_verifies_complete_production_members_when_supplied(
     report = json.loads(result.stdout)
     assert report["verified_installed_production_source_members"] > 1
     assert report["installed_offline_consumer"] == "passed"
+    assert report["installed_connected_client_import"] == "passed"
+    assert report["loaded_connected_client_modules"] == CONNECTED_CLIENT_MODULES
     assert report["loaded_consumer_modules"] == OFFLINE_CONSUMER_MODULES
 
 
@@ -234,3 +242,14 @@ def test_consumer_probe_rejects_new_owner_dependency(extracted_root: Path) -> No
     result = _run(extracted_root, extracted_root.parent, "-I", "-S", "-B")
     assert result.returncode != 0
     assert "unexpected consumer dependency: python.owner_fixture" in result.stderr
+
+
+def test_connected_import_probe_rejects_implicit_provider(extracted_root: Path) -> None:
+    (extracted_root / "foreign_provider.py").write_text("VALUE = 1\n", encoding="utf-8")
+    with (extracted_root / CONNECTED_CLIENT_MODULES["python.consumer_sdk.transport"]).open(
+        "a", encoding="utf-8",
+    ) as stream:
+        stream.write("\nimport foreign_provider\n")
+    result = _run(extracted_root, extracted_root.parent, "-I", "-S", "-B")
+    assert result.returncode != 0
+    assert "unexpected consumer dependency: foreign_provider" in result.stderr
