@@ -1,12 +1,13 @@
-"""Proposed common Consumer Host access shapes, without host authority.
+"""Consumer Host access shapes, without host authority.
 
 Only actual owner adapters provide access. These stdlib declarations are not a
 host factory, capability registry, session allocator, or operation ledger.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import Enum
-from typing import Protocol, TypeVar
+from typing import Protocol, TypeVar, runtime_checkable
 
 from .consumer_capabilities import ConsumerCapabilityFamily, ConsumerDeploymentMode
 
@@ -33,6 +34,32 @@ class ConsumerRefusal(RuntimeError):
         super().__init__(f"{reason.value}:{diagnostic}" if diagnostic else reason.value)
 
 
+@dataclass(frozen=True)
+class ConsumerServiceSelection:
+    """Exact service compatibility selection, never an access grant or owner identity."""
+
+    family: ConsumerCapabilityFamily
+    contract_ref: str
+    contract_version: str
+
+    def __post_init__(self) -> None:
+        if type(self.family) is not ConsumerCapabilityFamily:
+            raise TypeError("family must be ConsumerCapabilityFamily")
+        if any(type(value) is not str or not value.strip() for value in (
+            self.contract_ref, self.contract_version,
+        )):
+            raise ValueError("exact contract reference and version are required")
+
+    def matches(
+        self, family: ConsumerCapabilityFamily, *, contract_ref: str, contract_version: str,
+    ) -> bool:
+        return (
+            family is self.family
+            and type(contract_ref) is str and contract_ref == self.contract_ref
+            and type(contract_version) is str and contract_version == self.contract_version
+        )
+
+
 class ConsumerService(Protocol):
     """An owner-selected service, not an entitlement inferred from its name."""
 
@@ -46,14 +73,22 @@ class ConsumerService(Protocol):
 _ReadingT = TypeVar("_ReadingT", covariant=True)
 
 
+@runtime_checkable
 class SelectedReadService(ConsumerService, Protocol[_ReadingT]):
-    """Selected synchronous read-only access; no general host session implied."""
+    """Selected synchronous read-only access; no general host session implied.
+
+    Runtime structural checks are only for client type narrowing after an
+    actual selected route, never for admitting authority or a provider.
+    """
 
     @property
     def contract_ref(self) -> str: ...
 
     @property
     def contract_version(self) -> str: ...
+
+    @property
+    def closed(self) -> bool: ...
 
     def read(self) -> _ReadingT: ...
 
@@ -63,12 +98,16 @@ class SelectedReadService(ConsumerService, Protocol[_ReadingT]):
 
 
 class ConsumerSession(Protocol):
-    """Held session design: owner scope, authorization and teardown not implemented.
+    """Local or owner-admitted session access; authorization is not a type property.
 
-    Family and exact contract identify a requested service, but only the host
-    may admit actual access after validating live scope, visibility and rights.
-    Neither capability metadata nor detached values may confer that admission.
+    Family and exact contract identify a requested service. A trusted embedded
+    adapter may expose a preselected owner scope; a wider host must separately
+    admit live scope, visibility and rights. Neither capability metadata nor
+    detached values confer authority.
     """
+
+    @property
+    def closed(self) -> bool: ...
 
     def service(
         self, family: ConsumerCapabilityFamily, *, contract_ref: str, contract_version: str
@@ -79,11 +118,19 @@ class ConsumerSession(Protocol):
         ...
 
 
+class SelectedReadSession(ConsumerSession, Protocol[_ReadingT]):
+    """Scoped one-service session, narrowing read type without exposing a provider."""
+
+    def service(
+        self, family: ConsumerCapabilityFamily, *, contract_ref: str, contract_version: str
+    ) -> SelectedReadService[_ReadingT]: ...
+
+
 _SelectionT = TypeVar("_SelectionT", contravariant=True)
 
 
-class ConsumerHost(Protocol[_SelectionT]):
-    """Held host design; no concrete allocator, registry or session token.
+class ConsumerHostAccess(Protocol[_SelectionT]):
+    """Consumer-visible attach boundary, deliberately excludes host termination.
 
     Selection is an owner-defined and independently reviewed ingress shape,
     not a generic map or detached identity accepted as authority.
@@ -94,8 +141,15 @@ class ConsumerHost(Protocol[_SelectionT]):
 
     def attach(self, selection: _SelectionT) -> ConsumerSession: ...
 
+
+class ConsumerHost(ConsumerHostAccess[_SelectionT], Protocol[_SelectionT]):
+    """Trusted host assembly/termination boundary, separate from consumer access."""
+
+    @property
+    def closed(self) -> bool: ...
+
     def close(self) -> None:
-        """Owner-admitted host lifecycle termination; separate from session close."""
+        """Close this host access boundary; owner lifecycle is separately admitted."""
         ...
 
 

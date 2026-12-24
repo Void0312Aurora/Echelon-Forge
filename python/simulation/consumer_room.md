@@ -75,17 +75,18 @@ service has no state-changing operation. Actual Policy access continues to use
 its independently admitted `AgentBinding` and the existing visibility checks;
 this trusted World read does not replace them.
 
-## Held Consumer Host and operation design
+## Trusted embedded Host and held operation design
 
-[`consumer_host.py`](../runtime_contracts/consumer_host.py) defines the initial
-stdlib-only structural contracts for shared typed service access, future host
-and session attach/close boundaries, and owner-defined operation status and
-cancellation requests. `SelectedReadService` is exercised by the concrete
-room path; `ConsumerHost`, `ConsumerSession`, and `ConsumerOperationAccess`
-are **held declarations, not implemented capabilities**. There is no registry
-that converts family names or version declarations to access grants. A future
-host must admit service requests from actual owner/provider capabilities and
-live scope/authorization, never infer authority from detached identities.
+The owner can also use `create_room_temperature_read_host(source)` to prebind
+this same selected service in a generic trusted embedded Host. See
+[local Host contracts and lifecycle](consumer_host.md) ([中文](consumer_host.zh.md)).
+Attach requires the exact independently selected contract, verifies an actual
+owner read, and provides one separately closeable synchronous local reader per
+session. Neither attach nor successful reads grant authority or future
+currentness. The Host does not own the Native runtime and never shuts it down.
+General Host authorization, leasing, provider discovery, multi-service routing,
+concurrent access and remote transport remain held. `ConsumerOperationAccess`
+and `ConsumerOperationStatus` still have no implementation.
 
 The operation shape distinguishes caller correlation from owner admission
 identity, relevant pending/terminal/unavailable/unknown evidence, and

@@ -13,11 +13,21 @@ from python.runtime_contracts.consumer_capabilities import (
     ConsumerCapabilityFamily,
     ConsumerDeploymentMode,
 )
-from python.runtime_contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
+from python.runtime_contracts.consumer_host import (
+    ConsumerRefusal, ConsumerRefusalReason, ConsumerServiceSelection,
+)
+from python.simulation.consumer_host import EmbeddedReadHost
 from python.simulation.room_temperature_observation import (
     ROOM_TEMPERATURE_OBSERVATION,
     RoomObservationRefusal,
     RoomTemperatureObservationOwner,
+)
+
+
+_ROOM_TEMPERATURE_SERVICE_SELECTION = ConsumerServiceSelection(
+    ConsumerCapabilityFamily.WORLD_ENTITY_ACCESS,
+    ROOM_TEMPERATURE_OBSERVATION.view_ref,
+    f"{ROOM_TEMPERATURE_OBSERVATION.major}.{ROOM_TEMPERATURE_OBSERVATION.minor}",
 )
 
 
@@ -45,18 +55,15 @@ class RoomTemperatureConsumerService:
     ) -> None:
         if type(owner) is not RoomTemperatureObservationOwner:
             raise TypeError("room consumer requires the actual selected observation owner")
-        if (
-            type(contract_ref) is not str
-            or type(contract_version) is not str
-            or contract_ref != ROOM_TEMPERATURE_OBSERVATION.view_ref
-            or contract_version != self.contract_version
+        if not _ROOM_TEMPERATURE_SERVICE_SELECTION.matches(
+            self.family, contract_ref=contract_ref, contract_version=contract_version,
         ):
             raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
         self._owner: RoomTemperatureObservationOwner | None = owner
 
     @property
     def family(self) -> ConsumerCapabilityFamily:
-        return ConsumerCapabilityFamily.WORLD_ENTITY_ACCESS
+        return _ROOM_TEMPERATURE_SERVICE_SELECTION.family
 
     @property
     def deployment_mode(self) -> ConsumerDeploymentMode:
@@ -64,11 +71,15 @@ class RoomTemperatureConsumerService:
 
     @property
     def contract_ref(self) -> str:
-        return ROOM_TEMPERATURE_OBSERVATION.view_ref
+        return _ROOM_TEMPERATURE_SERVICE_SELECTION.contract_ref
 
     @property
     def contract_version(self) -> str:
-        return f"{ROOM_TEMPERATURE_OBSERVATION.major}.{ROOM_TEMPERATURE_OBSERVATION.minor}"
+        return _ROOM_TEMPERATURE_SERVICE_SELECTION.contract_version
+
+    @property
+    def closed(self) -> bool:
+        return self._owner is None
 
     def read(self) -> RoomTemperatureReading:
         if self._owner is None:
@@ -86,3 +97,19 @@ class RoomTemperatureConsumerService:
     def close(self) -> None:
         """Release only this local adapter's owner reference; idempotent."""
         self._owner = None
+
+
+def create_room_temperature_read_host(
+    owner: RoomTemperatureObservationOwner,
+) -> EmbeddedReadHost[RoomTemperatureReading]:
+    """Trusted assembly of a Host already bound to one actual selected room."""
+    if type(owner) is not RoomTemperatureObservationOwner:
+        raise TypeError("room consumer Host requires the actual selected observation owner")
+    selection = _ROOM_TEMPERATURE_SERVICE_SELECTION
+
+    def open_reader() -> RoomTemperatureConsumerService:
+        return RoomTemperatureConsumerService(
+            owner, contract_ref=selection.contract_ref, contract_version=selection.contract_version,
+        )
+
+    return EmbeddedReadHost(selection, open_reader)
