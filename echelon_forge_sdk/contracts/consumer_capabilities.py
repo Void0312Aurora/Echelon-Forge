@@ -547,8 +547,8 @@ _CATALOG = (
     ),
     ("Exact recorded-source and owner representation contracts", "Snapshot/event time and provenance",
      "Actual replay/branch execution and state closure where claimed"),
-    "Exact detached identity and selected recorded trace manifest reads only; recorded-source discovery, "
-    "history/seek/compare and executable replay/branch remain held.",
+    "Exact detached identity, selected trace manifest and recorded branch reference traversal only; "
+    "general recorded-source discovery, state history, time alignment/comparison and executable replay/branch remain held.",
     (_DETACHED_READ, _SELECTED_RECORDED_TRACE, _SELECTED_RECORDED_TRACE_HISTORY),
   ),
   ConsumerCapabilityFamilyInventory(
