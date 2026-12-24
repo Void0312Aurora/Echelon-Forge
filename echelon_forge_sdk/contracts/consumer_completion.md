@@ -17,7 +17,7 @@ identity, and retrieving status never executes or retries the native operation.
 
 ## Actual authority and scope
 
-The existing Native `RuntimeFacade::step_batch()` implementation
+The legacy Native `RuntimeFacade::step_batch()` implementation
 ([owner source](../../src/runtime/facade/runtime_facade_command_api.cpp))
 does **not** issue a public request reference before effects. It reserves
 an internal attempt sequence, executes the existing owner operation and,
@@ -84,8 +84,7 @@ any reset, step, resize or other adapter, requires caller serialization.
 ## Held owner gates
 
 This is one actual selected completion result and current-status path, not
-generic `ConsumerOperationAccess` implementation. No public pre-effect owner
-admission, correlation-to-authoritative-request map, pending/failed/interrupted
+generic `ConsumerOperationAccess` implementation. A separate [selected admitted-step status](consumer_admitted_step.md) provides one explicit Native pre-effect admission record. This current-completion route does not claim general pre-effect owner admission, correlation-to-authoritative-request map, pending/failed/interrupted
 terminal adjudication, retry/idempotency authority, request cancellation,
 durable Native result history/reconnect recovery, commit/partial disposition,
 remote service, general cross-owner operation or wire/ABI is claimed.

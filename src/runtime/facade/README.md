@@ -119,7 +119,7 @@ is refused (even after shrinking back); reset/recreation permits a new
 selection. This is a selected native episode, not a parallel episode
 controller or the generic experiment/session adapter.
 
-Existing `step_batch()` is the sole execution boundary. Before advance the
+Legacy `step_batch()` uses the single existing execution boundary. Before advance the
 owner retires the prior completion and, for a qualifying selected source,
 reserves a non-reused positive episode-local **internal attempt sequence**.
 The sequence is not the publication index; a reserved sequence does not issue
@@ -142,16 +142,37 @@ capture also must not turn a successful legacy step into a failure. Read-only
 Python value copies expose all nested identities. Legacy unselected
 step/readout behavior is unchanged.
 
-The original one-terminal-identity obligation for every publicly admitted
-request is unchanged. This selected owner supports completed successful
-public receipts only; it does not admit pending requests or a general failed
-terminal-result owner. Any future owner admitting requests before completion
-must account for failed terminal ownership and currentness/retirement under
-that obligation, not reuse this successful-completion qualification. Arbitrary
-episodes, host-control commands, unsuccessful/async/streaming/historical
-results, general execution admission and reference-world transfer remain
-unsupported. A public shape alone does not prove currentness, authority,
-publication, transfer or a release ABI.
+The one-terminal-identity obligation for every publicly admitted request is
+unchanged. The legacy path admits only completed successful public receipts.
+The explicit trusted-owner selected-room path additionally supports one
+bounded pre-effect reservation and retained terminal identity:
+`admit_selected_room_step(episode, source)`,
+`execute_admitted_room_step(request)`, `selected_room_step_status(request)`,
+`cancel_admitted_room_step_before_execution(request)`, and
+`release_selected_room_step_status(request)`. Admission validates the actual
+current selected room/episode and prior publication, reserves the same
+non-reused owner sequence and performs no advance. The exact pending owner
+request alone can enter the existing advancement boundary; no generic
+consumer mutation surface is introduced. Wrong/stale requests refuse before
+execution. Legacy steps never implicitly adopt a reservation; they retire it
+as not executed and retain legacy step semantics.
+
+Each exact admitted request has one owner-issued terminal result identity:
+published on actual qualified new publication, not executed when retired or
+cancelled before the boundary, or outcome unavailable when synchronous
+execution ended without qualified publication (including actual native
+failure). Unknown effect disposition is not success, rollback or a current
+result. `runtime_request_ref_is_current`/`runtime_result_ref_is_current`
+continue to mean current successful room publication, not historical status.
+The one retained slot survives unrelated steps and reset, requires explicit
+owner release after it is no longer pending, and does not silently evict or
+re-execute. Only the exact retained request can select its status. All access
+requires caller serialization with the owner. See [selected admitted step status](../../../echelon_forge_sdk/contracts/consumer_admitted_step.md).
+
+Arbitrary episodes, general execution admission/cancellation, durable
+authority/history, partial/commit disposition, async/streaming results and
+reference-world transfer remain unsupported. A public shape alone does not
+prove currentness, authority, publication, migration or release ABI.
 
 ## Native snapshot expectations (#545 W1/W5)
 

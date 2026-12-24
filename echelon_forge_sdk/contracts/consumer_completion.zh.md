@@ -14,8 +14,8 @@ English: [Selected Native completion status](consumer_completion.md).
 
 ## 实际权威与范围
 
-现有 Native `RuntimeFacade::step_batch()`（[所有者源码](../../src/runtime/facade/runtime_facade_command_api.cpp)）
-不在产生效果之前签发公开请求引用。所有者只保留内部尝试序列，执行已有的
+既有 Native `RuntimeFacade::step_batch()`（[所有者源码](../../src/runtime/facade/runtime_facade_command_api.cpp)）
+本路径不在产生效果之前签发公开请求引用。所有者只保留内部尝试序列，执行已有的
 操作；只有在当前 episode 中，实际选定房间恰好完成一次新发布时，才同时签发
 公开请求及结果。下一次尝试会退役前一完成结果。
 [Native 精确结果验证](../../src/runtime/facade/runtime_facade.cpp)
@@ -55,7 +55,7 @@ step、resize 及其他 adapter）。
 ## 仍保留的所有者门槛
 
 这是一个实际选定完成结果的当前状态路径，不是通用
-`ConsumerOperationAccess` 的完整实现。不宣称已支持效果前的公开所有者准入、
+`ConsumerOperationAccess` 的完整实现。效果前准入的单一实际保留状态由[独立选定服务](consumer_admitted_step.zh.md)支持；本服务不宣称通用效果前准入、
 从关联号查询权威请求、pending/failed/interrupted 终态判定、重试与幂等权威、
 请求取消、持久化 Native 结果历史或重连恢复、commit/partial 判定、
 远程服务、通用跨所有者操作或 wire/ABI。以上仍需真实所有者 API 与证据；

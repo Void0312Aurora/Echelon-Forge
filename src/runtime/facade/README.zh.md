@@ -92,7 +92,7 @@ source 核验。identity 当前性检查不等于 snapshot freshness 检查。�
 跨越未支持的 batch 大小后缩回均拒绝重新选定。reset/recreation 后可重新选定。
 这不是另一套 controller 或通用 experiment/session adapter。
 
-选定后，仅既有 `step_batch()` 执行边界推进操作。在 advance 之前退休上一
+选定后，既有 `step_batch()` 使用唯一的既有执行边界推进操作。在 advance 之前退休上一
 completion；若选定 source 符合资格，则保留不重用的正数 episode-local **内部
 attempt sequence**。此序号不是 publication index；预留序号并不发行公开
 request，也不必然实现 completion。只有实际 Native advance 成功且同一房间实际
@@ -110,12 +110,27 @@ attempt 不产生已准入 public request/result；获取 provenance 失败也�
 行为不变。
 
 每个已公开准入 request 仅有一个权威 terminal-result identity 的原义务保持不变。
-本次实际选定 owner 仅支持已完成成功的公开 receipt，不准入 pending request 或通用
-失败 terminal-result owner。若其他 owner 在完成前准入 request，则仍须基于原
-义务解决失败 terminal ownership 及当前性/退休问题，不得沿用此次成功 completion
-资格作为证明。任意 Episode、host-control command、失败/异步/流式/历史结果、通用
-执行准入或 reference-world transfer 仍不受支持。公开 shape 不证明当前性、权限、
-发布、迁移或 release ABI。
+既有路径只准入成功完成 receipt。新增可信 owner 的选定房间路径提供一个效果前
+预留记录及保留的终态身份：
+`admit_selected_room_step(episode, source)`、
+`execute_admitted_room_step(request)`、`selected_room_step_status(request)`、
+`cancel_admitted_room_step_before_execution(request)`、
+`release_selected_room_step_status(request)`。准入验证真实当前选定房间、episode
+及先前发布，预留同一 owner 的不重用序号，不执行 advance。只有精确 pending
+owner 请求可进入既有推进边界；不增加通用消费者操作权限。错误或过期请求在
+执行前拒绝。既有 step 不隐式接管预留，而将其退休为未执行，保持既有 step 语义。
+
+每个精确已准入请求都具有一个 owner 签发的终态结果身份：实际合格新发布成功、
+边界前退休或取消未执行、或同步执行结束后未获得合格发布（包括实际 Native
+失败）导致结果不可用。效果未知不表明成功、回滚或当前结果。`runtime_request_ref_is_current`
+和 `runtime_result_ref_is_current` 仍指当前成功发布，而非历史状态。
+单一保留槽位跨其他 step 及 reset 存续，须 owner 在非 pending 后明确释放，
+不会静默驱逐或重执行。仅精确保留请求可索引其状态。调用方须串行化对 owner
+的全部访问。参见[已准入选定 step 状态](../../../echelon_forge_sdk/contracts/consumer_admitted_step.zh.md)。
+
+任意 Episode、通用执行准入/取消、持久化权威历史、partial/commit 判定、
+异步/流式结果及 reference-world transfer 仍不受支持。公开 shape 不证明
+当前性、权限、发布、迁移或 release ABI。
 
 ## Native snapshot owner 的当前性及恢复闭合
 

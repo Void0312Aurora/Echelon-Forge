@@ -99,3 +99,45 @@ assert not any(x in sys.modules for x in ('ef_py', 'numpy', 'python.simulation')
         capture_output=True, text=True, check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_retained_step_status_separates_pending_terminal_unknown_and_eviction():
+    from echelon_forge_sdk.contracts.consumer_completion import (
+        RetainedRoomStepStatus, RoomStepNotExecuted, RoomStepRecordState, SelectedRuntimeStep,
+    )
+    selected = _selected()
+    step = SelectedRuntimeStep(selected.entity_ref, selected.request_ref, 0)
+    pending = RetainedRoomStepStatus(step, RoomStepRecordState.ADMITTED)
+    assert pending.admission is OperationAdmission.ADMITTED
+    assert pending.progress is OperationProgress.PENDING
+    assert pending.request_ref == step.request_ref
+    published = RetainedRoomStepStatus(step, RoomStepRecordState.PUBLISHED, PublishedRoomCompletion(selected, 1), selected.result_ref)
+    assert published.progress is OperationProgress.TERMINAL
+    assert published.terminal_result_ref == selected.result_ref
+    not_executed = RetainedRoomStepStatus(step, RoomStepRecordState.NOT_EXECUTED, RoomStepNotExecuted(step), selected.result_ref)
+    assert not_executed.admission is OperationAdmission.ADMITTED
+    assert not_executed.progress is OperationProgress.TERMINAL
+    unavailable = RetainedRoomStepStatus(step, RoomStepRecordState.OUTCOME_UNAVAILABLE, terminal_result_ref=selected.result_ref)
+    assert unavailable.admission is OperationAdmission.ADMITTED
+    assert unavailable.progress is OperationProgress.STATUS_UNAVAILABLE
+    assert unavailable.terminal_outcome is None and unavailable.request_ref == step.request_ref
+    assert unavailable.terminal_result_ref == selected.result_ref
+    evicted = RetainedRoomStepStatus(step, RoomStepRecordState.NOT_RETAINED)
+    assert evicted.admission is OperationAdmission.UNKNOWN
+    assert evicted.progress is OperationProgress.STATUS_UNAVAILABLE
+    assert evicted.terminal_outcome is None and evicted.request_ref is None
+    with pytest.raises(ValueError, match="pre-effect selection"):
+        RetainedRoomStepStatus(step, RoomStepRecordState.PUBLISHED, PublishedRoomCompletion(selected, 2), selected.result_ref)
+    with pytest.raises(ValueError, match="pre-effect selection"):
+        RetainedRoomStepStatus(step, RoomStepRecordState.PUBLISHED, PublishedRoomCompletion(_selected(sequence=9), 1), selected.result_ref)
+    with pytest.raises(ValueError, match="no authoritative"):
+        RetainedRoomStepStatus(step, RoomStepRecordState.OUTCOME_UNAVAILABLE, PublishedRoomCompletion(selected, 1), selected.result_ref)
+    with pytest.raises(TypeError):
+        RetainedRoomStepStatus(step, RoomStepRecordState.OUTCOME_UNAVAILABLE)
+    with pytest.raises(ValueError, match="terminal result identity"):
+        RetainedRoomStepStatus(step, RoomStepRecordState.OUTCOME_UNAVAILABLE, terminal_result_ref=_selected(sequence=9).result_ref)
+    with pytest.raises(ValueError, match="nonterminal or unretained"):
+        RetainedRoomStepStatus(step, RoomStepRecordState.ADMITTED, terminal_result_ref=selected.result_ref)
+    for index in (True, -1, 1 << 64, (1 << 64) - 1, 3.5):
+        with pytest.raises(ValueError):
+            SelectedRuntimeStep(selected.entity_ref, selected.request_ref, index)
