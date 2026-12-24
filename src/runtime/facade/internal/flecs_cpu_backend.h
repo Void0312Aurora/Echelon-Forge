@@ -53,6 +53,12 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
     bool room_temperature_readout_is_current(
         const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout)
         const override;
+    runtime::environment::TerrainElevationReadout
+    read_terrain_elevation(std::size_t world_index, double x_m, double y_m) const override;
+    bool terrain_elevation_readout_is_current(
+        const runtime::environment::TerrainElevationReadout &readout) const override;
+    bool set_terrain_raster_layout(std::size_t world_index,
+                                   IEnvironmentModel::TerrainRasterLayout layout) override;
     std::uint64_t native_runtime_world_generation(std::size_t world_index) const override;
     RuntimeNativeSnapshotFacts native_snapshot_facts(std::size_t world_index) const override;
     RuntimeNativeSnapshotExpectation

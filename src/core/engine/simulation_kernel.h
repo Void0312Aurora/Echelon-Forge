@@ -38,6 +38,7 @@
 #include "core/interfaces/weapon_release_service.h"
 #include "runtime/contracts/platform_capability_contracts.h"
 #include "runtime/contracts/mechanisms/room_temperature_readout.h"
+#include "runtime/contracts/environment/terrain_elevation_readout.h"
 #include "systems/system_contribution_registry.h"
 #include "components/domains/ground/physiology/endurance_ground.h"
 
@@ -257,6 +258,7 @@ class SimulationKernel {
     void set_terrain_type(const std::string &terrain_type);
     bool load_eastern_plain_terrain_fixture(const std::string &fixture_root);
     bool load_eastern_plain_field_overlay(const std::string &fixture_root);
+    bool set_terrain_raster_layout(IEnvironmentModel::TerrainRasterLayout layout);
     std::array<double, 5> get_ground_terrain_observation(double x, double y);
     double get_ground_slope_deg(double x, double y);
     std::array<double, 8> get_ground_movement_effect_observation(double x, double y,
@@ -431,6 +433,8 @@ class SimulationKernel {
     // admitted room model/state under the owner operation lock.
     [[nodiscard]] std::optional<runtime::mechanisms::reference_physics::RoomTemperatureReadout>
     capture_room_temperature_readout(const WorldEntityRef &ref) const;
+    [[nodiscard]] std::optional<runtime::environment::TerrainElevationReadout>
+    capture_terrain_elevation_readout(std::uint64_t world_index, double x_m, double y_m) const;
     void ensure_active(const char *operation) const;
     void ensure_state_transfer_component_reflection();
     // The in-place composition rebuild is retired from the production API.

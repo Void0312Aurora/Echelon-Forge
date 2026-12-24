@@ -8,6 +8,7 @@
 #include <string>
 #include <utility>
 
+#include "runtime/contracts/state_source_reference.h"
 #include "runtime/contracts/world_batch_contracts.h"
 
 class SimulationKernel;
@@ -35,6 +36,7 @@ class RoomTemperatureReadout {
     }
     [[nodiscard]] const std::string &identity_digest() const noexcept { return identity_digest_; }
     [[nodiscard]] std::uint64_t publication_index() const noexcept { return publication_index_; }
+    [[nodiscard]] const state::StateSourceReference &source() const noexcept { return source_; }
     [[nodiscard]] double source_temperature_kelvin() const noexcept { return source_kelvin_; }
     [[nodiscard]] std::optional<double> source_publication_interval_seconds() const noexcept {
         return source_publication_interval_seconds_;
@@ -74,12 +76,13 @@ class RoomTemperatureReadout {
           identity_digest_(std::move(identity_digest)), publication_index_(publication_index),
           source_kelvin_(source_kelvin),
           source_publication_interval_seconds_(source_publication_interval_seconds),
-          owner_epoch_(std::move(owner_epoch)) {}
+          source_(state::StateKind::Entity,
+                  "ordinary_room." + std::to_string(source_entity_serial) + ".temperature",
+                  publication_index, "ordinary_room.temperature.kelvin.binary64", publication_index,
+                  std::move(owner_epoch)) {}
 
     [[nodiscard]] bool same_current_source(const RoomTemperatureReadout &other) const noexcept {
-        return !owner_epoch_.expired() && !other.owner_epoch_.expired() &&
-               !owner_epoch_.owner_before(other.owner_epoch_) &&
-               !other.owner_epoch_.owner_before(owner_epoch_) &&
+        return source_.same_current_source(other.source_) &&
                ref_.world_index == other.ref_.world_index &&
                ref_.entity_id == other.ref_.entity_id &&
                source_entity_serial_ == other.source_entity_serial_ &&
@@ -102,7 +105,7 @@ class RoomTemperatureReadout {
     std::uint64_t publication_index_;
     double source_kelvin_;
     std::optional<double> source_publication_interval_seconds_;
-    std::weak_ptr<const void> owner_epoch_;
+    state::StateSourceReference source_;
     std::string unit_ = "kelvin";
 };
 

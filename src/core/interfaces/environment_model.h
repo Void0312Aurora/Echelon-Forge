@@ -2,6 +2,8 @@
 
 #include "components/basic/environment_data.h"
 #include "components/physics/geodesy.h"
+#include "runtime/contracts/state_source_reference.h"
+#include "runtime/contracts/environment/terrain_raster_layout.h"
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -104,6 +106,18 @@ class IEnvironmentModel {
 
     // Terrain Query
     virtual double get_terrain_elevation(double x, double y) = 0;
+
+    // Optional actual elevation-owner identity, independent of provider/tile
+    // labels and surface overlays. Unsupported providers issue no reference.
+    virtual std::optional<runtime::state::StateSourceReference>
+    terrain_elevation_source_reference() const {
+        return std::nullopt;
+    }
+
+    using TerrainRasterLayout = runtime::environment::TerrainRasterLayout;
+    // Exact storage permutation of an already admitted metric raster only.
+    // This neither imports new content nor changes resolution/source semantics.
+    virtual bool set_terrain_raster_layout(TerrainRasterLayout) { return false; }
 
     // Half span of the bounded local slope window: the documented 5 m
     // terrain-gradient sample of Ground movement.

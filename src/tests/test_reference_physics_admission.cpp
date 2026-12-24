@@ -631,6 +631,8 @@ TEST_SUITE("reference_physics_admission") {
         CHECK(celsius.binding_id() == typed.resolved_spawn_plan.mechanism_bindings[0].binding_id);
         CHECK(celsius.graph_identity_digest() == reference::kRoomGraphSha256);
         CHECK(celsius.identity_digest() == kelvin.identity_digest());
+        CHECK(celsius.source().kind() == runtime::state::StateKind::Entity);
+        CHECK(celsius.source().same_current_source(kelvin.source()));
         CHECK(celsius.parameter_overrides_sha256() == kelvin.parameter_overrides_sha256());
         CHECK(celsius.publication_index() == 0);
         CHECK_FALSE(celsius.source_publication_interval_seconds().has_value());
@@ -665,6 +667,8 @@ TEST_SUITE("reference_physics_admission") {
         runtime.step_batch();
         const auto fresh = runtime.read_room_temperature(ref, "kelvin");
         CHECK(fresh.publication_index() == 2);
+        CHECK(fresh.source().same_state_instance(kelvin.source()));
+        CHECK_FALSE(fresh.source().same_logical_revision(kelvin.source()));
         REQUIRE(fresh.source_publication_interval_seconds().has_value());
         // SimulationKernel::step converts the configured double into Flecs'
         // actual ecs_ftime_t execution interval. The readout must retain the

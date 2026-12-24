@@ -296,6 +296,21 @@ bool FlecsCpuBackend::room_temperature_readout_is_current(
     return runtime_.room_temperature_readout_is_current(readout);
 }
 
+runtime::environment::TerrainElevationReadout
+FlecsCpuBackend::read_terrain_elevation(std::size_t world_index, double x_m, double y_m) const {
+    return runtime_.read_terrain_elevation(world_index, x_m, y_m);
+}
+
+bool FlecsCpuBackend::terrain_elevation_readout_is_current(
+    const runtime::environment::TerrainElevationReadout &readout) const {
+    return runtime_.terrain_elevation_readout_is_current(readout);
+}
+
+bool FlecsCpuBackend::set_terrain_raster_layout(std::size_t world_index,
+                                                IEnvironmentModel::TerrainRasterLayout layout) {
+    return runtime_.set_terrain_raster_layout(world_index, layout);
+}
+
 std::uint64_t FlecsCpuBackend::native_runtime_world_generation(std::size_t world_index) const {
     ensure_native_branch_source_healthy();
     return runtime_.world_raw_quarantine(world_index).native_runtime_world_generation();
