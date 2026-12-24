@@ -641,6 +641,7 @@ def exercise_round9_owner_adoption(fixtures, plan_path: Path, directory: Path) -
 
 def exercise_round10_batch_adoption(fixtures, plan_path: Path, directory: Path) -> dict:
     """Actual selected multi-World ordered bulk data and mixed retirement."""
+    import ef_py
     from echelon_forge_sdk.client.transport import EmbeddedConsumerTransport
     from echelon_forge_sdk.composition.byte_facts import raw_sha256
     from echelon_forge_sdk.contracts.consumer_batch import ROOM_TEMPERATURE_BATCH_SERVICE, encode_owned_float64_rows
@@ -648,7 +649,16 @@ def exercise_round10_batch_adoption(fixtures, plan_path: Path, directory: Path) 
     from python.simulation.consumer_batch import create_room_temperature_batch_read_host
     from python.simulation.room_temperature_observation import RoomTemperatureObservationOwner
 
-    runtime, _, refs = fixtures._worlds(3, plan_path=plan_path)
+    runtime, setup, _ = fixtures._worlds(3, plan_path=plan_path)
+    setup.time_steps = [0.125, 0.25, 0.375]
+    spawned = runtime.apply_world_setup(setup).typed_platform_spawn_results
+    refs = []
+    for member in spawned:
+        assert member.admitted and member.materialized
+        local = ef_py.WorldEntityRef()
+        local.world_index = member.world_index
+        local.entity_id = member.entity_id
+        refs.append(local)
     refs = (refs[2], refs[0], refs[1])
     owners = tuple(RoomTemperatureObservationOwner(
         runtime, runtime.runtime_entity_ref(runtime.read_room_temperature(ref)),
@@ -665,6 +675,7 @@ def exercise_round10_batch_adoption(fixtures, plan_path: Path, directory: Path) 
         runtime.step_batch()
         later = reader.read()
         assert later.values.validity == b"\1\1" * 3
+        assert tuple(later.values.row_values(i)[1] for i in range(3)) == (0.375, 0.125, 0.25)
         for i, ref in enumerate(refs):
             actual = runtime.read_room_temperature(ref)
             assert later.values.row_values(i) == (
