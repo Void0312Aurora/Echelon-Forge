@@ -10,6 +10,8 @@ from types import MappingProxyType
 
 from python.composition.declarations import ContentPin, DeclarationKey
 from python.composition.identity import reject_duplicate_json_pairs
+from python.composition.identity import encode_codepoint_finite_json_bytes
+from python.composition.byte_facts import raw_sha256
 from python.content.presentation_resource import (
     VerifiedPresentationResource, verify_selected_presentation_resource,
 )
@@ -21,7 +23,7 @@ class LoadedAssetRegistry(dict):
     """Serializable display metadata with separately retained immutable bodies."""
 
     def __init__(self, metadata: dict, assets: dict[str, VerifiedPresentationResource]):
-        super().__init__(metadata)
+        super().__init__(metadata, snapshot_id=raw_sha256(encode_codepoint_finite_json_bytes(metadata)))
         self._verified_assets = MappingProxyType(dict(assets))
 
     @property

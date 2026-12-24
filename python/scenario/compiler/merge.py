@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 from typing import Any
 
 from python.composition.declarations import Declaration, DeclarationIndex, DeclarationKey
@@ -74,7 +75,8 @@ def _compile_merged_scenario_data(
             ).references[0]
             full_path = bound.target.key.local_id
 
-            with open(full_path, "rb") as handle:
+            canonical_path = str(Path(full_path).resolve())
+            with open(canonical_path, "rb") as handle:
                 raw_prefab = handle.read()
             prefab = json.loads(raw_prefab.decode("utf-8"))
             if not isinstance(prefab, dict):
@@ -89,13 +91,14 @@ def _compile_merged_scenario_data(
 
             _merge_prefab_data(merged, prefab)
             imported_occurrences.append(bound)
-            content_digest, digest_profile = dependency_digest(full_path, raw_prefab, prefab)
+            content_digest, digest_profile = dependency_digest(canonical_path, raw_prefab, prefab)
             semantic_dependency_facts.append(
                 ScenarioDependencyFact(
                     full_path,
                     "import",
                     content_digest,
                     digest_profile,
+                    canonical_path,
                 )
             )
 

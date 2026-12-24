@@ -5,6 +5,7 @@ This is a lightweight preflight for the current invocation.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -23,8 +24,18 @@ def _execution_config(config: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def assert_training_input_lock(bootstrap: Any, *, repo_root: str | Path | None = None) -> str | None:
-    """Reject a lock for different effective inputs before runtime construction."""
+@dataclass(frozen=True)
+class TrainingInputAdmission:
+    """Process-local handoff of the exact ScenarioCompiler product admitted."""
+
+    digest: str
+    compiled_scenario: Any
+
+
+def admit_training_input_lock(
+    bootstrap: Any, *, repo_root: str | Path | None = None
+) -> TrainingInputAdmission | None:
+    """Validate effective inputs and retain the product for runtime consumption."""
 
     evidence = bootstrap.runtime_cfg.get("production_evidence")
     lock_path = (
@@ -68,9 +79,15 @@ def assert_training_input_lock(bootstrap: Any, *, repo_root: str | Path | None =
         dependencies
     ):
         raise InputLockError("input_lock.training_scenario_dependencies_mismatch")
-    scenario_ref = dependencies.get(locked["scenario"]["path"])
-    if not isinstance(scenario_ref, dict) or scenario_ref.get("content_digest") != locked["scenario"].get(
-        "content_digest"
-    ):
+    source_facts = [fact for fact in compiled.semantic_dependency_facts if fact.role == "source"]
+    if len(source_facts) != 1 or source_facts[0].semantic_content_digest != locked[
+        "scenario"
+    ].get("content_digest"):
         raise InputLockError("input_lock.training_scenario_content_mismatch")
-    return candidate.digest
+    return TrainingInputAdmission(candidate.digest, compiled)
+
+
+def assert_training_input_lock(bootstrap: Any, *, repo_root: str | Path | None = None) -> str | None:
+    """Check only; runtime factories use the retained-product admission above."""
+    admission = admit_training_input_lock(bootstrap, repo_root=repo_root)
+    return admission.digest if admission is not None else None
