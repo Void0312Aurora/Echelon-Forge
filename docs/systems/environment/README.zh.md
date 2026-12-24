@@ -6,6 +6,9 @@
 
 历史环境基底评审包已于 2026-12 清理，可通过 `git log` 追溯。
 
+维护中的[选定 World 资源包](world_resource_bundles.zh.md)路径复用这些 producer，
+生成精确可复用产品并进入普通 Scenario 输入；不扩展冻结 raster population 或 native state-transfer 支持。
+
 ## 进行中的工作
 
 - [Terrain Line Of Sight v1](work/active/terrain_line_of_sight_v1/README.md)（英文工作面）：

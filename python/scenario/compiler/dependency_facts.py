@@ -31,15 +31,15 @@ class ScenarioDependencyFact:
     """Immutable dependency identity captured at the compiler read boundary."""
 
     path: str
-    role: Literal["source", "import"]
+    role: Literal["source", "import", "resource"]
     content_digest: str
     digest_profile: Literal["semantic_json", "raw_bytes"] = "semantic_json"
     canonical_path: str | None = None
     semantic_content_digest: str | None = None
 
     def __post_init__(self) -> None:
-        if self.role not in ("source", "import"):
-            raise ValueError("semantic dependency facts require a source or import role")
+        if self.role not in ("source", "import", "resource"):
+            raise ValueError("semantic dependency facts require a source, import or resource role")
         if _DIGEST_PATTERN.fullmatch(self.content_digest) is None:
             raise ValueError("semantic dependency facts require a SHA-256 digest")
         if self.digest_profile not in ("semantic_json", "raw_bytes"):

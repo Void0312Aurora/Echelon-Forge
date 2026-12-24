@@ -6,6 +6,10 @@ Retained historical fixture evidence (not a live generator) is documented in [Fr
 
 Historical environment-substrate closure reviews were retired in 2026-12 and remain recoverable via `git log`.
 
+The maintained [selected World resource bundle](world_resource_bundles.md) path
+reuses these producers for exact reusable products and ordinary Scenario input;
+it does not broaden the frozen raster population or native state-transfer support.
+
 ## Active Work
 
 - [Terrain Line Of Sight v1](work/active/terrain_line_of_sight_v1/README.md):

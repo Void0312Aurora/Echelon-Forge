@@ -51,11 +51,11 @@ class ScenarioDependency:
     """Owner observation of one source occurrence or existence prerequisite."""
 
     path: str
-    role: Literal["source", "import", "existence"]
+    role: Literal["source", "import", "resource", "existence"]
     mtime_ns: int | None = None
 
     def __post_init__(self) -> None:
-        if self.role not in ("source", "import", "existence"):
+        if self.role not in ("source", "import", "resource", "existence"):
             raise ValueError("unknown scenario dependency role")
         if self.role == "existence":
             if self.mtime_ns is not None:
@@ -230,6 +230,9 @@ class ScenarioCompiler:
             raw_scenario_data,
             project_root=REPO_ROOT,
         )
+        from .world_resource import ingest_selected_world_bundle
+
+        merged, resource_snapshots = ingest_selected_world_bundle(merged, project_root=REPO_ROOT)
         ingestion = ingest_projection_setup_payloads_into_scenario(merged)
         if not ingestion.valid:
             message = ingestion.errors[0] if ingestion.errors else ingestion.rejection_reason
@@ -294,6 +297,11 @@ class ScenarioCompiler:
         for occurrence in imported_occurrences:
             path = occurrence.target.key.local_id
             dependencies.append(ScenarioDependency(path, "import", _mtime_ns(path)))
+        for snapshot in resource_snapshots:
+            path = str(snapshot.path)
+            dependencies.append(ScenarioDependency(path, "resource", _mtime_ns(path)))
+            digest, profile = dependency_digest(path, snapshot.data, json.loads(snapshot.data))
+            semantic_dependency_facts.append(ScenarioDependencyFact(path, "resource", digest, profile))
         dependencies.extend(
             ScenarioDependency(path, "existence")
             for path in dict.fromkeys(dependency_existence_paths)
