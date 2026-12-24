@@ -1,6 +1,12 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+import copy
+import gzip
+import os
+import shutil
 import re
 import subprocess
 import sys
@@ -8,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from tools.runners import ci_coverage_sharding as sharding
 from tools.runners import measure_test_coverage
 
 
@@ -304,3 +311,275 @@ def test_allow_test_failures_does_not_mask_collection_or_no_tests(tmp_path, monk
     {"name": "python-coverage-run", "returncode": pytest_status},
   ])
   assert measure_test_coverage.main() == expected
+
+
+def test_coverage_sharding_preserves_doctest_inventory_and_subcases(tmp_path):
+  # Pinned doctest XML lists skipped cases only in --no-skip discovery and
+  # marks filtered-out cases as skipped in execution (including whole shards).
+  inventory_report = tmp_path / "inventory.xml"
+  inventory_report.write_text("""
+    <doctest>
+      <TestCase name="same" testsuite="one" filename="a.cpp" line="1" skipped="false"/>
+      <TestCase name="same" testsuite="one" filename="a.cpp" line="2" skipped="true"/>
+      <TestCase name="same" testsuite="two" filename="b.cpp" line="1" skipped="false"/>
+      <TestCase name="same" testsuite="two" filename="b.cpp" line="1" skipped="false"/>
+      <TestCase name="last" filename="c.cpp" line="1" skipped="false"/>
+      <OverallResultsTestCases unskipped="5"/>
+    </doctest>
+  """, encoding="utf-8")
+  inventory = sharding.discovery_report(inventory_report)
+  assert sharding.partition(inventory) == [["a.cpp"], ["b.cpp", "c.cpp"]]
+  assert sharding.source_filter(["b.cpp", "c.cpp"]) == "--source-file=b.cpp,c.cpp"
+  with pytest.raises(RuntimeError, match="metacharacters"):
+    sharding.source_filter(["a*.cpp"])
+
+  result = tmp_path / "execution.xml"
+  result.write_text("""
+    <doctest>
+      <TestSuite name="one">
+        <TestCase name="same" filename="a.cpp" line="1">
+          <SubCase name="left" filename="a.cpp" line="3">
+            <SubCase name="nested" filename="a.cpp" line="4"/>
+          </SubCase>
+          <SubCase name="right" filename="a.cpp" line="5"/>
+          <OverallResultsAsserts successes="2" failures="0" test_case_success="true"/>
+        </TestCase>
+        <TestCase name="same" filename="a.cpp" line="2" skipped="true"/>
+      </TestSuite>
+      <TestSuite name="two">
+        <TestCase name="same" filename="b.cpp" line="1" skipped="true"/>
+        <TestCase name="same" filename="b.cpp" line="1" skipped="true"/>
+      </TestSuite>
+      <TestSuite><TestCase name="last" filename="c.cpp" line="1" skipped="true"/></TestSuite>
+      <OverallResultsTestCases successes="1" failures="0" skipped="4"/>
+    </doctest>
+  """, encoding="utf-8")
+  observations = sharding.execution_report(result)
+  passed = observations[0]
+  assert passed.status == "passed"
+  assert passed.assertions == (2, 0)
+  assert passed.subcases == (
+    ("left", "a.cpp", 3, (("nested", "a.cpp", 4, ()),)),
+    ("right", "a.cpp", 5, ()),
+  )
+  expected = Counter((case, "passed" if case[1] == "a.cpp" and not skipped else "skipped")
+                     for case, skipped in inventory)
+  observed = Counter((obs.case, obs.status) for obs in observations)
+  sharding.compare_cases(expected, observed, "valid shard")
+  # Same global count, wrong identity or multiplicity must fail.
+  wrong = Counter(observed)
+  wrong[observations[1].case, "skipped"] += 1
+  wrong[observations[-1].case, "skipped"] -= 1
+  with pytest.raises(RuntimeError, match="multiplicity mismatch"):
+    sharding.compare_cases(expected, wrong, "wrong shard")
+
+
+@pytest.mark.parametrize("changes,match", [
+  ('skipped="4"', "inconsistent execution report"),
+  ('test_case_success="false"', "inconsistent execution report"),
+  ('<OverallResultsAsserts successes="1" failures="0"/>', "test_case_success"),
+])
+def test_coverage_sharding_rejects_incomplete_case_result(tmp_path, changes, match):
+  result = tmp_path / "result.xml"
+  summary = "successes=\"1\" failures=\"0\" skipped=\"0\""
+  outcome = '<OverallResultsAsserts successes="1" failures="0" test_case_success="true"/>'
+  if changes.startswith("skipped"):
+    summary = summary.replace('skipped="0"', changes)
+  elif changes.startswith("test_case_success"):
+    outcome = outcome.replace('test_case_success="true"', changes)
+  else:
+    outcome = changes
+  result.write_text(f"""
+    <doctest><TestSuite><TestCase name="example" filename="a.cpp" line="1">
+      {outcome}
+    </TestCase></TestSuite><OverallResultsTestCases {summary}/></doctest>
+  """, encoding="utf-8")
+  with pytest.raises((RuntimeError, KeyError), match=match):
+    sharding.execution_report(result)
+
+
+@pytest.mark.parametrize("change", ["file", "line", "branch", "function", "branch_identity"])
+def test_coverage_sharding_parity_requires_exact_covered_and_uncovered_identities(tmp_path, change):
+  serial = {
+    "gcovr/format_version": "0.15",
+    "files": [{
+      "file": "src/a.cpp",
+      "lines": [
+        {"line_number": 3, "count": 5, "branches": [
+          {"count": 1, "source_block_id": 1, "destination_block_id": 2},
+          {"count": 0, "source_block_id": 1, "destination_block_id": 3},
+        ]},
+        {"line_number": 4, "count": 0, "branches": []},
+      ],
+      "functions": [{"name": "a", "execution_count": 5}, {"name": "b", "execution_count": 0}],
+    }],
+  }
+  candidate = copy.deepcopy(serial)
+  # Different raw counter multiplicities are expected from multiple processes.
+  candidate["files"][0]["lines"][0]["count"] = 7
+  candidate["files"][0]["lines"][0]["branches"][0]["count"] = 4
+  candidate["files"][0]["functions"][0]["execution_count"] = 7
+  control_path, candidate_path = tmp_path / "serial.json", tmp_path / "sharded.json"
+  control_path.write_text(json.dumps(serial), encoding="utf-8")
+  candidate_path.write_text(json.dumps(candidate), encoding="utf-8")
+  sharding.compare_coverage(control_path, candidate_path, tmp_path)
+  assert json.loads((tmp_path / "coverage-parity.json").read_text())["match"]
+
+  # Same totals with different covered/uncovered elements still fails.
+  file = candidate["files"][0]
+  if change == "file":
+    file["file"] = "src/different.cpp"
+  elif change == "line":
+    file["lines"][0]["count"], file["lines"][1]["count"] = 0, 1
+  elif change == "branch":
+    branches = file["lines"][0]["branches"]
+    branches[0]["count"], branches[1]["count"] = 0, 1
+  elif change == "function":
+    file["functions"][0]["execution_count"], file["functions"][1]["execution_count"] = 0, 1
+  else:
+    file["lines"][0]["branches"][1]["destination_block_id"] = 4
+  candidate_path.write_text(json.dumps(candidate), encoding="utf-8")
+  with pytest.raises(RuntimeError, match="identities differ"):
+    sharding.compare_coverage(control_path, candidate_path, tmp_path)
+  assert not json.loads((tmp_path / "coverage-parity.json").read_text())["match"]
+
+
+@pytest.mark.parametrize("bad", ["missing", "extra", "disable", "args", "fixture", "label"])
+def test_coverage_sharding_rejects_ctest_selection_or_execution_policy_drift(tmp_path, monkeypatch, bad):
+  build = tmp_path / "build"
+  build.mkdir()
+  tests = []
+  for name in ("ef_test_all", "kernel_core", "kernel_json"):
+    executable = build / name
+    executable.touch()
+    tests.append({"name": name, "command": [str(executable)], "properties": [
+      {"name": "LABELS", "value": ["nightly", "native"]},
+      {"name": "WORKING_DIRECTORY", "value": str(tmp_path)},
+    ]})
+  if bad == "missing":
+    tests.pop()
+  elif bad == "extra":
+    tests.append(tests[0])
+  elif bad == "disable":
+    tests[0]["properties"].append({"name": "DISABLED", "value": True})
+  elif bad == "args":
+    tests[0]["command"].append("--test-case=selected")
+  elif bad == "fixture":
+    tests[0]["properties"].append({"name": "FIXTURES_REQUIRED", "value": ["setup"]})
+  else:
+    tests[0]["properties"][0]["value"] = ["native"]
+  monkeypatch.setattr(sharding.subprocess, "run", lambda *args, **kwargs:
+                      subprocess.CompletedProcess(args, 0, stdout=json.dumps({"tests": tests})))
+  with pytest.raises(RuntimeError, match="configured CTest selection|unsupported CTest"):
+    sharding.configured_suites(build, tmp_path)
+
+
+def test_coverage_sharding_fails_closed_on_missing_or_unowned_data(tmp_path):
+  build = tmp_path / "build"
+  build.mkdir()
+  prefix = tmp_path / "worker"
+  root = prefix / "gcov"
+  tree = root / build.relative_to(build.anchor)
+  tree.mkdir(parents=True)
+  (build / "main.gcno").touch()
+  with pytest.raises(RuntimeError, match="no execution data"):
+    sharding.isolated_profile(prefix, build)
+  (tree / "main.gcda").touch()
+  (tree / "unexpected.gcda").touch()
+  with pytest.raises(RuntimeError, match="no corresponding build notes"):
+    sharding.isolated_profile(prefix, build)
+  (tree / "unexpected.gcda").unlink()
+  (root / "elsewhere.gcda").touch()
+  with pytest.raises(RuntimeError, match="outside the selected build"):
+    sharding.isolated_profile(prefix, build)
+  (root / "elsewhere.gcda").unlink()
+  assert sharding.isolated_profile(prefix, build) == tree
+  (build / "main.gcda").touch()
+  with pytest.raises(RuntimeError, match="pre-existing"):
+    sharding.materialize(tree, build)
+
+
+@pytest.mark.skipif(sys.platform != "linux" or any(shutil.which(name) is None
+                    for name in ("gcc", "gcov", "gcov-tool")), reason="requires Linux GCC profiling tools")
+def test_coverage_sharding_real_gcc_merge_retains_subsequent_unpartitioned_writes(tmp_path):
+  build = tmp_path / "build"
+  build.mkdir()
+  source = tmp_path / "sample.c"
+  source.write_text("""
+#include <stdlib.h>
+int choose(int x) {
+  if (x == 1) return 1;
+  if (x == 2) return 2;
+  return 3;
+}
+int main(int argc, char **argv) { return choose(atoi(argv[1])) == atoi(argv[1]) ? 0 : 1; }
+""", encoding="utf-8")
+  binary = build / "sample"
+  subprocess.run(["gcc", "--coverage", "-O0", "-g", str(source), "-o", str(binary)],
+                 check=True, capture_output=True)
+  regular_env = {key: value for key, value in os.environ.items()
+                 if key not in {"GCOV_PREFIX", "GCOV_PREFIX_STRIP"}}
+
+  def run_shard(value):
+    prefix = tmp_path / f"shard-{value}"
+    subprocess.run([str(binary), str(value)], check=True, capture_output=True,
+                   env={**regular_env, "GCOV_PREFIX": str(prefix / "gcov"), "GCOV_PREFIX_STRIP": "0"})
+    return sharding.isolated_profile(prefix, build)
+
+  with ThreadPoolExecutor(max_workers=2) as pool:
+    trees = list(pool.map(run_shard, (1, 2)))
+  assert not list(build.rglob("*.gcda"))
+  notes = {path.name for path in build.rglob("*.gcno")}
+  assert notes
+  merged = sharding.merge_profiles(trees, build, tmp_path, tmp_path)
+  files = sharding.materialize(merged, build)
+  assert {path.with_suffix(".gcno").name for path in files} == notes
+
+  def counts():
+    note = next(build.rglob("*.gcno"))
+    subprocess.run(["gcov", "--json-format", str(note)], cwd=build, check=True, capture_output=True)
+    report = next(build.glob("*.gcov.json.gz"))
+    with gzip.open(report, "rt", encoding="utf-8") as stream:
+      payload = json.load(stream)
+    report.unlink()
+    function = next(fn for file in payload["files"] for fn in file["functions"]
+                    if fn["name"] == "choose")
+    return function["execution_count"]
+
+  assert counts() == 2
+  # The retained Python phase may load instrumented native code with no
+  # GCOV_PREFIX. Existing merged counters must be incremented, not overwritten.
+  subprocess.run([str(binary), "3"], env=regular_env, check=True, capture_output=True)
+  assert counts() == 3
+  assert {path.name for path in build.rglob("*.gcno")} == notes
+
+
+@pytest.mark.parametrize("returncode,message", [(2, "test failed"), (0, "libgcov profiling error")])
+def test_coverage_sharding_rejects_failed_process_or_profile_write(tmp_path, monkeypatch, returncode, message):
+  suite = sharding.Suite("ef_test_all", ("example",), tmp_path)
+
+  def failed(command, **kwargs):
+    kwargs["stdout"].write(message)
+    return subprocess.CompletedProcess(command, returncode)
+
+  monkeypatch.setattr(sharding.subprocess, "run", failed)
+  report = tmp_path / "report.xml"
+  with pytest.raises(RuntimeError, match="exited 2|profile write error"):
+    sharding.run_doctest(suite, [], report, tmp_path / "profile")
+  assert message in report.with_suffix(".log").read_text(encoding="utf-8")
+
+
+def test_coverage_sharding_rejects_merge_diagnostics_even_with_zero_exit(tmp_path, monkeypatch):
+  build = tmp_path / "build"
+  build.mkdir()
+  (build / "unit.gcno").touch()
+  trees = [tmp_path / "one", tmp_path / "two"]
+  for tree in trees:
+    tree.mkdir()
+    (tree / "unit.gcda").touch()
+  monkeypatch.setattr(sharding.subprocess, "run", lambda *args, **kwargs:
+                      subprocess.CompletedProcess(args, 0, stdout="", stderr="counter mismatch"))
+  with pytest.raises(RuntimeError, match="merge failed/diagnosed"):
+    sharding.merge_profiles(trees, build, tmp_path, tmp_path)
+  assert all((tree / "unit.gcda").exists() for tree in trees)
+  assert (tmp_path / "merge-1.log").read_text(encoding="utf-8") == "counter mismatch"

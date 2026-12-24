@@ -20,6 +20,14 @@ on:
         description: Explicit instrumented Debug/GCC compiler-cache experiment.
         type: boolean
         default: false
+      cpp_test_mode:
+        description: Native coverage experiment (compare requires original CTest and unpartitioned XML control parity).
+        type: choice
+        options:
+          - serial
+          - sharded
+          - compare
+        default: serial
   schedule:
     - cron: "17 2 * * *"
 
@@ -62,7 +70,9 @@ jobs:
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && needs.impact.result == 'success' && needs.impact.outputs.required != 'false'))
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The compare experiment additionally executes two full native controls
+    # and reports all three native-only profiles. The ordinary job stays at 45 min.
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.cpp_test_mode == 'compare' && 90 || 45 }}
 
     steps:
       - name: Checkout
@@ -136,10 +146,20 @@ jobs:
           python -B -m tools.runners.ci_compiler_cache verify --profile coverage --build build-coverage --source "$GITHUB_WORKSPACE" > coverage-cache-evidence/compiler-cache-build.json
 
       - name: Run C++ tests for gcov data
+        if: github.event_name != 'workflow_dispatch' || (inputs.cpp_test_mode != 'sharded' && inputs.cpp_test_mode != 'compare')
         run: |
           # Keep the aggregate plus both independent kernel suites. Other focused
           # ef_test selections would only repeat cases already in the aggregate.
           ctest --test-dir build-coverage -L nightly -R '^(ef_test_all|kernel_core|kernel_json)$' --output-on-failure --no-tests=error
+
+      - name: Experiment with isolated C++ coverage shards
+        if: github.event_name == 'workflow_dispatch' && (inputs.cpp_test_mode == 'sharded' || inputs.cpp_test_mode == 'compare')
+        env:
+          CPP_TEST_MODE: ${{ inputs.cpp_test_mode }}
+        run: |
+          ./.venv/bin/python -B -m tools.runners.ci_coverage_sharding \
+            --build build-coverage --output coverage-reports/cpp-test-execution \
+            --mode "$CPP_TEST_MODE"
 
       - name: Generate retained coverage reports
         run: |
