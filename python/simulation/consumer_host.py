@@ -1,13 +1,15 @@
-"""Caller-serialized local Host access to one explicitly prebound read service.
+"""Caller-serialized local Host access to explicitly prebound read services.
 
-This adapter owns only local access lifetimes. The trusted assembly selects an
-actual owner/factory before any consumer attaches. It is not an engine Host,
+This adapter owns only local access lifetimes. The trusted assembly selects
+actual owners/factories before any consumer attaches. It is not an engine Host,
 provider registry, authorization boundary, lease or concurrent access guard.
 """
 from __future__ import annotations
 
 from contextlib import ExitStack
-from typing import Callable, Generic, TypeVar
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Callable, Generic, Iterable, Mapping, TypeVar, overload
 
 from python.runtime_contracts.consumer_capabilities import (
     ConsumerCapabilityFamily,
@@ -112,23 +114,74 @@ class _EmbeddedReadSession(Generic[_ReadingT]):
                 release(self)
 
 
-class EmbeddedReadHost(Generic[_ReadingT]):
-    """One actual owner-prebound contract, not a general host/session allocator.
+_BindingReadingT = TypeVar("_BindingReadingT", covariant=True)
 
-    `open_service` is trusted assembly, not consumer-supplied routing. It must
-    produce a fresh independently closeable selected reader of that exact
-    owner, without giving the Host ownership of the underlying World/runtime.
+
+@dataclass(frozen=True)
+class EmbeddedReadBinding(Generic[_BindingReadingT]):
+    """Trusted assembly of an exact selector and fresh owner-reader factory.
+
+    This is local assembly data, not a consumer-selectable owner reference,
+    dynamic provider registration, declaration of support or authority grant.
+    """
+
+    selection: ConsumerServiceSelection
+    open_service: Callable[[], SelectedReadService[_BindingReadingT]]
+
+    def __post_init__(self) -> None:
+        if type(self.selection) is not ConsumerServiceSelection or not callable(self.open_service):
+            raise TypeError("embedded read Host requires trusted owner factory and exact selection")
+
+
+class EmbeddedReadHost(Generic[_ReadingT]):
+    """Exact local routing to explicitly prebound actual owner contracts.
+
+    Trusted assembly supplies a nonempty set of unique selectors and factories,
+    not consumer-supplied routing or a dynamic registry. Each factory must
+    produce an independently closeable fresh reader of its fixed owner and
+    contract, without giving the Host ownership of the underlying runtime.
+    Each attached session still routes to precisely one selected service.
     All calls, including actual owner operations and close, must be externally
     serialized and non-reentrant. No multi-thread safety or authority implied.
     """
 
+    @overload
     def __init__(
         self, selection: ConsumerServiceSelection, open_service: Callable[[], SelectedReadService[_ReadingT]],
+    ) -> None: ...
+
+    @overload
+    def __init__(self, *, bindings: Iterable[EmbeddedReadBinding[_ReadingT]]) -> None: ...
+
+    def __init__(
+        self,
+        selection: ConsumerServiceSelection | None = None,
+        open_service: Callable[[], SelectedReadService[_ReadingT]] | None = None,
+        *,
+        bindings: Iterable[EmbeddedReadBinding[_ReadingT]] | None = None,
     ) -> None:
-        if type(selection) is not ConsumerServiceSelection or not callable(open_service):
-            raise TypeError("embedded read Host requires trusted owner factory and exact selection")
-        self._selection = selection
-        self._open_service: Callable[[], SelectedReadService[_ReadingT]] | None = open_service
+        # Keep the existing single-binding constructor as shorthand. Both
+        # construction paths enter the same exact, immutable routing map.
+        if bindings is None:
+            if type(selection) is not ConsumerServiceSelection or not callable(open_service):
+                raise TypeError("embedded read Host requires trusted owner factory and exact selection")
+            bindings = (EmbeddedReadBinding(selection, open_service),)
+        elif selection is not None or open_service is not None:
+            raise TypeError("provide one embedded read Host assembly form")
+
+        routes: dict[ConsumerServiceSelection, EmbeddedReadBinding[_ReadingT]] = {}
+        for binding in bindings:
+            if type(binding) is not EmbeddedReadBinding:
+                raise TypeError("embedded read Host requires explicit owner bindings")
+            if binding.selection in routes:
+                # Even two owners exposing the same contract are ambiguous:
+                # a selector contains no independently admitted owner identity.
+                raise ValueError("duplicate embedded read service selection")
+            routes[binding.selection] = binding
+        if not routes:
+            raise ValueError("embedded read Host requires at least one owner binding")
+        # Copy the input; assembly cannot add/remove routes via a retained list.
+        self._routes: Mapping[ConsumerServiceSelection, EmbeddedReadBinding[_ReadingT]] | None = MappingProxyType(routes)
         # Insertion-ordered active local sessions only; close removes its item.
         self._sessions: dict[_EmbeddedReadSession[_ReadingT], None] = {}
 
@@ -138,15 +191,22 @@ class EmbeddedReadHost(Generic[_ReadingT]):
 
     @property
     def closed(self) -> bool:
-        return self._open_service is None
+        return self._routes is None
 
     def attach(self, selection: ConsumerServiceSelection) -> SelectedReadSession[_ReadingT]:
-        factory = self._open_service
-        if factory is None:
+        routes = self._routes
+        if routes is None:
             raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
-        if type(selection) is not ConsumerServiceSelection or selection != self._selection:
+        if type(selection) is not ConsumerServiceSelection:
             raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
-        provider = factory()
+        binding = routes.get(selection)
+        if binding is None:
+            raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
+        # The caller's key selects the assembly route; session metadata and
+        # actual provider checks use that prebound contract, never an offer
+        # or an identity supplied by the consumer.
+        expected = binding.selection
+        provider = binding.open_service()
         if any(session._provider is provider for session in self._sessions):
             # Do not close a duplicate returned by broken owner assembly:
             # it is already the active provider of another session.
@@ -156,7 +216,7 @@ class EmbeddedReadHost(Generic[_ReadingT]):
                 not isinstance(provider, SelectedReadService)
                 or provider.closed is not False
                 or provider.deployment_mode is not ConsumerDeploymentMode.EMBEDDED
-                or not self._selection.matches(
+                or not expected.matches(
                     provider.family, contract_ref=provider.contract_ref,
                     contract_version=provider.contract_version,
                 )
@@ -168,7 +228,7 @@ class EmbeddedReadHost(Generic[_ReadingT]):
             provider.read()
             if provider.closed or self.closed:
                 raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
-            session = _EmbeddedReadSession(self._selection, provider, self._release)
+            session = _EmbeddedReadSession(expected, provider, self._release)
             self._sessions[session] = None
         except BaseException as failure:
             # Preserve owner refusal or unexpected primary failure, including
@@ -187,7 +247,7 @@ class EmbeddedReadHost(Generic[_ReadingT]):
         """Close all local routes, never implicitly shut down an owner runtime."""
         if self.closed:
             return
-        self._open_service = None
+        self._routes = None
         # ExitStack drains all callbacks and propagates a cleanup failure
         # with its exception context. Register in reverse to close in attach
         # order. The local route revokes before each fallible provider close.
