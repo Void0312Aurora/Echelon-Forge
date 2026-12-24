@@ -4,6 +4,17 @@ Language: English (`README.md`) | [简体中文](README.zh.md)
 
 Echelon Forge is a multi-domain C++ ECS simulation platform (`flecs`) with a typed `RuntimeFacade`, `nanobind` Python bindings (`ef_py`), scenario compilation, and an optional RL / policy research layer.
 
+**Project status: active pre-release development.** EF can be evaluated from a
+source checkout. Architecture, APIs, and data formats continue to evolve; there
+is no project-wide production-readiness, cross-version API/ABI compatibility,
+or support commitment. Existing [concrete compatibility obligations](CONTRIBUTING.md#compatibility-lifecycle)
+remain in effect. The [Releases](https://github.com/Void0312Aurora/Echelon-Forge/releases)
+page includes historical review evidence, not a general supported product release.
+
+- **Understand EF:** [Architecture overview](docs/architecture/overview.md), [domain maturity](docs/domains/status_and_roadmap.md), and [project direction and RFCs](docs/README.md#project-direction-and-rfcs).
+- **Evaluate or integrate:** [Source evaluation](#quick-start-build--test), [availability and support boundaries](docs/architecture/overview.md#5-availability-and-support-boundaries), and [change notes](CHANGELOG.md).
+- **Discuss or contribute:** [Discussions](https://github.com/Void0312Aurora/Echelon-Forge/discussions) for questions and ideas; [issue forms](https://github.com/Void0312Aurora/Echelon-Forge/issues/new/choose) for defects and scoped requests. Development is [owner-led](CONTRIBUTING.md#current-collaboration-model); obtain scope confirmation before a substantial external PR. Report sensitive issues via the [security policy](SECURITY.md).
+
 ## Core Capabilities
 
 - **Authoritative CPU ECS Engine (`src/core/`, `src/systems/`, `src/models/`, `src/content/`):** Fixed-step deterministic C++ runtime (`SimulationKernel`, `WorldBatchRuntime`), pure world/scenario state serialization (`native_world_state_codec`), aerodynamics/flight control, radar/RWR/EW, passive sonar, weapon guidance & lethality, damage/control-surface coupling.
@@ -35,18 +46,38 @@ Read the full one-page architecture reference in **[docs/architecture/overview.m
 
 ## Quick Start: Build & Test
 
-Run from the repository root with CMake, a C++20 toolchain, and the repository
-virtual environment (`.venv`). These commands build the source bindings and run
-the aggregate native test; they are not the complete CI or Windows Qualification
-lane. See the [Testing & CI Guide](docs/guides/engineering/testing_and_ci.md) for full
-target lists, Python smoke/contracts, source-only checks, and coverage.
+Use a fresh source checkout and the repository virtual environment (`.venv`).
+First clone the repository and record the revision being evaluated:
 
-### Linux / macOS
+```bash
+git clone https://github.com/Void0312Aurora/Echelon-Forge.git
+cd Echelon-Forge
+git rev-parse HEAD
+```
+
+The maintained CI environments are Linux and Windows (see the
+[Testing & CI Guide](docs/guides/engineering/testing_and_ci.md)); macOS and other
+platforms are not qualified by those lanes. The steps below build source bindings,
+run the aggregate native test, and exercise an existing empty-world batch
+lifecycle through the Python facade. This is a bounded engineering evaluation,
+not a complete CI lane, an installed SDK check, or a public release qualification.
+Internet access for Git/CMake dependency retrieval and Python packages is needed
+on an uncached setup. No domain data, optional training stack (PyTorch,
+Stable-Baselines3, TensorBoard), GPU, or pretrained checkpoint is needed for the
+empty-world test.
+
+### Linux
+
+Install Git, Python (CI uses 3.11) with `venv` and development headers,
+CMake (minimum 3.20), Ninja and a C++20 compiler.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
+
+# Optional source-only tooling check, before any native build.
+python -m pytest -q tests/runners/test_suite_manifest.py
 
 cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -U 'Python*' \
@@ -54,24 +85,56 @@ cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DPython_FIND_VIRTUALENV=ONLY
 cmake --build build-workshop --target ef_py ef_test --parallel 2
 ctest --test-dir build-workshop -R '^ef_test_all$' --output-on-failure --no-tests=error
+
+export CMO_BUILD_DIR="$PWD/build-workshop"
+python -m pytest -q tests/runtime/facade/test_runtime_facade_core.py::RuntimeFacadeCoreTests::test_explicit_scenario_provider_runs_empty_native_batch_lifecycle
 ```
 
 ### Windows (PowerShell)
 
 Use an x64 MSVC Developer PowerShell with Visual Studio 2022 / Build Tools,
-the Desktop development with C++ workload, Windows SDK, and CMake installed.
+the Desktop development with C++ workload, Windows SDK, CMake, Git and
+Python 3.12 (including the `py` launcher) installed. The CI guide describes the maintained Windows Qualification
+lane; the local quick-start sequence below has not yet been independently
+validated end to end on Windows.
 
 ```powershell
 py -3.12 -m venv .venv
 $python = (Resolve-Path .venv\Scripts\python.exe).Path
 & $python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
 
+# Optional source-only tooling check, before any native build.
+& $python -m pytest -q tests/runners/test_suite_manifest.py
+
 cmake -S . -B build-local-win -G "Visual Studio 17 2022" -A x64 `
   -DBUILD_TESTING=ON "-DPython_EXECUTABLE=$python" -DPython_FIND_VIRTUALENV=ONLY `
   "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
 cmake --build build-local-win --config Release --target ef_py ef_test --parallel 2
 ctest --test-dir build-local-win -C Release -R '^ef_test_all$' --output-on-failure --no-tests=error
+
+$env:CMO_BUILD_DIR = (Resolve-Path build-local-win).Path
+& $python -m pytest -q tests/runtime/facade/test_runtime_facade_core.py::RuntimeFacadeCoreTests::test_explicit_scenario_provider_runs_empty_native_batch_lifecycle
 ```
+
+Expected result: the optional source-only pytest selection passes, CTest runs
+`ef_test_all` successfully, and the final pytest command reports `1 passed`.
+The final test creates two empty worlds, resets and advances them, verifies
+step counts and healthy status, and checks that resetting with the same seeds
+reproduces the original state and RNG digests. It does not validate any domain
+scenario or exercise the full platform. Run the commands in order and stop on
+a nonzero exit status, a skipped evaluation test or a missing binding; these
+are not successful evaluations.
+
+If the binding cannot be found or imported, check that `CMO_BUILD_DIR` points to
+the local build and that `ef_py` was built for the selected `.venv` interpreter.
+Use the [shell helper](tools/maintenance/cmo_env.sh) or
+[PowerShell helper](tools/maintenance/cmo_env.ps1) to inspect/validate the build
+environment, and the [Testing & CI Guide](docs/guides/engineering/testing_and_ci.md)
+for full target lists and troubleshooting. When reporting a failure, include the
+Git revision, platform, Python/build-tool versions, failing command and output.
+
+For the separate standalone C++ foundation, see [native Kernel](native/kernel/README.md);
+it is not an installed SDK or an evaluation of all EF runtime capabilities.
 
 Optional dependency groups in `pyproject.toml`: `.[test]`, `.[rl]` (Gymnasium, Stable-Baselines3, PyTorch), `.[train]` (+ TensorBoard), `.[world-model]`, `.[dev]`.
 
@@ -79,12 +142,10 @@ Optional dependency groups in `pyproject.toml`: `.[test]`, `.[rl]` (Gymnasium, S
 
 ## Common Workflows
 
-### No-RL Air Simulation Demo
-
-```bash
-source tools/maintenance/cmo_env.sh
-cmo_python python/simulation/air/demo.py
-```
+The following research/developer examples use Bash after a successful source
+build, not a first-run evaluation. Windows users can invoke equivalent Python
+commands through `tools/maintenance/cmo_env.ps1` (`python` subcommand); see the
+[Testing & CI Guide](docs/guides/engineering/testing_and_ci.md) for platform setup.
 
 ### RL Training & Policy Evaluation
 
@@ -113,9 +174,13 @@ cmo_python tools/eval/policy_execution_eval.py \
   --episodes 8
 ```
 
-### Benchmarks, CSG Replay & Architecture Guards
+### Benchmarks & Architecture Guards
+
+The vector-environment benchmark uses the optional RL dependencies. The
+architecture checks are a separate developer task.
 
 ```bash
+source tools/maintenance/cmo_env.sh
 cmo_python tools/diagnostics/benchmark.py --family world_batch_vec_env --n-envs 8 --steps 128
 cmo_python -m pytest tests/architecture/information_state -q
 ```
@@ -128,7 +193,7 @@ cmo_python -m pytest tests/architecture/information_state -q
 - [scenarios/](scenarios/README.md) — Maintained scenario definitions (`takeoff`, `cruise`, `landing`, `combined`, `air_combat`, `naval`, `ground`).
 - [examples/](examples/README.md) — Active/frozen training configs, unit/weapon/sensor databases, web visualization (`examples/viz/`).
 - [tests/](tests/README.md) — Native/Python smoke suites, JSON contract specs, focused architecture guards.
-- [tools/](tools/README.md) — Evaluators (`eval/`), benchmarks & demos (`diagnostics/`), suite/contract runners (`runners/`), Arnis terrain tooling (`environment/`), env helpers (`maintenance/`).
+- [tools/](tools/README.md) — Evaluators (`eval/`), benchmarks & demos (`diagnostics/`), suite/contract runners (`runners/`), env helpers (`maintenance/`).
 - [docs/](docs/README.md) — Living architecture overview, domain roadmap, CI/testing guide, technical standards & ADRs.
 
 ## Living Documentation
