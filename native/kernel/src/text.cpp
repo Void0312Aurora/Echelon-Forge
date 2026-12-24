@@ -8,6 +8,8 @@
 namespace echelon_forge::kernel {
 namespace {
 
+static_assert(sizeof(std::uint32_t) == 4);
+
 [[nodiscard]] bool next_scalar(std::string_view value, std::size_t &index,
                                std::uint32_t &scalar) noexcept {
     const auto first = static_cast<unsigned char>(value[index++]);
