@@ -5,6 +5,7 @@ This is a lightweight preflight for the current invocation.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -23,8 +24,18 @@ def _execution_config(config: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def assert_training_input_lock(bootstrap: Any, *, repo_root: str | Path | None = None) -> str | None:
-    """Reject a lock for different effective inputs before runtime construction."""
+@dataclass(frozen=True)
+class TrainingInputAdmission:
+    """Process-local handoff of the exact ScenarioCompiler product admitted."""
+
+    digest: str
+    compiled_scenario: Any
+
+
+def admit_training_input_lock(
+    bootstrap: Any, *, repo_root: str | Path | None = None
+) -> TrainingInputAdmission | None:
+    """Validate effective inputs and retain the product for runtime consumption."""
 
     evidence = bootstrap.runtime_cfg.get("production_evidence")
     lock_path = (
@@ -41,6 +52,7 @@ def assert_training_input_lock(bootstrap: Any, *, repo_root: str | Path | None =
         canonical_json_bytes,
         load_resolved_input_lock_path,
         project_compiled_scenario_dependencies,
+        scenario_dependency_refs,
     )
     from python.scenario.compiler import ScenarioCompiler
 
@@ -63,6 +75,19 @@ def assert_training_input_lock(bootstrap: Any, *, repo_root: str | Path | None =
         raise InputLockError("input_lock.training_scenario_mismatch")
     compiled = ScenarioCompiler.compile_path(str(scenario_path))
     dependencies = project_compiled_scenario_dependencies(compiled, repo_root=root)
-    if any(locked["dependencies"].get(path) != value for path, value in dependencies.items()):
+    if canonical_json_bytes(scenario_dependency_refs(locked["dependencies"])) != canonical_json_bytes(
+        dependencies
+    ):
         raise InputLockError("input_lock.training_scenario_dependencies_mismatch")
-    return candidate.digest
+    source_facts = [fact for fact in compiled.semantic_dependency_facts if fact.role == "source"]
+    if len(source_facts) != 1 or source_facts[0].semantic_content_digest != locked[
+        "scenario"
+    ].get("content_digest"):
+        raise InputLockError("input_lock.training_scenario_content_mismatch")
+    return TrainingInputAdmission(candidate.digest, compiled)
+
+
+def assert_training_input_lock(bootstrap: Any, *, repo_root: str | Path | None = None) -> str | None:
+    """Check only; runtime factories use the retained-product admission above."""
+    admission = admit_training_input_lock(bootstrap, repo_root=repo_root)
+    return admission.digest if admission is not None else None

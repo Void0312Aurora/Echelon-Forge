@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -50,6 +51,114 @@ def test_input_lock_rejects_mutated_compiler_snapshot_with_unchanged_source(tmp_
     assert compiled.dependency_mtimes_ns == original_mtimes
     with pytest.raises(InputLockError, match="dependencies_stale"):
         project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+
+
+def test_input_lock_projects_compiled_fact_after_same_mtime_source_replacement(tmp_path):
+    path = tmp_path / "scenario.json"
+    path.write_text('{"entities": [], "meta": {"stage": "compiled"}}', encoding="utf-8")
+    compiled = ScenarioCompiler.compile_path(str(path))
+    before = project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+    stamp = path.stat()
+    path.write_text('{"entities": [], "meta": {"stage": "replaced"}}', encoding="utf-8")
+    import os
+
+    os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    assert compiled.is_fresh()
+    assert project_compiled_scenario_dependencies(compiled, repo_root=tmp_path) == before
+
+
+@pytest.mark.parametrize("with_import", [False, True])
+def test_inline_compiler_dependency_projection_fails_closed(tmp_path, with_import):
+    imported = tmp_path / "imported.json"
+    imported.write_text('{"entities": []}', encoding="utf-8")
+    for label in ("first", "different"):
+        data = {"entities": [], "meta": {"stage": label}}
+        if with_import:
+            data["imports"] = [{"file": str(imported)}]
+        compiled = ScenarioCompiler.compile_data(data)
+        with pytest.raises(InputLockError, match="inline_scenario_reference_unsupported"):
+            project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+
+
+def test_compile_data_source_path_does_not_claim_file_provenance(tmp_path):
+    path = tmp_path / "scenario.json"
+    path.write_text('{"entities": []}', encoding="utf-8")
+    data = {"entities": [], "meta": {"source": "memory-not-file"}}
+    compiled = ScenarioCompiler.compile_data(data, source_path=str(path))
+    assert compiled.instantiate() == data
+    with pytest.raises(InputLockError, match="dependency_facts_incomplete"):
+        project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+
+
+def test_lock_builder_rejects_mixed_current_scenario_and_compiled_dependencies(tmp_path):
+    path = tmp_path / "scenario.json"
+    path.write_text('{"entities": [], "meta": {"stage": "compiled"}}', encoding="utf-8")
+    compiled = ScenarioCompiler.compile_path(str(path))
+    dependencies = project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+    experiment = Experiment(
+        "local_lock_v1",
+        ScenarioRef("scenario.json"),
+        ConfigComposition("air_base_v1", {"n_envs": 2}),
+        SeedSpec((101, 103)),
+        "smoke",
+    )
+    stamp = path.stat()
+    path.write_text('{"entities": [], "meta": {"stage": "replaced"}}', encoding="utf-8")
+    import os
+
+    os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    with pytest.raises(InputLockError, match="scenario_content_dependency_mismatch"):
+        build_resolved_input_lock(
+            experiment, _registry(), repo_root=tmp_path, dependencies=dependencies
+        )
+    lock = build_resolved_input_lock(
+        experiment, _registry(), repo_root=tmp_path, dependencies=dependencies,
+        compiled_scenario=compiled,
+    )
+    assert lock.as_dict()["input_lock"]["scenario"]["content_digest"] == dependencies[
+        "scenario.json"
+    ]["content_digest"]
+
+
+def test_compiled_builder_keeps_other_owners_refs_and_requires_complete_scenario_closure(tmp_path):
+    path = tmp_path / _experiment().scenario.path
+    path.parent.mkdir(parents=True)
+    path.write_text('{"entities": []}', encoding="utf-8")
+    compiled = ScenarioCompiler.compile_path(str(path))
+    dependencies = project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+    dependencies["policy"] = {"id": "p.v1", "digest": "opaque-policy-ref"}
+    lock = build_resolved_input_lock(
+        _experiment(), _registry(), repo_root=tmp_path, dependencies=dependencies,
+        compiled_scenario=compiled,
+    )
+    assert lock.as_dict()["input_lock"]["dependencies"] == dependencies
+    projected = build_resolved_input_lock(
+        _experiment(), _registry(), repo_root=tmp_path, compiled_scenario=compiled,
+    )
+    assert "policy" not in projected.as_dict()["input_lock"]["dependencies"]
+    for replacement in ({}, {**dependencies, "former.json": dependencies[_experiment().scenario.path]}):
+        with pytest.raises(InputLockError, match="compiled_scenario_dependencies_mismatch"):
+            build_resolved_input_lock(
+                _experiment(), _registry(), repo_root=tmp_path, dependencies=replacement,
+                compiled_scenario=compiled,
+            )
+
+
+def test_compiled_builder_requires_repo_root_matching_source_and_fresh_snapshot(tmp_path):
+    path = tmp_path / _experiment().scenario.path
+    path.parent.mkdir(parents=True)
+    path.write_text('{"entities": [], "meta": {"stage": "original"}}', encoding="utf-8")
+    compiled = ScenarioCompiler.compile_path(str(path))
+    with pytest.raises(InputLockError, match="repo_root_required"):
+        build_resolved_input_lock(_experiment(), _registry(), compiled_scenario=compiled)
+    other = replace(_experiment(), scenario=ScenarioRef("different.json"))
+    with pytest.raises(InputLockError, match="compiled_scenario_reference_mismatch"):
+        build_resolved_input_lock(other, _registry(), repo_root=tmp_path, compiled_scenario=compiled)
+    compiled.merged_scenario_data["meta"]["stage"] = "changed"
+    with pytest.raises(InputLockError, match="dependencies_stale"):
+        build_resolved_input_lock(
+            _experiment(), _registry(), repo_root=tmp_path, compiled_scenario=compiled,
+        )
 
 
 def _registry() -> ExperimentRegistry:
