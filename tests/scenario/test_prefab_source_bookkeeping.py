@@ -110,6 +110,64 @@ def test_non_json_import_retains_raw_dependency_digest(tmp_path, filename):
     assert project_compiled_scenario_dependencies(replacement, repo_root=tmp_path) != projection
 
 
+def _alias(link, target):
+    try:
+        link.symlink_to(target.name)
+    except OSError as exc:
+        pytest.skip(f"file symlinks unavailable: {exc}")
+
+
+@pytest.mark.parametrize("target_name", ["actual.json", "actual.payload"])
+def test_alias_occurrences_keep_roles_and_canonical_historical_profile(tmp_path, target_name):
+    raw = b'{ "entities": [] }\n'
+    target = tmp_path / target_name
+    target.write_bytes(raw)
+    alias = tmp_path / "alias.json"
+    _alias(alias, target)
+    source = _write(tmp_path / "source.json", {
+        "imports": [{"file": alias.name}, {"file": target.name}],
+    })
+    compiled = ScenarioCompiler.compile_path(str(source))
+    facts = compiled.semantic_dependency_facts[1:]
+    assert [fact.path for fact in facts] == [str(alias), str(target)]
+    assert [fact.role for fact in facts] == ["import", "import"]
+    assert {fact.canonical_path for fact in facts} == {str(target.resolve())}
+    expected = "semantic_json" if target.suffix == ".json" else "raw_bytes"
+    assert {fact.digest_profile for fact in facts} == {expected}
+    projection = project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+    assert set(projection) == {source.name, target.name}
+    if expected == "raw_bytes":
+        assert projection[target.name]["content_digest"] == hashlib.sha256(raw).hexdigest()
+
+
+def test_alias_conflicting_canonical_reads_reject_instead_of_last_write_wins(tmp_path, monkeypatch):
+    target = _write(tmp_path / "actual.json", {"entities": []})
+    alias = tmp_path / "alias.json"
+    _alias(alias, target)
+    source = _write(tmp_path / "source.json", {
+        "imports": [{"file": alias.name}, {"file": target.name}],
+    })
+    payloads = iter([{}, {"zones": [{"name": "changed"}]}])
+    monkeypatch.setattr(merge, "open", lambda *args, **kwargs: io.BytesIO(
+        json.dumps(next(payloads)).encode("utf-8")
+    ), raising=False)
+    compiled = ScenarioCompiler.compile_path(str(source))
+    with pytest.raises(InputLockError, match="dependency_identity_conflict"):
+        project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+
+
+def test_duplicate_canonical_identity_with_conflicting_profiles_rejects(tmp_path):
+    source = _write(tmp_path / "source.json", {"imports": [{"file": "prefab.json"}] * 2})
+    _write(tmp_path / "prefab.json", {"entities": []})
+    compiled = ScenarioCompiler.compile_path(str(source))
+    facts = compiled.semantic_dependency_facts
+    altered = (*facts[:-1], replace(facts[-1], digest_profile="raw_bytes"))
+    with pytest.raises(InputLockError, match="dependency_identity_conflict"):
+        project_compiled_scenario_dependencies(
+            replace(compiled, semantic_dependency_facts=altered), repo_root=tmp_path,
+        )
+
+
 @pytest.mark.parametrize("change", ["missing", "role", "order"])
 def test_dependency_facts_preserve_repeated_occurrences_and_roles(tmp_path, change):
     _write(tmp_path / "prefab.json", {"entities": []})

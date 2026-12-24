@@ -221,15 +221,15 @@ def _scenario_projection(
         facts = [
             fact
             for fact in getattr(compiled_scenario, "semantic_dependency_facts", ())
-            if Path(fact.path).resolve() == scenario_path and fact.role == "source"
+            if fact.canonical_path == str(scenario_path) and fact.role == "source"
         ]
         if len(facts) != 1:
             raise InputLockError("input_lock.compiled_scenario_source_fact_incomplete")
-        # ScenarioRef admits only .json roots; their historical dependency
-        # profile and the scenario projection share the semantic JSON digest.
-        if facts[0].digest_profile != "semantic_json":
+        # ScenarioRef is semantic JSON even if an alias selects a raw-profile
+        # dependency. Both facts must come from the same actual root read.
+        if facts[0].semantic_content_digest is None:
             raise InputLockError("input_lock.compiled_scenario_source_fact_incomplete")
-        projection["content_digest"] = facts[0].content_digest
+        projection["content_digest"] = facts[0].semantic_content_digest
         return projection
     path = Path(repo_root) / experiment.scenario.path
     if not path.is_file():
@@ -468,26 +468,31 @@ def project_compiled_scenario_dependencies(
     )
     if actual_fact_keys != expected_fact_keys:
         raise InputLockError("input_lock.scenario_dependency_facts_incomplete")
-    facts_by_path: dict[str, set[str]] = {}
+    facts_by_path: dict[str, set[tuple[str, str]]] = {}
     for fact in getattr(compiled, "semantic_dependency_facts", ()):
-        facts_by_path.setdefault(fact.path, set()).add(fact.content_digest)
-    if set(facts_by_path) != semantic_paths or any(
-        len(digests) != 1 for digests in facts_by_path.values()
-    ):
+        if str(Path(fact.path).resolve()) != fact.canonical_path:
+            raise InputLockError("input_lock.scenario_dependencies_stale")
+        facts_by_path.setdefault(fact.canonical_path, set()).add(
+            (fact.content_digest, fact.digest_profile)
+        )
+    if {fact.path for fact in compiled.semantic_dependency_facts} != semantic_paths:
         raise InputLockError("input_lock.scenario_dependency_facts_incomplete")
+    if any(len(facts) != 1 for facts in facts_by_path.values()):
+        raise InputLockError("input_lock.scenario_dependency_identity_conflict")
     result: dict[str, Any] = {}
-    for source in sorted(semantic_paths | existence_paths):
-        path = Path(source).resolve()
+    canonical_existence = {str(Path(source).resolve()) for source in existence_paths}
+    for source in sorted(set(facts_by_path) | canonical_existence):
+        path = Path(source)
         try:
             logical_id = path.relative_to(root).as_posix()
         except ValueError as exc:
             raise InputLockError("input_lock.dependency_outside_repository") from exc
         if not path.is_file():
             raise InputLockError(f"input_lock.dependency_missing:{logical_id}")
-        if source not in semantic_paths:
+        if source not in facts_by_path:
             result[logical_id] = {"role": "existence_prerequisite", "exists": True}
             continue
-        digest = next(iter(facts_by_path[source]))
+        digest, _profile = next(iter(facts_by_path[source]))
         result[logical_id] = {"role": "semantic_input", "content_digest": digest}
     if not compiled.is_fresh():
         raise InputLockError("input_lock.scenario_dependencies_stale")

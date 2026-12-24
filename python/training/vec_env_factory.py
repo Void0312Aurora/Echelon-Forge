@@ -13,7 +13,7 @@ from typing import Any
 
 from .bootstrap import TrainingBootstrap
 from .deps import load_training_dependencies
-from .input_lock import assert_training_input_lock
+from .input_lock import admit_training_input_lock
 
 
 def resolve_vec_env_spec(
@@ -202,7 +202,7 @@ def build_execution_world_batch_vec_env(bootstrap: TrainingBootstrap):
     the unsupported-action-wrapper fallback); the caller owns the retirement
     error for that raw-UniversalEnv path.
     """
-    assert_training_input_lock(bootstrap)
+    input_admission = admit_training_input_lock(bootstrap)
     deps = load_training_dependencies()
     train_config = bootstrap.train_config
     runtime_cfg = bootstrap.runtime_cfg
@@ -241,6 +241,7 @@ def build_execution_world_batch_vec_env(bootstrap: TrainingBootstrap):
     )
     vec_env = deps.WorldBatchVecEnv(
         scenario_path=bootstrap.scenario_path,
+        **({"compiled_scenario": input_admission.compiled_scenario} if input_admission else {}),
         n_envs=bootstrap.n_envs,
         worker_threads=world_batch_threads,
         database_path=runtime_cfg.get("database_path"),
