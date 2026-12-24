@@ -245,13 +245,19 @@ def tracking_records(text: str) -> dict[str, set[str]]:
     return records
 
 
-def fixture_tracking(build: Path, sources: tuple[str, ...], headers: tuple[str, ...]) -> dict:
+def fixture_tracking(build: Path, sources: tuple[str, ...], headers: tuple[str, ...],
+                     *, multi_tool_task: bool = False) -> dict:
     # Read/write tracker logs must account for each distinct object and the
     # actual transitive header, not merely replay an include message on stdout.
     logs = {}
     for category in ("read", "write", "command"):
+        # Hosted VS 18 MultiToolTask uses the fully qualified CL task name
+        # for read/write, while its command tracker retains the ordinary name.
+        # Select the observed family explicitly; do not fill a missing MTT
+        # dependency with unrelated conventional CL records.
+        prefix = "microsoft.build.cpptasks.cl" if multi_tool_task and category != "command" else "cl"
         files = [path for path in build.rglob("*.tlog")
-                 if path.name.casefold().startswith(f"cl.{category}.")]
+                 if path.name.casefold().startswith(f"{prefix}.{category}.")]
         if not files:
             raise RuntimeError(f"missing MSBuild CL {category} tracker logs")
         logs[category] = {}
@@ -261,7 +267,8 @@ def fixture_tracking(build: Path, sources: tuple[str, ...], headers: tuple[str, 
     objects = set()
     for source in sources:
         for category in logs:
-            matches = [lines for key, lines in logs[category].items() if key.endswith("/" + source)]
+            matches = [lines for key, lines in logs[category].items()
+                       if "|" not in key and key.endswith("/" + source)]
             if len(matches) != 1:
                 raise RuntimeError(f"{source} lacks an individual CL {category} tracker record")
             if category == "read" and any(not any(line.endswith("/" + name) for line in matches[0]) for name in headers):
@@ -271,7 +278,8 @@ def fixture_tracking(build: Path, sources: tuple[str, ...], headers: tuple[str, 
                 if len(candidates) != 1 or candidates & objects:
                     raise RuntimeError(f"{source} lacks a distinct /Fo object")
                 objects.update(candidates)
-    return {"sources": len(sources), "distinct_objects": len(objects), "header_dependencies": list(headers)}
+    return {"sources": len(sources), "distinct_objects": len(objects), "header_dependencies": list(headers),
+            "tracker_family": "MultiToolTask" if multi_tool_task else "CL"}
 
 
 def retain_fixture_tracking(build: Path, receipt: Path, stage: str) -> None:
@@ -386,7 +394,8 @@ def probe(launcher: Path, directory: Path, env: dict[str, str], receipt: Path, e
                                         "--parallel", "2", "--target", "cache_probe", *args],
                                        env=env, check=True, stdout=sys.stderr)
                         diagnostic["tracking"] = fixture_tracking(
-                            control, ("fixture.c", "main.cpp", "other.cpp"), ("middle.h", "value.h"))
+                            control, ("fixture.c", "main.cpp", "other.cpp"), ("middle.h", "value.h"),
+                            multi_tool_task=bool(args))
                     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
                         diagnostic["error"] = str(exc)
                     finally:
@@ -421,7 +430,7 @@ def probe(launcher: Path, directory: Path, env: dict[str, str], receipt: Path, e
                     requests = sum(counters[key] for key in ("cache_miss", "preprocessed_cache_hit", *BYPASS))
                     if requests != 1 or (name != "fence_warm" and counters["preprocessed_cache_hit"]):
                         raise RuntimeError("forced-include fixture did not compile exactly one current TU")
-                    tracking = fixture_tracking(build, ("fenced.cpp",), ("fence.h",))
+                    tracking = fixture_tracking(build, ("fenced.cpp",), ("fence.h",), multi_tool_task=True)
                 else:
                     hits, misses = EXPECTED_FIXTURE[name]
                     require_counts(counters, hits=hits, misses=misses)
@@ -430,7 +439,7 @@ def probe(launcher: Path, directory: Path, env: dict[str, str], receipt: Path, e
                             raise RuntimeError("MSVC /showIncludes output did not survive the launcher")
                     try:
                         tracking = fixture_tracking(build, ("fixture.c", "main.cpp", "other.cpp"),
-                                                    ("middle.h", "value.h"))
+                                                    ("middle.h", "value.h"), multi_tool_task=True)
                     except RuntimeError:
                         if name == "cold":
                             diagnose_cold_tracking()
@@ -473,7 +482,7 @@ def probe(launcher: Path, directory: Path, env: dict[str, str], receipt: Path, e
             if output([str(build / "Release/cache_probe.exe")], active) != "100":
                 raise RuntimeError("MSBuild Clean/warm executable incorrect")
             record("clean_warm_tracking", fixture_tracking(build, ("fixture.c", "main.cpp", "other.cpp"),
-                                                           ("middle.h", "value.h")))
+                                                           ("middle.h", "value.h"), multi_tool_task=True))
 
 
 def identity(kind: str, root: Path, env: dict[str, str]) -> dict:

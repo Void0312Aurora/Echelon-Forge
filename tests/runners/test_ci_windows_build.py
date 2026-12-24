@@ -264,6 +264,44 @@ class VisualStudioCacheTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "distinct /Fo object"):
                 vs_cache.fixture_tracking(root, sources, headers)
 
+    def test_mtt_tracker_uses_qualified_read_write_and_ordinary_command(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            sources = ("fixture.c", "main.cpp", "other.cpp")
+            headers = ("middle.h", "value.h")
+            for category in ("read", "write", "command"):
+                lines = []
+                for unit in sources:
+                    lines.append(f"^D:/src/{unit.upper()}")
+                    lines.extend({"read": ["D:/src/MIDDLE.H", "D:/src/VALUE.H"],
+                                  "write": [f"//?/D:/build/{unit}.obj"],
+                                  "command": [f"/c D:/src/{unit}"]}[category])
+                prefix = "CL" if category == "command" else "Microsoft.Build.CPPTasks.CL"
+                (root / f"{prefix}.{category}.1.tlog").write_text("\r\n".join(lines), encoding="utf-16")
+            projected = vs_cache.fixture_tracking(root, sources, headers, multi_tool_task=True)
+            self.assertEqual(projected["distinct_objects"], 3)
+            self.assertEqual(projected["tracker_family"], "MultiToolTask")
+            with self.assertRaisesRegex(RuntimeError, "missing MSBuild CL read"):
+                vs_cache.fixture_tracking(root, sources, headers)
+            read = root / "Microsoft.Build.CPPTasks.CL.read.1.tlog"
+            correct = read.read_text(encoding="utf-16")
+            # A conventional log with complete dependencies cannot patch a
+            # missing dependency in the actual MTT tracker.
+            (root / "CL.read.1.tlog").write_text(correct, encoding="utf-16")
+            read.write_text(correct.replace("VALUE.H", "UNRELATED.H", 1), encoding="utf-16")
+            with self.assertRaisesRegex(RuntimeError, "required header"):
+                vs_cache.fixture_tracking(root, sources, headers, multi_tool_task=True)
+            read.write_text(correct.replace("^D:/src/FIXTURE.C", "^D:/src/X.C|D:/src/FIXTURE.C"),
+                            encoding="utf-16")
+            with self.assertRaisesRegex(RuntimeError, "individual CL read tracker"):
+                vs_cache.fixture_tracking(root, sources, headers, multi_tool_task=True)
+            read.write_text(correct, encoding="utf-16")
+            write = root / "Microsoft.Build.CPPTasks.CL.write.1.tlog"
+            write.write_text(write.read_text(encoding="utf-16").replace("other.cpp.obj", "main.cpp.obj"),
+                             encoding="utf-16")
+            with self.assertRaisesRegex(RuntimeError, "distinct /Fo object"):
+                vs_cache.fixture_tracking(root, sources, headers, multi_tool_task=True)
+
     def test_tracker_diagnostics_preserve_inputs_when_individual_proof_rejects(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)

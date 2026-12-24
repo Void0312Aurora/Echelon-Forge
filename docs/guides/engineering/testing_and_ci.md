@@ -355,7 +355,10 @@ spaces must replay `/showIncludes` and reproduce an object that links/runs.
 The forced-include fixture must still compile and respond to its header edit,
 whether cacheable or passed through. An actual MSBuild Clean must leave the
 cache usable. CL read/write/command tlogs must retain individual source/object
-and transitive-header dependencies. Tlog layout, response-file handling,
+and transitive-header dependencies. Hosted Visual Studio 18 MultiToolTask
+emits `Microsoft.Build.CPPTasks.CL.read/write.*.tlog` with ordinary
+`CL.command.*.tlog`; the gate checks the actual task family (not a mix
+with ordinary CL trackers). Tlog layout, response-file handling,
 MultiToolTask behavior and tracking on cache hits depend on the hosted
 Visual Studio/toolset version; a local parser contract does not prove them.
 The experiment fails closed rather than forcing success, including if a new
