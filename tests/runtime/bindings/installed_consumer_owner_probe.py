@@ -334,6 +334,12 @@ def exercise_round6_owner_adoption(fixtures, directory: Path) -> dict:
         "actual_prebound_prefab_source_closure": "passed", "actual_recorded_reference_history": "passed",
         "actual_static_environment_projection": "passed",
         "durable_local_read_metadata_reopen": "passed", "historical_result_or_live_owner_reopened": False,
+        "read_metadata_recovery_selection": {
+            "journal": journal_id.hex, "capacity": 3, "family": prefab_offer.family.value,
+            "contract_ref": prefab_offer.contract_ref, "contract_version": prefab_offer.contract_version,
+            "scope": attempt.reference.session_scope.hex, "key": attempt.reference.idempotency_key,
+            "correlation": "exact installed producer",
+        },
     }
 
 
@@ -841,6 +847,7 @@ def exercise_process_installation(
     sdk_receipt: Path, sdk_client_python: Path | None, checkpoint_pin: str, checkpoint_size: int,
     checkpoint_text_state_pin: str, checkpoint_text_state_size: int,
     batch_buffer_pin: str, batch_buffer_size: int, durable_recovery_selection: dict,
+    read_metadata_recovery_selection: dict,
 ) -> dict:
     # Prefer the previously verified SDK-only interpreter. A direct standalone
     # invocation can provision an exact SDK-only environment, never a paired
@@ -884,6 +891,10 @@ from echelon_forge_sdk.contracts.consumer_batch import read_owned_float64_rows
 from echelon_forge_sdk.contracts.consumer_completion import SelectedRuntimeStep, RoomStepRecordState
 from echelon_forge_sdk.contracts.consumer_durable_steps import DurableRoomStepRef, RoomStepJournalSelection, DurableRoomStepPhase
 from echelon_forge_sdk.contracts.consumer_durable_step_files import RoomStepRecoveryReader
+from echelon_forge_sdk.contracts.consumer_read_journal_files import LocalReadAttemptRecoveryReader
+from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerCapabilityFamily
+from echelon_forge_sdk.contracts.consumer_host import ConsumerServiceSelection
+from echelon_forge_sdk.contracts.consumer_operations import LocalReadAttemptRef, LocalReadAttemptState
 from echelon_forge_sdk.contracts.runtime_identity_projection import (
     DIGEST_PROFILE, SCHEMA_VERSION, RuntimeIdentityArtifactSelection, read_verified_runtime_identity,
 )
@@ -919,6 +930,19 @@ try:
     assert outcome.terminal_result_ref.selection.pin.digest == selected["terminal_digest"]
 finally:
     recovery.close()
+read_selected = json.loads(sys.argv[16])
+route = ConsumerServiceSelection(ConsumerCapabilityFamily(read_selected["family"]), read_selected["contract_ref"],
+                                 read_selected["contract_version"])
+journal_id = UUID(hex=read_selected["journal"])
+read_ref = LocalReadAttemptRef(UUID(hex=read_selected["scope"]), route, read_selected["key"], journal_id)
+metadata_reader = LocalReadAttemptRecoveryReader(pathlib.Path(sys.argv[15]), journal_id=journal_id, selection=route,
+                                                 capacity=read_selected["capacity"])
+try:
+    metadata = metadata_reader.recover_read_metadata(read_ref)
+    assert metadata.state is LocalReadAttemptState.READ_RETURNED and metadata.correlation == read_selected["correlation"]
+    assert not hasattr(metadata, "reading") and not hasattr(metadata_reader, "prepare_read")
+finally:
+    metadata_reader.close()
 origins = {}
 for name, module in sys.modules.items():
     if name.partition('.')[0] == 'echelon_forge_sdk':
@@ -926,7 +950,7 @@ for name, module in sys.modules.items():
         assert member in receipt['exact_sdk_source_members']
         origins[name] = member
 assert 'echelon_forge_sdk.contracts.consumer_checkpoint_artifacts' in origins
-print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'actual_sdk_only_checkpoint_text_state_reopen': 'passed', 'actual_sdk_only_numeric_buffer_reopen': 'passed', 'actual_sdk_only_durable_operation_recovery': 'passed', 'origins': origins}))
+print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'actual_sdk_only_checkpoint_text_state_reopen': 'passed', 'actual_sdk_only_numeric_buffer_reopen': 'passed', 'actual_sdk_only_durable_operation_recovery': 'passed', 'actual_sdk_only_read_attempt_recovery': 'passed', 'origins': origins}))
 """
     artifact = json.loads(subprocess.run(
         [str(sdk_client_python.absolute()), "-I", "-B", "-c", artifact_worker, str(script),
@@ -934,7 +958,8 @@ print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'actua
          checkpoint_pin, str(checkpoint_size), str(directory / "selected-checkpoint-text-state-round9.json"),
          checkpoint_text_state_pin, str(checkpoint_text_state_size), str(directory / "selected-numeric-batch-round10.bin"),
          batch_buffer_pin, str(batch_buffer_size), str(directory / "selected-durable-steps-round10.sqlite"),
-         json.dumps(durable_recovery_selection)], cwd=directory, check=True, capture_output=True, text=True, timeout=90,
+         json.dumps(durable_recovery_selection), str(directory / "round6/owner-attempts.db"),
+         json.dumps(read_metadata_recovery_selection)], cwd=directory, check=True, capture_output=True, text=True, timeout=90,
     ).stdout)
     tls_probe = _load_test_helper("_installed_tls_resource_probe", script)
     tls = tls_probe.exercise_tls()
@@ -989,6 +1014,7 @@ def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
             checkpoint_text_state_size=result["checkpoint_text_state_size"],
             batch_buffer_pin=result["batch_buffer_pin"], batch_buffer_size=result["batch_buffer_size"],
             durable_recovery_selection=result["durable_recovery_selection"],
+            read_metadata_recovery_selection=result["read_metadata_recovery_selection"],
         ))
     if tuple(sys.path) != initial_path:
         raise AssertionError("installed consumer changed its isolated import path")
