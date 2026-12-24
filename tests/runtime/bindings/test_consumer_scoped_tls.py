@@ -177,3 +177,52 @@ def test_tls_13_enforced_in_scoped_policy():
     finally:
         auth.close()
         host.close()
+
+
+def test_actual_owner_refusal_consumes_budget_and_does_not_expose_diagnostic():
+    host, routes, created, _ = _assembly()
+    authority = ScopedResourceTLSAuthority(host, grants=(_grant(routes[0], attempts=1),))
+    try:
+        with _connection(authority, routes[0]) as client:
+            # Test-only injected local Content byte budget failure.
+            created[0][0]._max_content_bytes = 1
+            with pytest.raises(ConsumerRefusal) as error:
+                client.read()
+            assert error.value.reason is ConsumerRefusalReason.OWNER_REFUSED
+            assert not error.value.diagnostic and not client.closed
+            created[0][0]._max_content_bytes = routes[0].resource.content.size_bytes
+            with pytest.raises(ConsumerRefusal) as error:
+                client.read()
+            assert error.value.reason is ConsumerRefusalReason.LOCAL_ACCESS_CLOSED
+            assert client.closed
+        _denied(authority, routes[0])
+    finally:
+        authority.close()
+        host.close()
+
+
+def test_expiry_during_actual_owner_read_withholds_result(monkeypatch):
+    import python.simulation.consumer_scoped_tls as module
+
+    host, routes, created, _ = _assembly()
+    clock = [10.]
+    monkeypatch.setattr(module, "monotonic", lambda: clock[0])
+    authority = ScopedResourceTLSAuthority(host, grants=(_grant(routes[0], lifetime=1),))
+    try:
+        with _connection(authority, routes[0]) as client:
+            read = created[0][0].read
+
+            def expire_after_read():
+                result = read()
+                clock[0] += 1
+                return result
+
+            monkeypatch.setattr(created[0][0], "read", expire_after_read)
+            with pytest.raises(ConsumerRefusal) as error:
+                client.read()
+            assert error.value.reason is ConsumerRefusalReason.LOCAL_ACCESS_CLOSED
+            assert client.closed and created[0][0].closed
+        _denied(authority, routes[0])
+    finally:
+        authority.close()
+        host.close()
