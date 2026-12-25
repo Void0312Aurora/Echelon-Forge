@@ -263,7 +263,8 @@ subproject does not enable a compiler cache or override an existing launcher.
 | `EF_KERNEL_WITH_JSON` | `ON` when configured directly, `OFF` when embedded unless the parent selects it. Only `ON` acquires nlohmann. |
 | `EF_KERNEL_BUILD_TESTS` | Defaults to the parent's `BUILD_TESTING` when defined, otherwise `OFF`; a direct standalone configure includes CTest, whose normal default is `BUILD_TESTING=ON`. |
 | `BUILD_TESTING` | `OFF` suppresses kernel tests and doctest acquisition even if `EF_KERNEL_BUILD_TESTS=ON`. Embedding projects include CTest at their own top level before adding the kernel if they want registered tests. |
-| `EF_ENABLE_PROJECT_WARNINGS` | `ON`; the shared warning helper applies flags privately to maintained targets. |
+| `EF_ENABLE_PROJECT_WARNINGS` | `ON`; the shared warning helper applies flags privately to maintained targets, with `-Wshadow` added for this directory's targets on GCC and Clang. |
+| `CMAKE_COMPILE_WARNING_AS_ERROR` | CMake's own option (3.24 or newer), off by default. `ON` in a standalone configure makes warnings fail the kernel and its tests; dependencies here are header-only. Set by an embedding project it also covers that project's targets. |
 | `EF_FETCHCONTENT_REVALIDATE_PINS` | `ON`; opt-out requires CMake 3.27 or newer. Source identity is still verified on every requested dependency use. |
 
 From the repository root, use fresh binary directories. These commands work with

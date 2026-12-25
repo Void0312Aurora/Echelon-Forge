@@ -1510,7 +1510,7 @@ TEST_CASE("root and bound query callbacks retain instances until the outermost l
         CHECK_FALSE(queried);
         CHECK_FALSE(previous);
         CHECK(instance_destroyed);
-        CHECK(destroy ? !session : session->stopped());
+        CHECK((destroy ? !session : session->stopped()));
     }
     CHECK(std::count(log.begin(), log.end(), "instance-destroy:a") == 1);
 }
