@@ -108,3 +108,12 @@ Owner 验收。
 `InputLockArtifactBytes` 可包含 Owner 原有文档元数据，但不是运行结果、
 RunReceipt 或执行权限。原资源的 base64/bulk 及 scoped TLS 契约保持不变。
 此路径不宣称通用 Remote Host、作业、监听器、principal 注册或持久恢复能力。
+
+独立协商的 `input_lock_bulk_pipe_offer(frame_bytes, aggregate_bytes)` 采用
+`ef.consumer.input_lock_artifacts.binary_chunks.v1`，仍连接同一个 v2 Owner。
+Owner 获取前验证独立选择的总字节数（最多 64 MiB）及精确选择帧。
+关联的空读取帧后按 projection、native 顺序发送有界原始分块，复用已有
+Content bulk 分块实现。在小帧预算下可读取较大实际文件，不产生 Base64
+膨胀；只有两文件精确大小和原始哈希均通过才返回不可变文件对，不单独暴露
+任一部分。长度、顺序、哈希、EOF 或元数据错误终止该路径。原 Base64
+和 Content profile 保持不变；不宣称降级、重试、断点续传、流式结果或新权限。

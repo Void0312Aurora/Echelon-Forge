@@ -1201,6 +1201,13 @@ def exercise_process_installation(
     input_lock_evidence = json.loads(subprocess.run(input_lock_command, cwd=directory, check=True,
                                                   capture_output=True, text=True, timeout=90).stdout)
     assert input_lock_evidence["actual_input_lock_over_private_pipe"] == "passed"
+    input_lock_bulk_command = [*input_lock_command]
+    input_lock_bulk_command[input_lock_bulk_command.index("--profile") + 1] = "input-lock-binary"
+    input_lock_bulk_command[input_lock_bulk_command.index("--server-evidence") + 1] = str(directory / "input-lock-bulk-pipe-server.json")
+    input_lock_bulk_evidence = json.loads(subprocess.run(input_lock_bulk_command, cwd=directory, check=True,
+                                                       capture_output=True, text=True, timeout=90).stdout)
+    assert input_lock_bulk_evidence["actual_input_lock_over_private_pipe"] == "passed"
+    assert input_lock_bulk_evidence["payload_profile"] == "ef.consumer.input_lock_artifacts.binary_chunks.v1"
     artifact_worker = """
 import importlib.util, json, pathlib, runpy, sys
 from uuid import UUID
@@ -1380,7 +1387,10 @@ print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'actua
     tls = tls_probe.exercise_tls()
     tls.update(tls_probe.exercise_scoped_tls())
     tls.update(tls_probe.exercise_input_lock_tls(bounded_experiment_evidence_selection, directory))
+    tls.update(tls_probe.exercise_input_lock_tls(bounded_experiment_evidence_selection, directory, "input-lock-binary"))
     return {
+        "actual_independent_sdk_only_input_lock_binary_transport": "passed",
+        "input_lock_binary_pipe_evidence": input_lock_bulk_evidence,
         "actual_independent_sdk_only_input_lock_transport": "passed",
         "input_lock_pipe_evidence": input_lock_evidence,
         **tls, **artifact,

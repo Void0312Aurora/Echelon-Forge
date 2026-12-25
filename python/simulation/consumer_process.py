@@ -18,6 +18,7 @@ from echelon_forge_sdk.contracts.consumer_host import (
 )
 from echelon_forge_sdk.contracts.consumer_process import (
     MAX_SEQUENCE,
+    INPUT_LOCK_ARTIFACT_BULK_CODEC,
     PRESENTATION_RESOURCE_BULK_CODEC,
     PipeProtocolError,
     SelectedPipeOffer,
@@ -29,6 +30,7 @@ from echelon_forge_sdk.contracts.consumer_process import (
     resource_handshake,
     write_frame,
     write_bulk_resource_reading,
+    write_bulk_input_lock_artifacts,
 )
 from echelon_forge_sdk.contracts.consumer_resources import (
     PRESENTATION_RESOURCE_READ,
@@ -200,8 +202,11 @@ def _serve_admitted_input_lock(incoming, outgoing, offer, selection, open_reader
         # Do not transmit declared status as independent SDK/runtime authority.
         if type(reading) is not InputLockEvidenceReadingV2:
             raise PipeProtocolError("actual owner-admitted InputLock evidence required")
-        write_frame(stream, frame(sequence, "reading", encode_input_lock_artifacts(reading.artifacts, selection)),
-                    offer.max_frame_bytes)
+        if offer.payload_profile == INPUT_LOCK_ARTIFACT_BULK_CODEC:
+            write_bulk_input_lock_artifacts(stream, sequence, reading.artifacts, selection, offer)
+        else:
+            write_frame(stream, frame(sequence, "reading", encode_input_lock_artifacts(reading.artifacts, selection)),
+                        offer.max_frame_bytes)
 
     _serve_admitted(incoming, outgoing, offer, expected, open_reader,
                     write_reading=write, exchange_guard=exchange_guard)

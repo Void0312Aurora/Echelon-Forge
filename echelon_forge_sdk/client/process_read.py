@@ -13,6 +13,7 @@ from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerR
 from echelon_forge_sdk.contracts.consumer_evidence import InputLockArtifactBytes, InputLockEvidenceSelectionV2
 from echelon_forge_sdk.contracts.consumer_process import (
     MAX_SEQUENCE,
+    INPUT_LOCK_ARTIFACT_BULK_CODEC,
     PRESENTATION_RESOURCE_BULK_CODEC,
     PipeProtocolError,
     SelectedPipeOffer,
@@ -23,6 +24,7 @@ from echelon_forge_sdk.contracts.consumer_process import (
     frame,
     read_frame,
     read_bulk_resource_reading,
+    read_bulk_input_lock_artifacts,
     resource_handshake,
     write_frame,
 )
@@ -135,8 +137,11 @@ class SelectedInputLockPipeClient(_SelectedReadPipeClient):
         super().__init__(incoming, outgoing, offer=offer, expected=input_lock_handshake(offer, selection))
 
     def read(self) -> InputLockArtifactBytes:
-        body = self._exchange("read", {}, "reading")
+        bulk = self._offer.payload_profile == INPUT_LOCK_ARTIFACT_BULK_CODEC
+        body = self._exchange("read", {}, "reading_binary" if bulk else "reading")
         try:
+            if bulk:
+                return read_bulk_input_lock_artifacts(self._incoming, body, self._selection, self._offer)
             return decode_input_lock_artifacts(body, self._selection)
         except BaseException:
             self._closed = True

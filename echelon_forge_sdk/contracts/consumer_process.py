@@ -29,6 +29,7 @@ from echelon_forge_sdk.contracts.consumer_resources import (
 
 PIPE_PROTOCOL = "ef.consumer.selected_read.pipe.v1"
 INPUT_LOCK_ARTIFACT_CODEC = "ef.consumer.input_lock_artifacts.base64.v1"
+INPUT_LOCK_ARTIFACT_BULK_CODEC = "ef.consumer.input_lock_artifacts.binary_chunks.v1"
 PRESENTATION_RESOURCE_CODEC = "ef.consumer.presentation_resource_read.base64.v1"
 PRESENTATION_RESOURCE_BULK_CODEC = "ef.consumer.presentation_resource_read.binary_chunks.v1"
 MAX_FRAME_BYTES = 8 * 1024 * 1024
@@ -56,7 +57,7 @@ class SelectedPipeOffer:
             raise ValueError("exact service and payload profile required")
         if type(self.max_frame_bytes) is not int or not 512 <= self.max_frame_bytes <= MAX_FRAME_BYTES:
             raise ValueError("invalid bounded frame size")
-        if self.payload_profile == PRESENTATION_RESOURCE_BULK_CODEC:
+        if self.payload_profile in (PRESENTATION_RESOURCE_BULK_CODEC, INPUT_LOCK_ARTIFACT_BULK_CODEC):
             if type(self.max_payload_bytes) is not int or not 0 < self.max_payload_bytes <= MAX_BULK_BYTES:
                 raise ValueError("invalid aggregate bulk budget")
         elif self.max_payload_bytes is not None:
@@ -90,36 +91,55 @@ def input_lock_pipe_offer(max_frame_bytes: int) -> SelectedPipeOffer:
     return SelectedPipeOffer(INPUT_LOCK_EVIDENCE_V2_SERVICE, INPUT_LOCK_ARTIFACT_CODEC, max_frame_bytes)
 
 
+def input_lock_bulk_pipe_offer(max_frame_bytes: int, max_payload_bytes: int) -> SelectedPipeOffer:
+    """Exact bounded binary chunks and aggregate preselected artifact bytes."""
+    return SelectedPipeOffer(INPUT_LOCK_EVIDENCE_V2_SERVICE, INPUT_LOCK_ARTIFACT_BULK_CODEC,
+                             max_frame_bytes, max_payload_bytes)
+
+
 def _pin_payload(value) -> dict:
     return {"profile": value.pin.profile, "digest": value.pin.digest, "size_bytes": value.size_bytes}
 
 
 def input_lock_handshake(offer: SelectedPipeOffer, selection: InputLockEvidenceSelectionV2) -> dict:
     """No path, publisher assertion or execution status is accepted on the wire."""
-    if type(offer) is not SelectedPipeOffer or offer != input_lock_pipe_offer(offer.max_frame_bytes):
+    if type(offer) is not SelectedPipeOffer:
         raise ValueError("exact InputLock artifact pipe offer required")
     if type(selection) is not InputLockEvidenceSelectionV2:
         raise TypeError("exact InputLock artifact selection required")
+    sizes = (selection.projection.size_bytes, selection.native_input_lock.size_bytes)
+    if offer.payload_profile == INPUT_LOCK_ARTIFACT_BULK_CODEC:
+        if offer != input_lock_bulk_pipe_offer(offer.max_frame_bytes, offer.max_payload_bytes):
+            raise ValueError("exact binary InputLock artifact pipe offer required")
+        if sum(sizes) > offer.max_payload_bytes:
+            raise ValueError("InputLock artifact sizes exceed aggregate bulk budget")
+    else:
+        if offer != input_lock_pipe_offer(offer.max_frame_bytes):
+            raise ValueError("exact InputLock artifact pipe offer required")
+        # Exact worst-case ASCII envelope size before any actual owner acquisition.
+        data_size = sum(4 * ((size + 2) // 3) for size in sizes)
+        empty = frame(MAX_SEQUENCE, "reading", {"projection_b64": "", "native_input_lock_b64": ""})
+        if data_size + len(encode_ascii_finite_json_bytes(empty)) > offer.max_frame_bytes:
+            raise ValueError("InputLock artifact sizes cannot fit selected frame budget")
     payload = {"offer": offer.to_payload(), "selection": {
         "source_ref": selection.source_ref,
         "projection": _pin_payload(selection.projection),
         "native_input_lock": _pin_payload(selection.native_input_lock),
     }}
-    # Exact worst-case ASCII envelope size before any actual owner acquisition.
-    data_size = sum(4 * ((item.size_bytes + 2) // 3) for item in (selection.projection, selection.native_input_lock))
-    empty = frame(MAX_SEQUENCE, "reading", {"projection_b64": "", "native_input_lock_b64": ""})
-    if data_size + len(encode_ascii_finite_json_bytes(empty)) > offer.max_frame_bytes:
-        raise ValueError("InputLock artifact sizes cannot fit selected frame budget")
     if max(len(encode_ascii_finite_json_bytes(frame(0, kind, payload))) for kind in ("select", "selected")) > offer.max_frame_bytes:
         raise ValueError("InputLock selection exceeds selected frame budget")
     return payload
 
 
-def encode_input_lock_artifacts(artifacts: InputLockArtifactBytes, selection: InputLockEvidenceSelectionV2) -> dict:
+def _verify_input_lock_artifacts(artifacts: InputLockArtifactBytes, selection: InputLockEvidenceSelectionV2) -> None:
     if type(artifacts) is not InputLockArtifactBytes or artifacts.selection != selection:
         raise PipeProtocolError("InputLock artifact result differs from independent selection")
     if not selection.projection.matches(artifacts.projection) or not selection.native_input_lock.matches(artifacts.native_input_lock):
         raise PipeProtocolError("InputLock artifact result differs from exact pins")
+
+
+def encode_input_lock_artifacts(artifacts: InputLockArtifactBytes, selection: InputLockEvidenceSelectionV2) -> dict:
+    _verify_input_lock_artifacts(artifacts, selection)
     return {"projection_b64": base64.b64encode(artifacts.projection).decode("ascii"),
             "native_input_lock_b64": base64.b64encode(artifacts.native_input_lock).decode("ascii")}
 
@@ -369,6 +389,53 @@ def _read_binary_segment(stream: BinaryIO, size: int, limit: int) -> bytes:
     return bytes(result)
 
 
+def _write_binary_segments(stream: BinaryIO, chunks: tuple[bytes, ...], limit: int) -> None:
+    try:
+        for raw in chunks:
+            _write_binary_segment(stream, raw, limit)
+        stream.flush()
+    except (OSError, ValueError, TypeError, OverflowError) as error:
+        raise PipeProtocolError("failed binary transfer") from error
+
+
+def _read_binary_segments(stream: BinaryIO, sizes: tuple[int, ...], limit: int) -> tuple[bytes, ...]:
+    try:
+        return tuple(_read_binary_segment(stream, size, limit) for size in sizes)
+    except (OSError, ValueError, TypeError, OverflowError) as error:
+        raise PipeProtocolError("invalid binary transfer") from error
+
+
+def write_bulk_input_lock_artifacts(
+    stream: BinaryIO, sequence: int, artifacts: InputLockArtifactBytes,
+    selection: InputLockEvidenceSelectionV2, offer: SelectedPipeOffer,
+) -> None:
+    """No status/authority metadata; only independently pinned ordered segments."""
+    input_lock_handshake(offer, selection)
+    if offer.payload_profile != INPUT_LOCK_ARTIFACT_BULK_CODEC:
+        raise ValueError("binary InputLock offer required")
+    _verify_input_lock_artifacts(artifacts, selection)
+    write_frame(stream, frame(sequence, "reading_binary", {}), offer.max_frame_bytes)
+    _write_binary_segments(stream, (artifacts.projection, artifacts.native_input_lock), offer.max_frame_bytes)
+
+
+def read_bulk_input_lock_artifacts(
+    stream: BinaryIO, body: dict, selection: InputLockEvidenceSelectionV2, offer: SelectedPipeOffer,
+) -> InputLockArtifactBytes:
+    """Return nothing until all independently selected sizes and pins verify."""
+    input_lock_handshake(offer, selection)
+    if offer.payload_profile != INPUT_LOCK_ARTIFACT_BULK_CODEC:
+        raise ValueError("binary InputLock offer required")
+    if type(body) is not dict or body:
+        raise PipeProtocolError("invalid binary InputLock reading shape")
+    projection, native = _read_binary_segments(
+        stream, (selection.projection.size_bytes, selection.native_input_lock.size_bytes), offer.max_frame_bytes,
+    )
+    try:
+        return InputLockArtifactBytes(selection, projection, native)
+    except (TypeError, ValueError) as error:
+        raise PipeProtocolError("InputLock artifact bytes differ from independent pins") from error
+
+
 def write_bulk_resource_reading(
     stream: BinaryIO, sequence: int, reading: PresentationResourceReading,
     selection: PresentationResourceSelection, offer: SelectedPipeOffer,
@@ -385,12 +452,7 @@ def write_bulk_resource_reading(
         "declared_source_ref": reading.declared_source_ref,
         "declared_license": reading.declared_license,
     }), limit)
-    try:
-        _write_binary_segment(stream, reading.descriptor_bytes, limit)
-        _write_binary_segment(stream, reading.data, limit)
-        stream.flush()
-    except (OSError, ValueError, TypeError, OverflowError) as error:
-        raise PipeProtocolError("failed binary transfer") from error
+    _write_binary_segments(stream, (reading.descriptor_bytes, reading.data), limit)
 
 
 def read_bulk_resource_reading(
@@ -403,11 +465,9 @@ def read_bulk_resource_reading(
     if (type(body) is not dict or set(body) != {"declared_source_ref", "declared_license"}
             or not all(_valid_peer_text(value) for value in body.values())):
         raise PipeProtocolError("invalid binary resource reading shape")
-    try:
-        descriptor = _read_binary_segment(stream, selection.descriptor.size_bytes, offer.max_frame_bytes)
-        data = _read_binary_segment(stream, selection.content.size_bytes, offer.max_frame_bytes)
-    except (OSError, ValueError, TypeError, OverflowError) as error:
-        raise PipeProtocolError("invalid binary transfer") from error
+    descriptor, data = _read_binary_segments(
+        stream, (selection.descriptor.size_bytes, selection.content.size_bytes), offer.max_frame_bytes,
+    )
     reading = PresentationResourceReading(selection, descriptor, data,
                                           body["declared_source_ref"], body["declared_license"])
     return _verified_wire_reading(reading, selection)

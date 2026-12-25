@@ -201,3 +201,16 @@ Private pipes still require trusted assembly; the TLS route verifies both peers
 on a supplied connected socket. Neither is a general Remote Host, job authority,
 listener, principal registry or persistent resumable operation service. Existing
 resource base64/bulk and scoped TLS exact contracts remain unchanged.
+
+The independently negotiated `input_lock_bulk_pipe_offer(frame_bytes, aggregate_bytes)`
+uses `ef.consumer.input_lock_artifacts.binary_chunks.v1` for the same v2 owner.
+This profile checks the independently selected total byte count (at most 64 MiB)
+and exact selection frame before acquisition. Its correlated empty reading
+envelope is followed by bounded raw chunks in projection-then-native order,
+using the existing Content bulk chunk implementation. A client with a
+small frame budget can read larger actual artifacts without Base64 expansion.
+Neither artifact is exposed separately: both sizes and raw pins must verify
+before returning the immutable pair. Incorrect length, order, pin, EOF or
+metadata terminates the affected route. Existing Base64 and Content profiles
+are preserved; no downgrade, retries, resumability, streaming result, or new
+authority semantics are implied.

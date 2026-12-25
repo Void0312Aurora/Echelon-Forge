@@ -263,13 +263,13 @@ def test_nested_pipe_admission_during_actual_preflight_uses_generic_busy_refusal
         host.close()
 
 
-def _input_lock_route(tmp_path):
+def _input_lock_route(tmp_path, *, note="source α"):
     from echelon_forge_sdk.contracts.consumer_evidence import INPUT_LOCK_EVIDENCE_V2_SERVICE, InputLockEvidenceSelectionV2
     from echelon_forge_sdk.contracts.consumer_process import input_lock_pipe_offer
     from python.experiment.consumer_evidence import InputLockEvidenceConsumerServiceV2
     from tests.runtime.bindings.consumer_passive_owner_fixtures import _lock_pair, _pin
 
-    _, prior, projection, native = _lock_pair(tmp_path)
+    _, prior, projection, native = _lock_pair(tmp_path, note=note)
     selected = InputLockEvidenceSelectionV2(prior.source_ref, _pin(projection.read_bytes()), _pin(native.read_bytes()))
     created = []
 
@@ -440,11 +440,13 @@ def test_actual_input_lock_tls_route_reuses_verified_peer_admission(tmp_path, ca
             assert created == []
 
 
-def test_real_independent_sdk_only_input_lock_process_and_actual_tls(tmp_path):
+@pytest.mark.parametrize("profile", ["input-lock", "input-lock-binary"])
+def test_real_independent_sdk_only_input_lock_process_and_actual_tls(tmp_path, profile):
     import json
     from tests.runtime.bindings.consumer_process_probe import exercise_input_lock_tls
 
-    selected, projection, native, _, _, _ = _input_lock_route(tmp_path)
+    note = "source α" if profile == "input-lock" else "source α" * 1200
+    selected, projection, native, _, _, _ = _input_lock_route(tmp_path, note=note)
     shutil.copyfile(projection, tmp_path / "selected-input-lock-projection.json")
     shutil.copyfile(native, tmp_path / "selected-input-lock-native.json")
     facts = {"lock_source": selected.source_ref,
@@ -459,18 +461,99 @@ def test_real_independent_sdk_only_input_lock_process_and_actual_tls(tmp_path):
 import json, runpy, pathlib, sys
 sys.path.insert(0, sys.argv[1])
 probe = runpy.run_path(sys.argv[2])
-probe['serve_input_lock'](sys.stdin.buffer, sys.stdout.buffer, json.loads(sys.argv[3]), pathlib.Path.cwd())
+probe['serve_input_lock'](sys.stdin.buffer, sys.stdout.buffer, json.loads(sys.argv[3]), pathlib.Path.cwd(), sys.argv[4])
 """
-    command = [sys.executable, "-I", "-S", "-c", server, str(root), str(helper), json.dumps(facts)]
+    command = [sys.executable, "-I", "-S", "-c", server, str(root), str(helper), json.dumps(facts), profile]
     client = """
 import importlib.util, json, pathlib, runpy, sys
 sys.path.insert(0, sys.argv[1])
 assert importlib.util.find_spec('python') is None and importlib.util.find_spec('ef_py') is None
 probe = runpy.run_path(sys.argv[2])
-result = probe['exercise_client'](sys.argv[4:], pathlib.Path.cwd(), 'input-lock', input_lock_facts=json.loads(sys.argv[3]))
+result = probe['exercise_client'](sys.argv[5:], pathlib.Path.cwd(), sys.argv[4], input_lock_facts=json.loads(sys.argv[3]))
 assert result['actual_input_lock_over_private_pipe'] == 'passed'
 assert not any(name.split('.')[0] in ('python', 'ef_py') for name in sys.modules)
 """
-    subprocess.run([sys.executable, "-I", "-S", "-c", client, str(sdk_only), str(helper), json.dumps(facts), *command],
+    subprocess.run([sys.executable, "-I", "-S", "-c", client, str(sdk_only), str(helper), json.dumps(facts), profile, *command],
                    cwd=tmp_path, check=True, capture_output=True, timeout=30)
-    assert exercise_input_lock_tls(facts, tmp_path)["actual_selected_input_lock_tls_route"] == "passed"
+    flag = "actual_selected_input_lock_binary_tls_route" if profile == "input-lock-binary" else "actual_selected_input_lock_tls_route"
+    assert exercise_input_lock_tls(facts, tmp_path, profile)[flag] == "passed"
+
+
+def _bulk_input_lock_route(tmp_path):
+    from echelon_forge_sdk.contracts.consumer_process import input_lock_bulk_pipe_offer
+    selected, projection, native, _, acquire, created = _input_lock_route(tmp_path, note="neutral sample " * 500)
+    assert selected.projection.size_bytes > 1024
+    offer = input_lock_bulk_pipe_offer(1024, selected.projection.size_bytes + selected.native_input_lock.size_bytes)
+    return selected, projection, native, offer, acquire, created
+
+
+def test_bulk_artifacts_multiple_chunks_fit_independent_aggregate_budget(tmp_path):
+    from echelon_forge_sdk.client.process_read import SelectedInputLockPipeClient
+    from echelon_forge_sdk.contracts.consumer_process import input_lock_handshake, input_lock_pipe_offer
+
+    selected, projection, native, offer, acquire, created = _bulk_input_lock_route(tmp_path)
+    with pytest.raises(ValueError, match="sizes cannot fit"):
+        input_lock_handshake(input_lock_pipe_offer(offer.max_frame_bytes), selected)
+    raw = _input_lock_exchange(selected, offer, acquire, frame(1, "read", {}), frame(2, "read", {}), frame(3, "close", {}))
+    client = SelectedInputLockPipeClient(BytesIO(raw), BytesIO(), offer=offer, selection=selected)
+    first = client.read()
+    assert first.projection == projection.read_bytes() and first.native_input_lock == native.read_bytes()
+    assert not hasattr(first, "declared_status") and client.read() == first
+    client.close()
+    assert client.closed and len(created) == 1 and created[0].closed
+
+
+def test_bulk_one_byte_less_and_profile_mismatch_before_acquisition(tmp_path):
+    from dataclasses import replace
+    from echelon_forge_sdk.client.process_read import SelectedInputLockPipeClient
+    from echelon_forge_sdk.contracts.consumer_process import input_lock_handshake
+    from python.simulation.consumer_process import serve_admitted_input_lock_pipe
+
+    selected, _, _, offer, acquire, created = _bulk_input_lock_route(tmp_path)
+    too_small = replace(offer, max_payload_bytes=offer.max_payload_bytes - 1)
+    incoming, outgoing = BytesIO(), BytesIO()
+    with pytest.raises(ValueError, match="aggregate bulk budget"):
+        serve_admitted_input_lock_pipe(incoming, outgoing, offer=too_small, selection=selected, open_reader=acquire)
+    with pytest.raises(ValueError, match="aggregate bulk budget"):
+        SelectedInputLockPipeClient(incoming, outgoing, offer=too_small, selection=selected)
+    assert created == [] and not outgoing.getvalue()
+
+    mismatched = input_lock_handshake(offer, selected)
+    mismatched["offer"]["payload_profile"] = "ef.consumer.input_lock_artifacts.base64.v1"
+    serve_admitted_input_lock_pipe(_requests(frame(0, "select", mismatched)), outgoing,
+                                   offer=offer, selection=selected, open_reader=acquire)
+    assert created == []
+    outgoing.seek(0)
+    assert read_frame(outgoing, offer.max_frame_bytes) == frame(0, "refused", {"reason": "unsupported_contract"})
+
+
+@pytest.mark.parametrize("damage", ["first_pin", "second_pin", "chunk_size", "eof", "metadata"])
+def test_bulk_input_lock_rejects_incomplete_or_unverified_artifacts(tmp_path, damage):
+    from echelon_forge_sdk.client.process_read import SelectedInputLockPipeClient
+
+    selected, _, _, offer, acquire, _ = _bulk_input_lock_route(tmp_path)
+    raw = BytesIO(_input_lock_exchange(selected, offer, acquire, frame(1, "read", {}), frame(2, "close", {})))
+    first, second = read_frame(raw, offer.max_frame_bytes), read_frame(raw, offer.max_frame_bytes)
+    assert second == frame(1, "reading_binary", {})
+    chunks = bytearray(raw.read())
+    frame_bytes = offer.max_frame_bytes
+    first_size = selected.projection.size_bytes
+    second_segment = first_size + 4 * ((first_size + frame_bytes - 1) // frame_bytes)
+    if damage == "first_pin":
+        chunks[4] ^= 1
+    elif damage == "second_pin":
+        chunks[second_segment + 4] ^= 1
+    elif damage == "chunk_size":
+        chunks[:4] = (frame_bytes + 1).to_bytes(4, "big")
+    elif damage == "eof":
+        chunks = chunks[:second_segment + 5]
+    else:
+        second["body"] = {"declared_status": "completed"}
+    peer = _requests(first, second)
+    peer.seek(0, 2)
+    peer.write(chunks)
+    peer.seek(0)
+    client = SelectedInputLockPipeClient(peer, BytesIO(), offer=offer, selection=selected)
+    with pytest.raises(PipeProtocolError):
+        client.read()
+    assert client.closed
