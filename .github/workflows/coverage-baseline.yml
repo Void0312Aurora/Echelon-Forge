@@ -152,21 +152,35 @@ jobs:
         run: |
           # Keep the aggregate plus both independent kernel suites. Other focused
           # ef_test selections would only repeat cases already in the aggregate.
-          ctest --test-dir build-coverage -L nightly -R '^(ef_test_all|kernel_core|kernel_json)$' --output-on-failure --no-tests=error
+          measure=()
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            measure=(./.venv/bin/python -B -m tools.runners.ci_coverage_runtime_evidence
+              --output coverage-reports/runtime-evidence/native.json --)
+          fi
+          "${measure[@]}" ctest --test-dir build-coverage -L nightly -R '^(ef_test_all|kernel_core|kernel_json)$' --output-on-failure --no-tests=error
 
       - name: Experiment with isolated C++ coverage shards
         if: github.event_name == 'workflow_dispatch' && (inputs.cpp_test_mode == 'sharded' || inputs.cpp_test_mode == 'compare')
         env:
           CPP_TEST_MODE: ${{ inputs.cpp_test_mode }}
         run: |
-          ./.venv/bin/python -B -m tools.runners.ci_coverage_sharding \
+          ./.venv/bin/python -B -m tools.runners.ci_coverage_runtime_evidence \
+            --output coverage-reports/runtime-evidence/native.json -- \
+            ./.venv/bin/python -B -m tools.runners.ci_coverage_sharding \
             --build build-coverage --output coverage-reports/cpp-test-execution \
             --mode "$CPP_TEST_MODE"
 
       - name: Generate retained coverage reports
         run: |
           source tools/maintenance/cmo_env.sh
-          CMO_BUILD_DIR=build-coverage cmo_python tools/runners/measure_test_coverage.py \
+          export CMO_BUILD_DIR=build-coverage
+          cmo_activate_env
+          measure=()
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            measure=("$CMO_PYTHON" -B -m tools.runners.ci_coverage_runtime_evidence
+              --output coverage-reports/runtime-evidence/reports.json --)
+          fi
+          "${measure[@]}" "$CMO_PYTHON" tools/runners/measure_test_coverage.py \
             --pytest-paths tests/runners tests/tools tests/support tests/runtime/core tests/content \
               tests/architecture/information_state \
               tests/architecture/runtime_contracts \
@@ -177,7 +191,14 @@ jobs:
       - name: Run Naval long-running scenario and policy regressions
         run: |
           source tools/maintenance/cmo_env.sh
-          CMO_BUILD_DIR=build-coverage cmo_python tools/runners/run_pytest_suite.py \
+          export CMO_BUILD_DIR=build-coverage
+          cmo_activate_env
+          measure=()
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            measure=("$CMO_PYTHON" -B -m tools.runners.ci_coverage_runtime_evidence
+              --output coverage-reports/runtime-evidence/naval.json --)
+          fi
+          "${measure[@]}" "$CMO_PYTHON" tools/runners/run_pytest_suite.py \
             --suite tests/smoke/ci_naval_long_suite.json
 
       - name: Save successful instrumented compiler cache

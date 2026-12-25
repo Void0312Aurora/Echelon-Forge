@@ -16,6 +16,7 @@ import tempfile
 from time import monotonic
 import xml.etree.ElementTree as ET
 
+from tools.runners import ci_coverage_runtime_evidence as runtime_evidence
 from tools.runners import measure_test_coverage as coverage
 from tools.runners.ci_compiler_cache import COVERAGE_COMPILE_FLAGS, cmake_values
 
@@ -591,7 +592,8 @@ def execute(build: Path, output: Path, mode: str) -> None:
 
     if mode == "compare":
         control_dir = output / "ctest-control"
-        control_paths, control_seconds = original_ctest(build, control_dir)
+        with runtime_evidence.measure(output / "ctest-control-runtime.json"):
+            control_paths, control_seconds = original_ctest(build, control_dir)
         evidence["runs"]["ctest-control"] = {
             "phase_wall_seconds": control_seconds, "profile_files": len(control_paths),
             "profile_inventory": sorted(map(str, control_paths)),
@@ -694,14 +696,16 @@ def execute(build: Path, output: Path, mode: str) -> None:
             return all_observations, paths
 
         if mode == "compare":
-            baseline, serial_paths = run_phase("serial")
+            with runtime_evidence.measure(output / "serial-runtime.json"):
+                baseline, serial_paths = run_phase("serial")
             serial_report = retained_cpp_report(build, output / "serial")
             require(control_paths == serial_paths,
                     "original CTest vs XML control .gcda object inventories differ")
             record_coverage_comparison(control_report, serial_report, output, evidence,
                                        "xml-control-coverage-parity.json")
             clear_owned(build, serial_paths)
-        candidate, sharded_paths = run_phase("sharded")
+        with runtime_evidence.measure(output / "sharded-runtime.json"):
+            candidate, sharded_paths = run_phase("sharded")
         if mode == "compare":
             require(serial_paths == sharded_paths and
                     evidence["runs"]["serial"]["profile_inventory"] ==

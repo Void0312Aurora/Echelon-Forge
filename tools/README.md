@@ -15,6 +15,8 @@
   - `run_csg_replay.py` — Captures and verifies CSG replay artifacts via `python/rl/runtime/csg_replay.py`.
   - `run_csg_s2_acceptance.py` — Runs the integrated CSG-S2 acceptance scenario.
   - `measure_test_coverage.py` — Generates Python + C++ (`gcovr`) coverage reports.
+  - `ci_coverage_sharding.py` — Manual native Coverage partitioning and strict comparison.
+  - `ci_coverage_runtime_evidence.py` — Observational host/process resource evidence for manual Coverage qualification.
   - `ci_impact.py` — Stdlib smoke candidate selection, focused prose-path checks and selected-result validation; see the [Testing & CI Guide](../docs/guides/engineering/testing_and_ci.md#ordinary-pr-selection-and-evidence).
   - `ci_release_evidence.py` — Exact-candidate Linux native/wheel completion and report assembly for the stable release aggregate.
 - **`tools/maintenance/`** — Local shell/PowerShell build-env bootstrap (`cmo_env.sh`, `cmo_env.ps1`), DTO schema & runtime authority/composition generators. See [maintenance/README.md](maintenance/README.md).
