@@ -235,6 +235,54 @@ def exercise_extended_owner_adoption(fixtures, directory: Path) -> dict:
     finally:
         connection.close()
         host.close()
+    # Time is deterministic; the read/preflight remains the actual resource owner.
+    from unittest.mock import patch
+    from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
+    clock = [100.0]
+    observed = []
+    lifecycle_host = None
+
+    def open_reentrant_resource():
+        owner = open_resource()
+        original_read = owner.read
+
+        def actual_read():
+            try:
+                lifecycle_host.attach(INLINE_SCENARIO_INSPECTION)
+            except ConsumerRefusal as error:
+                assert error.reason is ConsumerRefusalReason.LOCAL_ACCESS_BUSY
+                observed.append("busy")
+            else:
+                raise AssertionError("overlapping Host route reached owner acquisition")
+            return original_read()
+
+        owner.read = actual_read
+        return owner
+
+    with patch("python.simulation.consumer_host.monotonic", lambda: clock[0]):
+        lifecycle_host = EmbeddedReadHost(bindings=(
+            EmbeddedReadBinding(PRESENTATION_RESOURCE_READ, open_reentrant_resource, session_lifetime_seconds=5.0),
+            EmbeddedReadBinding(INLINE_SCENARIO_INSPECTION, open_authoring),
+        ))
+        try:
+            session = lifecycle_host.attach(PRESENTATION_RESOURCE_READ)
+            reader = session.service(PRESENTATION_RESOURCE_READ.family, contract_ref=PRESENTATION_RESOURCE_READ.contract_ref,
+                                     contract_version=PRESENTATION_RESOURCE_READ.contract_version)
+            assert reader.read().data == data and observed
+            clock[0] = 105.0
+            try:
+                reader.read()
+            except ConsumerRefusal as error:
+                assert error.reason is ConsumerRefusalReason.LOCAL_SESSION_EXPIRED
+            else:
+                raise AssertionError("expired local attachment returned data")
+            assert session.closed
+            fresh = lifecycle_host.attach(PRESENTATION_RESOURCE_READ)
+            assert fresh.service(PRESENTATION_RESOURCE_READ.family, contract_ref=PRESENTATION_RESOURCE_READ.contract_ref,
+                                 contract_version=PRESENTATION_RESOURCE_READ.contract_version).read().data == data
+        finally:
+            lifecycle_host.close()
+
     from echelon_forge_sdk.contracts.consumer_evidence import (
         INPUT_LOCK_EVIDENCE_V2_SERVICE, TRACE_MANIFEST_EVIDENCE_V2_SERVICE,
         InputLockEvidenceSelectionV2, RecordedTraceSelectionV2,
@@ -273,6 +321,7 @@ def exercise_extended_owner_adoption(fixtures, directory: Path) -> dict:
         return [selection.pin.digest, selection.size_bytes]
     return {
         "actual_bounded_experiment_evidence": "passed",
+        "actual_local_host_lifecycle_fence": "passed",
         "bounded_experiment_evidence_selection": {
             "lock_source": bounded.source_ref, "projection": facts(bounded.projection),
             "native": facts(bounded.native_input_lock), "trace_source": bounded_trace.source_ref,

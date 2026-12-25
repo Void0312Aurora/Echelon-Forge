@@ -123,6 +123,8 @@ def test_inventory_preserves_every_target_family_and_holds_incomplete_scope() ->
      "tests/runtime/bindings/test_consumer_durable_room_step.py"),
     (ConsumerCapabilityFamily.SESSION_LIFECYCLE, "Actual selected local Host capacity admission",
      "tests/runtime/bindings/test_consumer_scoped_tls.py"),
+    (ConsumerCapabilityFamily.SESSION_LIFECYCLE, "Actual local Host overlapping-call refusal",
+     "tests/runtime/bindings/test_scoped_consumer_host.py"),
     (ConsumerCapabilityFamily.DYNAMICS_TIME, "ef.runtime.ordinary_room_temperature.time_facts 1",
      "tests/runtime/bindings/test_consumer_selected_time.py"),
     (ConsumerCapabilityFamily.DYNAMICS_TIME, "ef.runtime.ordinary_room_temperature.time_facts 2",

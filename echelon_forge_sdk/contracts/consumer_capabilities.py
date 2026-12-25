@@ -539,6 +539,13 @@ _LOCAL_HOST_SESSION_CAPACITY = ConsumerCapabilityEvidence(
                "capacity release; no persistent lease, principal policy or concurrent/distributed admission guarantee."),
 )
 
+_LOCAL_HOST_LIFECYCLE_FENCE = ConsumerCapabilityEvidence(
+  scope="Actual local Host overlapping-call refusal and bounded attachment lifetime before owner entry and result delivery.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/runtime/bindings/test_scoped_consumer_host.py", "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
+  limitations="Trusted caller-serialized owner protocol; local fail-fast Host fence, opt-in monotonic lifetime and explicit reattach only, "
+              "no cross-Host owner concurrency, authority lease, cancellation or distributed recovery.",
+)
 _TLS_EXCHANGE_DEADLINE_CANDIDATE = ConsumerCapabilityEvidence(
   scope="Actual selected TLS request deadline across complete framed resource exchanges, lock wait, and result verification.",
   mode=None,
@@ -703,7 +710,7 @@ _CATALOG = (
     "Exact prebound local read sessions qualify only trusted serialized reader lifetimes; "
     "exact same-contract owner scopes do not establish general multi-scope attachment, retained/concurrent "
     "leases, authoritative operation cancellation and recovery.",
-    (_SELECTED_LOCAL_HOST_SESSIONS, _SELECTED_LOCAL_READ_ATTEMPTS, _DURABLE_LOCAL_READ_METADATA, _SCOPED_LOCAL_HOST_ACCESS, _SELECTED_COMPLETION_STATUS, _ADMITTED_ROOM_STEP_STATUS, _DURABLE_ROOM_STEP, _LOCAL_HOST_SESSION_CAPACITY, _DURABLE_ROOM_STEP_RECOVERY, _SDK_READ_METADATA_RECOVERY),
+    (_SELECTED_LOCAL_HOST_SESSIONS, _SELECTED_LOCAL_READ_ATTEMPTS, _DURABLE_LOCAL_READ_METADATA, _SCOPED_LOCAL_HOST_ACCESS, _SELECTED_COMPLETION_STATUS, _ADMITTED_ROOM_STEP_STATUS, _DURABLE_ROOM_STEP, _LOCAL_HOST_SESSION_CAPACITY, _LOCAL_HOST_LIFECYCLE_FENCE, _DURABLE_ROOM_STEP_RECOVERY, _SDK_READ_METADATA_RECOVERY),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.WORLD_AUTHORING,

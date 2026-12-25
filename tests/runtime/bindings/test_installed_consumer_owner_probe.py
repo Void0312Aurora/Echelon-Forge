@@ -56,6 +56,7 @@ def test_same_extended_adoption_driver_exercises_actual_passive_owners(tmp_path)
     assert result["retained_local_read_attempts"] == result["exact_prebound_selection_inventory"] == "passed"
     assert result["actual_inline_scenario_inspection"] == result["actual_selected_presentation_resource"] == "passed"
     assert result["actual_input_lock_artifact_read"] == result["actual_recorded_trace_manifest_read"] == "passed"
+    assert result["actual_bounded_experiment_evidence"] == result["actual_local_host_lifecycle_fence"] == "passed"
     assert result["actual_execution_or_materialization_qualified"] is False
 
 
