@@ -25,7 +25,9 @@
 namespace allocation_fault {
 // One-shot, thread-local allocation failure at a named test boundary, never a
 // production allocator hook. The flag clears before throwing or reporting.
+// skip_before_failure lets that many allocations pass before the failing one.
 thread_local bool fail_next = false;
+thread_local std::size_t skip_before_failure = 0;
 
 #if defined(_MSC_VER)
 __declspec(noinline) void *allocate(std::size_t bytes) {
@@ -50,8 +52,11 @@ struct OneShotFailure {
 
 void *operator new(std::size_t bytes) {
     if (allocation_fault::fail_next) {
-        allocation_fault::fail_next = false;
-        throw std::bad_alloc{};
+        if (allocation_fault::skip_before_failure == 0) {
+            allocation_fault::fail_next = false;
+            throw std::bad_alloc{};
+        }
+        --allocation_fault::skip_before_failure;
     }
     if (void *pointer = allocation_fault::allocate(bytes)) {
         return pointer;
@@ -411,6 +416,20 @@ TEST_CASE(
         plan.providers[1].scope = "root";
         reject(plan, "kernel.lifecycle.scope_capture_violation");
     }
+}
+
+TEST_CASE("a provider may bind to an earlier supplier in its own scope") {
+    Log log;
+    auto factory = std::make_shared<TestFactory>(log, "one");
+    k::FactoryCatalog catalog;
+    REQUIRE(catalog.register_factory(factory));
+    REQUIRE(catalog.freeze());
+    auto plan = single_plan(factory);
+    plan.providers.push_back(provider(factory, "b", plan.providers[0].scope));
+    plan.providers.back().required_services = {{"number", &typeid(Number)}};
+    plan.bindings.push_back({{"provider", "b"}, "number", "a"});
+    plan.claimed_construction_order = {"a", "b"};
+    CHECK(k::prepare_lifecycle(plan, catalog));
 }
 
 TEST_CASE("a service key has one semantic native type across all selected providers") {
@@ -887,6 +906,40 @@ TEST_CASE("unsafe old or new overlap is rejected before any new publication comm
     CHECK(event(log, "rollback:a#2") < event(log, "instance-destroy:a"));
 }
 
+TEST_CASE("effects without handover may appear or disappear because nothing overlaps") {
+    Log log;
+    log.reserve(100);
+    Number *publication = nullptr;
+    auto factory = std::make_shared<TestFactory>(log, "factory");
+    const auto plain = factory->build;
+    bool old_effect = true;
+    SUBCASE("only the retiring side has an effect") {
+        old_effect = true;
+    }
+    SUBCASE("only the candidate side has an effect") {
+        old_effect = false;
+    }
+    const auto select = [&](bool with_effect) {
+        if (with_effect) {
+            publication_factory(factory, publication, false, false);
+        } else {
+            factory->build = plain;
+        }
+    };
+    select(old_effect);
+    k::FactoryCatalog catalog;
+    REQUIRE(catalog.register_factory(factory));
+    REQUIRE(catalog.freeze());
+    auto snapshot = prepared(catalog, single_plan(factory));
+    auto realized = k::realize(snapshot);
+    REQUIRE(realized);
+    auto &session = realized.value();
+    select(!old_effect);
+    REQUIRE(session.replace_suffix("root", snapshot));
+    CHECK(session.generation("root").value() == 2);
+    CHECK((publication != nullptr) == !old_effect);
+}
+
 TEST_CASE("replacement enforces unaffected provider layout consumer and binding identities before "
           "construction") {
     Log log;
@@ -909,6 +962,9 @@ TEST_CASE("replacement enforces unaffected provider layout consumer and binding 
     }
     SUBCASE("ancestor configuration") {
         plan.providers[0].configuration_bytes = "changed";
+    }
+    SUBCASE("ancestor moved into the replaced scope") {
+        plan.providers[0].scope = "child";
     }
     SUBCASE("ancestor removed") {
         plan.providers.erase(plan.providers.begin());
