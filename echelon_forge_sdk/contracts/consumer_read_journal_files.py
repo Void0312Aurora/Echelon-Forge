@@ -17,7 +17,9 @@ from echelon_forge_sdk.contracts.consumer_host import (
 from echelon_forge_sdk.contracts.consumer_operations import (
     LocalReadAttemptMetadata, LocalReadAttemptRef, LocalReadAttemptState, LocalReadAttemptStatus,
 )
-from echelon_forge_sdk.contracts.local_sqlite import LocalSQLiteJournalError, connect_existing_local_journal
+from echelon_forge_sdk.contracts.local_sqlite import (
+    LocalSQLiteJournalError, connect_existing_local_journal, local_journal_table_matches,
+)
 
 
 __all__ = ("LocalReadAttemptRecoveryReader",)
@@ -89,17 +91,7 @@ def require_read_recovery_reference(
 
 def _require_v1_schema(db: sqlite3.Connection) -> None:
     for name, columns in (("identity", _IDENTITY_COLUMNS), ("attempts", _ATTEMPT_COLUMNS)):
-        # Reject a view or virtual table even if its projected rows/columns
-        # happen to match. A real persistent ordinary table has a root page.
-        tables = db.execute(
-            "SELECT type, rootpage FROM main.sqlite_master WHERE name=? AND type IN ('table','view')", (name,),
-        ).fetchall()
-        if (len(tables) != 1 or tables[0][0] != "table"
-                or type(tables[0][1]) is not int or tables[0][1] <= 0):
-            raise read_journal_unavailable()
-        # All SQL identifiers come from these fixed literals, not the file.
-        pragma = "PRAGMA main.table_xinfo(identity)" if name == "identity" else "PRAGMA main.table_xinfo(attempts)"
-        if db.execute(pragma).fetchall() != list(columns):
+        if not local_journal_table_matches(db, table=name, columns=columns):
             raise read_journal_unavailable()
 
 

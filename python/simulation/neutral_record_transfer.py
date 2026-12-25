@@ -8,7 +8,7 @@ World attachment. Neither owner confers authorization or a concurrent lease.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -30,7 +30,7 @@ from echelon_forge_sdk.contracts.consumer_checkpoint import NeutralRecordCheckpo
 from echelon_forge_sdk.contracts.consumer_host import LocalOwnerServiceSelection
 from echelon_forge_sdk.contracts.consumer_record_journal import (
     MAX_RECORD_REVISION,
-    NEUTRAL_RECORD_JOURNAL_CAPACITY,
+    NEUTRAL_RECORD_BYTE_JOURNAL_SERVICE,
     NEUTRAL_RECORD_JOURNAL_SERVICE,
     NeutralRecordCommit,
     NeutralRecordJournalPage,
@@ -38,7 +38,10 @@ from echelon_forge_sdk.contracts.consumer_record_journal import (
     RecordCommitKind,
     RecordJournalCursor,
     RecordJournalSource,
+    RecordJournalRefusal,
     project_record_journal_page,
+    retain_record_commits,
+    valid_record_byte_limit,
 )
 from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import (
     NeutralRecordCheckpointTextState,
@@ -127,6 +130,7 @@ class _RecordPublicationState:
     revision: int
     value: NeutralTextRecordValue | None
     commits: tuple[NeutralRecordCommit, ...]
+    max_retained_bytes: int | None = None
 
 
 class NeutralTextRecordOwner:
@@ -204,7 +208,7 @@ class NeutralTextRecordOwner:
         writer = self._history
         current = self._current
         if writer is not None:
-            if writer.source != _record_journal_source(endpoint, state.generation) or self._history_member is None:
+            if writer.source != _record_journal_source(endpoint, state) or self._history_member is None:
                 raise NeutralRecordTransferError("neutral_record.durable_history_source_mismatch")
             # Revalidate the original opaque roster/member expectation too;
             # detached labels, matching pins and generation alone are not
@@ -474,10 +478,21 @@ class SelectedNeutralRecordJournal:
 
     def __init__(self, endpoint: NeutralRecordEndpoint) -> None:
         self._selected = SelectedNeutralRecordMember(endpoint)
-        self._source = _record_journal_source(endpoint, self._selected.generation)
+        self._source = _record_journal_source(
+            endpoint, self._selected._current("neutral_record.journal_generation_not_current")[2],
+        )
+
+    @property
+    def source(self) -> RecordJournalSource:
+        return self._source
 
     def _current(self) -> _RecordPublicationState:
-        return self._selected._current("neutral_record.journal_generation_not_current")[2]
+        state = self._selected._current("neutral_record.journal_generation_not_current")[2]
+        if state.max_retained_bytes != self._source.max_retained_bytes:
+            # An explicitly selected v2 byte-bounded history never silently
+            # changes an already selected v1 reader's retention guarantee.
+            raise NeutralRecordTransferError("neutral_record.journal_retention_profile_changed")
+        return state
 
     def snapshot(self) -> NeutralRecordJournalSnapshot:
         state = self._current()
@@ -488,32 +503,44 @@ class SelectedNeutralRecordJournal:
             state.commits[-1] if state.commits else None,
         )
 
-    def read_events(self, *, after: RecordJournalCursor, limit: int) -> NeutralRecordJournalPage:
+    def read_events(
+        self, *, after: RecordJournalCursor, limit: int, max_bytes: int | None = None,
+    ) -> NeutralRecordJournalPage:
         state = self._current()
         return project_record_journal_page(
-            RecordJournalCursor(self._source, state.revision), state.commits, after=after, limit=limit,
+            RecordJournalCursor(self._source, state.revision), state.commits,
+            after=after, limit=limit, max_bytes=max_bytes,
         )
 
 
-def _record_journal_source(endpoint: NeutralRecordEndpoint, generation: UUID) -> RecordJournalSource:
+def _record_journal_source(endpoint: NeutralRecordEndpoint, state: _RecordPublicationState) -> RecordJournalSource:
     return RecordJournalSource(
-        NEUTRAL_RECORD_JOURNAL_SERVICE, generation, endpoint.member.agent_id,
+        NEUTRAL_RECORD_JOURNAL_SERVICE if state.max_retained_bytes is None else NEUTRAL_RECORD_BYTE_JOURNAL_SERVICE,
+        state.generation, endpoint.member.agent_id,
         endpoint.member.reset_index, endpoint.descriptor_pin, endpoint.artifact_pin,
+        state.max_retained_bytes,
     )
 
 
-def enable_neutral_record_durable_history(endpoint: NeutralRecordEndpoint, path: Path) -> RecordJournalSource:
+def enable_neutral_record_durable_history(
+    endpoint: NeutralRecordEndpoint, path: Path, *, max_retained_bytes: int | None = None,
+) -> RecordJournalSource:
     """Trusted exclusive selection of a fresh actual owner generation.
 
     There is no history writer handle, historical reattachment or replay. An
     unsuccessful reservation leaves the owner unchanged; once a new file is
     reserved, any initialization failure permanently quarantines this owner.
+    Explicit v2 byte retention selects a new profile for the same still-empty
+    generation, invalidating prior v1 progressing journal access.
     """
     _, _, owner = _resolve_endpoint(endpoint)
     state = owner._current
     if state is None or state.revision != 0 or state.value is not None or owner._history is not None:
         raise NeutralRecordTransferError("neutral_record.durable_history_requires_empty_generation")
-    source = _record_journal_source(endpoint, state.generation)
+    if max_retained_bytes is not None and not valid_record_byte_limit(max_retained_bytes):
+        raise NeutralRecordTransferError("neutral_record.durable_history_byte_limit_invalid")
+    replacement = replace(state, max_retained_bytes=max_retained_bytes)
+    source = _record_journal_source(endpoint, replacement)
     path = Path(path).absolute()
     reserved = path.open("xb")
     try:
@@ -521,6 +548,7 @@ def enable_neutral_record_durable_history(endpoint: NeutralRecordEndpoint, path:
         owner._history = _RecordHistoryWriter(path, source)
         owner._history_member = endpoint.member
         _resolve_endpoint(endpoint)
+        owner._current = replacement
     except BaseException:
         owner._quarantine_history()
         raise
@@ -623,9 +651,14 @@ def _prepare_record(
         copied_from, _ = project_native_world_ref(value.copied_from)
     commit = NeutralRecordCommit(revision, kind, value.text, world_identity, copied_from)
     revision_token = object()
+    try:
+        retained = retain_record_commits((*current.commits, commit), max_retained_bytes=current.max_retained_bytes)
+    except RecordJournalRefusal as error:
+        # Deterministic quota refusal before storage or memory mutation:
+        # no uncertain outcome, no revision or eviction, no quarantine.
+        raise NeutralRecordTransferError("neutral_record.record_byte_quota_exceeded") from error
     state = _RecordPublicationState(
-        current.generation, revision_token, revision, value,
-        (*current.commits[-(NEUTRAL_RECORD_JOURNAL_CAPACITY - 1):], commit),
+        current.generation, revision_token, revision, value, retained, current.max_retained_bytes,
     )
     return state, NeutralRecordExpectation(value, ref(owner), revision_token)
 

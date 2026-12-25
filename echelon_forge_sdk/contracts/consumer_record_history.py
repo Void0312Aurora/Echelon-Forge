@@ -16,9 +16,11 @@ from echelon_forge_sdk.contracts.consumer_record_journal import (
     NEUTRAL_RECORD_JOURNAL_CAPACITY, NeutralRecordCommit, NeutralRecordJournalPage,
     NeutralRecordJournalSnapshot, RecordCommitKind, RecordJournalCursor,
     RecordJournalSource,
-    project_record_journal_page,
+    project_record_journal_page, record_commit_bytes, record_commit_size,
 )
-from echelon_forge_sdk.contracts.local_sqlite import LocalSQLiteJournalError, connect_existing_local_journal
+from echelon_forge_sdk.contracts.local_sqlite import (
+    LocalSQLiteJournalError, connect_existing_local_journal, local_journal_table_matches,
+)
 
 
 class RecordHistoryError(RuntimeError):
@@ -49,17 +51,34 @@ class DurableNeutralRecordHistory:
         if type(self.commits) is not tuple:
             raise TypeError("immutable record commit history required")
         head = self.snapshot.cursor
-        oldest = max(1, head.revision - NEUTRAL_RECORD_JOURNAL_CAPACITY + 1)
-        if len(self.commits) != head.revision - oldest + 1:
+        if any(type(c) is not NeutralRecordCommit for c in self.commits):
+            raise TypeError("exact durable record commits required")
+        count = len(self.commits)
+        count_bound = min(head.revision, NEUTRAL_RECORD_JOURNAL_CAPACITY)
+        if head.source.max_retained_bytes is None:
+            valid_count = count == count_bound
+        else:
+            valid_count = ((count == 0 if head.revision == 0 else 0 < count <= count_bound)
+                           and self.retained_body_bytes <= head.source.max_retained_bytes)
+        if not valid_count:
             raise ValueError("durable record retention length mismatch")
-        if any(type(c) is not NeutralRecordCommit or c.revision != oldest + i for i, c in enumerate(self.commits)):
+        oldest = head.revision - count + 1
+        if any(c.revision != oldest + i for i, c in enumerate(self.commits)):
             raise ValueError("durable record revisions are not contiguous")
         if self.snapshot.value != (self.commits[-1] if self.commits else None):
             raise ValueError("durable record head mismatch")
 
-    def read_events(self, *, after: RecordJournalCursor, limit: int) -> NeutralRecordJournalPage:
+    @property
+    def retained_body_bytes(self) -> int:
+        return sum(record_commit_size(commit) for commit in self.commits)
+
+    def read_events(
+        self, *, after: RecordJournalCursor, limit: int, max_bytes: int | None = None,
+    ) -> NeutralRecordJournalPage:
         """Apply the same retained cursor semantics to this detached observation."""
-        return project_record_journal_page(self.snapshot.cursor, self.commits, after=after, limit=limit)
+        return project_record_journal_page(
+            self.snapshot.cursor, self.commits, after=after, limit=limit, max_bytes=max_bytes,
+        )
 
 
 def _canonical(value: object) -> bytes:
@@ -70,19 +89,19 @@ def _canonical(value: object) -> bytes:
 def history_source_bytes(source: RecordJournalSource) -> bytes:
     if type(source) is not RecordJournalSource:
         raise TypeError("exact independent record source required")
-    return _canonical([
-        1, source.selection.family.value, source.selection.contract_ref,
+    fields = [
+        1 if source.max_retained_bytes is None else 2, source.selection.family.value, source.selection.contract_ref,
         source.selection.contract_version, source.generation.hex, source.agent_id,
         source.reset_index, source.descriptor_pin.profile, source.descriptor_pin.digest,
         source.artifact_pin.profile, source.artifact_pin.digest,
-    ])
+    ]
+    if source.max_retained_bytes is not None:
+        fields.append(source.max_retained_bytes)
+    return _canonical(fields)
 
 
 def history_commit_bytes(source_bytes: bytes, commit: NeutralRecordCommit) -> bytes:
-    return _canonical([
-        raw_sha256(source_bytes), commit.revision, commit.kind.value, commit.text,
-        commit.world_identity.hex(), None if commit.copied_from is None else commit.copied_from.hex(),
-    ])
+    return record_commit_bytes(raw_sha256(source_bytes), commit)
 
 
 def revision_bytes(revision: int) -> bytes:
@@ -97,16 +116,68 @@ def _read_revision(value: object) -> int:
     return int.from_bytes(value, "big")
 
 
+_IDENTITY_COLUMNS = (
+    (0, "source", "BLOB", 1, None, 0, 0),
+    (1, "digest", "TEXT", 1, None, 0, 0),
+)
+_HEAD_COLUMNS = (
+    (0, "revision", "BLOB", 1, None, 0, 0),
+    (1, "retirement", "TEXT", 1, None, 0, 0),
+)
+_BYTE_BOUNDED_HEAD_COLUMNS = (*_HEAD_COLUMNS,
+    (2, "oldest", "BLOB", 1, None, 0, 0),
+    (3, "retained_bytes", "INTEGER", 1, None, 0, 0),
+)
+_COMMIT_COLUMNS = (
+    (0, "revision", "BLOB", 1, None, 1, 0),
+    (1, "body", "BLOB", 1, None, 0, 0),
+    (2, "digest", "TEXT", 1, None, 0, 0),
+)
+
+
+def _require_history_schema(db: sqlite3.Connection, *, byte_bounded: bool) -> None:
+    for table, columns in (
+        ("identity", _IDENTITY_COLUMNS),
+        ("head", _BYTE_BOUNDED_HEAD_COLUMNS if byte_bounded else _HEAD_COLUMNS),
+        ("commits", _COMMIT_COLUMNS),
+    ):
+        if not local_journal_table_matches(db, table=table, columns=columns):
+            raise RecordHistoryError("durable record schema mismatch")
+
+
 def read_record_history(db: sqlite3.Connection, source: RecordJournalSource) -> DurableNeutralRecordHistory:
     source_bytes = history_source_bytes(source)
+    byte_bounded = source.max_retained_bytes is not None
+    _require_history_schema(db, byte_bounded=byte_bounded)
     rows = db.execute("SELECT source, digest FROM identity").fetchmany(2)
     if rows != [(source_bytes, raw_sha256(source_bytes))]:
         raise RecordHistoryError("durable record source mismatch")
-    heads = db.execute("SELECT revision, retirement FROM head").fetchmany(2)
+    heads = db.execute(
+        "SELECT revision, retirement, oldest, retained_bytes FROM head" if byte_bounded
+        else "SELECT revision, retirement FROM head",
+    ).fetchmany(2)
     if len(heads) != 1 or type(heads[0][1]) is not str:
         raise RecordHistoryError("durable record head unavailable")
     head = _read_revision(heads[0][0])
     retirement = RecordHistoryRetirement(heads[0][1])
+    if byte_bounded:
+        oldest = _read_revision(heads[0][2])
+        retained_bytes = heads[0][3]
+        if (type(retained_bytes) is not int or not 0 <= retained_bytes <= source.max_retained_bytes
+                or (head == 0 and (oldest != 0 or retained_bytes != 0))
+                or (head > 0 and not max(1, head - NEUTRAL_RECORD_JOURNAL_CAPACITY + 1) <= oldest <= head)):
+            raise RecordHistoryError("durable record retention watermark mismatch")
+        # Check sizes before fetching bodies. No quota is inferred from a file's
+        # row lengths or metadata; the selected source pins the permitted cap.
+        lengths = db.execute("SELECT revision, typeof(body), length(body) FROM commits ORDER BY revision LIMIT ?",
+                             (NEUTRAL_RECORD_JOURNAL_CAPACITY + 1,)).fetchall()
+        count = head - oldest + 1 if head else 0
+        if (len(lengths) != count
+                or any(_read_revision(revision) != oldest + i or kind != "blob"
+                       or type(size) is not int or not 0 < size <= source.max_retained_bytes
+                       for i, (revision, kind, size) in enumerate(lengths))
+                or sum(size for _, _, size in lengths) != retained_bytes):
+            raise RecordHistoryError("durable record retention rows mismatch")
     rows = db.execute("SELECT revision, body, digest FROM commits ORDER BY revision LIMIT ?",
                       (NEUTRAL_RECORD_JOURNAL_CAPACITY + 1,)).fetchall()
     commits = []
@@ -124,7 +195,10 @@ def read_record_history(db: sqlite3.Connection, source: RecordJournalSource) -> 
             raise RecordHistoryError("durable record commit revision or canonical bytes mismatch")
         commits.append(commit)
     snapshot = NeutralRecordJournalSnapshot(RecordJournalCursor(source, head), commits[-1] if commits else None)
-    return DurableNeutralRecordHistory(snapshot, retirement, tuple(commits))
+    result = DurableNeutralRecordHistory(snapshot, retirement, tuple(commits))
+    if byte_bounded and result.retained_body_bytes != retained_bytes:
+        raise RecordHistoryError("durable record retained body bytes mismatch")
+    return result
 
 
 class NeutralRecordHistoryReader:

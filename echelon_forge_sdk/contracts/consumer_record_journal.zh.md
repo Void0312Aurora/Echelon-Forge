@@ -8,10 +8,11 @@ English: [Selected neutral record snapshot and commit journal](consumer_record_j
 变更边界建立的**与提交一致发布的日志**，不是从最新读取推测事件。
 
 - Family：`snapshot_events_streaming`
-- Contract：`ef.neutral_record.commit_journal` version `1`
+- Contract：`ef.neutral_record.commit_journal` version `1`，或明确选定的字节有界 version `2`
 - Deployment：受信任、调用者串行化的嵌入式本地访问。
-- Retention：每个实时记录 generation 保留最近 64 个真实提交（按条数有界；
-  Python 文本维持原有所有者长度语义，不是全局字节限制或 wire 编码）。
+- Retention：v1 每个实时记录 generation 保留最近 64 个真实提交（按条数有界），
+  保持原有所有者文本长度语义。v2 另外限制一个独立选定的持久 generation 中
+  保留的规范提交数据体字节总量。
 
 选定来源是一个实际已准入的记录所有者 reset generation 的记录槽，包含最初独立选定、
 当前有效的 roster member 和资源 descriptor/artifact pins。装配端明确选择的是
@@ -75,7 +76,10 @@ Native attachment 过期不改变已经提交的历史记录；这不意味着 a
 `read_events(after=cursor, limit=N)` 必须提供精确来源、uint64 revision 和正整数 limit。
 严格返回游标之后实际提交的连续记录，数量不超过 limit。不进行自动确认、采样，不存在
 交付权或共享隐藏消费位置。保留范围内重复请求和独立订阅者可以使用同一游标续读。
-`head`、`oldest_retained_revision` 与 `has_more` 只描述本次串行拉取。
+`head`、`oldest_retained_revision` 与 `has_more` 只描述本次串行拉取。两个版本均可
+明确提供 `max_bytes`（正整数，最多 16 MiB），限制返回页中的规范提交数据体字节总量。
+返回同时满足两个限制的最长连续前缀；`retained_body_bytes` 为此字节总量，
+不是传输编码长度或 Python 内存占用。
 
 | 游标关系 | 行为 |
 | --- | --- |
@@ -87,6 +91,8 @@ Native attachment 过期不改变已经提交的历史记录；这不意味着 a
 | revision 超过 head | `CURSOR_AHEAD`。 |
 | 契约/实际所有者 generation/成员及 pins 不匹配 | `WRONG_SOURCE`。 |
 | 游标非法或 limit 非正整数 | `INVALID_CURSOR` / `INVALID_LIMIT`。 |
+| 可选字节限制非法 | `INVALID_BYTE_LIMIT`。 |
+| 下一提交无法装入限制 | `BYTE_LIMIT_TOO_SMALL`；需要增大限制，不跳过、不返回假空页。 |
 
 游标过期要显式获取新的相干快照再以其游标继续，不能制造缺失事件。
 revision 耗尽拒绝变更，不回绕。游标为被动位置，不能取得新所有者/会话或访问权限。
@@ -107,8 +113,32 @@ revision 前，以本地 SQLite DELETE/EXTRA 事务原子写入精确来源关�
 与有界淘汰。没有采样或第二个所有者状态机。存储失败、结果不明确或提交确认后故障均
 隔离实际记录所有者；拒绝读取、后续变更、reset 与重试，失败的转移/恢复不返回子 World。
 若持久提交已形成但调用方未收到内存发布，SDK 仍可能读出实际所有者发出的持久提交，
-并不证明活 attachment 已返回、存在或当前有效。不能复活历史所有者。保留 64 提交按数量
-限制而非字节配额或数据库文件收缩保证；初始化失败遗留文件不复用。
+并不证明活 attachment 已返回、存在或当前有效。不能复活历史所有者。v1 默认维持
+原有 64 提交数量限制；初始化失败遗留文件不复用。
+
+### 明确选定字节有界 v2
+
+受信装配端可在首次提交前调用
+`enable_neutral_record_durable_history(endpoint, path, max_retained_bytes=N)`。
+精确整数配额范围为 [1, 16 MiB]，是独立保留的 v2 来源标识的一部分。
+附接成功后，先前选定的 v1 日志访问明确拒绝，而非静默改变保留策略。
+记录 revision 与 expectation 不变；新日志访问明确请求契约 version 2。
+reset 产生新 generation 时恢复为 v1 策略，直至受信装配端再次选定独立持久历史。
+这不授予新成员权限或 World 访问。
+
+所有者及持久历史同时满足数量、字节限制，保留最长可用连续后缀。单个提交超出配额，
+在记录变更、淘汰和存储事务之前拒绝；拒绝的私有转移/恢复不向调用方返回准备好的子 World。
+配额拒绝保留原有 revision、不隔离所有者；存储结果不明确仍然隔离。
+已淘汰历史不会从缺失事实重新生成。字节计量为精确规范 ASCII JSON 提交体长度之和，
+包括来源摘要、revision、类型、转义文本与脱离 World 身份/来源事实，不是数据库文件大小、
+回滚日志、文件系统分配、进程内存或历史集合总配额。v2 writer 同一事务提交 head、
+最早保留 revision、保留正文的字节数及淘汰，并在确认前验证实际事务结果。
+独立 reader 检查精确 schema 和来源，获取 v2 提交正文之前验证行宽及字节总量，
+拒绝缺失记录或不一致元数据；无法识别受信存储内自洽的恶意篡改。
+
+旧 v1 来源、存储字节和普通表 schema 不变，新 SDK 无需迁移即可读取。旧 reader
+不支持读取 v2 文件，不承诺逆向读取兼容。两个版本均验证精确的持久表形状和规范正文摘要，
+均不保证 SQLite 释放磁盘页或物理断电持久性。
 
 成功的显式 reset/close 在退役前先持久标记 RESET/CLOSED；这不证明新 reset generation 已返还调用方。reset 产生不同的空本地 generation，
 不隐式继承 writer；再次启用须独立选定并创建新文件。退役失败隔离旧所有者。UNKNOWN
@@ -118,7 +148,9 @@ revision 前，以本地 SQLite DELETE/EXTRA 事务原子写入精确来源关�
 保证识别自洽的恶意改写/删除。此功能不是 Native 状态恢复、执行收据、远程能力或跨所有者事务。
 
 [实际所有者持久历史测试](../../tests/runtime/bindings/test_consumer_record_history.py)
-覆盖真实变更、有界过期、退役、SDK-only 精确恢复、错误来源替换、以及提交前后故障隔离。
+覆盖真实变更、有界过期、退役、SDK-only 精确恢复、错误来源替换、提交前后故障隔离、
+精确 v1 持久字节兼容、实际 v2 字节淘汰与有界续读，以及实际 SQLite COMMIT 前或确认后
+进程强制退出。
 
 **#636 原始门禁继续保留：**通用 World/Information 快照、多所有者并发快照屏障、
 可靠 Native 发布/事件日志、任意事件 schema、跨 reset 可见 tombstone、推送/背压、

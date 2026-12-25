@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
+import json
 from typing import Protocol, runtime_checkable
 from uuid import UUID
 
@@ -27,7 +28,13 @@ NEUTRAL_RECORD_JOURNAL_SERVICE = ConsumerServiceSelection(
     "ef.neutral_record.commit_journal",
     "1",
 )
+NEUTRAL_RECORD_BYTE_JOURNAL_SERVICE = ConsumerServiceSelection(
+    ConsumerCapabilityFamily.SNAPSHOT_EVENTS_STREAMING,
+    "ef.neutral_record.commit_journal",
+    "2",
+)
 NEUTRAL_RECORD_JOURNAL_CAPACITY = 64
+MAX_RECORD_JOURNAL_BYTES = 16 * 1024 * 1024
 MAX_RECORD_REVISION = (1 << 64) - 1
 
 
@@ -43,6 +50,8 @@ class RecordJournalRefusalCode(str, Enum):
     CURSOR_EXPIRED = "cursor_expired"
     CURSOR_AHEAD = "cursor_ahead"
     INVALID_LIMIT = "invalid_limit"
+    INVALID_BYTE_LIMIT = "invalid_byte_limit"
+    BYTE_LIMIT_TOO_SMALL = "byte_limit_too_small"
 
 
 class RecordJournalRefusal(ValueError):
@@ -82,9 +91,18 @@ class RecordJournalSource:
     reset_index: int
     descriptor_pin: ContentPin
     artifact_pin: ContentPin
+    max_retained_bytes: int | None = None
 
     def __post_init__(self) -> None:
-        if type(self.selection) is not ConsumerServiceSelection or self.selection != NEUTRAL_RECORD_JOURNAL_SERVICE:
+        if type(self.selection) is not ConsumerServiceSelection:
+            raise ValueError("expected exact neutral record journal service")
+        if self.selection == NEUTRAL_RECORD_JOURNAL_SERVICE:
+            if self.max_retained_bytes is not None:
+                raise ValueError("v1 record journal has no byte-retention quota")
+        elif self.selection == NEUTRAL_RECORD_BYTE_JOURNAL_SERVICE:
+            if not valid_record_byte_limit(self.max_retained_bytes):
+                raise ValueError("v2 record journal requires a bounded byte-retention quota")
+        else:
             raise ValueError("expected exact neutral record journal service")
         if type(self.generation) is not UUID:
             raise TypeError("expected record owner generation UUID")
@@ -143,6 +161,50 @@ class NeutralRecordCommit:
                 raise ValueError("copy provenance must be a distinct historical World")
 
 
+def valid_record_byte_limit(limit: int | None) -> bool:
+    return type(limit) is int and 0 < limit <= MAX_RECORD_JOURNAL_BYTES
+
+
+def record_commit_bytes(source_digest: str, commit: NeutralRecordCommit) -> bytes:
+    """Canonical ASCII owner commit body used by the local history codec.
+
+    The byte budget covers these bodies, not database storage overhead, source
+    metadata or Python object size. The digest is the exact selected source pin.
+    """
+    return json.dumps([
+        source_digest, commit.revision, commit.kind.value, commit.text,
+        commit.world_identity.hex(), None if commit.copied_from is None else commit.copied_from.hex(),
+    ], ensure_ascii=True, separators=(",", ":"), allow_nan=False).encode("ascii")
+
+
+def record_commit_size(commit: NeutralRecordCommit) -> int:
+    # All source digests are 64 ASCII hex characters. Their spelling cannot
+    # change body size; no need to construct a second source identifier.
+    return len(record_commit_bytes("0" * 64, commit))
+
+
+def retain_record_commits(
+    commits: tuple[NeutralRecordCommit, ...], *, max_retained_bytes: int | None,
+) -> tuple[NeutralRecordCommit, ...]:
+    """Owner selection of the longest available contiguous suffix within both bounds."""
+    tail = commits[-NEUTRAL_RECORD_JOURNAL_CAPACITY:]
+    if max_retained_bytes is None:
+        return tail
+    remaining = max_retained_bytes
+    kept = 0
+    for commit in reversed(tail):
+        # Canonical ASCII JSON requires at least one byte per text character.
+        # Avoid encoding an arbitrarily large incoming text before refusal.
+        size = record_commit_size(commit) if len(commit.text) <= remaining else remaining + 1
+        if size > remaining:
+            if not kept:
+                raise RecordJournalRefusal(RecordJournalRefusalCode.BYTE_LIMIT_TOO_SMALL)
+            break
+        remaining -= size
+        kept += 1
+    return tail[-kept:] if kept else ()
+
+
 @dataclass(frozen=True)
 class NeutralRecordJournalSnapshot:
     """One coherent selected record slot and its exact commit cursor.
@@ -162,6 +224,10 @@ class NeutralRecordJournalSnapshot:
                 raise ValueError("empty generation cannot contain a commit")
         elif type(self.value) is not NeutralRecordCommit or self.value.revision != self.cursor.revision:
             raise ValueError("record value must correspond to the exact snapshot revision")
+        elif self.cursor.source.max_retained_bytes is not None:
+            # The head must independently fit; a byte-bounded owner never
+            # evicts its latest commit or publishes a cursor without a value.
+            retain_record_commits((self.value,), max_retained_bytes=self.cursor.source.max_retained_bytes)
 
 
 @dataclass(frozen=True)
@@ -190,9 +256,13 @@ class NeutralRecordJournalPage:
         else:
             _revision(self.oldest_retained_revision)
             expected_oldest = max(1, self.head.revision - NEUTRAL_RECORD_JOURNAL_CAPACITY + 1)
-            if self.oldest_retained_revision != expected_oldest:
+            if self.head.source.max_retained_bytes is None:
+                valid_oldest = self.oldest_retained_revision == expected_oldest
+            else:
+                valid_oldest = expected_oldest <= self.oldest_retained_revision <= self.head.revision
+            if not valid_oldest:
                 raise ValueError("record journal retention bounds do not match head")
-            if self.after.revision < expected_oldest - 1:
+            if self.after.revision < self.oldest_retained_revision - 1:
                 raise ValueError("record journal page cannot hide expired positions")
         previous = self.after.revision
         for commit in self.commits:
@@ -201,6 +271,15 @@ class NeutralRecordJournalPage:
             previous = commit.revision
         if previous > self.head.revision or (not self.commits and previous != self.head.revision):
             raise ValueError("record journal page must advance to or towards the head")
+        if self.head.source.max_retained_bytes is not None and (
+            self.retained_body_bytes > self.head.source.max_retained_bytes
+        ):
+            raise ValueError("record journal page exceeds source retention bounds")
+
+    @property
+    def retained_body_bytes(self) -> int:
+        """Canonical body bytes in this page, not its encoded wire length."""
+        return sum(record_commit_size(commit) for commit in self.commits)
 
     @property
     def next_cursor(self) -> RecordJournalCursor:
@@ -216,7 +295,7 @@ class NeutralRecordJournalPage:
 
 def project_record_journal_page(
     head: RecordJournalCursor, commits: tuple[NeutralRecordCommit, ...], *,
-    after: RecordJournalCursor, limit: int,
+    after: RecordJournalCursor, limit: int, max_bytes: int | None = None,
 ) -> NeutralRecordJournalPage:
     """Project a coherent bounded owner or durable history observation."""
     if type(after) is not RecordJournalCursor:
@@ -225,13 +304,28 @@ def project_record_journal_page(
         raise RecordJournalRefusal(RecordJournalRefusalCode.WRONG_SOURCE)
     if type(limit) is not int or limit <= 0:
         raise RecordJournalRefusal(RecordJournalRefusalCode.INVALID_LIMIT)
+    if max_bytes is not None and not valid_record_byte_limit(max_bytes):
+        raise RecordJournalRefusal(RecordJournalRefusalCode.INVALID_BYTE_LIMIT)
     if after.revision > head.revision:
         raise RecordJournalRefusal(RecordJournalRefusalCode.CURSOR_AHEAD)
     oldest = commits[0].revision if commits else None
     if oldest is not None and after.revision < oldest - 1:
         raise RecordJournalRefusal(RecordJournalRefusalCode.CURSOR_EXPIRED)
     offset = 0 if oldest is None else after.revision - oldest + 1
-    return NeutralRecordJournalPage(after, head, oldest, commits[offset:offset + limit])
+    page = commits[offset:offset + limit]
+    if max_bytes is not None:
+        remaining = max_bytes
+        count = 0
+        for commit in page:
+            size = record_commit_size(commit) if len(commit.text) <= remaining else remaining + 1
+            if size > remaining:
+                if not count:
+                    raise RecordJournalRefusal(RecordJournalRefusalCode.BYTE_LIMIT_TOO_SMALL)
+                break
+            remaining -= size
+            count += 1
+        page = page[:count]
+    return NeutralRecordJournalPage(after, head, oldest, page)
 
 
 @runtime_checkable
@@ -249,7 +343,9 @@ class NeutralRecordJournalAccess(ConsumerService, Protocol):
 
     def snapshot(self) -> NeutralRecordJournalSnapshot: ...
 
-    def read_events(self, *, after: RecordJournalCursor, limit: int) -> NeutralRecordJournalPage: ...
+    def read_events(
+        self, *, after: RecordJournalCursor, limit: int, max_bytes: int | None = None,
+    ) -> NeutralRecordJournalPage: ...
 
     def close(self) -> None:
         """Release only this selected consumer access."""

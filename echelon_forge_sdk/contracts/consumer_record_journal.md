@@ -10,11 +10,12 @@ this is a concrete **commit-linked journal** at the actual
 mutation boundary, not an observer guessing events from latest readings.
 
 - Family: `snapshot_events_streaming`
-- Contract: `ef.neutral_record.commit_journal` version `1`
+- Contract: `ef.neutral_record.commit_journal` version `1`, or explicitly selected byte-bounded version `2`
 - Deployment: trusted, caller-serialized embedded local access.
-- Retention: most recent 64 actual commits per live record generation
-  (count-bound; recorded Python text has the existing owner's size semantics,
-  not a new global byte limit or wire encoding).
+- Retention: version 1 keeps the most recent 64 actual commits per live
+  record generation (count-bound), preserving the existing owner's text size
+  semantics. Version 2 additionally bounds the canonical retained commit
+  body bytes in one independently selected durable generation.
 
 The selected source is the actual record slot of one admitted owner reset
 generation, with exact initially current roster member and resource descriptor
@@ -101,7 +102,11 @@ commits strictly after the cursor, up to the limit. There is no automatic
 acknowledgement, sample, delivery right or shared hidden consumption
 position. Repeated pulls within retention and independent subscriptions
 can resume at the same cursor. `head`, `oldest_retained_revision` and
-`has_more` describe this serialized pull only.
+`has_more` describe this serialized pull only. An optional
+`max_bytes` (positive integer, at most 16 MiB) bounds the sum of canonical
+commit body lengths in the returned page, in **both** versions. It returns the
+longest next contiguous prefix fitting both limits. `retained_body_bytes`
+reports that sum, not transport or Python memory size.
 
 | Cursor relation | Behavior |
 | --- | --- |
@@ -113,6 +118,8 @@ can resume at the same cursor. `head`, `oldest_retained_revision` and
 | Revision ahead of head | `CURSOR_AHEAD`. |
 | Wrong exact contract/source owner generation or member/pins | `WRONG_SOURCE`. |
 | Invalid cursor or nonpositive/noninteger limit | `INVALID_CURSOR` / `INVALID_LIMIT`. |
+| Invalid optional byte limit | `INVALID_BYTE_LIMIT`. |
+| First next commit exceeds requested byte limit | `BYTE_LIMIT_TOO_SMALL`; increase the cap, no skip or empty continuation. |
 
 Recovery from expiration explicitly obtains a new coherent snapshot, then
 continues from its cursor, without manufacturing missing events. Revision
@@ -147,8 +154,47 @@ refuse; no child branch is returned on failed transfer/restore. If the durable
 commit was acknowledged but the caller did not receive the live publication,
 recovery may still report that owner-issued durable commit. It cannot prove
 that any corresponding live attachment was returned, is current, or exists.
-No historical owner is reconstructed. The 64-commit bound is count-based, not
-a byte/disk quota or guarantee that the database shrinks. A reserved file left by initialization failure is not reused.
+No historical owner is reconstructed. The default version 1 keeps the
+original 64-commit count-based bound. A reserved file left by initialization
+failure is not reused.
+
+### Explicit byte-bounded version 2
+
+Trusted assembly can select
+`enable_neutral_record_durable_history(endpoint, path, max_retained_bytes=N)`
+before the first commit. The exact integer quota is in [1, 16 MiB], pinned
+as part of the independently retained v2 source. On successful attachment,
+previous v1 journal access to that empty generation refuses rather than
+silently changing its retention policy. The record's revision/expectation
+does not change. New live selections explicitly request contract version 2.
+On reset, the replacement generation starts with the v1 profile until
+trusted assembly selects a new durable history. This profile does not grant
+new members or World access.
+
+Both owner state and durable history retain the longest available contiguous
+suffix fitting the count and byte limits. An individual commit exceeding the
+quota is refused before record mutation, eviction or storage transaction.
+A refused private transfer/restore never returns its prepared child World.
+Quota refusal preserves the actual owner revision and does not quarantine it;
+unknown storage outcomes still quarantine it. Evicted history is never
+regenerated from missing facts. Byte accounting is the sum of exact canonical
+ASCII JSON commit body lengths including source digest, revision and kind,
+escaped text and detached World identity/provenance. It is not a cap on
+database file size, rollback journal, filesystem allocation, process memory,
+or aggregate histories. The v2 writer commits head, oldest retained revision,
+retained-body byte count and eviction together, and verifies the actual
+resulting transactional history before acknowledging. The independent reader
+verifies the exact schema and selected source, validates row widths and
+aggregate retained byte count before loading v2 commit bodies, and refuses
+missing rows or inconsistent metadata. It cannot detect coherent malicious
+rewrites of the trusted store.
+
+The old v1 source, stored bytes and ordinary table schema remain unchanged;
+the new SDK reads them without migration. Old readers are not v2 readers.
+No reverse read compatibility is promised for a v2 file. Both versions
+validate exact persistent table shapes and canonical body digests. Neither
+profile guarantees that SQLite frees disk pages or physical power-loss
+durability.
 
 On successful explicit owner reset/close a durable RESET/CLOSED retirement marker
 precedes retirement of that generation; it is not proof that a new reset
@@ -167,13 +213,16 @@ or cross-owner transaction.
 
 Evidence: [actual owner durable history tests](../../tests/runtime/bindings/test_consumer_record_history.py)
 cover genuine mutations, bounded expiry, retirement, exact SDK-only recovery,
-wrong source substitution, and pre/post-commit failure quarantine.
+wrong source substitution, pre/post-commit failure quarantine, exact v1
+persisted-byte compatibility, actual v2 byte eviction and bounded continuation,
+and hard process exits before SQLite COMMIT or after acknowledgment.
 
 **Original #636 gates remain:** no general World/Information snapshot or
 multi-owner concurrent snapshot barrier, reliable Native publication/event
 log, arbitrary event schema, visible tombstone across reset, push/backpressure,
-transport wire/ABI, remote authorization, crash/durable journal recovery,
-or cross-source correlation qualification. Additional source owners must
+transport wire/ABI, remote authorization, generalized crash/durable journal
+recovery beyond this selected local record, or cross-source correlation
+qualification. Additional source owners must
 implement and validate their own publication boundary. This concrete
 record journal neither turns the latest/sampled room adapters into reliable
 event producers nor substitutes for the remaining original WP6 requirements.

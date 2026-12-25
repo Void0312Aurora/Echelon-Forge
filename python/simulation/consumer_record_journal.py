@@ -5,6 +5,7 @@ from __future__ import annotations
 from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerCapabilityFamily, ConsumerDeploymentMode
 from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
 from echelon_forge_sdk.contracts.consumer_record_journal import (
+    NEUTRAL_RECORD_BYTE_JOURNAL_SERVICE,
     NEUTRAL_RECORD_JOURNAL_SERVICE,
     NeutralRecordJournalPage,
     NeutralRecordJournalSnapshot,
@@ -31,14 +32,19 @@ class NeutralRecordJournalService:
     def __init__(
         self, endpoint: NeutralRecordEndpoint, *, contract_ref: str, contract_version: str,
     ) -> None:
-        if not NEUTRAL_RECORD_JOURNAL_SERVICE.matches(
-            self.family, contract_ref=contract_ref, contract_version=contract_version,
-        ):
+        route = next((route for route in (
+            NEUTRAL_RECORD_JOURNAL_SERVICE, NEUTRAL_RECORD_BYTE_JOURNAL_SERVICE,
+        ) if route.matches(self.family, contract_ref=contract_ref, contract_version=contract_version)), None)
+        if route is None:
             raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
         try:
-            self._selected: SelectedNeutralRecordJournal | None = SelectedNeutralRecordJournal(endpoint)
+            selected = SelectedNeutralRecordJournal(endpoint)
         except NeutralRecordTransferError as error:
             raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, str(error)) from error
+        if route != selected.source.selection:
+            raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
+        self._selected: SelectedNeutralRecordJournal | None = selected
+        self._route = route
 
     @property
     def family(self) -> ConsumerCapabilityFamily:
@@ -54,7 +60,7 @@ class NeutralRecordJournalService:
 
     @property
     def contract_version(self) -> str:
-        return NEUTRAL_RECORD_JOURNAL_SERVICE.contract_version
+        return self._route.contract_version
 
     @property
     def closed(self) -> bool:
@@ -71,9 +77,11 @@ class NeutralRecordJournalService:
         except NeutralRecordTransferError as error:
             raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, str(error)) from error
 
-    def read_events(self, *, after: RecordJournalCursor, limit: int) -> NeutralRecordJournalPage:
+    def read_events(
+        self, *, after: RecordJournalCursor, limit: int, max_bytes: int | None = None,
+    ) -> NeutralRecordJournalPage:
         try:
-            return self._access().read_events(after=after, limit=limit)
+            return self._access().read_events(after=after, limit=limit, max_bytes=max_bytes)
         except NeutralRecordTransferError as error:
             raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, str(error)) from error
 

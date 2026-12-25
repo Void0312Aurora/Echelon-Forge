@@ -39,3 +39,23 @@ def connect_existing_local_journal(
     except BaseException:
         db.close()
         raise
+
+
+def local_journal_table_matches(
+    db: sqlite3.Connection, *, table: str, columns: tuple,
+) -> bool:
+    """Require a persistent ordinary main table and an exact xinfo shape.
+
+    The schema owner supplies the expected fields. A view/virtual table or
+    hidden/generated columns cannot impersonate a journal table.
+    """
+    tables = db.execute(
+        "SELECT type, rootpage FROM main.sqlite_master WHERE name=? AND type IN ('table','view')", (table,),
+    ).fetchall()
+    if (len(tables) != 1 or tables[0][0] != "table"
+            or type(tables[0][1]) is not int or tables[0][1] <= 0):
+        return False
+    return db.execute(
+        'SELECT cid, name, type, "notnull", dflt_value, pk, hidden FROM pragma_table_xinfo(?, ?) ORDER BY cid',
+        (table, "main"),
+    ).fetchall() == list(columns)
