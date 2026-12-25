@@ -39,6 +39,9 @@
   exact-stage inventory、contract inventory 和 manual trace frame 辅助逻辑。
 - `simulation_kernel.cpp`
   constructor/destructor、model injection、reset/step、unit spawn、database/environment configuration。
+- `native_runtime_lifecycle_generation.h`（实现在 `simulation_kernel.cpp`）
+  engine 内部的单调 generation 分配器；各 native host 共享同一个进程级实例。
+  测试访问器只操作独立的局部计数器。
 
 `SimulationKernel` 为了兼容 Python 绑定和现有测试仍保留较宽 public API。新的 C++ 调用点如果只需要 command/tasking 写入或读取，应优先使用窄命令 surface。
 

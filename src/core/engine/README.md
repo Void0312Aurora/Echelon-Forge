@@ -42,6 +42,10 @@ The `SimulationKernel` public API stays in `simulation_kernel.h`. The implementa
   Exact-stage inventory, contract inventory, and manual trace frame helpers.
 - `simulation_kernel.cpp`
   Constructor/destructor, model injection, reset/step, unit spawning, and database/environment configuration.
+- `native_runtime_lifecycle_generation.h` with its implementation in
+  `simulation_kernel.cpp`: engine-private monotonic generation allocation,
+  sharing one process-wide instance across maintained native hosts. The test
+  peer exercises independent local counters only.
 
 `SimulationKernel` keeps its broad public API for compatibility with Python
 bindings and existing tests. New C++ call sites should prefer the narrow command

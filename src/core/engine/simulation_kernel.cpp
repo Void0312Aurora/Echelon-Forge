@@ -1,4 +1,5 @@
 #include "simulation_kernel.h"
+#include "native_runtime_lifecycle_generation.h"
 #include "state_transfer_component_reflection.h"
 #include "process_environment.h"
 
@@ -57,17 +58,24 @@ void require_fixed_builtin_physics_environment() {
 }
 } // namespace
 
-std::uint64_t next_native_runtime_lifecycle_generation() {
-    static std::atomic<std::uint64_t> next{1};
-    auto value = next.load(std::memory_order_relaxed);
+std::uint64_t native_runtime_lifecycle::GenerationCounter::claim(std::uint64_t value) {
     for (;;) {
         if (value == std::numeric_limits<std::uint64_t>::max()) {
             throw std::overflow_error("native runtime lifecycle generation exhausted");
         }
-        if (next.compare_exchange_weak(value, value + 1, std::memory_order_relaxed)) {
+        if (next_.compare_exchange_weak(value, value + 1, std::memory_order_relaxed)) {
             return value;
         }
     }
+}
+
+std::uint64_t native_runtime_lifecycle::GenerationCounter::next() {
+    return claim(next_.load(std::memory_order_relaxed));
+}
+
+std::uint64_t next_native_runtime_lifecycle_generation() {
+    static native_runtime_lifecycle::GenerationCounter counter;
+    return counter.next();
 }
 
 SimulationKernel::SimulationKernel() : SimulationKernel(SimulationKernelCompositionOptions{}) {}

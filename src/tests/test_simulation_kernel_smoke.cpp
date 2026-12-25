@@ -5,6 +5,7 @@
 // inventory side effects; they do not attempt to calibrate physics or combat outcomes.
 
 #include "core/engine/simulation_kernel.h"
+#include "core/engine/native_runtime_lifecycle_generation.h"
 #include "components/basic/stable_identity.h"
 #include "components/combat/common/damage_common.h"
 #include "components/combat/common/weapon_common.h"
@@ -35,6 +36,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <barrier>
 #include <chrono>
 #include <cmath>
 #include <future>
@@ -43,6 +45,26 @@
 #include <stdexcept>
 #include <vector>
 #include <thread>
+
+namespace native_runtime_lifecycle {
+
+// Test only an independent local instance; never reset the actual process-wide
+// identity allocator or add a production timing/fault-injection hook.
+struct GenerationCounterTestAccess {
+    static std::uint64_t observe(const GenerationCounter &counter) {
+        return counter.next_.load(std::memory_order_relaxed);
+    }
+
+    static std::uint64_t claim(GenerationCounter &counter, std::uint64_t observed) {
+        return counter.claim(observed);
+    }
+
+    static void seed(GenerationCounter &counter, std::uint64_t value) {
+        counter.next_.store(value, std::memory_order_relaxed);
+    }
+};
+
+} // namespace native_runtime_lifecycle
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -425,6 +447,85 @@ TEST_SUITE("simulation_kernel_smoke") {
 
         CHECK(std::all_of(results.begin(), results.end(), [](int result) { return result == 1; }));
         CHECK(kernel.world_composition_generation() == 1 + rebuild_count);
+    }
+
+    TEST_CASE("native_lifecycle_generations_remain_unique_under_concurrent_allocation") {
+        // The allocator is shared by independent native hosts, not protected by
+        // any one SimulationKernel's world lock. Exercise the real allocator
+        // directly under contention rather than relying on incidental races
+        // while constructing expensive runtime objects elsewhere in the suite.
+        constexpr int worker_count = 4;
+        constexpr int batch_count = 64;
+        constexpr int allocations_per_batch = 256;
+        constexpr int allocations_per_worker = batch_count * allocations_per_batch;
+        const auto before = next_native_runtime_lifecycle_generation();
+        std::vector<std::vector<std::uint64_t>> generations(
+            worker_count, std::vector<std::uint64_t>(allocations_per_worker));
+        std::atomic<int> ready{0};
+        std::atomic<bool> start{false};
+        std::barrier batch_start(worker_count);
+        std::vector<std::jthread> workers;
+        workers.reserve(worker_count);
+
+        for (int index = 0; index < worker_count; ++index) {
+            workers.emplace_back([&, index](std::stop_token stop) {
+                ready.fetch_add(1);
+                while (!start.load()) {
+                    // A partially constructed worker group must still unwind
+                    // if launching a later thread fails.
+                    if (stop.stop_requested()) return;
+                    std::this_thread::yield();
+                }
+                for (int batch = 0; batch < batch_count; ++batch) {
+                    batch_start.arrive_and_wait();
+                    const int first = batch * allocations_per_batch;
+                    for (int offset = 0; offset < allocations_per_batch; ++offset) {
+                        generations[index][first + offset] =
+                            next_native_runtime_lifecycle_generation();
+                    }
+                }
+            });
+        }
+        while (ready.load() != worker_count) {
+            std::this_thread::yield();
+        }
+        start.store(true);
+        for (auto &worker : workers) {
+            worker.join();
+        }
+        const auto after = next_native_runtime_lifecycle_generation();
+
+        std::vector<std::uint64_t> all;
+        all.reserve(worker_count * allocations_per_worker);
+        for (const auto &local : generations) {
+            CHECK(std::is_sorted(local.begin(), local.end()));
+            all.insert(all.end(), local.begin(), local.end());
+        }
+        std::sort(all.begin(), all.end());
+        REQUIRE_FALSE(all.empty());
+        CHECK(std::adjacent_find(all.begin(), all.end()) == all.end());
+        CHECK(before < all.front());
+        CHECK(all.back() < after);
+    }
+
+    TEST_CASE("native_lifecycle_generation_retries_stale_observations_and_rejects_overflow") {
+        using native_runtime_lifecycle::GenerationCounter;
+        using native_runtime_lifecycle::GenerationCounterTestAccess;
+
+        GenerationCounter counter;
+        const auto observed = GenerationCounterTestAccess::observe(counter);
+        REQUIRE(counter.next() == observed);
+        // The original observation is now necessarily stale. This executes
+        // the same production CAS retry path even on a single-core runner.
+        CHECK(GenerationCounterTestAccess::claim(counter, observed) == observed + 1);
+        CHECK(counter.next() == observed + 2);
+
+        constexpr auto exhausted = std::numeric_limits<std::uint64_t>::max();
+        GenerationCounter near_limit;
+        GenerationCounterTestAccess::seed(near_limit, exhausted - 1);
+        CHECK(near_limit.next() == exhausted - 1);
+        CHECK_THROWS_AS(near_limit.next(), std::overflow_error);
+        CHECK(GenerationCounterTestAccess::observe(near_limit) == exhausted);
     }
 
     TEST_CASE("reset_is_deterministic") {
