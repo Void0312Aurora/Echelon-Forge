@@ -4,6 +4,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <deque>
 #include <exception>
 #include <limits>
 #include <set>
@@ -23,21 +24,34 @@ using Json = nlohmann::json;
            character == '_';
 }
 
-[[nodiscard]] std::string member_path(std::string_view parent, std::string_view name) {
+void append_member(std::string &path, std::string_view name) {
     const bool identifier =
         !name.empty() && identifier_start(name.front()) &&
         std::all_of(name.begin() + 1, name.end(), [](char character) {
             return identifier_start(character) || (character >= '0' && character <= '9');
         });
     if (identifier) {
-        return std::string(parent) + "." + std::string(name);
+        path.append(".").append(name);
+        return;
     }
     // The backend quotes names only for diagnostic paths, not domain encoding.
-    return std::string(parent) + "[" + Json(std::string(name)).dump() + "]";
+    path.append("[").append(Json(std::string(name)).dump()).append("]");
+}
+
+void append_element(std::string &path, std::size_t index) {
+    path.append("[").append(std::to_string(index)).append("]");
+}
+
+[[nodiscard]] std::string member_path(std::string_view parent, std::string_view name) {
+    std::string path(parent);
+    append_member(path, name);
+    return path;
 }
 
 [[nodiscard]] std::string element_path(std::string_view parent, std::size_t index) {
-    return std::string(parent) + "[" + std::to_string(index) + "]";
+    std::string path(parent);
+    append_element(path, index);
+    return path;
 }
 
 [[nodiscard]] Diagnostic type_error(std::string_view path, std::string_view expected) {
@@ -45,8 +59,9 @@ using Json = nlohmann::json;
 }
 
 // nlohmann does all lexical/syntax/Unicode work. This SAX preflight holds only
-// container paths and decoded object names, and stops before a duplicate could
-// be collapsed by DOM materialization. No tokenization or parser is reimplemented.
+// the current slot and decoded object names of each open container, and stops
+// before a duplicate could be collapsed by DOM materialization. Paths are built
+// from those slots only for a diagnostic. No parser is reimplemented.
 class StructuralPreflight final : public nlohmann::json_sax<Json> {
   public:
     explicit StructuralPreflight(const ParseOptions &options) : options_(options) {}
@@ -67,23 +82,17 @@ class StructuralPreflight final : public nlohmann::json_sax<Json> {
 
     bool key(Json::string_t &name) override {
         auto &frame = frames_.back();
-        if (!frame.names.insert(name).second) {
-            return fail("kernel.json.duplicate_key", member_path(frame.path, name), name,
+        const auto [position, inserted] = frame.names.insert(name);
+        frame.key = &*position;
+        if (!inserted) {
+            return fail("kernel.json.duplicate_key", next_path(), name,
                         "duplicate decoded object name");
         }
-        frame.key = name;
         return true;
     }
 
-    bool end_object() override {
-        frames_.pop_back();
-        return true;
-    }
-
-    bool end_array() override {
-        frames_.pop_back();
-        return true;
-    }
+    bool end_object() override { return end_container(); }
+    bool end_array() override { return end_container(); }
 
     bool parse_error(std::size_t, const std::string &,
                      const nlohmann::detail::exception &error) override {
@@ -95,57 +104,64 @@ class StructuralPreflight final : public nlohmann::json_sax<Json> {
   private:
     struct Frame {
         bool object;
-        std::string path;
         std::set<std::string, Utf8Less> names;
-        std::optional<std::string> key;
+        // The slot being read: a node of names, or null between object members.
+        const std::string *key = nullptr;
         std::size_t next_index = 0;
     };
 
+    // Every enclosing slot stays selected until its value ends, so the open
+    // frames always spell the path of the value being read.
     [[nodiscard]] std::string next_path() const {
-        if (frames_.empty()) {
-            return "$";
+        std::string path = "$";
+        for (const auto &frame : frames_) {
+            if (!frame.object) {
+                append_element(path, frame.next_index);
+            } else if (frame.key) {
+                append_member(path, *frame.key);
+            }
         }
-        const auto &frame = frames_.back();
-        if (!frame.object) {
-            return element_path(frame.path, frame.next_index);
-        }
-        return frame.key ? member_path(frame.path, *frame.key) : frame.path;
+        return path;
     }
 
-    void consume_parent_slot() {
+    void consume_slot() {
         if (!frames_.empty()) {
             auto &frame = frames_.back();
             if (frame.object) {
-                frame.key.reset();
+                frame.key = nullptr;
             } else {
                 ++frame.next_index;
             }
         }
     }
 
-    [[nodiscard]] bool check_depth(std::string_view path) {
+    [[nodiscard]] bool check_depth() {
         if (options_.max_depth && frames_.size() > *options_.max_depth) {
-            return fail("kernel.json.limit_exceeded", std::string(path), "max_depth",
+            return fail("kernel.json.limit_exceeded", next_path(), "max_depth",
                         "value exceeds configured parse depth");
         }
         return true;
     }
 
     [[nodiscard]] bool scalar() {
-        if (!check_depth(next_path())) {
+        if (!check_depth()) {
             return false;
         }
-        consume_parent_slot();
+        consume_slot();
         return true;
     }
 
     [[nodiscard]] bool start_container(bool object) {
-        auto path = next_path();
-        if (!check_depth(path)) {
+        if (!check_depth()) {
             return false;
         }
-        consume_parent_slot();
-        frames_.push_back({object, std::move(path), {}, {}, 0});
+        frames_.push_back({object, {}, nullptr, 0});
+        return true;
+    }
+
+    [[nodiscard]] bool end_container() {
+        frames_.pop_back();
+        consume_slot();
         return true;
     }
 
@@ -157,7 +173,8 @@ class StructuralPreflight final : public nlohmann::json_sax<Json> {
     }
 
     const ParseOptions &options_;
-    std::vector<Frame> frames_;
+    // Growth must not relocate a frame: its key points into its own names.
+    std::deque<Frame> frames_;
     std::optional<Diagnostic> error_;
 };
 

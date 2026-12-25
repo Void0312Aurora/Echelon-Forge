@@ -198,10 +198,11 @@ decoded member-name copies for duplicate detection. The final document owns the
 parsed DOM; it is not a zero-copy/streaming reader. Cursor `members()` and paths
 allocate additional ordered/member/path storage. Duplicate checks use logarithmic set
 comparisons in each object's member count, with string-comparison work depending
-on the key lengths. Preflight retains full paths for active containers and builds
-paths for values even without a depth budget; deeply nested prefixes can
-therefore produce more than linear path-copy/storage work in depth. Input byte
-count alone does not predict that cost. Set ingress byte/depth budgets to bound
+on the key lengths. Preflight keeps only the current slot of each open container
+and spells a path from those slots when it reports a diagnostic, so its storage
+follows input size, not the product of size and depth. Cursors are different:
+each one owns its full path, so a caller that descends through nested cursors
+holds storage quadratic in depth. Set ingress byte/depth budgets to bound
 admitted work; neither option is a time or memory quota. No behavior here converts
 allocation or backend exceptions into universal limit diagnostics. Preserve
 duplicate rejection and its first source-path diagnostic when changing internal
@@ -222,7 +223,9 @@ range fails with `kernel.identity.number_out_of_range`; diagnostics carry the
 original cursor path and no partial string is returned. Recursive traversal and
 output construction can use stack and allocate; no implicit default depth or
 allocation-failure diagnostic is added to the emitter. Successful parsing alone
-does not establish that arbitrary nesting fits the emitter's call stack. Owners
+does not establish that arbitrary nesting fits the emitter's call stack: x86-64
+Linux builds measured about 1 KiB of stack per level when optimized, up to
+2.3 KiB unoptimized and 4.3 KiB under AddressSanitizer. Owners
 must select ingress bounds suitable for both parsing and subsequent traversal;
 the bounded regression cases are not an unlimited-depth guarantee.
 
