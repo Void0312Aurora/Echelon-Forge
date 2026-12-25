@@ -16,7 +16,7 @@ body:
     attributes:
       label: Summary
       description: One sentence describing the observed problem.
-      placeholder: Smoke suite fails while importing ef_py from build-workshop
+      placeholder: Source-only manifest smoke test fails
     validations:
       required: true
   - type: textarea
@@ -24,7 +24,7 @@ body:
     attributes:
       label: Affected area
       description: Point to the file, test, command, scenario, or workflow.
-      placeholder: tests/runtime/test_agent_shim.py or tools/maintenance/cmo_env.sh validate
+      placeholder: tests/runners/test_suite_manifest.py or tools/maintenance/cmo_env.sh validate
     validations:
       required: true
   - type: textarea
@@ -33,9 +33,8 @@ body:
       label: Reproduction
       description: Provide the smallest reproduction you have.
       placeholder: |
-        1. source .venv/bin/activate
-        2. source tools/maintenance/cmo_env.sh
-        3. cmo_python -m pytest -q tests/runtime/test_agent_shim.py
+        1. Create the virtual environment and install requirements/test.txt as documented in the README.
+        2. Activate .venv, then run python -m pytest -q tests/runners/test_suite_manifest.py
     validations:
       required: true
   - type: textarea
@@ -54,8 +53,8 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: Include platform, Python version, build directory, and any relevant flags.
-      placeholder: Ubuntu 24.04, Python 3.11, build-workshop, Release
+      description: Include Git revision (git rev-parse HEAD), platform, Python version, build directory, and any relevant flags.
+      placeholder: Commit SHA, Ubuntu 24.04, Python 3.11, build-workshop, Release
     validations:
       required: false
   - type: checkboxes
