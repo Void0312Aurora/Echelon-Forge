@@ -459,8 +459,10 @@ class ImpactTest(unittest.TestCase):
         self.write("code.py", "value = 2\n")
         self.merge()
         manual = make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "linux-release"}}, self.sha())
-        self.assertEqual(manual["selected"], ["build-and-test", "source-archive", "source-preflight"])
-        full = ["build-and-test", "fast", "native-kernel", "source-archive", "source-preflight",
+        self.assertEqual(manual["selected"], ["build-and-test", "linux-native-release", "linux-wheel-release",
+                                              "source-archive", "source-preflight"])
+        full = ["build-and-test", "fast", "linux-native-release", "linux-wheel-release",
+                "native-kernel", "source-archive", "source-preflight",
                 "windows-native-qualification", "windows-qualification", "windows-wheel-qualification"]
         self.assertEqual(make_plan(self.repo, "push", self.push_event(), self.sha())["selected"], full)
         self.assertEqual(make_plan(self.repo, "schedule", {}, self.sha())["selected"], full)
@@ -490,7 +492,8 @@ class ImpactTest(unittest.TestCase):
         plan = make_plan(self.repo, "workflow_dispatch", request, sha)
         self.assertTrue(plan["candidate"]["wheel_compiler_cache"])
         self.assertFalse(plan["candidate"]["compiler_cache"])
-        self.assertEqual(plan["selected"], ["build-and-test", "source-archive", "source-preflight"])
+        self.assertEqual(plan["selected"], ["build-and-test", "linux-native-release", "linux-wheel-release",
+                                            "source-archive", "source-preflight"])
         verify_plan_candidate(self.repo, plan, "workflow_dispatch", request, sha)
         for changed in ({"inputs": {"scope": "linux-release", "wheel_compiler_cache": "false"}},
                         {"inputs": {"scope": "linux-release", "compiler_cache": "true"}}):
@@ -625,7 +628,8 @@ class ResultsTest(unittest.TestCase):
         }
         for scope, original_jobs in expected.items():
             with self.subTest(scope=scope):
-                self.assertEqual(set(selected_jobs(scope)), original_jobs | {"source-preflight"})
+                workers = {"linux-native-release", "linux-wheel-release"} if "build-and-test" in original_jobs else set()
+                self.assertEqual(set(selected_jobs(scope)), original_jobs | {"source-preflight"} | workers)
         self.assertEqual(selected_jobs("prose"), ["prose"])
 
     def test_failed_preflight_and_blocked_native_jobs_fail_aggregate(self):
@@ -633,7 +637,7 @@ class ResultsTest(unittest.TestCase):
             plan, needs = self.results(scope)
             needs["source-preflight"]["result"] = "failure"
             for job in set(plan["selected"]) - {"source-preflight", "source-archive"}:
-                needs[job]["result"] = "failure" if job == "windows-qualification" else "skipped"
+                needs[job]["result"] = "failure" if job in {"windows-qualification", "build-and-test"} else "skipped"
             errors = check_results(plan, needs)
             self.assertIn("source-preflight: expected success, got 'failure'", errors)
             self.assertTrue(errors)
@@ -680,7 +684,7 @@ class WorkflowTest(unittest.TestCase):
         # The actual workflow must use the selector's prerequisite, not merely
         # report an early check which compilers are free to run past.
         for job in ("native-kernel", "fast", "windows-native-qualification",
-                    "windows-wheel-qualification", "build-and-test"):
+                    "windows-wheel-qualification", "linux-native-release", "linux-wheel-release"):
             source = job_source(job)
             dependencies = source.split("    needs: [", 1)[1].split("]", 1)[0]
             self.assertIn("source-preflight", {item.strip() for item in dependencies.split(",")})
@@ -697,7 +701,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("name: source-preflight-results", preflight)
         self.assertNotIn("cmake --build", preflight)
 
-        linux = job_source("build-and-test")
+        linux = job_source("linux-native-release")
         self.assertIn("tests/architecture/build_system/test_ctest_lane_labels.py", linux)
         self.assertIn("configured-static-checks.xml", linux)
         self.assertNotIn("Run source-only static checks", linux)

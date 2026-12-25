@@ -86,7 +86,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Verify the scheduling and result contracts
-        run: python -B -m unittest tests.runners.test_ci_impact tests.runners.test_ci_compiler_cache tests.runners.test_ci_windows_build
+        run: python -B -m unittest tests.runners.test_ci_impact tests.runners.test_ci_compiler_cache tests.runners.test_ci_windows_build tests.runners.test_ci_release_evidence
       - name: Select the smoke scope
         id: select
         env:
@@ -939,10 +939,10 @@ jobs:
           echo "Windows production wheel: $WHEEL_RESULT"
           test "$NATIVE_RESULT" = success && test "$WHEEL_RESULT" = success
 
-  build-and-test:
-    name: release / Linux facade and wheel
+  linux-native-release:
+    name: release / Linux native and contracts
     needs: [impact, source-preflight, source-archive]
-    if: needs.impact.result == 'success' && needs.source-preflight.result == 'success' && contains(fromJSON(needs.impact.outputs.plan).selected, 'build-and-test')
+    if: needs.impact.result == 'success' && needs.source-preflight.result == 'success' && contains(fromJSON(needs.impact.outputs.plan).selected, 'linux-native-release')
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -987,41 +987,6 @@ jobs:
           python -m venv .venv
           ./.venv/bin/python -m pip install --upgrade pip -c requirements/constraints-smoke.txt
           ./.venv/bin/python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
-
-      - name: Download the canonical source archive
-        uses: actions/download-artifact@v4
-        with:
-          name: verified-source-archive
-          path: ${{ runner.temp }}/cmo-sdist-download
-
-      - name: Check scope and standalone consumers in actual source archive
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p verification-results
-          archives=("${RUNNER_TEMP}/cmo-sdist-download/archive/"*.tar.gz)
-          test "${#archives[@]}" -eq 1 && test -f "${archives[0]}"
-          ./.venv/bin/python -B -m tests.architecture.build_system.sdist_wheel_stage \
-            --stage "${RUNNER_TEMP}/cmo-sdist" --receipt verification-results/repository-only-sdist-scope.json \
-            --github-env "$GITHUB_ENV" --source-archive "${archives[0]}" \
-            --source-receipt "${RUNNER_TEMP}/cmo-sdist-download/source-archive-receipt.json"
-          report_dir="$PWD/verification-results"
-          python_bin="$PWD/.venv/bin/python"
-          source_root="$("$python_bin" -c 'import json;print(json.load(open("verification-results/repository-only-sdist-scope.json"))["source_root"])')"
-          (
-            cd "${RUNNER_TEMP}/cmo-sdist/outside"
-            "$python_bin" -I -S -B "$source_root/tests/architecture/build_system/source_only_sdist_probe.py" "$source_root" > "$report_dir/sdist-source-only-composition.json"
-            # Reuse the existing public standalone consumer and its negative
-            # compile/link checks; no product build or dependency discovery.
-            mkdir consumer
-            cp "$source_root/native/kernel/consumer/"{CMakeLists.txt,main.cpp} consumer/
-            cmake -S consumer -B consumer-build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
-              -DEF_KERNEL_SOURCE_DIR="$source_root/native/kernel" -DEF_KERNEL_WITH_JSON=OFF \
-              -DEF_KERNEL_BUILD_TESTS=OFF -DFETCHCONTENT_FULLY_DISCONNECTED=ON
-            cmake --build consumer-build --config Release --parallel 2
-            ctest --test-dir consumer-build -C Release --output-on-failure --no-tests=error \
-              --output-junit "$report_dir/sdist-kernel-consumer.xml"
-          )
 
       - name: Configure CMake
         env:
@@ -1105,15 +1070,111 @@ jobs:
         run: |
           ./.venv/bin/python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_authoring_qualification_suite.json --pytest-args -ra -m 'not static_check' --junitxml=verification-results/authoring-qualification.xml
 
-      - name: Record maintained matrix authoring manifests
-        run: |
-          ./.venv/bin/python -B -m tools.maintenance.experiment_matrix.generate --manifest --matrix air_combat > verification-results/matrix-air_combat.json
-          ./.venv/bin/python -B -m tools.maintenance.experiment_matrix.generate --manifest --matrix cooperative_flight > verification-results/matrix-cooperative_flight.json
-
       - name: Run JSON contract smoke tests
         run: |
           source tools/maintenance/cmo_env.sh
           cmo_python tools/runners/run_scenario_contract.py --suite tests/smoke/ci_contract_suite.json
+
+      # PR saves are scoped by actions/cache to refs/pull/<n>/merge; only
+      # trusted main/default-branch runs can populate that branch's cache.
+      - name: Save successful Linux checkout compiler cache
+        if: success() && steps.compiler-cache.outputs.primary-key != '' && steps.compiler-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: ${{ github.event_name != 'workflow_dispatch' }}
+        with:
+          path: ${{ steps.compiler-cache.outputs.cache-dir }}
+          key: ${{ steps.compiler-cache.outputs.primary-key }}
+
+      - name: Record successful native qualification
+        run: git rev-parse HEAD 'HEAD^{tree}' > verification-results/completed.txt
+
+      - name: Upload Linux native verification results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-native-release-results
+          path: verification-results
+          if-no-files-found: warn
+          overwrite: true
+
+  linux-wheel-release:
+    name: release / Linux production wheel
+    needs: [impact, source-preflight, source-archive]
+    if: needs.impact.result == 'success' && needs.source-preflight.result == 'success' && contains(fromJSON(needs.impact.outputs.plan).selected, 'linux-wheel-release')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Record Linux release identity
+        run: |
+          mkdir -p verification-results
+          git rev-parse HEAD 'HEAD^{tree}' > verification-results/checkout.txt
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install system build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build
+
+      - name: Create virtual environment
+        run: |
+          python -m venv .venv
+          ./.venv/bin/python -m pip install --upgrade pip -c requirements/constraints-smoke.txt
+          ./.venv/bin/python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
+
+      - name: Download the canonical source archive
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-source-archive
+          path: ${{ runner.temp }}/cmo-sdist-download
+
+      - name: Check scope and standalone consumers in actual source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p verification-results
+          archives=("${RUNNER_TEMP}/cmo-sdist-download/archive/"*.tar.gz)
+          test "${#archives[@]}" -eq 1 && test -f "${archives[0]}"
+          ./.venv/bin/python -B -m tests.architecture.build_system.sdist_wheel_stage \
+            --stage "${RUNNER_TEMP}/cmo-sdist" --receipt verification-results/repository-only-sdist-scope.json \
+            --github-env "$GITHUB_ENV" --source-archive "${archives[0]}" \
+            --source-receipt "${RUNNER_TEMP}/cmo-sdist-download/source-archive-receipt.json"
+          report_dir="$PWD/verification-results"
+          python_bin="$PWD/.venv/bin/python"
+          source_root="$("$python_bin" -c 'import json;print(json.load(open("verification-results/repository-only-sdist-scope.json"))["source_root"])')"
+          (
+            cd "${RUNNER_TEMP}/cmo-sdist/outside"
+            "$python_bin" -I -S -B "$source_root/tests/architecture/build_system/source_only_sdist_probe.py" "$source_root" > "$report_dir/sdist-source-only-composition.json"
+            # Reuse the existing public standalone consumer and its negative
+            # compile/link checks; no product build or dependency discovery.
+            mkdir consumer
+            cp "$source_root/native/kernel/consumer/"{CMakeLists.txt,main.cpp} consumer/
+            cmake -S consumer -B consumer-build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+              -DEF_KERNEL_SOURCE_DIR="$source_root/native/kernel" -DEF_KERNEL_WITH_JSON=OFF \
+              -DEF_KERNEL_BUILD_TESTS=OFF -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+            cmake --build consumer-build --config Release --parallel 2
+            ctest --test-dir consumer-build -C Release --output-on-failure --no-tests=error \
+              --output-junit "$report_dir/sdist-kernel-consumer.xml"
+          )
+
+      - name: Record maintained matrix authoring manifests
+        run: |
+          ./.venv/bin/python -B -m tools.maintenance.experiment_matrix.generate --manifest --matrix air_combat > verification-results/matrix-air_combat.json
+          ./.venv/bin/python -B -m tools.maintenance.experiment_matrix.generate --manifest --matrix cooperative_flight > verification-results/matrix-cooperative_flight.json
 
       - name: Prepare independent Linux wheel compiler cache
         if: >-
@@ -1296,14 +1357,6 @@ jobs:
 
       # PR saves are scoped by actions/cache to refs/pull/<n>/merge; only
       # trusted main/default-branch runs can populate that branch's cache.
-      - name: Save successful Linux checkout compiler cache
-        if: success() && steps.compiler-cache.outputs.primary-key != '' && steps.compiler-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        continue-on-error: ${{ github.event_name != 'workflow_dispatch' }}
-        with:
-          path: ${{ steps.compiler-cache.outputs.cache-dir }}
-          key: ${{ steps.compiler-cache.outputs.primary-key }}
-
       - name: Save successful Linux wheel compiler cache
         if: success() && steps.wheel-compiler-cache.outputs.primary-key != '' && steps.wheel-compiler-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -1312,17 +1365,79 @@ jobs:
           path: ${{ steps.wheel-compiler-cache.outputs.cache-dir }}
           key: ${{ steps.wheel-compiler-cache.outputs.primary-key }}
 
-      - name: Upload verification results
+      - name: Record successful wheel qualification
+        run: git rev-parse HEAD 'HEAD^{tree}' > verification-results/completed.txt
+
+      - name: Upload Linux wheel verification results
         if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-wheel-release-results
+          path: verification-results
+          if-no-files-found: warn
+          overwrite: true
+
+  # Retain the historical required check and combined verification artifact.
+  # Neither independent worker is sufficient for release qualification.
+  build-and-test:
+    name: release / Linux facade and wheel
+    needs: [impact, linux-native-release, linux-wheel-release]
+    if: always() && needs.impact.result == 'success' && contains(fromJSON(needs.impact.outputs.plan).selected, 'build-and-test')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require both Linux qualifications
+        env:
+          NATIVE_RESULT: ${{ needs.linux-native-release.result }}
+          WHEEL_RESULT: ${{ needs.linux-wheel-release.result }}
+        run: |
+          echo "Linux native and contracts: $NATIVE_RESULT"
+          echo "Linux production wheel: $WHEEL_RESULT"
+          test "$NATIVE_RESULT" = success && test "$WHEEL_RESULT" = success
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Download native verification results
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-native-release-results
+          path: ${{ runner.temp }}/linux-native-release-results
+
+      - name: Download wheel verification results
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-wheel-release-results
+          path: ${{ runner.temp }}/linux-wheel-release-results
+
+      - name: Verify candidate and combine Linux release evidence
+        env:
+          SMOKE_PLAN: ${{ needs.impact.outputs.plan }}
+          EF_LINUX_CHECKOUT_COMPILER_CACHE: ${{ vars.EF_LINUX_CHECKOUT_COMPILER_CACHE }}
+          EF_LINUX_WHEEL_COMPILER_CACHE: ${{ vars.EF_LINUX_WHEEL_COMPILER_CACHE }}
+        run: |
+          python -B -m tools.runners.ci_release_evidence \
+            "${RUNNER_TEMP}/linux-native-release-results" \
+            "${RUNNER_TEMP}/linux-wheel-release-results" verification-results
+
+      - name: Upload verification results
         uses: actions/upload-artifact@v4
         with:
           name: release-verification-results
           path: verification-results
-          if-no-files-found: warn
+          if-no-files-found: error
+          overwrite: true
 
   validation:
     name: smoke / selected validation
-    needs: [impact, prose, source-preflight, native-kernel, source-archive, fast, windows-native-qualification, windows-wheel-qualification, windows-qualification, build-and-test]
+    needs: [impact, prose, source-preflight, native-kernel, source-archive, fast, windows-native-qualification, windows-wheel-qualification, windows-qualification, linux-native-release, linux-wheel-release, build-and-test]
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     permissions:
       contents: read
