@@ -1,16 +1,22 @@
 # 当前引擎能力说明
 
-状态：`2026-06-01` 多域维护说明。
+状态：于 2026-12-24 基于
+[main@94dd716](https://github.com/Void0312Aurora/Echelon-Forge/tree/94dd7161944e4fb8db97bee4327f31d643148d95)
+复核源码，更新 2026-06-01 的概要。本页描述实现并提供责任方和证据入口，
+不代表有新一轮运行验证结果或已发行产品。
 
-Echelon Forge 当前拥有一个基于 **ECS（flecs）** 的仿真内核。air/execution
-路径仍是最成熟的 runtime 与训练表面；naval 已有 pre-fire tasking/contact
-证据以及受限的 weapon-release 和 engagement-event hook。ground 已有静态 command/tasking owner，以及受限的原生单兵移动、显式 Arnis 地形采样、要求敌方跟踪目标的步枪直射和共享毁伤探针。
-下面描述以当前仓库实现为准，但不等于声明完整 naval 或 ground combat runtime 已经成熟。
+Echelon Forge 当前拥有一个基于 **ECS（flecs）** 的仿真内核。Air/execution
+为最成熟领域；其他领域已有有界实现。各领域现有实现范围和后续目标由
+[领域成熟度矩阵](../../domains/status_and_roadmap.md) 维护。
+平台、产物和接口的声明范围参见
+[架构可用性与支持边界](../../architecture/overview.md#5-availability-and-support-boundaries)。
 
 ## 1) 核心能力（现在能做什么）
 
 ### A. 固定步长仿真循环 + 可复现性
-- 固定 `dt` 推进世界（默认 60Hz），支持 reset seed 复现实验。
+- 固定 `dt` 推进世界（默认 60Hz），支持显式 reset seed 复现实验。
+  参见[原生内核](../../../src/core/engine/simulation_kernel.h)及
+  [seed 契约检查](../../../tests/scenario/test_batch_seed_contract.py)。
 - 系统管线有明确顺序：指令链/动作映射/滞后/控制/运动积分/传感器/伤害/EW/后勤等。
 
 ### B. 单位装配（数据库 -> 组件）
@@ -34,26 +40,43 @@ Echelon Forge 当前拥有一个基于 **ECS（flecs）** 的仿真内核。air/
 
 ### D. 环境（基础版）
 - 大气：温度/气压/密度/风（ISA 简化）
-- 地形/地表：跑道/滑行道/软土/水域等 SurfaceType，提供摩擦与跑道航向信息
+- 地形/地表：跑道/滑行道/软土/水域等 SurfaceType，提供摩擦与跑道航向信息。
+- [地形接口](../../../src/core/interfaces/environment_model.h) 还具有有界的实测地形查询，
+  参见[裸地通视责任包](../../systems/environment/work/active/terrain_line_of_sight_v1/README.md)。
+  保留的地形 fixture 证据不意味着已有通用可用的地形导入器或更广泛的消费端支持。
 
 ### E. 感知/交战（基础版）
 - 传感器系统：扫描与 track 记忆、接入 `SensorModel`
 - 武器/制导/伤害/EW/数据链：存在基础系统、组件与 engagement evidence export，
   适合在有边界的前提下扩展战术层训练。
-- naval 当前以 pre-fire/tasking/contact 为主，并带有受限的 weapon-release 与
-  engagement-event evidence hook；不要由此推断已有完整 naval weapon-outcome
-  authority。
-- Ground 已有 C++ command/tasking 组件、受限 `GroundInfantryMovement`、局部地形代价采样、步枪直射和共享毁伤探针；尚无生产级 Ground `WorldBatch`、通用感知、路径规划、压制、后勤或完整陆战能力。
+- Naval 已有超出早期 pre-fire/tasking/contact hook 的有界运行能力与纵向切片。
+  范围参见[领域成熟度矩阵](../../domains/status_and_roadmap.md)；不能由此推断完整海上仿真运行时已经实现。
+- Ground 也接纳上述有界裸地查询；现有 Ground 实现仍是受限基础，
+  不代表生产级 Ground `WorldBatch`、通用感知、路径规划或完整领域运行时。
 
-## 2) 关键局限（对“训练学歪”最敏感的部分）
+## 2) 关键局限
 
-- **飞行动力学仍然是简化点质量/包线模型**：没有完整 6DoF、升力/迎角/稳定性导数等；部分路径属于“运动学写速度”，需要用能量守恒/推阻比等约束来缩小可探索空间。
-- **后勤与节流一致性仍需加强**：燃油消耗目前用动作近似“油门”，与 autopilot 的目标速度控制并不完全一致。
-- **环境/地形仍是程序化简化**：适合 RL 初期训练，但距离真实机场/地形仍有差距。
+仿真保真度取决于具体模型和配置。
+[Air 运行时责任方](../../../src/systems/domains/air/README.md)已有气动状态、
+力和力矩与推进系统；共享的平动积分和
+[转动积分](../../../src/systems/physics/rotational_system.h)为独立系统。
+早期“没有显式气动状态”的描述已经过时。系统存在且部分行为具有检查入口，
+并不等于飞行模型经过校准或普遍验证。
 
-## 3) 与 RL 的接口（现成）
+现役[后勤责任方](../../../src/systems/systems/logistics_system.h)从推进读数计算燃油消耗，
+并维护质量状态；[责任方测试](../../../src/tests/test_propulsion_logistics.cpp)覆盖有界案例。
+这不代表通用后勤保真度保证。默认环境简化和保留的有界实测地形也不意味着
+已具备完整现实环境保真度。
 
-- `ef_py.SimulationKernel.set_action(...)`：归一化 autopilot 动作（turn/accel/climb）
-- `ef_py.SimulationKernel.set_stick_command(...)`：直接杆舵（roll/pitch/throttle/gear）
+## 3) 维护中的消费端路径与原始源码接口
 
-更详细的”物理引擎基础清单”见：[物理引擎基础清单](physics_engine_inventory.zh.md)。
+维护中的非 RL 及 RL 消费端使用类型化
+[RuntimeFacade](../../../src/runtime/facade/README.md) 操作。
+[Python 绑定构建模式](../../../src/interfaces/python/README.zh.md)
+区分原始源码/诊断构建与生产 wheel。
+直接的 `ef_py.SimulationKernel.set_action(...)` 和
+`ef_py.SimulationKernel.set_stick_command(...)` 属于原始源码绑定，
+而非生产 wheel 或跨发行版稳定公共 API。
+
+物理组件和运行时实现清单参见
+[物理引擎基础清单](physics_engine_inventory.zh.md)。

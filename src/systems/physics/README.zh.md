@@ -24,3 +24,23 @@
 air-only system（aerodynamic state、aerodynamic effect、flight control、
 propulsion）由 `systems/domains/air` 持有；旧 `systems/physics/*` air-system include
 路径已移除。
+
+## 普通房间温度发布与时间事实
+
+已由 owner 准入的 reference room 仍经固定 native integration stage 产生
+typed candidate；`EFReferencePublish` 是唯一的最终温度发布者。
+既有 room/recursive-room 准入要求一个完整 binding footprint；不接纳第二
+producer 或隐式合并策略。在实际 pipeline 中，flow/integration 拒绝已经
+产生的竞争 candidate。各依赖温度 stage 检查已采样温度、publication index、
+前一个 interval 和实际当前 window 与已提交状态的一致性。最终 stage
+验证所有 candidates 后才一起写入温度、index 和最后发布 interval。
+被拒绝的工作不发布新事实，并沿用既有 package failure latch；这不表示
+对任意 native 写入或更晚执行阶段进行回滚。
+
+`ThermalState::last_publication_interval_seconds` 在 initializer（index 为
+零）时不存在，否则为最后一次成功发布实际使用的有限正 interval（秒）。
+`per_second` 是已钉住的数值速率单位，native owner 仍在每个已准入的
+固定步长 window 推进一次。消费者可按自身按需观察 cadence（例如每隔一次
+发布）读取已提交状态，而非成为第二状态 owner；保留的 detached reading
+不会随源推进。上述 metadata 不引入第二 scheduler、自适应步长、任意
+writer 替换、runtime snapshot transfer 或跨无关 owner/lifetime 的有效性承诺。

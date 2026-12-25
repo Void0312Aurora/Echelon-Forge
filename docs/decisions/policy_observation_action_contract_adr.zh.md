@@ -58,6 +58,13 @@ receipt，不是密码学凭证、秘密、签名或沙箱。快照绑定完整 
 | 外部 checkpoint 字节 | 字节不能提供 receipt 或权限。binding gate 在 checkpoint seam 和 owner loader 之前执行；不可变字节副本的 SHA-256 通过后才交给 owner。digest 只证明内容身份，不证明发布者可信或可执行反序列化安全；metadata 来源、loader 选择与模型协议仍由可信 owner 负责。 |
 | 同进程 Python 代码 | 属于可信代码，不在隔离威胁模型内。它可以导入私有 token 类型、制造匹配 receipt、故意修改 frozen 对象或替换 validator；下划线和 frozen dataclass 不能阻止这些操作。敌对可执行 Policy 需要另行设计进程隔离，本试点不提供该能力。 |
 
+`PolicyCheckpoint.from_dict()` 读取 `as_dict()` 导出的封闭静态元数据结构，要求显式 schema
+version，并复用 descriptor 的字段校验。重建或修改这些元数据均不证明来源可信、恢复 receipt
+或获得替换权限。`PolicyCheckpoint.verified_artifact_bytes()` 独立核对声明的内容身份并返回不可变
+字节，不调用 owner callback。既有字节入口复用这一静态检查；元数据读取和字节身份仍与 owner
+接纳分离。静态 checkpoint 元数据和 resource verifier 同属 `policy_checkpoint_resource.py`；
+`policy.py` 现有公开 checkpoint 类型和 schema version 不变。
+
 共享 `validate_policy_admission` 检查 receipt 一致性，不重复 catalogue 协商，也不联系撤权服务。
 静态 descriptor、catalogue 或 grants 改变时，owner 必须重新接纳；receipt 无法自行发现外部
 owner 状态已经变化。
@@ -70,9 +77,189 @@ receipt 与参数；artifact factory 将私有 `_CheckpointModelSource` 构造�
 各一次；可信 owner callback 后不再重复相同输入的 gate，也不重新协商 catalogue。
 source 对象仅承载构造数据，不转发 reset/decide/close。
 
+`from_checkpoint_resource()` 复用同一构造函数和 loader。owner 必须独立提供选定的 descriptor
+pin 以及完整的 `AgentBinding`；resource 值不能自行选择期望值，也不能恢复 admission receipt。
+receipt／角色／权限及绑定参数校验通过后，已有静态 verifier 从原始 descriptor 字节重新导出
+精确 checkpoint descriptor 和 declaration，并依据已接纳的 checkpoint 检查 pin 和 artifact
+digest，任何不合法、不一致的 resource 值均在 checkpoint loader seam 调用之前拒绝。已接纳
+的 checkpoint 标识、owner、policy version、观测及动作兼容性保持权威；成功加载后，
+binding 持有只读的选定 pin。loader 仍执行原有 digest 和返回模型协议检查。原直接模型和原始
+字节入口保留，不新增隐式 loader 或第二套 admission engine。
+
 每次 `decide` 继续校验 observation 值与 provenance、动作维度/bounds/timing，再由配置的 owner
 authorizer 检查当前 mask、权限和 expiry，通过后才能投影。receipt 不缓存动态授权；held output
 的有效性继续由现有 action-hold/endpoint owner 管理。
+
+已有 binding 负责一个已接纳模型引用的生命周期；公开的 policy、admission、model、resource
+pin（若有）及 closed 状态只读。开放状态下 reset 仍由 owner 负责，允许重复执行；binding
+不新增使用前必须 reset 的约束，不承诺回滚 owner 内部失败。close 为终态且最多调用 owner
+一次；即使 owner close 抛出异常也向上传播异常并保持终态，不隐式重试可能部分释放的
+resource。重复 close 无操作；关闭状态下 reset、decide 和 role/scope 校验在任何 owner
+callback 前拒绝。binding 不允许复制或序列化以转移状态；替换 owner model 需要构造带有
+有效 admission 的新 binding；descriptor 或 owner binding 变更时必须重新接纳。
+恢复 resource 静态值不是状态转移。以上属于进程内一致性和生命周期契约，不构成隔离边界、
+独占租约、撤权服务、一般 callback 重入／并发同步机制或运行时 owner 替换／状态迁移协议。调度和 endpoint
+有效性仍由现有 owner 负责。
+
+维护中的 `DecisionRuntimeAgent` 在自身调度状态中反映这一特定 binding 的 close 终态。
+由 agent 发起 close 时，在委托 owner 前置为关闭并清除自己的 held-output cache，
+即使 owner close 失败也不会再返回调度器持有的输出。直接关闭 binding 时，agent 在下次
+公开 status 查询或 reset、step（含 held poll）、terminate、close 入口同步观察终态，而非通过 callback 订阅或
+并发撤权。若 reset／decision callback 同步关闭 binding，agent 不会重新进入运行状态或缓存／
+发布返回输出；原 callback 异常（若有）仍向上传播。这些约束只检查终态，不提供一般性重入执行、
+owner 部分操作恢复，也不会收回已返回给独立持有者的输出。既有评估 cadence、hold 有效性、
+endpoint 权威及非 binding model 的 close／失败语义均保持不变。
+
+### 已接纳调度器的生命周期及持久状态边界
+
+对于构造时采用 `PolicyRuntimeBinding` 的调度器，成员查询所依据的同一 owner
+已完成 reset token 同时约束调度器的输出 cache。reset 在调用 model 前使原 assignment
+失效并进入 ready（非 running）；reset 失败不能重新确认旧 assignment。直接 reset
+binding（成功或失败）后，调度器的下一次同步 status 查询或操作观察到旧 token 已失效，
+清除 held output，只有重新通过当前调度器完成 reset 后才允许 step，即使原 held poll
+不需要进入 model 也不例外。兼容的 public status 写入 running 仍被接受但不产生作用；
+对于已接纳 assignment，只有调度器成功 reset 才能建立 running。binding close 终态优先。
+
+step 在入口捕获自身已完成的 token，在调用 owner 前和发布输出前核对。同步请求参数处理
+或 owner callback 改变 token 后，旧 step 不会向不同 assignment 发布，即使此时新的
+调度器 reset 已完成。已有已接纳 binding 的维护中 decision 路径在 observation projection、
+底层 model、action extraction/validation、owner authorization 与 output projection
+各阶段间核验同一调度 assignment；若在进入后续 callback 之前改变 token，旧请求
+不会进入该 callback。显式覆写 binding 公开 decision 方法的 owner 调用仍为不透明调用，
+保留外层调度入口／返回检查，不宣称对覆写内部提供保证。原 callback 异常（若有）仍传播。
+这不提供通用 callback 重入、并发同步、model 副作用回滚或撤回已返回给独立持有者的值。
+单独使用 binding 的契约仍不要求使用前 reset，既有非 binding 调度器的行为不变。
+
+现有 owner 中的状态按下述边界区分：
+
+| 状态 | Owner 与处置 |
+| --- | --- |
+| Roster spec 与 Policy descriptor | 静态声明。`DecisionRuntimeRoster.snapshot()` 返回不可变成员规格数据，不是运行时快照或 admission receipt。 |
+| 选定 checkpoint resource 与 admission | 资源 content identity 与 owner-issued binding admission 支持已接纳构造；重新加载资源不等同于恢复 live model。 |
+| Episode seed、reset index 和 report identity | 调度器来源／记账信息，不是可转移的 owner-issued runtime identity。 |
+| Clock/cadence 字段、decision index 与 held output | 会影响后续行为的调度器私有状态；reset 重置这些字段。held cache 为临时状态，失效时清除而非恢复或转移。 |
+| Model 私有不透明状态 | 仍由 Policy owner 负责。不论 stateful 声明如何，均不隐含有 model state codec 或 snapshot/restore/fork 契约。 |
+
+现有已接纳调度器及包含它的 roster 显式拒绝 shallow copy、deep copy 或序列化形式的
+状态转移。不能因复制调度器而在新 envelope 中复制 live reset 证据或隐式共享 model。
+静态 spec 数据仍可复制／序列化，既有非 binding 调度器不变。构造另一已接纳 binding/agent
+并 reset 是受支持的新生命周期，而非转移源 model、held output、调度状态、资源所有权或
+有效性引用。实际跨 owner 状态转移仍需独立确认适用的 World/Policy/Asset owner 闭合，
+本契约并不提供该能力。
+
+### 当前 roster 成员身份与有效性（A1-05 / P4 限定 owner）
+
+`DecisionRuntimeRoster.agent(id)` 保留既有字符串查询；
+`capture_member(id)` 由实际 roster 发放 `DecisionRuntimeMemberRef`，
+并通过同一个 `agent(reference)` owner 查询来核验。仅针对 active、running、
+构造时由已接纳 `PolicyRuntimeBinding` 支持并具有明确匹配 Policy ID、
+role/scope、且已完成 agent reset 的成员。核验 roster 弱身份、实际安装的
+agent、真实 binding 当前完成 reset 的 token 与 agent 在自己成功 reset
+时观察到的 token 一致。引用不持有 roster/model，不授予权限、不可序列化。
+
+同一个 `agent(reference)` 在资源感知查询时可附带独立选中的
+`expected_checkpoint_descriptor_pin` 和 `expected_checkpoint_artifact_pin`
+两个 `ContentPin`；必须成对提供，字符串查询不得请求该检查。
+实际 roster/assignment 有效性通过后，按 profile 与 digest 精确核验实际开放
+binding 保留的 descriptor pin 与接纳的 checkpoint body digest。只有通过已验证
+resource 构造的 binding 支持此查询；raw-artifact 或 direct-model 路径没有
+descriptor 选择证明。不匹配则拒绝查询，不重新加载、不读文件、不改变成员、
+不调用 owner callback。这只在当前 live member 查询时验证已消费的静态资源，
+不保证外部文件当前可用、发布者可信、可变模型状态或 World 到 Policy 的状态转移。
+
+binding 在调用真实 owner reset 前使旧 token 失效（包括直接 reset），成功且
+仍开放、退出 reset 边界后才签发新 token；同一 binding 内嵌 reset 显式拒绝。agent 自己的 reset 前或退出 running 时使期望失效；
+reset 正在进行、失败、直接 binding reset 而尚未重新完成 agent reset、
+close/关闭失败均不能签发或继续使用旧引用。已接纳 binding 的 spec/model
+替代显式不支持，需新建并接纳 agent；旧非 binding 模型的属性写入、字符串
+查询契约保持。另一 roster 即便装有同一 agent 也不具备原引用的 issuer 身份。
+
+该限定 owner 查询需遵守原同步外层串行契约，不是访问租约、对已交付输出
+撤权、并发同步或普遍 authority/assignment registry。它不选定 Native
+host/boot/episode/request/result 的实际 authority，也不能宣称所有公共作用域或生命周期迁移已验收。
+
+### 显式 roster 维护：退役与全新替换
+
+仅对维护中的具体 `DecisionRuntimeRoster`、`DecisionRuntimeAgent`、
+`PolicyRuntimeBinding` 实现，roster owner 可以向 `retire_member(expected)` 或
+`replace_member(expected, replacement)` 传入当前真实签发的 `DecisionRuntimeMemberRef`。
+拒绝字符串、陈旧或外部 roster 引用。源必须仍活跃、没有执行中的 roster/agent/binding
+调度，且没有其他已知 roster 成员关系或共享 binding 的调度器。当前 roster 中已知的
+raw model alias 以及仍存在的实际 Policy binding wrapper 之间的 model alias 均拒绝，包括
+其他 roster 中的不同 wrapper。私有 weak wrapper census 只用于拒绝检查，不是身份、接纳、
+全局租约 registry，也不保证可信调用方未在外部互相共享 model。
+现有查询、构造与旧 setter 行为不变；直接替换已接纳 agent 的 spec/model 仍不支持。
+
+替换对象必须由调用方独立选择和接纳：具体的新调度器、未使用且开放的 binding、未曾
+reset 调度器、当前未安装到已知 roster，并使用不同 binding 和 model。曾尝试 binding reset 或
+decision（包括失败）不再满足此全新路径。除 Policy ID 外路由 spec 必须相同；选定 ID
+必须与新 binding 实际接纳的 descriptor 匹配。observation/action contract、bounds、timing
+与 AgentBinding grants 必须精确兼容。可以选择不同 Policy ID、版本或 artifact，但必须由
+owner 独立构造／接纳新 binding，不能从旧 binding 继承 receipt 或 resource。原资源感知
+成员查询和 resource 构造器依然负责独立选定 pin 的精确校验。
+
+调用旧 owner close 前，roster 移除真实旧成员和成员关系，使用已有调度器／binding
+终态 close 路径，使 reset epoch 和 held output 失效。即使在 close callback 中，旧成员
+引用也已失效。转换期间嵌套 roster mutation 或 dispatch 拒绝。只有旧 close 成功且再次
+检查新对象仍满足条件，才安装新成员。close 异常传播；新对象被修改则拒绝。此时槽位
+空缺、旧 owner 终态，不隐式重试、回滚或部分安装；调用方仍可通过普通 `add` 添加全新
+独立 assignment。其他成员不受此次转换影响。
+
+新成员为 READY，必须显式完成 reset；只用自己重新初始化的 clock/cadence、初始 report
+和 decision index，且没有旧 held output。旧 owner runtime ref、cache、clock、model-private
+state 不转移。此为所支持的新 assignment 生命周期闭合，不是延续或状态转移，也不是
+World/Native episode 退役。已经非 live 的 owner 的陈旧引用替代、任意私有状态迁移、不支持的
+custom wrapper、共享／不透明 owner state 及并发／通用重入事务不在此支持路径内。
+
+
+### 选定的普通房间 live observation（W2 至 Policy）
+
+ObservationContract 可以显式选择 `requires_owner_input=True`。既有
+默认 mapping 路径保持不变。选择 live owner view 时，现有
+`admit_policy` 必须同时接收明确的 view owner validator 与实际 input
+projection callback；admission receipt 绑定这个确切 callback、现有
+AgentBinding 及静态兼容性。Detached evidence 仅在该要求为 true 时标记，
+不能恢复 callback 或实际 admission；普通 legacy view 不会意外启用该路径。
+
+唯一具体受支持的消费者为
+`python.simulation.room_temperature_observation`。该 view 只有一个必需的
+`temperature_kelvin` scalar float64 Kelvin 字段，来源为 `world_truth`。
+owner 选择实际公开 room entity ref 与本地 native facade，并提供既有
+AgentBinding，其必须已有 `world_truth` 与零维 record output 的 grant。
+本 adapter 不自行创建/追加 grant，也没有 native 执行动作端点，不把该来源
+重标为 `agent_observation`。字段顺序及静态语义仍由现有 Policy
+admission/projection 校验。
+
+实际消费必须使用原生 owner-issued readout；使用同一个 native issuer
+检验当前 publication，再与独立选定的 source entity identity 比较。裸标量、
+调用者 mapping、detached report、其他 owner/room、过期 publication 及
+重建实体均不能满足 admission。使用原始 Kelvin 数值而非推导后标量，
+并在现有字段 provenance 之外从实际 owner 提供
+`observation_owner_source`（公开 entity identity、binding、graph、parameter、
+identity digest、publication index 与实际 interval）。不是持久 snapshot。
+
+本 live view 同样支持现有资源型 Policy 构造。调用者须向同一 admission
+明确提供独立选定的 checkpoint metadata，而不能隐式选择 Policy 中声明的
+checkpoint；既有资源加载路径仍独立验证 descriptor/artifact pin、精确字节
+和 admission，再加载 record owner。实际 roster member 可按两个 pin 校验。
+不新增资源加载器或 admission receipt。
+
+若独立选定普通房间的一次已完成 operation，view owner 还可 pin 其公开
+`RuntimeResultRef`。Native owner 必须验证确切 readout 属于该当前完成结果，
+其 Episode/Request/Result identity 纳入来源 provenance。房间或 episode 在
+后续 publication 仍有效，并不满足先前的 result。未 pin result 的 view 仍保留
+原仅 publication 语义（包括初始 readout）；切换 result 必须重新选择和 admission。
+资源型 roster member 的替换/退休是独立的 owner 生命周期操作，不退休 Native
+episode，也不转移此前 member 的 admission、记录或调度状态。
+
+selected live input 在实际 record decision 的 projection 及后续 owner callback
+前后检查 currentness，保留现有 scheduler assignment epoch 边界。不能通过
+override 已接纳 live view 的 binding decide 绕开检查。已经进入的 callback
+不回滚，无并发 lease、通知或额外授权；使用者必须与 native owner 的既有
+操作串行。选择的 adapter/receipt 在查询生命周期内持有 facade；
+readout/public identity 值单独不持有 owner。相同房间的新 publication 需要
+新鲜 readout 才能消费；replacement/reset 后需要重新选择并 admission。
+不增加 reference-native state transfer、model-state codec 或其他 Policy source。
 
 ## 历史 v1 兼容桥（实现已退役；资格验证历史）（#295）
 

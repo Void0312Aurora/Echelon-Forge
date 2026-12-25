@@ -71,3 +71,34 @@ opened. The command verifies content at that read, not a subsequent independent
 file load. For a consumer requiring verified immutable bytes, use the Python
 return value instead. This module neither replaces nor changes existing
 resource loaders, format importers, the EF Kernel, or persistent schemas.
+
+## Owner-side authoring
+
+`create_presentation_resource(data, *, key, owner_ref, media_type,
+format_version, source_ref, license)` issues the existing v1 descriptor for
+the explicitly selected immutable bytes. It derives the SHA-256 and byte
+count; every other declaration is supplied by the author. The author still
+owns any source selection, transformation, interpretation or rights decision.
+
+`encode_presentation_resource(resource)` returns deterministic UTF-8 JSON
+without a trailing newline. This encodes the existing descriptor; it does not
+define a new descriptor digest or replace the body content pin. The original
+reader continues to accept valid v1 JSON irrespective of its whitespace or
+field order.
+
+Generate a descriptor for a local ordinary visual asset:
+
+```sh
+python -m python.content.presentation_resource describe \
+  --asset /path/to/lamp.glb \
+  --namespace reference_room.assets --local-id lamp --version 1 \
+  --owner-ref reference_room.art --media-type model/gltf-binary \
+  --format-version 2.0 --source-ref editable-lamp-source --license CC0-1.0 \
+  > /path/to/lamp.presentation-resource.json
+```
+
+The separate `verify` command above supplies independently selected
+expectations and checks the returned descriptor against the selected body.
+The authoring command reads the body once and never opens the source reference;
+the result is a measurement of the chosen bytes, not proof of their derivation
+or provenance trust.
