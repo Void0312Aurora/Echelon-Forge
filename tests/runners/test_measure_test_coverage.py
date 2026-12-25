@@ -313,6 +313,84 @@ def test_allow_test_failures_does_not_mask_collection_or_no_tests(tmp_path, monk
   assert measure_test_coverage.main() == expected
 
 
+def timing_profile():
+  return {
+    "schema_version": 1,
+    "provenance": {
+      "run_id": 12, "checkout": "1" * 40, "compiler": "GCC",
+      "flags": "--coverage -fprofile-update=atomic", "report": "serial/ef_test_all-1.xml",
+    },
+    "files": {
+      "a.cpp": {"active_cases": 2, "duration_us": 80},
+      "b.cpp": {"active_cases": 1, "duration_us": 20},
+      "c.cpp": {"active_cases": 1, "duration_us": 0},
+    },
+  }
+
+
+def test_coverage_timing_weights_include_unknown_changed_and_skipped_sources(tmp_path):
+  profile_path = tmp_path / "hints.json"
+  profile_path.write_text(json.dumps(timing_profile()), encoding="utf-8")
+  profile = sharding.load_timing_hints(profile_path)
+  a, b, c, d, external = [str(tmp_path / name) for name in
+                           ("a.cpp", "b.cpp", "c.cpp", "d.cpp", "../a.cpp")]
+  counts = {a: 3, b: 1, c: 2, d: 1, "skipped.cpp": 0, external: 1}
+  weights, unknown = sharding.timing_weights(counts, tmp_path, profile)
+  assert weights == {a: 120, b: 20, c: 2, d: 25, "skipped.cpp": 0, external: 25}
+  assert unknown == [d, "skipped.cpp", external]
+  # A timing hint cannot insert a removed source or omit a new one.
+  only_new, unknown = sharding.timing_weights({"new.cpp": 2}, tmp_path, profile)
+  assert only_new == {"new.cpp": 50} and unknown == ["new.cpp"]
+
+
+def test_coverage_partition_minimizes_estimated_time_without_reordering_or_omitting_cases():
+  inventory = [
+    (("suite", filename, index, "case"), skipped)
+    for filename, count, skipped in [
+      ("skipped_first.cpp", 1, True), ("a.cpp", 2, False), ("b.cpp", 2, False),
+      ("c.cpp", 2, False), ("d.cpp", 2, False), ("skipped_last.cpp", 1, True),
+    ]
+    for index in range(count)
+  ]
+  counts = sharding.source_counts(inventory)
+  weights = dict(zip(counts, [0, 80, 10, 30, 40, 0], strict=True))
+  assert sharding.partition(inventory) == [
+    ["skipped_first.cpp", "a.cpp", "b.cpp"], ["c.cpp", "d.cpp", "skipped_last.cpp"],
+  ]
+  groups = sharding.partition(inventory, weights)
+  assert groups == [
+    ["skipped_first.cpp", "a.cpp"], ["b.cpp", "c.cpp", "d.cpp", "skipped_last.cpp"],
+  ]
+  assert [file for group in groups for file in group] == list(counts)
+  assert all(sum(counts[file] for file in group) > 0 for group in groups)
+  assert sharding.partition(inventory, weights) == groups
+  with pytest.raises(RuntimeError, match="every discovered source"):
+    sharding.partition(inventory, {"a.cpp": 80})
+  with pytest.raises(RuntimeError, match="every discovered source"):
+    sharding.partition(inventory, weights | {"c.cpp": 0})
+
+
+@pytest.mark.parametrize("change", [
+  {"schema_version": 2}, {"schema_version": True}, {"provenance": {}}, {"files": {}},
+  {"files": {"../a.cpp": {"active_cases": 1, "duration_us": 1}}},
+  {"files": {"a.cpp": {"active_cases": 0, "duration_us": 1}}},
+  {"files": {"a.cpp": {"active_cases": True, "duration_us": 1}}},
+  {"files": {"a.cpp": {"active_cases": 1, "duration_us": -1}}},
+  {"files": {"a.cpp": {"active_cases": 1, "duration_us": 0}}},
+])
+def test_coverage_timing_profile_rejects_invalid_data(tmp_path, change):
+  path = tmp_path / "hints.json"
+  path.write_text(json.dumps(timing_profile() | change), encoding="utf-8")
+  with pytest.raises(RuntimeError, match="timing hint"):
+    sharding.load_timing_hints(path)
+
+
+def test_checked_in_coverage_timing_profile_is_valid():
+  profile = sharding.load_timing_hints()
+  assert profile["provenance"]["flags"] == sharding.COVERAGE_COMPILE_FLAGS
+  assert profile["files"]
+
+
 def test_coverage_sharding_preserves_doctest_inventory_and_subcases(tmp_path):
   # Pinned doctest XML lists skipped cases only in --no-skip discovery and
   # marks filtered-out cases as skipped in execution (including whole shards).

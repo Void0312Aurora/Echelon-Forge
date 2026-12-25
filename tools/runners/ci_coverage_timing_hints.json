@@ -1,0 +1,232 @@
+{
+  "schema_version": 1,
+  "provenance": {
+    "run_id": 51788315980,
+    "checkout": "828cae42662152837e2685841cafeebd5687d981",
+    "compiler": "c++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+    "flags": "--coverage -O0 -g -fprofile-update=atomic",
+    "report": "cpp-test-execution/serial/ef_test_all-1.xml"
+  },
+  "files": {
+    "src/tests/test_acoustic_active_mode.cpp": {
+      "active_cases": 4,
+      "duration_us": 269283
+    },
+    "src/tests/test_acoustic_model.cpp": {
+      "active_cases": 5,
+      "duration_us": 4404482
+    },
+    "src/tests/test_aero_physics_common.cpp": {
+      "active_cases": 23,
+      "duration_us": 42829321
+    },
+    "src/tests/test_air_ew_decoy.cpp": {
+      "active_cases": 18,
+      "duration_us": 70042595
+    },
+    "src/tests/test_air_ew_esm.cpp": {
+      "active_cases": 7,
+      "duration_us": 7036530
+    },
+    "src/tests/test_air_ew_jamming.cpp": {
+      "active_cases": 12,
+      "duration_us": 13401490
+    },
+    "src/tests/test_air_ew_native.cpp": {
+      "active_cases": 12,
+      "duration_us": 14496931
+    },
+    "src/tests/test_air_ew_rf_contract.cpp": {
+      "active_cases": 3,
+      "duration_us": 105920
+    },
+    "src/tests/test_air_perception_qualification.cpp": {
+      "active_cases": 1,
+      "duration_us": 581
+    },
+    "src/tests/test_components_basic.cpp": {
+      "active_cases": 32,
+      "duration_us": 14877
+    },
+    "src/tests/test_content_compile_passes.cpp": {
+      "active_cases": 25,
+      "duration_us": 284452
+    },
+    "src/tests/test_control_surface_damage_coupling.cpp": {
+      "active_cases": 7,
+      "duration_us": 16953351
+    },
+    "src/tests/test_cuda_flight_control_limits_parity.cpp": {
+      "active_cases": 1,
+      "duration_us": 1382120
+    },
+    "src/tests/test_cuda_propulsion_parity.cpp": {
+      "active_cases": 1,
+      "duration_us": 142
+    },
+    "src/tests/test_cuda_resident_backend_admission.cpp": {
+      "active_cases": 6,
+      "duration_us": 1604314
+    },
+    "src/tests/test_cuda_resident_control_preparation_cpu_reference.cpp": {
+      "active_cases": 1,
+      "duration_us": 7022670
+    },
+    "src/tests/test_cuda_resident_fixed_air_cpu_reference.cpp": {
+      "active_cases": 1,
+      "duration_us": 3513310
+    },
+    "src/tests/test_cuda_resident_flight_dynamics_cpu_reference.cpp": {
+      "active_cases": 1,
+      "duration_us": 3509480
+    },
+    "src/tests/test_damage_intersection_bounds.cpp": {
+      "active_cases": 5,
+      "duration_us": 126
+    },
+    "src/tests/test_data_link_c2_ew.cpp": {
+      "active_cases": 4,
+      "duration_us": 1055047
+    },
+    "src/tests/test_default_effects_model.cpp": {
+      "active_cases": 11,
+      "duration_us": 96604893
+    },
+    "src/tests/test_embarked_air_ops_system.cpp": {
+      "active_cases": 10,
+      "duration_us": 387979
+    },
+    "src/tests/test_environment_fixture_transactions.cpp": {
+      "active_cases": 6,
+      "duration_us": 44506620
+    },
+    "src/tests/test_environment_raster_boundary.cpp": {
+      "active_cases": 4,
+      "duration_us": 3868
+    },
+    "src/tests/test_force_system.cpp": {
+      "active_cases": 4,
+      "duration_us": 4974075
+    },
+    "src/tests/test_fuze_stage.cpp": {
+      "active_cases": 12,
+      "duration_us": 204290
+    },
+    "src/tests/test_geodesy.cpp": {
+      "active_cases": 14,
+      "duration_us": 174
+    },
+    "src/tests/test_ground_contact_solver.cpp": {
+      "active_cases": 23,
+      "duration_us": 1012482
+    },
+    "src/tests/test_ground_damage_system.cpp": {
+      "active_cases": 3,
+      "duration_us": 67606
+    },
+    "src/tests/test_ground_direct_fire_line_of_sight.cpp": {
+      "active_cases": 3,
+      "duration_us": 4123090
+    },
+    "src/tests/test_ground_movement.cpp": {
+      "active_cases": 13,
+      "duration_us": 526601
+    },
+    "src/tests/test_kalman_seeker.cpp": {
+      "active_cases": 8,
+      "duration_us": 147392
+    },
+    "src/tests/test_modular_domain_manifests.cpp": {
+      "active_cases": 5,
+      "duration_us": 7505071
+    },
+    "src/tests/test_native_world_state_codec.cpp": {
+      "active_cases": 13,
+      "duration_us": 42878810
+    },
+    "src/tests/test_naval_damage_response.cpp": {
+      "active_cases": 2,
+      "duration_us": 6968470
+    },
+    "src/tests/test_navigation_system.cpp": {
+      "active_cases": 2,
+      "duration_us": 33447
+    },
+    "src/tests/test_propulsion_logistics.cpp": {
+      "active_cases": 13,
+      "duration_us": 36925882
+    },
+    "src/tests/test_queue_reflection_offsets.cpp": {
+      "active_cases": 3,
+      "duration_us": 2988713
+    },
+    "src/tests/test_reference_physics_admission.cpp": {
+      "active_cases": 16,
+      "duration_us": 32895444
+    },
+    "src/tests/test_reference_physics_execution.cpp": {
+      "active_cases": 15,
+      "duration_us": 2125760
+    },
+    "src/tests/test_runtime_warning_contracts.cpp": {
+      "active_cases": 3,
+      "duration_us": 1035301
+    },
+    "src/tests/test_semantic_pipeline_phases.cpp": {
+      "active_cases": 6,
+      "duration_us": 5885295
+    },
+    "src/tests/test_sensor_scan_boundaries.cpp": {
+      "active_cases": 4,
+      "duration_us": 12051680
+    },
+    "src/tests/test_ship_maneuvering.cpp": {
+      "active_cases": 28,
+      "duration_us": 1293794
+    },
+    "src/tests/test_simulation_kernel_rng_stream.cpp": {
+      "active_cases": 3,
+      "duration_us": 212
+    },
+    "src/tests/test_simulation_kernel_smoke.cpp": {
+      "active_cases": 60,
+      "duration_us": 190045538
+    },
+    "src/tests/test_stable_entity_identity.cpp": {
+      "active_cases": 19,
+      "duration_us": 56197374
+    },
+    "src/tests/test_structural_failure_system.cpp": {
+      "active_cases": 41,
+      "duration_us": 333535
+    },
+    "src/tests/test_submarine_bathymetry.cpp": {
+      "active_cases": 15,
+      "duration_us": 849100
+    },
+    "src/tests/test_terrain_line_of_sight.cpp": {
+      "active_cases": 7,
+      "duration_us": 4823
+    },
+    "src/tests/test_timestep_contract.cpp": {
+      "active_cases": 4,
+      "duration_us": 52
+    },
+    "src/tests/test_track_manager_system.cpp": {
+      "active_cases": 7,
+      "duration_us": 116723
+    },
+    "src/tests/test_world_batch_backend_contract.cpp": {
+      "active_cases": 2,
+      "duration_us": 22
+    },
+    "src/tests/test_world_batch_runtime.cpp": {
+      "active_cases": 40,
+      "duration_us": 215994869
+    },
+    "src/tests/test_world_cv_alpha_beta_tracker.cpp": {
+      "active_cases": 11,
+      "duration_us": 11651
+    }
+  }
+}

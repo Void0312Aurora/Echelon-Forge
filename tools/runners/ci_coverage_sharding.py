@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
 import sys
@@ -23,6 +23,7 @@ SELECTOR = r"^(ef_test_all|kernel_core|kernel_json)$"
 EXPECTED_TESTS = {"ef_test_all", "kernel_core", "kernel_json"}
 # Two workers match the existing instrumented build's conservative CPU budget.
 WORKERS = 2
+TIMING_HINTS = Path(__file__).with_name("ci_coverage_timing_hints.json")
 Case = tuple[str, str, int, str]  # suite, source file, line, name
 
 
@@ -161,19 +162,82 @@ def compare_cases(expected: Counter, observed: Counter, context: str) -> None:
         )
 
 
-def partition(inventory: list[tuple[Case, bool]]) -> list[list[str]]:
-    """Split contiguous whole files in original doctest file order by active case count."""
+def source_counts(inventory: list[tuple[Case, bool]]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for case, skipped in inventory:
         counts[case[1]] = counts.get(case[1], 0) + int(not skipped)
+    return counts
+
+
+def load_timing_hints(path: Path = TIMING_HINTS) -> dict:
+    """Load measured scheduling hints, never an authority on test membership."""
+    profile = json.loads(path.read_text(encoding="utf-8"))
+    require(isinstance(profile, dict) and type(profile.get("schema_version")) is int
+            and profile["schema_version"] == 1
+            and isinstance(profile.get("provenance"), dict)
+            and isinstance(profile.get("files"), dict) and bool(profile["files"]),
+            f"invalid Coverage timing hint profile: {path}")
+    provenance = profile["provenance"]
+    checkout = provenance.get("checkout")
+    require(type(provenance.get("run_id")) is int and provenance["run_id"] > 0
+            and isinstance(checkout, str) and len(checkout) == 40
+            and all(char in "0123456789abcdef" for char in checkout)
+            and all(isinstance(provenance.get(key), str) and bool(provenance[key])
+                    for key in ("compiler", "flags", "report")),
+            f"missing Coverage timing hint provenance: {path}")
+    for file, row in profile["files"].items():
+        key = PurePosixPath(file)
+        require(bool(key.parts) and not key.is_absolute() and ".." not in key.parts
+                and key.as_posix() == file and isinstance(row, dict)
+                and type(row.get("active_cases")) is int and row["active_cases"] > 0
+                and type(row.get("duration_us")) is int and row["duration_us"] >= 0,
+                f"invalid Coverage timing hint for {file!r}: {path}")
+    require(sum(row["duration_us"] for row in profile["files"].values()) > 0,
+            f"Coverage timing hints have no measured duration: {path}")
+    return profile
+
+
+def timing_weights(counts: dict[str, int], root: Path, profile: dict) -> tuple[dict[str, int], list[str]]:
+    """Estimate from per-file mean time; unseen files use the global mean."""
+    hints = profile["files"]
+    total_us = sum(row["duration_us"] for row in hints.values())
+    total_cases = sum(row["active_cases"] for row in hints.values())
+    weights = {}
+    unknown = []
+    for file, count in counts.items():
+        path = Path(file)
+        relative = path.relative_to(root) if path.is_absolute() and path.is_relative_to(root) else path
+        row = hints.get(relative.as_posix())
+        if row is None:
+            unknown.append(file)
+            duration, measured_cases = total_us, total_cases
+        else:
+            duration, measured_cases = row["duration_us"], row["active_cases"]
+        # Integer weights keep tie-breaking deterministic, even for very fast
+        # cases. Newly discovered active cases always contribute positive work.
+        weights[file] = max(count, (duration * count + measured_cases - 1) // measured_cases)
+    return weights, unknown
+
+
+def partition(inventory: list[tuple[Case, bool]],
+              weights: dict[str, int] | None = None) -> list[list[str]]:
+    """Minimize the larger estimated workload across two contiguous whole-file groups."""
+    counts = source_counts(inventory)
+    if weights is None:
+        weights = counts
+    require(weights.keys() == counts.keys() and
+            all(weights[file] >= count for file, count in counts.items()),
+            "partition weights must cover every discovered source with positive active work")
     files = list(counts)
-    total = sum(counts.values())
+    total = sum(weights.values())
+    active = sum(counts.values())
     candidates = []
-    left_count = 0
+    left_weight = left_count = 0
     for index, file in enumerate(files[:-1], 1):
+        left_weight += weights[file]
         left_count += counts[file]
-        if 0 < left_count < total:
-            candidates.append((abs(2 * left_count - total), index))
+        if 0 < left_count < active:
+            candidates.append((abs(2 * left_weight - total), index))
     require(bool(candidates), "aggregate needs active cases in at least two source files")
     _, split = min(candidates)
     return [files[:split], files[split:]]
@@ -540,7 +604,23 @@ def execute(build: Path, output: Path, mode: str) -> None:
         scratch = Path(temp)
         discovery_start = monotonic()
         inventories = {suite.name: discover(suite, output, scratch) for suite in suites}
-        groups = partition(inventories["ef_test_all"])
+        aggregate = inventories["ef_test_all"]
+        counts = source_counts(aggregate)
+        profile = load_timing_hints()
+        weights, unknown = timing_weights(counts, Path(__file__).resolve().parents[2], profile)
+        groups = partition(aggregate, weights)
+        count_groups = partition(aggregate)
+        evidence["partition"] = {
+            "strategy": "measured-contiguous-two-way",
+            "timing_provenance": profile["provenance"],
+            "estimated_file_us": weights,
+            "unknown_sources": unknown,
+            "estimated_shard_us": [sum(weights[file] for file in group) for group in groups],
+            "count_baseline_groups": count_groups,
+            "count_baseline_estimated_shard_us": [
+                sum(weights[file] for file in group) for group in count_groups
+            ],
+        }
         evidence["discovery_wall_seconds"] = monotonic() - discovery_start
         evidence["source_groups"] = groups
         evidence["active_counts"] = {
