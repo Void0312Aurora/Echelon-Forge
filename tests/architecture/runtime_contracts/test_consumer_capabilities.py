@@ -137,6 +137,12 @@ def test_inventory_preserves_every_target_family_and_holds_incomplete_scope() ->
      "tests/runtime/bindings/test_consumer_record_history.py"),
     (ConsumerCapabilityFamily.SNAPSHOT_EVENTS_STREAMING, "ef.neutral_record.commit_journal 2",
      "tests/runtime/bindings/test_consumer_record_history.py"),
+    (ConsumerCapabilityFamily.SNAPSHOT_EVENTS_STREAMING, "ef.neutral_record.commit_delivery 1",
+     "tests/runtime/bindings/test_consumer_record_history.py"),
+    (ConsumerCapabilityFamily.EXPERIMENT_RESEARCH, "echelon_forge.experiment.input_lock_artifacts 2",
+     "tests/experiment/test_consumer_evidence.py"),
+    (ConsumerCapabilityFamily.REPLAY_OFFLINE, "echelon_forge.experiment.recorded_trace_manifest 2",
+     "tests/experiment/test_consumer_evidence.py"),
   )
   assert len(embedded) == len(expected)
   for family, scope, check in expected:

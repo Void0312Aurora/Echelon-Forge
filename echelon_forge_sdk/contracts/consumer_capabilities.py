@@ -296,6 +296,35 @@ _SELECTED_RECORDED_TRACE = ConsumerCapabilityEvidence(
 
 
 
+_BOUNDED_INPUT_LOCK = ConsumerCapabilityEvidence(
+  scope="echelon_forge.experiment.input_lock_artifacts 2: independent exact raw pins and sizes, "
+        "per-artifact budgets and actual canonical owner validation of one captured pair.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/experiment/test_consumer_evidence.py", "tests/runtime/bindings/installed_consumer_owner_probe.py"),
+  limitations="Trusted caller-serialized bounded local files, no durable job, execution, receipt, authorization or atomic pair publication.",
+)
+_BOUNDED_RECORDED_TRACE = ConsumerCapabilityEvidence(
+  scope="echelon_forge.experiment.recorded_trace_manifest 2: selected exact size and raw/semantic pins "
+        "with actual owner interpretation of captured manifest bytes.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/experiment/test_consumer_evidence.py", "tests/runtime/bindings/installed_consumer_owner_probe.py"),
+  limitations="Trusted caller-serialized bounded local file, declared branch references only, no playback, live history or execution.",
+)
+_SDK_EXPERIMENT_EVIDENCE_FILES = ConsumerCapabilityEvidence(
+  scope="SDK-only exact bounded InputLock and recorded trace file-byte reopening from independent pins.",
+  mode=ConsumerDeploymentMode.OFFLINE,
+  evidence_references=("tests/experiment/test_consumer_evidence.py", "tests/runtime/bindings/installed_consumer_owner_probe.py"),
+  limitations="Raw byte verification only, no Experiment owner admission, semantic branch validation, trust, execution or replay.",
+)
+_ACKNOWLEDGED_RECORD_DELIVERY = ConsumerCapabilityEvidence(
+  scope="ef.neutral_record.commit_delivery 1: selected actual byte-bounded journal, "
+        "one-pending-page acknowledged direct pull, retained gap and explicit resume.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/runtime/bindings/test_consumer_record_history.py", "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
+  limitations="Trusted caller-serialized selected actual owner, one local pending page; no durable acknowledgment, push, Remote, "
+              "general Native event barrier or cross-owner concurrent authority.",
+)
+
 _DURABLE_LOCAL_READ_METADATA = ConsumerCapabilityEvidence(
   scope="Opt-in durable selected local read-attempt metadata with exact journal identity and recovery.",
   mode=ConsumerDeploymentMode.EMBEDDED,
@@ -814,7 +843,7 @@ _CATALOG = (
     "A selected owner publication is not a coherent general snapshot/cursor pair, durable event "
     "history, subscriber authority or reconnect/recovery contract.",
     (_SELECTED_LATEST_PUBLICATION, _SAMPLED_PUBLICATION, _RECORD_COMMIT_JOURNAL, _DURABLE_RECORD_COMMITS,
-     _DURABLE_RECORD_HISTORY, _BYTE_BOUNDED_RECORD_COMMITS, _BYTE_BOUNDED_RECORD_HISTORY),
+     _DURABLE_RECORD_HISTORY, _BYTE_BOUNDED_RECORD_COMMITS, _BYTE_BOUNDED_RECORD_HISTORY, _ACKNOWLEDGED_RECORD_DELIVERY),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.STATE_TRANSFER,
@@ -849,7 +878,7 @@ _CATALOG = (
      "Actual replay/branch execution and state closure where claimed"),
     "Exact detached identity, selected trace manifest and recorded branch reference traversal only; "
     "general recorded-source discovery, state history, time alignment/comparison and executable replay/branch remain held.",
-    (_DETACHED_READ, _SELECTED_RECORDED_TRACE, _SELECTED_RECORDED_TRACE_HISTORY),
+    (_DETACHED_READ, _SELECTED_RECORDED_TRACE, _SELECTED_RECORDED_TRACE_HISTORY, _BOUNDED_RECORDED_TRACE, _SDK_EXPERIMENT_EVIDENCE_FILES),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.EXPERIMENT_RESEARCH,
@@ -866,7 +895,7 @@ _CATALOG = (
      "Applicable replay/branch state closure and repeatability qualification"),
     "Scoped Experiment sessions, locks and receipt validators do not establish a durable general "
     "consumer job service, cancellation/result recovery or reproducibility for every profile.",
-    (_SELECTED_INPUT_LOCK,),
+    (_SELECTED_INPUT_LOCK, _BOUNDED_INPUT_LOCK),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.BATCH_LEARNING,
