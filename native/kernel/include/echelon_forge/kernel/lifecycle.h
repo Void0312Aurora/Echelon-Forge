@@ -133,6 +133,11 @@ struct FactoryDeclaration {
     std::string identity_bytes;
     std::vector<ServiceDeclaration> offers;
 };
+// Plans retain the actual factory object, not a clone. Its identity and complete
+// offered key/native-type set must match the registered snapshot (order ignored).
+// Shared ownership does not synchronize calls: if sessions share a factory, its
+// owner serializes use or the factory supports concurrent declaration()/construct()
+// calls and synchronizes their shared external state.
 class ProviderFactory {
   public:
     virtual ~ProviderFactory() = default;
@@ -141,6 +146,8 @@ class ProviderFactory {
     construct(ConstructionContext &context) = 0;
 };
 
+// Registration/freeze and catalog lifetime are owner-synchronized. Freeze makes
+// metadata immutable; it neither freezes nor locks the retained factory objects.
 class FactoryCatalog {
   public:
     FactoryCatalog();
@@ -206,6 +213,8 @@ struct LifecyclePlan {
 
 // Only successful structural preparation can create this immutable snapshot.
 // Copies share the snapshot and factory ownership, independently of the catalog.
+// Distinct copies can feed independent sessions; those sessions have no common
+// lock. The factory owner supplies any required cross-session synchronization.
 class PreparedLifecyclePlan {
   public:
     PreparedLifecyclePlan(const PreparedLifecyclePlan &) noexcept = default;
@@ -227,6 +236,9 @@ class PreparedLifecyclePlan {
 [[nodiscard]] Result<PreparedLifecyclePlan> prepare_lifecycle(LifecyclePlan plan,
                                                               const FactoryCatalog &catalog);
 
+// Each session serializes its own control/query operations. It does not lock a
+// shared factory across other sessions or protect active use of returned services.
+// The caller synchronizes wrapper moves/destruction with other-thread access.
 class CompositionSession {
   public:
     CompositionSession() = delete;
@@ -254,6 +266,12 @@ class CompositionSession {
     // Serializes lifecycle control, not service use. The caller first quiesces
     // all workers/borrows. Only the final prepared publication swap is no-throw
     // and allocation-free; staging, metadata and diagnostics can allocate.
+    // In a published/frozen Session's public synchronous root_service()/service_for()
+    // lookup, replacement re-entered from query_service fails with operation_in_progress.
+    // Stop (including wrapper destruction) during those lookups is deferred until
+    // the outermost nested public lookup unwinds; its borrow is then already invalid.
+    // This guarantee excludes construction-context queries and transaction callbacks:
+    // recursive stop during construction/replacement transactions remains a no-op.
     [[nodiscard]] Status replace_suffix(std::string_view scope, PreparedLifecyclePlan replacement);
     void stop() noexcept;
 

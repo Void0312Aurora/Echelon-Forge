@@ -16,7 +16,8 @@ class JsonCursor;
 // Structural ingress belongs to parse_json. Floating cursor kinds fail, while
 // owners still reject document BOM and lexical -0 before parsing: a cursor
 // deliberately retains number kinds, not every original token (-0 is zero).
-// A failure identifies the original cursor path and exposes no partial bytes.
+// Traversal is recursive. A failure identifies the original cursor path and
+// exposes no partial bytes; allocation or standard-library failures can throw.
 // This optional compiled API belongs to EchelonForge::kernel_json, not the core.
 [[nodiscard]] Result<std::string> canonical_json_integer_utf16(const JsonCursor &value);
 

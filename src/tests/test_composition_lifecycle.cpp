@@ -1193,6 +1193,84 @@ TEST_SUITE("composition_lifecycle") {
         CHECK(runtime.scope_generation(contracts::CompositionScope::world) == 1);
     }
 
+    TEST_CASE("replacement rebuild applies current and candidate provider restart policies") {
+        Trace trace;
+        CatalogBundle bundle(trace);
+        auto current = make_resolved();
+        auto candidate = make_resolved();
+        bool allowed = false;
+        std::string rejected_provider = "provider.world";
+        const auto set_policy = [](auto &resolved, std::string_view id, std::string policy) {
+            auto found =
+                std::find_if(resolved.manifest.providers.begin(), resolved.manifest.providers.end(),
+                             [&](const auto &item) { return item.provider_id == id; });
+            REQUIRE(found != resolved.manifest.providers.end());
+            found->restart_policy = std::move(policy);
+            refresh_identity(resolved);
+        };
+        SUBCASE("current provider requires process restart") {
+            set_policy(current, "provider.world", "process_restart");
+        }
+        SUBCASE("candidate provider requires process restart") {
+            set_policy(candidate, "provider.world", "process_restart");
+        }
+        SUBCASE("both providers require process restart") {
+            set_policy(current, "provider.world", "process_restart");
+            set_policy(candidate, "provider.world", "process_restart");
+        }
+        SUBCASE("current descendant requires process restart") {
+            set_policy(current, "provider.episode", "process_restart");
+            rejected_provider = "provider.episode";
+        }
+        SUBCASE("candidate descendant requires process restart") {
+            set_policy(candidate, "provider.episode", "process_restart");
+            rejected_provider = "provider.episode";
+        }
+        SUBCASE("unaffected ancestor requires process restart") {
+            set_policy(current, "provider.application", "process_restart");
+            set_policy(candidate, "provider.application", "process_restart");
+            allowed = true;
+        }
+        SUBCASE("both affected policies permit rebuilding") {
+            allowed = true;
+        }
+        const auto requested = current.requested_manifest_sha256;
+        const auto resolved = current.resolved_manifest_sha256;
+        auto runtime = realize(std::move(current), bundle.catalog);
+        const auto old_world = runtime.service_for<int>("provider", "provider.episode",
+                                                        contracts::kServiceEffectsModel);
+        REQUIRE(old_world);
+        const auto *old_pointer = old_world.try_get();
+        const auto old_value = *old_pointer;
+        trace.entries.clear();
+        const auto status = runtime.rebuild_scope(contracts::CompositionScope::world,
+                                                  "world_rebuild", candidate, bundle.catalog);
+        if (allowed) {
+            REQUIRE(status);
+            CHECK_FALSE(old_world);
+            CHECK(runtime.scope_generation(contracts::CompositionScope::world) == 2);
+            CHECK(runtime.resolved_manifest_sha256() == candidate.resolved_manifest_sha256);
+            CHECK(runtime.service_for<int>("provider", "provider.episode",
+                                           contracts::kServiceEffectsModel));
+        } else {
+            REQUIRE_FALSE(status);
+            CHECK(status.error().code == composition::kErrorRebuildBarrierRejected);
+            CHECK(status.error().subject == rejected_provider);
+            CHECK(status.error().detail == "provider restart policy requires process_restart");
+            CHECK(trace.entries.empty());
+            CHECK(runtime.frozen());
+            CHECK(runtime.provider_count() == 4);
+            CHECK(runtime.requested_manifest_sha256() == requested);
+            CHECK(runtime.resolved_manifest_sha256() == resolved);
+            CHECK(runtime.scope_generation(contracts::CompositionScope::world) == 1);
+            CHECK(runtime.scope_generation(contracts::CompositionScope::episode) == 1);
+            REQUIRE(old_world);
+            CHECK(old_world.try_get() == old_pointer);
+            CHECK(*old_world.try_get() == old_value);
+        }
+        CHECK(runtime.scope_generation(contracts::CompositionScope::application) == 1);
+    }
+
     TEST_CASE("typed validation rejects stale identity invalid scopes and explicit self cycles") {
         Trace trace;
         CatalogBundle bundle(trace);

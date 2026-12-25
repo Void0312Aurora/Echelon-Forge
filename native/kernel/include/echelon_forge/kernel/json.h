@@ -30,6 +30,7 @@ enum class DuplicateKeyPolicy { reject };
 
 struct ParseOptions {
     DuplicateKeyPolicy duplicate_keys = DuplicateKeyPolicy::reject;
+    // Unset budgets do not impose a default input ceiling.
     std::optional<std::size_t> max_bytes;
     // Root value has depth zero; each object-member/array-element value adds one.
     // Empty root containers therefore fit a zero depth budget. Keys add no depth.
@@ -71,6 +72,8 @@ class JsonCursor {
     [[nodiscard]] JsonKind kind() const noexcept;
     // Child count for arrays/objects; zero for scalar values (including strings).
     [[nodiscard]] std::size_t size() const noexcept;
+    // name is valid UTF-8 encoding Unicode scalar values; empty and NUL are
+    // permitted. Malformed byte strings violate this lookup precondition.
     [[nodiscard]] Result<JsonCursor> member(std::string_view name) const;
     [[nodiscard]] Result<JsonCursor> element(std::size_t index) const;
     [[nodiscard]] Result<std::vector<JsonMember>> members() const;
@@ -108,8 +111,10 @@ struct JsonMember {
 
 enum class MissingFieldOrder { unsigned_utf8, declared };
 
-// Extras always precede missing fields, in unsigned UTF-8 byte order. Missing
-// fields use that order by default; declared preserves an owner's field order.
+// Required names use the same valid-scalar-UTF-8 precondition as member(); empty
+// and NUL are permitted. Extras always precede missing fields in unsigned UTF-8
+// byte order. Missing fields use that order by default; declared preserves an
+// owner's field order.
 // A non-object produces one type issue. Repeated required names count once.
 [[nodiscard]] std::vector<Diagnostic>
 exact_object(const JsonCursor &cursor, std::span<const std::string_view> required_fields,

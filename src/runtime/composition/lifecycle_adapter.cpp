@@ -300,11 +300,13 @@ lower_runtime(contracts::ResolvedSimulationComposition resolved,
             }
         }
     }
-    for (const auto &provider : new_manifest.providers) {
-        if (affected(provider.scope, scope) &&
-            provider.restart_policy != "rebuild_scope_generation") {
-            return fail(kErrorRebuildBarrierRejected, provider.provider_id,
-                        "provider restart policy requires " + provider.restart_policy);
+    for (const auto *manifest : {&old_manifest, &new_manifest}) {
+        for (const auto &provider : manifest->providers) {
+            if (affected(provider.scope, scope) &&
+                provider.restart_policy != "rebuild_scope_generation") {
+                return fail(kErrorRebuildBarrierRejected, provider.provider_id,
+                            "provider restart policy requires " + provider.restart_policy);
+            }
         }
     }
     return kernel::Status::success();
