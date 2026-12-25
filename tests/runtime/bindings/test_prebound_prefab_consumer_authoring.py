@@ -337,3 +337,128 @@ def test_prebound_assembly_rejects_contract_substitution_and_mutable_input(neutr
         _reader((selected, source, {_GREEN: bytearray(prefabs[_GREEN])}))
     with pytest.raises(ValueError):
         _reader(neutral_sources, max_import_occurrences=True)
+
+
+@pytest.mark.parametrize("profile", ["inline", "prefab"])
+def test_selected_static_source_to_actual_fresh_native_worlds(profile, neutral_sources, monkeypatch):
+    import ef_py
+    from echelon_forge_sdk.contracts.consumer_authoring import StaticScenarioMaterializationSelection
+    from python.scenario.runtime import load_compiled_scenario_for_setup_target
+    from python.simulation.consumer_authoring import materialize_selected_static_scenario
+    from python.simulation.native_identity_projection import project_native_world_ref
+    from tests.runtime.bindings.consumer_passive_owner_fixtures import selected_inline_source
+
+    if profile == "inline":
+        source = selected_inline_source()
+        selected = InlineScenarioSelection(_pin(source))
+        authoring = InlineScenarioInspectionService(
+            selected, source, contract_ref=INLINE_SCENARIO_INSPECTION.contract_ref,
+            contract_version=INLINE_SCENARIO_INSPECTION.contract_version,
+            max_source_bytes=4096, max_product_bytes=4096,
+        )
+        expected_compiled = ScenarioCompiler.compile_data(json.loads(source))
+    else:
+        selected, source, prefabs = neutral_sources
+        authoring = _reader(neutral_sources)
+        expected_compiled = ScenarioCompiler.compile_prebound_sources(
+            source, source_selection=selected.source,
+            prefabs={item.file_ref: (item.content, prefabs[item.file_ref]) for item in selected.prefabs},
+            max_import_occurrences=8,
+        ).product
+    product_bytes = encode_codepoint_finite_json_bytes(expected_compiled.instantiate())
+    # Independent assembly compiles its expected product via the maintained
+    # owner in a separate call, not by trusting the materializer output.
+    selection = StaticScenarioMaterializationSelection(selected, _pin(product_bytes), (123, 456))
+    comparison = ef_py.RuntimeFacade(2)
+    load_compiled_scenario_for_setup_target(comparison, expected_compiled, seeds=selection.seeds)
+    # Observe, then call the actual Native setup owner with exactly the
+    # maintained materializer's request. No fake setup result or callback.
+    actual_apply = ef_py.RuntimeFacade.apply_world_setup
+    requests = []
+    def observe_actual_apply(target, request):
+        requests.append(tuple(
+            (zone.world_index, zone.name, zone.x, zone.y, zone.width, zone.length, zone.heading, zone.surface_type)
+            for zone in request.zones
+        ))
+        return actual_apply(target, request)
+    with monkeypatch.context() as patch:
+        patch.setattr(ef_py.RuntimeFacade, "apply_world_setup", observe_actual_apply)
+        native, result = materialize_selected_static_scenario(authoring, selection=selection)
+    assert requests == [tuple(
+        (slot, zone.name, zone.x, zone.y, zone.width, zone.length, zone.heading, zone.surface_type)
+        for slot in range(2) for zone in expected_compiled.runtime_metadata.layout_template.zones
+    )]
+    assert result.selection == selection
+    assert result.inspection == authoring.read()
+    assert result.inspection.compiled_bytes == product_bytes
+    assert native.world_count() == comparison.world_count() == 2
+    for slot, row in enumerate(result.worlds):
+        actual_ref = native.runtime_world_ref(slot)
+        assert native.runtime_world_ref_is_current(actual_ref)
+        assert not comparison.runtime_world_ref_is_current(actual_ref)
+        assert row.world_identity == project_native_world_ref(actual_ref)[0]
+        assert row.episode_seed == native.native_snapshot_facts(slot).episode_seed == selection.seeds[slot]
+        assert row.configured_time_step_s == native.world_time_step(slot) == 0.05
+        assert row.native_world_payload_sha256 == native.native_snapshot_facts(slot).state_digest
+        assert row.native_world_payload_sha256 == comparison.native_snapshot_facts(slot).state_digest
+    # The legacy detached World-payload digest excludes separately serialized
+    # scenario settings. Exercise a distinct actual layout without using its
+    # digest to certify zone or complete closure.
+    changed = expected_compiled.instantiate()
+    changed["environment"]["zones"][0]["width"] += 5
+    load_compiled_scenario_for_setup_target(
+        comparison, ScenarioCompiler.compile_data(changed), seeds=selection.seeds,
+    )
+    assert _pin(encode_codepoint_finite_json_bytes(changed)) != selection.expected_product
+    old_refs = tuple(native.runtime_world_ref(i) for i in range(2))
+    native.resize(0)
+    assert all(not native.runtime_world_ref_is_current(ref) for ref in old_refs)
+    # Evidence remains historical and carries no owner/reference authority.
+    assert result.worlds[0].world_identity == project_native_world_ref(old_refs[0])[0]
+    authoring.close()
+    comparison.resize(0)
+
+
+@pytest.mark.parametrize("problem", ["wrong_source", "wrong_product", "product_size", "randomized", "unknown_field",
+                                     "legacy_terrain", "unsupported_zone_member", "missing_dt", "closed"])
+def test_static_materialization_checks_selected_product_and_profile_before_native_setup(problem, monkeypatch):
+    import ef_py
+    from echelon_forge_sdk.contracts.consumer_authoring import StaticScenarioMaterializationSelection
+    from python.simulation.consumer_authoring import materialize_selected_static_scenario
+    from tests.runtime.bindings.consumer_passive_owner_fixtures import selected_inline_source
+
+    raw = json.loads(selected_inline_source())
+    if problem == "randomized":
+        raw["environment"]["randomization"] = {"wind_speed_range": [1.0, 2.0]}
+    if problem == "unknown_field":
+        raw["unqualified_resource"] = "external"
+    if problem == "legacy_terrain":
+        raw["environment"]["terrain_type"] = "hill"
+    if problem == "unsupported_zone_member":
+        raw["environment"]["zones"][0]["unqualified_resource"] = "external"
+    if problem == "missing_dt":
+        del raw["environment"]["time_step"]
+    source = _json(raw)
+    own = InlineScenarioSelection(_pin(source))
+    product = _pin(encode_codepoint_finite_json_bytes(ScenarioCompiler.compile_data(raw).instantiate()))
+    selected = own
+    if problem == "wrong_product":
+        product = _pin(b"unqualified product")
+    if problem == "product_size":
+        product = replace(product, size_bytes=product.size_bytes + 1)
+    if problem == "wrong_source":
+        selected = InlineScenarioSelection(_pin(b"other source"))
+    reader = InlineScenarioInspectionService(
+        own, source, contract_ref=INLINE_SCENARIO_INSPECTION.contract_ref,
+        contract_version=INLINE_SCENARIO_INSPECTION.contract_version, max_source_bytes=4096, max_product_bytes=4096,
+    )
+    selection = StaticScenarioMaterializationSelection(selected, product, (17,))
+    if problem == "closed":
+        reader.close()
+    def forbidden(*args, **kwargs):
+        pytest.fail("Native owner must not be created before exact static authoring admission")
+    monkeypatch.setattr(ef_py, "RuntimeFacade", forbidden)
+    with pytest.raises(ConsumerRefusal) as error:
+        materialize_selected_static_scenario(reader, selection=selection)
+    expected = ConsumerRefusalReason.LOCAL_ACCESS_CLOSED if problem == "closed" else ConsumerRefusalReason.OWNER_REFUSED
+    assert error.value.reason is expected

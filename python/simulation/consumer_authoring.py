@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Mapping
+from typing import Mapping, TYPE_CHECKING
 
 from echelon_forge_sdk.composition.byte_facts import matches_raw_bytes
 from echelon_forge_sdk.composition.identity import encode_codepoint_finite_json_bytes
@@ -13,12 +13,20 @@ from echelon_forge_sdk.contracts.consumer_authoring import (
     InlineScenarioSelection,
     PreboundPrefabScenarioInspection,
     PreboundPrefabScenarioSelection,
+    StaticScenarioMaterializationEvidence,
+    StaticScenarioMaterializationSelection,
+    StaticScenarioWorldEvidence,
 )
 from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerCapabilityFamily, ConsumerDeploymentMode
 from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
 
 
-def _detach_compiled_product(compiled, max_product_bytes: int) -> bytes:
+if TYPE_CHECKING:
+    import ef_py
+    from python.scenario.compiler import CompiledScenario
+
+
+def _detach_compiled_product(compiled: CompiledScenario, max_product_bytes: int) -> bytes:
     product = encode_codepoint_finite_json_bytes(compiled.instantiate())
     if not matches_raw_bytes(product, sha256=compiled.semantic_digest):
         raise RuntimeError("compiler semantic digest does not match detached product bytes")
@@ -78,6 +86,11 @@ class InlineScenarioInspectionService:
         return self._bound is None
 
     def read(self) -> InlineScenarioInspection:
+        _, inspection = self._compile()
+        return inspection
+
+    def _compile(self) -> tuple[CompiledScenario, InlineScenarioInspection]:
+        """Keep the actual private compiler owner object for trusted setup."""
         bound = self._bound
         if bound is None:
             raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
@@ -114,7 +127,7 @@ class InlineScenarioInspectionService:
                 ConsumerRefusalReason.OWNER_REFUSED, "compiler reported external provenance",
             )
         product = _detach_compiled_product(compiled, self._max_product_bytes)
-        return InlineScenarioInspection(
+        return compiled, InlineScenarioInspection(
             selection, compiled.scenario_name, compiled.zone_count, compiled.entity_count,
             tuple(compiled.warnings), compiled.semantic_digest, product,
         )
@@ -189,6 +202,11 @@ class PreboundPrefabScenarioInspectionService:
         return self._bound is None
 
     def read(self) -> PreboundPrefabScenarioInspection:
+        _, inspection = self._compile()
+        return inspection
+
+    def _compile(self) -> tuple[CompiledScenario, PreboundPrefabScenarioInspection]:
+        """Share the real pinned compiler ingress and provenance with trusted setup."""
         bound = self._bound
         if bound is None:
             raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
@@ -239,7 +257,7 @@ class PreboundPrefabScenarioInspectionService:
         if {item.file_ref for item in occurrences} != expected.keys():
             raise RuntimeError("compiler did not bind exactly the selected prefab set")
         product = _detach_compiled_product(compiled, self._max_product_bytes)
-        return PreboundPrefabScenarioInspection(
+        return compiled, PreboundPrefabScenarioInspection(
             selection, tuple(occurrences), compiled.scenario_name, compiled.zone_count,
             compiled.entity_count, tuple(compiled.warnings), compiled.semantic_digest, product,
         )
@@ -247,3 +265,88 @@ class PreboundPrefabScenarioInspectionService:
     def close(self) -> None:
         """Release only this selected local source set."""
         self._bound = None
+
+
+
+def _require_static_world_profile(compiled: CompiledScenario) -> float:
+    """Admission for this explicit static landscape slice, not a second compiler.
+
+    Other authored settings are not implicitly materialized or certified by
+    this route. The existing compiler owns data types, geometry, normalization,
+    layout and runtime metadata; this limits which owner-compiled features may
+    be used under this profile.
+    """
+    product = compiled.instantiate()
+    template = compiled.runtime_metadata.layout_template
+    environment = product.get("environment", {})
+    if (
+        set(product) - {"scenario_name", "environment", "entities"}
+        or set(environment) - {"time_step", "terrain_type", "zones"}
+        or product.get("entities", []) != []
+        or template.spawns
+        or template.env_randomization
+        or template.time_step_s is None
+        or template.terrain_type != "flat"
+        or any(set(zone) - {"name", "surface", "x", "y", "width", "length", "heading"}
+               for zone in environment.get("zones", []))
+    ):
+        raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, "unsupported selected static landscape profile")
+    return float(template.time_step_s)
+
+
+def materialize_selected_static_scenario(
+    authoring: InlineScenarioInspectionService | PreboundPrefabScenarioInspectionService, *,
+    selection: StaticScenarioMaterializationSelection,
+) -> tuple[ef_py.RuntimeFacade, StaticScenarioMaterializationEvidence]:
+    """EF-only trusted fresh materializer using the actual selected compiler product.
+
+    No consumer-supplied Native owner, mutable compiler product, database path
+    or callback is accepted. Create a fresh maintained owner only after source,
+    independent product and supported-profile checks. Return it solely to EF
+    assembly, alongside detached evidence suitable for a Consumer read. No
+    partially initialized owner is returned on failure. Keep the Native owner
+    alive in trusted assembly when live Worlds are needed. This is not a Host
+    operation, concurrent lease, execution receipt or arbitrary setup grant.
+    """
+    if type(authoring) not in (InlineScenarioInspectionService, PreboundPrefabScenarioInspectionService):
+        raise TypeError("expected actual trusted selected authoring adapter")
+    if type(selection) is not StaticScenarioMaterializationSelection:
+        raise TypeError("expected exact static World materialization selection")
+    compiled, inspection = authoring._compile()
+    if inspection.selection != selection.authoring or not selection.expected_product.matches(inspection.compiled_bytes):
+        raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, "independent authoring or compiler product pin mismatch")
+    expected_time_step = _require_static_world_profile(compiled)
+
+    # Optional existing Native and NumPy materialization path; inspection itself
+    # remains usable without them. Never materialize from consumer-reserialized
+    # detached JSON or discard the actual compiler's runtime metadata.
+    import ef_py
+    from python.scenario.runtime import load_compiled_scenario_for_setup_target
+    from python.simulation.native_identity_projection import project_native_world_ref
+
+    native = ef_py.RuntimeFacade(len(selection.seeds))
+    initial = tuple(native.runtime_world_ref(index) for index in range(len(selection.seeds)))
+    applied = load_compiled_scenario_for_setup_target(native, compiled, seeds=selection.seeds)
+    if (
+        len(applied) != len(selection.seeds) or native.world_count() != len(selection.seeds)
+        or not native.batch_failure_status().healthy
+        or any(native.runtime_world_ref_is_current(ref) for ref in initial)
+    ):
+        raise RuntimeError("actual Native materialization did not recreate the exact healthy World set")
+    facts = []
+    for index, (seed, world) in enumerate(zip(selection.seeds, applied, strict=True)):
+        if world.layout.seed != seed or world.entities or world.agent_id is not None or world.active_roster:
+            raise RuntimeError("actual static setup result violated the selected geometry-only profile")
+        current = native.runtime_world_ref(index)
+        configured = native.world_time_step(index)
+        snapshot = native.native_snapshot_facts(index)
+        if (
+            not current.well_formed() or current == initial[index]
+            or current.world_slot != index or not native.runtime_world_ref_is_current(current)
+            or configured != expected_time_step or snapshot.episode_seed != seed
+            or not native.batch_failure_status().healthy
+        ):
+            raise RuntimeError("actual materialized World identity, seed or cadence mismatch")
+        identity, _ = project_native_world_ref(current)
+        facts.append(StaticScenarioWorldEvidence(identity, snapshot.episode_seed, configured, snapshot.state_digest))
+    return native, StaticScenarioMaterializationEvidence(selection, inspection, tuple(facts))

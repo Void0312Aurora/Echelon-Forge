@@ -68,6 +68,39 @@ instance/resource/runtime 的兼容性与实际准入 materialization（W4/U3-W�
 证据均保留为独立 owner qualification。inline 检视不是编译器 path cache 的精确依赖
 闭包，也不替代上述 gate。
 
+
+## 选定静态来源到新建 Native World
+
+受信 EF 装配端可另外对原有精确 inline 或预绑定 prefab authoring adapter 调用
+`materialize_selected_static_scenario(authoring, selection=...)`。
+这是独立的本地所有者操作，不是 SDK Host 上的变更服务。
+SDK 的被动 `StaticScenarioMaterializationSelection` 独立提供同一原始来源/prefab pins、
+预期编译语义产品的准确 raw-byte pin 和尺寸（不能从结果反推），以及 1–16 个精确 uint32
+逐 World seed。
+
+已支持静态 profile 为平坦地形及既有区域布局字段、显式时间步长、无实体生成、
+无随机化、无其它 authored/runtime settings 或外部文件查找；复用既有输入和产品字节预算。
+这是一个选定 profile，不限制普通 ScenarioCompiler 能力或 RFC 总体 World 数量。
+不添加数据、图形、模型 provider 或针对消费者的 fallback。
+
+EF owner 复用同一实际 pinned 编译路径，独立核对产品后才创建新的
+`RuntimeFacade`，将**同一个**拥有真实 runtime metadata 的编译对象交给既有
+`load_compiled_scenario_for_setup_target`，不从消费者反序列化的产品构造第二套布局。
+不接受调用方提供的 raw owner、callback 或数据库定位器。既有 Native setup
+使用选定 seed，退役构造时的旧 World refs，观察健康准确的新 World、实际 Native
+currentness、配置步长、所有者快照 episode seed，并记录实际 Native 身份字节和 World payload
+摘要。EF-only 返回值为 `(native_owner, detached_evidence)`，受信装配端保留实际所有者生命期。
+消费者可获取不可变证据而非 Native 访问权；它不是活句柄、lease、执行收据或跨所有者操作结果。
+发生失败不返回部分初始化所有者，不改动此前已存在的活所有者。
+
+测试观察并转发真实 Native setup 请求（包括精确编译区域字段），与另外独立运行的既有
+setup owner 比较成功后的事实。旧 Native `state_digest` **不包含 scenario settings/区域几何或时钟**，
+以 `native_world_payload_sha256` 命名，不代表完整 materialized layout 或可移植闭包摘要。
+此接口不独立回读区域形状，通用权威空间查询和 setup 后区域完整验证继续 held。
+仍需调用方串行化。更广泛 reference/provider 准入、typed 持久 Host 操作、资源/build/
+runtime metadata lock、超出静态布局的实体/prefab materialization、W4/U3-W 和独立生产消费者
+原始验收均继续保留。
+
 ## 静态视觉资源精确字节校验
 
 `PresentationResourceSelection` 选择精确 declaration key（namespace/local ID/version）、

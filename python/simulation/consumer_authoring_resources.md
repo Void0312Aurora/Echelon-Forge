@@ -107,6 +107,55 @@ dynamics/time-control and W1/W2/W3 evidence, remain separate owner
 qualification obligations. Inline inspection is neither an exact dependency
 closure for the compiler's path cache nor a substitute for those gates.
 
+
+## Selected static source to fresh Native Worlds
+
+Trusted EF assembly can additionally use
+`materialize_selected_static_scenario(authoring, selection=...)` on either
+of the existing exact inline or prebound prefab authoring adapters.
+This is a separate local owner operation, not a mutating SDK Host service.
+The SDK's passive `StaticScenarioMaterializationSelection` independently
+specifies the same selected raw source/prefab pins, an exact **expected**
+compiler semantic-product raw-byte pin and size (not learned from the
+result), and 1–16 exact uint32 per-World seeds.
+
+The supported static profile is flat terrain and the maintained zone layout
+fields, with explicit time step, no entity spawns, no randomization, no
+other authored/runtime settings or external file lookup. It uses the
+existing trusted source and compiler product budgets. This is a selected
+profile, not a reduction of the ScenarioCompiler's ordinary capabilities
+or an RFC-wide World count maximum. No data, graphics, model providers or
+consumer-specific fallback are added.
+
+The EF owner reuses the same actual pinned compile and checks the independently
+selected compiler product before creating a fresh `RuntimeFacade`.
+It passes the **same** compiler object with its actual runtime metadata
+to the maintained `load_compiled_scenario_for_setup_target` route, not
+re-decoded product bytes or an alternative layout compiler. No caller-selected
+raw owner, callback or database locator is accepted. Existing Native setup
+runs with the selected seeds, and preexisting fresh-constructor World refs
+are retired. The operation observes healthy exact replacements, checks
+actual Native World currentness, configured cadence and owner snapshot
+episode seed, and records Native-issued identity bytes and the actual
+World-payload digest. The EF-only result is `(native_owner, detached_evidence)`;
+trusted assembly retains the owner for required lifetime. Consumers may receive
+the immutable evidence without Native access; it is not a live handle,
+lease, execution receipt or cross-owner operation outcome. On failure no
+partially initialized owner is returned. No previous live owner is altered.
+
+Tests observe and forward the actual Native request (including its exact
+compiled zone fields) and compare successful setup observations against
+separate direct maintained setup owners. The legacy detached Native
+`state_digest` **does not include scenario settings/zone geometry or clock**:
+it is exposed as `native_world_payload_sha256`, never a complete materialized
+layout or portable closure digest. Zone shape is not independently read back
+by this route, so general authoritative spatial query and full post-setup
+zone parity remain held. The owner operation is caller-serialized; broader
+reference/provider admission, typed durable Host operations, general
+resource/build/runtime metadata lock, entity/prefab materialization beyond
+this isolated static layout, W4/U3-W and distinct production adopter
+acceptance all remain required.
+
 ## Static visual resource exact-byte verification
 
 `PresentationResourceSelection` selects an exact declaration key

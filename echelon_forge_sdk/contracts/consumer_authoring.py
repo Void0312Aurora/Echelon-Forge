@@ -8,10 +8,15 @@ underlying world identity, or authorization to execute any compiled product.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 
+from echelon_forge_sdk.composition.byte_facts import raw_sha256
 from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
 from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerCapabilityFamily
 from echelon_forge_sdk.contracts.consumer_host import ConsumerServiceSelection
+from echelon_forge_sdk.contracts.runtime_identity_projection import (
+    is_runtime_identity_sha256, read_runtime_identity,
+)
 
 
 INLINE_SCENARIO_INSPECTION = ConsumerServiceSelection(
@@ -112,3 +117,104 @@ class PreboundPrefabScenarioInspection:
     warnings: tuple[str, ...]
     compiled_semantic_sha256: str
     compiled_bytes: bytes = field(repr=False)
+
+
+STATIC_SCENARIO_MATERIALIZATION = ConsumerServiceSelection(
+    ConsumerCapabilityFamily.WORLD_AUTHORING,
+    "ef.scenario.selected_static_world_materialization", "1",
+)
+MAX_SELECTED_STATIC_WORLDS = 16
+
+
+@dataclass(frozen=True)
+class StaticScenarioMaterializationSelection:
+    """Independent source, exact compiler product bytes and per-World seeds.
+
+    This authoring choice is not authorization to execute, source relocation,
+    complete runtime resource closure or a general Host operation admission.
+    """
+
+    authoring: InlineScenarioSelection | PreboundPrefabScenarioSelection
+    expected_product: PinnedByteSelection
+    seeds: tuple[int, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.authoring) not in (InlineScenarioSelection, PreboundPrefabScenarioSelection):
+            raise TypeError("expected independently selected supported authoring source")
+        if type(self.expected_product) is not PinnedByteSelection or self.expected_product.size_bytes <= 0:
+            raise ValueError("expected an independently pinned nonempty compiler product")
+        if (
+            type(self.seeds) is not tuple or not 0 < len(self.seeds) <= MAX_SELECTED_STATIC_WORLDS
+            or any(type(seed) is not int or not 0 <= seed < 2**32 for seed in self.seeds)
+        ):
+            raise ValueError("expected bounded exact uint32 per-World seeds")
+
+
+@dataclass(frozen=True)
+class StaticScenarioWorldEvidence:
+    """Detached Native observation immediately following actual setup.
+
+    The Native world payload digest identifies the owner's supported World
+    snapshot payload; clock and scenario settings (including zones) are
+    separate codec payloads. It does not establish full layout parity or
+    state closure, cross-release reproducibility, or an owner access handle.
+    Configured cadence and seed are read from that owner.
+    """
+
+    world_identity: bytes = field(repr=False)
+    episode_seed: int
+    configured_time_step_s: float
+    native_world_payload_sha256: str
+
+    def __post_init__(self) -> None:
+        if type(self.world_identity) is not bytes:
+            raise TypeError("expected detached actual World identity bytes")
+        read_runtime_identity(self.world_identity, expected_kind="runtime_world_ref",
+                              expected_sha256=raw_sha256(self.world_identity))
+        if type(self.episode_seed) is not int or not 0 <= self.episode_seed < 2**32:
+            raise ValueError("expected exact uint32 episode seed")
+        if (type(self.configured_time_step_s) is not float or not math.isfinite(self.configured_time_step_s)
+                or self.configured_time_step_s <= 0):
+            raise ValueError("expected finite positive configured cadence")
+        if not is_runtime_identity_sha256(self.native_world_payload_sha256):
+            raise ValueError("expected actual Native World payload digest")
+
+
+@dataclass(frozen=True)
+class StaticScenarioMaterializationEvidence:
+    """One successful selected static setup, observed at the actual owner.
+
+    Consumer values are historical and do not establish currentness, operation
+    status, deployment support, Runtime build lock or authority to mutate.
+    """
+
+    selection: StaticScenarioMaterializationSelection
+    inspection: InlineScenarioInspection | PreboundPrefabScenarioInspection
+    worlds: tuple[StaticScenarioWorldEvidence, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.selection) is not StaticScenarioMaterializationSelection:
+            raise TypeError("expected exact materialization selection")
+        if (
+            type(self.inspection) not in (InlineScenarioInspection, PreboundPrefabScenarioInspection)
+            or self.inspection.selection != self.selection.authoring
+            or self.inspection.entity_count != 0
+            or not self.selection.expected_product.matches(self.inspection.compiled_bytes)
+            or raw_sha256(self.inspection.compiled_bytes) != self.inspection.compiled_semantic_sha256
+        ):
+            raise ValueError("actual compiler product does not match independent selection")
+        if (
+            type(self.worlds) is not tuple or len(self.worlds) != len(self.selection.seeds)
+            or any(type(world) is not StaticScenarioWorldEvidence for world in self.worlds)
+            or tuple(world.episode_seed for world in self.worlds) != self.selection.seeds
+        ):
+            raise ValueError("actual selected World observations do not match expected seeds")
+        identities = [read_runtime_identity(world.world_identity, expected_kind="runtime_world_ref",
+                                           expected_sha256=raw_sha256(world.world_identity))
+                      for world in self.worlds]
+        if (
+            tuple(identity["world_slot"] for identity in identities) != tuple(range(len(identities)))
+            or any(identity["incarnation"] != identities[0]["incarnation"] for identity in identities)
+            or len({world.world_identity for world in self.worlds}) != len(self.worlds)
+        ):
+            raise ValueError("World evidence must identify exact ordered slots of one owner incarnation")
