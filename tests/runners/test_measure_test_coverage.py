@@ -491,10 +491,24 @@ def test_coverage_sharding_retains_failed_compare_but_never_qualifies(tmp_path):
     sharding.record_coverage_comparison(original, serial, tmp_path, {}, "invalid.json")
 
 
-@pytest.mark.parametrize("bad", ["missing", "extra", "disable", "args", "fixture", "label"])
+@pytest.mark.parametrize("cache,dart", [
+  ("1500", ""), ("1500", "TimeOut: 3000\n"), ("0", "TimeOut: 0\n"),
+  ("-1", "TimeOut: -1\n"), ("", "TimeOut: 1500\n"),
+  ("1500", "TimeOut: 1500\nTimeOut: 1500\n"), ("1.5", "TimeOut: 1.5\n"),
+])
+def test_coverage_sharding_rejects_missing_or_inconsistent_ctest_timeout(tmp_path, cache, dart):
+  (tmp_path / "CMakeCache.txt").write_text(f"DART_TESTING_TIMEOUT:STRING={cache}\n")
+  (tmp_path / "DartConfiguration.tcl").write_text(dart)
+  with pytest.raises(RuntimeError, match="configured CTest timeout"):
+    sharding.configured_ctest_timeout(tmp_path)
+
+
+@pytest.mark.parametrize("bad", [None, "missing", "extra", "disable", "args", "fixture", "label", "timeout"])
 def test_coverage_sharding_rejects_ctest_selection_or_execution_policy_drift(tmp_path, monkeypatch, bad):
   build = tmp_path / "build"
   build.mkdir()
+  (build / "CMakeCache.txt").write_text("DART_TESTING_TIMEOUT:STRING=1500\n")
+  (build / "DartConfiguration.tcl").write_text("TimeOut: 1500\n")
   tests = []
   for name in ("ef_test_all", "kernel_core", "kernel_json"):
     executable = build / name
@@ -513,12 +527,20 @@ def test_coverage_sharding_rejects_ctest_selection_or_execution_policy_drift(tmp
     tests[0]["command"].append("--test-case=selected")
   elif bad == "fixture":
     tests[0]["properties"].append({"name": "FIXTURES_REQUIRED", "value": ["setup"]})
-  else:
+  elif bad == "label":
     tests[0]["properties"][0]["value"] = ["native"]
+  elif bad == "timeout":
+    tests[0]["properties"].append({"name": "TIMEOUT", "value": 3000})
   monkeypatch.setattr(sharding.subprocess, "run", lambda *args, **kwargs:
                       subprocess.CompletedProcess(args, 0, stdout=json.dumps({"tests": tests})))
-  with pytest.raises(RuntimeError, match="configured CTest selection|unsupported CTest"):
-    sharding.configured_suites(build, tmp_path)
+  if bad is None:
+    suites = sharding.configured_suites(build, tmp_path)
+    assert {suite.name: suite.timeout_seconds for suite in suites} == {
+      "ef_test_all": 1500, "kernel_core": 1500, "kernel_json": 1500,
+    }
+  else:
+    with pytest.raises(RuntimeError, match="configured CTest selection|unsupported CTest"):
+      sharding.configured_suites(build, tmp_path)
 
 
 def test_coverage_sharding_fails_closed_on_missing_or_unowned_data(tmp_path):
@@ -603,7 +625,7 @@ int main(int argc, char **argv) { return choose(atoi(argv[1])) == atoi(argv[1]) 
 
 @pytest.mark.parametrize("returncode,message", [(2, "test failed"), (0, "libgcov profiling error")])
 def test_coverage_sharding_rejects_failed_process_or_profile_write(tmp_path, monkeypatch, returncode, message):
-  suite = sharding.Suite("ef_test_all", ("example",), tmp_path)
+  suite = sharding.Suite("ef_test_all", ("example",), tmp_path, 1500)
 
   def failed(command, **kwargs):
     kwargs["stdout"].write(message)
@@ -614,6 +636,43 @@ def test_coverage_sharding_rejects_failed_process_or_profile_write(tmp_path, mon
   with pytest.raises(RuntimeError, match="exited 2|profile write error"):
     sharding.run_doctest(suite, [], report, tmp_path / "profile")
   assert message in report.with_suffix(".log").read_text(encoding="utf-8")
+
+
+def test_coverage_sharding_workers_share_original_aggregate_deadline(tmp_path, monkeypatch):
+  suite = sharding.Suite("ef_test_all", ("example",), tmp_path, 1500)
+  remaining = []
+  clock = iter([10, 11, 12, 20, 21, 22])
+  monkeypatch.setattr(sharding, "monotonic", lambda: next(clock))
+
+  def succeeds(command, **kwargs):
+    remaining.append(kwargs["timeout"])
+    return subprocess.CompletedProcess(command, 0)
+
+  monkeypatch.setattr(sharding.subprocess, "run", succeeds)
+  for index in range(2):
+    sharding.run_doctest(suite, [], tmp_path / f"shard-{index}.xml",
+                         tmp_path / f"profile-{index}", deadline=1500)
+  assert remaining == [1489, 1479]
+
+
+def test_coverage_sharding_timeout_fails_closed_and_retains_log(tmp_path, monkeypatch):
+  suite = sharding.Suite("ef_test_all", ("example",), tmp_path, 1500)
+  monkeypatch.setattr(sharding, "monotonic", lambda: 100)
+
+  def times_out(command, **kwargs):
+    assert kwargs["timeout"] == 45
+    kwargs["stdout"].write("partial execution\n")
+    raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+  monkeypatch.setattr(sharding.subprocess, "run", times_out)
+  report = tmp_path / "timeout.xml"
+  with pytest.raises(RuntimeError, match="configured CTest timeout of 1500s"):
+    sharding.run_doctest(suite, [], report, tmp_path / "profile", deadline=145)
+  assert "partial execution" in report.with_suffix(".log").read_text()
+  assert "configured CTest timeout" in report.with_suffix(".log").read_text()
+  with pytest.raises(RuntimeError, match="configured CTest timeout"):
+    sharding.run_doctest(suite, [], tmp_path / "expired.xml",
+                         tmp_path / "expired-profile", deadline=100)
 
 
 def test_coverage_sharding_rejects_merge_diagnostics_even_with_zero_exit(tmp_path, monkeypatch):

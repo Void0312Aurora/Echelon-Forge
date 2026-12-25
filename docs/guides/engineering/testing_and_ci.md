@@ -899,6 +899,12 @@ command above. There is no repository-variable rollout or implicit fallback.
   original order after the aggregate. Per-shard XML proves exact active and
   skipped case identities/statuses/multiplicity and the original relative
   order of cases inside that shard. Not one test case is allowlisted away.
+  The configured positive CTest timeout must agree between CMakeCache.txt
+  and DartConfiguration.tcl. Both aggregate shards share a single elapsed
+  deadline for the original aggregate's timeout (not a fresh budget per
+  shard); each separate kernel retains the original per-test timeout.
+  Discovery processes are also bounded. Expiry or configuration drift
+  fails the experiment without publishing partial profiles as successful.
 * `compare`: first run the literal original CTest command (default reporter
   and environment); then run the same unpartitioned executables with the XML
   reporter to observe case results, assertion counts and nested subcases;

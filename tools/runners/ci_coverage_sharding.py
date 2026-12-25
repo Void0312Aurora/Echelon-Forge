@@ -31,6 +31,7 @@ class Suite:
     name: str
     command: tuple[str, ...]
     cwd: Path
+    timeout_seconds: int
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,18 @@ def write_json(path: Path, data: object) -> None:
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
+def configured_ctest_timeout(build: Path) -> int:
+    """Use the same positive timeout as the original CTest command."""
+    cache = cmake_values(build).get("DART_TESTING_TIMEOUT", "")
+    dart = [line.partition(":")[2].strip()
+            for line in (build / "DartConfiguration.tcl").read_text(encoding="utf-8").splitlines()
+            if line.startswith("TimeOut:")]
+    require(len(dart) == 1 and cache == dart[0]
+            and cache.isascii() and cache.isdecimal() and int(cache) > 0,
+            "missing, invalid or inconsistent configured CTest timeout")
+    return int(cache)
+
+
 def configured_suites(build: Path, output: Path) -> list[Suite]:
     result = subprocess.run(
         ["ctest", "--test-dir", str(build), "-L", "nightly", "-R", SELECTOR,
@@ -59,6 +72,7 @@ def configured_suites(build: Path, output: Path) -> list[Suite]:
     tests = json.loads(result.stdout)["tests"]
     require(Counter(test["name"] for test in tests) == Counter(EXPECTED_TESTS),
             "configured CTest selection has missing, extra or duplicate suites")
+    timeout_seconds = configured_ctest_timeout(build)
     suites = []
     for test in tests:
         properties = {entry["name"]: entry["value"] for entry in test["properties"]}
@@ -73,7 +87,7 @@ def configured_suites(build: Path, output: Path) -> list[Suite]:
                 f"unsupported CTest command for {test['name']}: {command}")
         cwd = Path(properties["WORKING_DIRECTORY"])
         require(cwd.is_absolute() and cwd.is_dir(), f"invalid CTest cwd: {cwd}")
-        suites.append(Suite(test["name"], command, cwd))
+        suites.append(Suite(test["name"], command, cwd, timeout_seconds))
     return suites
 
 
@@ -172,7 +186,8 @@ def source_filter(files: list[str]) -> str:
     return "--source-file=" + ",".join(files)
 
 
-def run_doctest(suite: Suite, args: list[str], report: Path, profile: Path) -> float:
+def run_doctest(suite: Suite, args: list[str], report: Path, profile: Path,
+                *, deadline: float | None = None) -> float:
     profile.mkdir(parents=True)
     temporary = profile / "tmp"
     temporary.mkdir()
@@ -185,10 +200,22 @@ def run_doctest(suite: Suite, args: list[str], report: Path, profile: Path) -> f
     command = [*suite.command, *args, "--reporters=xml", f"--out={report}"]
     print(f"[coverage-sharding] {report.stem}: {suite.name}", flush=True)
     start = monotonic()
+    if deadline is None:
+        deadline = start + suite.timeout_seconds
+    timeout_message = (f"{report.stem}: {suite.name} exceeded its configured "
+                       f"CTest timeout of {suite.timeout_seconds}s; see {report} and log")
     with report.with_suffix(".log").open("w", encoding="utf-8") as log:
-        proc = subprocess.run(command, cwd=suite.cwd, env=env, stdout=log,
-                              stderr=subprocess.STDOUT, check=False)
-    elapsed = monotonic() - start
+        remaining = deadline - monotonic()
+        require(remaining > 0, timeout_message)
+        try:
+            proc = subprocess.run(command, cwd=suite.cwd, env=env, stdout=log,
+                                  stderr=subprocess.STDOUT, check=False, timeout=remaining)
+        except subprocess.TimeoutExpired as exc:
+            log.write(f"\n{timeout_message}\n")
+            raise RuntimeError(timeout_message) from exc
+    end = monotonic()
+    require(end <= deadline, timeout_message)
+    elapsed = end - start
     with report.with_suffix(".log").open("rb") as log:
         require(not any(b"libgcov profiling error" in line.lower() for line in log),
                 f"{report.stem}: GCC reported a profile write error")
@@ -216,14 +243,15 @@ def discover(suite: Suite, output: Path, scratch: Path) -> list[tuple[Case, bool
 
 
 def run_selection(suite: Suite, inventory: list[tuple[Case, bool]],
-                  files: list[str] | None, report: Path, prefix: Path) -> tuple[list[Observation], float]:
+                  files: list[str] | None, report: Path, prefix: Path,
+                  *, deadline: float) -> tuple[list[Observation], float]:
     expected = Counter(
         (case, "skipped" if skipped or (files is not None and case[1] not in files) else "passed")
         for case, skipped in inventory
     )
     elapsed = run_doctest(
         suite, ["--duration=true", *(["--case-sensitive", source_filter(files)] if files else [])],
-        report, prefix,
+        report, prefix, deadline=deadline,
     )
     observations = execution_report(report)
     compare_cases(expected, Counter((obs.case, obs.status) for obs in observations), report.stem)
@@ -490,6 +518,7 @@ def execute(build: Path, output: Path, mode: str) -> None:
     start = monotonic()
     evidence: dict = {
         "mode": mode, "workers": WORKERS, "runs": {},
+        "ctest_timeout_seconds": {suite.name: suite.timeout_seconds for suite in suites},
         "environment": tool_evidence(build),
         "original_ctest": ["ctest", "--test-dir", str(build), "-L", "nightly", "-R",
                            SELECTOR, "--output-on-failure", "--no-tests=error"],
@@ -537,12 +566,15 @@ def execute(build: Path, output: Path, mode: str) -> None:
             for suite in suites:
                 selections = groups if phase == "sharded" and suite.name == "ef_test_all" else [None]
                 inventory = inventories[suite.name]
+                # CTest gives the original aggregate one wall-clock budget, not
+                # one budget per partition. Independent kernels retain theirs.
+                deadline = monotonic() + suite.timeout_seconds
 
                 def run_one(index: int, files: list[str] | None):
                     name = f"{suite.name}-{index + 1}"
                     prefix = work / name
                     observations, elapsed = run_selection(
-                        suite, inventory, files, folder / f"{name}.xml", prefix)
+                        suite, inventory, files, folder / f"{name}.xml", prefix, deadline=deadline)
                     return observations, elapsed, isolated_profile(prefix, build)
 
                 if len(selections) > 1:
