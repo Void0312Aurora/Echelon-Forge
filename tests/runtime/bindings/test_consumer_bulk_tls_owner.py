@@ -168,3 +168,100 @@ def test_tls_rejects_pre_wrapped_socket_and_lower_minimum():
         server_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         with pytest.raises(PipeProtocolError, match="minimum"):
             open_selected_tls_socket(a, server_ctx, _pin("client"), server_side=True)
+
+
+def test_tls_read_deadline_covers_all_binary_chunks_and_closes_without_retry(monkeypatch):
+    """Actual owner result, fault-injected slow wire; idle time never expires."""
+    from time import sleep
+    from unittest.mock import Mock
+
+    import python.simulation.consumer_process as server_module
+    from echelon_forge_sdk.contracts.consumer_tls import TLSRequestDeadlineExceeded
+
+    selection, descriptor, data, service = _resource()
+    offer = resource_bulk_pipe_offer(2048, len(descriptor) + len(data))
+    service.read = Mock(wraps=service.read)
+    original_write = server_module.write_bulk_resource_reading
+
+    class SlowTransfer:
+        def __init__(self, stream):
+            self.stream = stream
+
+        def write(self, raw):
+            # Delays each prefix/body/chunk by less than the idle timeout, but
+            # aggregate time exceeds the client's total read exchange budget.
+            sleep(0.05)
+            return self.stream.write(raw)
+
+        def flush(self):
+            self.stream.flush()
+
+    def write_slow(stream, *args):
+        return original_write(SlowTransfer(stream), *args)
+
+    monkeypatch.setattr(server_module, "write_bulk_resource_reading", write_slow)
+    a, b = socket.socketpair()
+    with a, b, ThreadPoolExecutor(max_workers=1) as pool:
+        a.settimeout(3); b.settimeout(3)
+        future = pool.submit(
+            serve_selected_resource_tls, a, context=_context("server"), peer=_pin("client"),
+            offer=offer, selection=selection, open_reader=lambda: service,
+        )
+        client = SelectedResourceTLSClient(
+            b, context=_context("client"), server_hostname="localhost", peer=_pin("server"),
+            offer=offer, selection=selection, request_timeout_seconds=0.35,
+        )
+        with pytest.raises(TLSRequestDeadlineExceeded):
+            client.read()
+        assert client.closed
+        # A timed-out detached read reveals neither result nor retry authority.
+        with pytest.raises(ConsumerRefusal) as err:
+            client.read()
+        assert err.value.reason.value == "local_access_closed"
+        client.close()
+        with pytest.raises((OSError, PipeProtocolError)):
+            future.result(timeout=4)
+    assert service.read.call_count == 1 and service.closed
+
+
+@pytest.mark.parametrize("seconds", [False, 0, -1, float("inf"), float("nan"), "1", 90000])
+def test_invalid_tls_request_timeout_refused_before_connection_or_owner(seconds):
+    from echelon_forge_sdk.contracts.consumer_tls import validate_tls_request_timeout
+    with pytest.raises(ValueError, match="request timeout"):
+        validate_tls_request_timeout(seconds)
+
+
+@pytest.mark.parametrize("profile", ["base64", "binary"])
+def test_deadline_budget_resets_per_completed_exchange(profile, monkeypatch):
+    """Both existing wire profiles continue across independent request budgets."""
+    from time import sleep
+    from echelon_forge_sdk.contracts.consumer_process import resource_pipe_offer
+
+    selection, descriptor, data, service = _resource()
+    offer = (
+        resource_bulk_pipe_offer(2048, len(descriptor) + len(data))
+        if profile == "binary" else resource_pipe_offer(65536)
+    )
+    read = service.read
+
+    def slower_read():
+        sleep(0.55)
+        return read()
+
+    monkeypatch.setattr(service, "read", slower_read)
+    a, b = socket.socketpair()
+    with a, b, ThreadPoolExecutor(max_workers=1) as worker:
+        a.settimeout(3); b.settimeout(3)
+        future = worker.submit(
+            serve_selected_resource_tls, a, context=_context("server"), peer=_pin("client"),
+            offer=offer, selection=selection, open_reader=lambda: service, request_timeout_seconds=0.9,
+        )
+        client = SelectedResourceTLSClient(
+            b, context=_context("client"), server_hostname="localhost", peer=_pin("server"),
+            offer=offer, selection=selection, request_timeout_seconds=0.9,
+        )
+        # Total time exceeds either single exchange budget, proving reset.
+        assert client.read().data == data and client.read().data == data
+        client.close()
+        future.result(timeout=3)
+    assert client.closed and service.closed

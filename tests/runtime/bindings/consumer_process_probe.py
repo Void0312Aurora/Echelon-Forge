@@ -132,9 +132,9 @@ def exercise_tls() -> dict:
             a.settimeout(10)
             b.settimeout(10)
             future = executor.submit(serve_selected_resource_tls, a, context=server_ctx, peer=_tls_pin("client"),
-                                     offer=offer, selection=selection, open_reader=acquire)
+                                     offer=offer, selection=selection, open_reader=acquire, request_timeout_seconds=10)
             client = SelectedResourceTLSClient(b, context=client_ctx, server_hostname="localhost",
-                                               peer=_tls_pin("server"), offer=offer, selection=selection)
+                                               peer=_tls_pin("server"), offer=offer, selection=selection, request_timeout_seconds=10)
             try:
                 assert client.read().data == content
             finally:
@@ -191,12 +191,15 @@ def exercise_scoped_tls() -> dict:
         with a, b, ThreadPoolExecutor(max_workers=1) as worker:
             a.settimeout(10)
             b.settimeout(10)
-            future = worker.submit(authority.serve, a, context=_tls_context("server", alternate_trust=True))
+            future = worker.submit(
+                authority.serve, a, context=_tls_context("server", alternate_trust=True),
+                request_timeout_seconds=10,
+            )
             client = None
             try:
                 client = SelectedResourceTLSClient(
                     b, context=_tls_context(role), server_hostname="localhost", peer=_tls_pin("server"),
-                    offer=route.offer, selection=route.resource, scoped_selection=route,
+                    offer=route.offer, selection=route.resource, scoped_selection=route, request_timeout_seconds=10,
                 )
                 yield client
             finally:

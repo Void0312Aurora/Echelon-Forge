@@ -5,7 +5,7 @@ This module owns only that reader lifetime, not the Host/World/process.
 """
 from __future__ import annotations
 
-from typing import BinaryIO, Callable
+from typing import BinaryIO, Callable, Protocol
 
 from echelon_forge_sdk.composition.identity import encode_ascii_finite_json_bytes
 
@@ -42,7 +42,15 @@ def _initial_selection(incoming, outgoing, offer, selection) -> dict | None:
     return expected
 
 
-def _serve_selected(incoming, outgoing, offer, selection, reader, expected, *, terminal_closed_refusal=False):
+class _ExchangeGuard(Protocol):
+    """Local transport lifecycle; never an owner-effect authority."""
+
+    def begin(self) -> None: ...
+    def check(self) -> None: ...
+
+
+def _serve_selected(incoming, outgoing, offer, selection, reader, expected, *, terminal_closed_refusal=False,
+                    exchange_guard: _ExchangeGuard | None = None):
     if not isinstance(reader, SelectedReadService):
         raise TypeError("selected read access required")
     if (
@@ -56,7 +64,11 @@ def _serve_selected(incoming, outgoing, offer, selection, reader, expected, *, t
     write_frame(outgoing, frame(0, "selected", expected), limit)
     seq = 1
     while seq <= MAX_SEQUENCE:
+        if exchange_guard is not None:
+            exchange_guard.begin()
         request = read_frame(incoming, limit)
+        if exchange_guard is not None:
+            exchange_guard.check()
         if request["sequence"] != seq or request["body"] != {}:
             raise PipeProtocolError("invalid selected request sequence/body")
         kind = request["kind"]
@@ -113,11 +125,20 @@ def serve_admitted_resource_pipe(
     establish applicable peer admission before calling it. Factory/owner
     refusals remain typed, and failures never cause an automatic retry.
     """
+    _serve_admitted_resource(incoming, outgoing, offer, selection, open_reader)
+
+
+def _serve_admitted_resource(incoming, outgoing, offer, selection, open_reader, *,
+                             exchange_guard: _ExchangeGuard | None = None):
     if not callable(open_reader):
         raise TypeError("explicit selected owner factory required")
+    if exchange_guard is not None:
+        exchange_guard.begin()
     expected = _initial_selection(incoming, outgoing, offer, selection)
     if expected is None:
         return
+    if exchange_guard is not None:
+        exchange_guard.check()
     try:
         reader = open_reader()
     except ConsumerRefusal as refusal:
@@ -126,6 +147,9 @@ def serve_admitted_resource_pipe(
     if not isinstance(reader, SelectedReadService):
         raise TypeError("selected read access required")
     try:
-        _serve_selected(incoming, outgoing, offer, selection, reader, expected)
+        if exchange_guard is not None:
+            exchange_guard.check()
+        _serve_selected(incoming, outgoing, offer, selection, reader, expected,
+                        exchange_guard=exchange_guard)
     finally:
         reader.close()

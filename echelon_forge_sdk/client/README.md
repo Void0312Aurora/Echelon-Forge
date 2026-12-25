@@ -33,7 +33,7 @@ These checks qualify the actual offline reader, not native/live/remote access.
 | --- | --- | --- |
 | Offline | Caller-controlled local regular files; independently supplied pins; bounded exact read and parse; no write. | Verified source selection, authorization/rights if required, declared history/provenance and manifest closure; untrusted filesystem confinement, resource and time limits, consistent concurrent publication and artifact release policy are not promised. |
 | Embedded | Explicit in-process connection to an owner-prebound read Host with exact selection of one service per session. Trusted caller serialization of all actual owner access; no principal or lease authority. | General composition/host search and dynamic discovery, multi-scope admission and authorization, lease/role/control separation and invalidation, scheduler and owner effect boundary, concurrent access/callback/close rules, scoped errors/faults and actual owner verification. |
-| Remote | Not available. No socket, credential, auth, transport or failover implementation. | Reviewed principal bootstrap/rotation/revocation and authorization, per-call scope/session/capability, transport security, parser/resource bounds, quotas/admission, cancellation/dedup/status recovery, safe telemetry/audit, isolation, teardown, hostile and fault-injection tests. |
+| Remote | General mode not qualified. Explicit selected [private-pipe and TLS resource candidates](process_read.md) have bounded local exchange and scoped principal admission; no general remote Host or failover. | Reviewed principal bootstrap/rotation/revocation and authorization, per-call scope/session/capability, transport security, parser/resource bounds, quotas/admission, cancellation/dedup/status recovery, safe telemetry/audit, isolation, teardown, hostile and fault-injection tests. |
 
 `transport.EmbeddedConsumerTransport` connects only to an explicitly supplied
 embedded `ConsumerHostAccess`. It never searches for a host or constructs
@@ -111,8 +111,8 @@ independent native World scopes, without replacing either owner. The
 verify both owner kinds in one immutable prebound Host with distinct sessions.
 
 The `ConsumerTransport` and `ConsumerConnection` protocols remain structural;
-there is no remote transport, wire schema, authentication, lease or authoritative
-durable operation implementation. A separate opt-in local read-attempt metadata
+they do not advertise a general Remote transport, wire schema, authentication, lease or authoritative
+durable operation implementation. The separate selected resource pipe/TLS candidates use exact wire profiles and explicit trusted grant policy; these are not general Host connections. A separate opt-in local read-attempt metadata
 journal supports explicit historical recovery, not replay or retained result data. The offline client remains disconnected and never
 falls back to the embedded bridge. Its constructor preserves owner selection
 errors and explicit static capability refusal. Outside-source and verified

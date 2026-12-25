@@ -5,17 +5,20 @@ import ssl
 import socket
 from typing import Callable
 
-from echelon_forge_sdk.contracts.consumer_tls import PinnedTLSPeer, open_selected_tls_socket
+from echelon_forge_sdk.contracts.consumer_tls import (
+    PinnedTLSPeer, TLSExchangeStream, open_selected_tls_socket, validate_tls_request_timeout,
+)
 from echelon_forge_sdk.contracts.consumer_host import SelectedReadService
 from echelon_forge_sdk.contracts.consumer_process import SelectedPipeOffer
 from echelon_forge_sdk.contracts.consumer_resources import PresentationResourceReading, PresentationResourceSelection
-from python.simulation.consumer_process import serve_admitted_resource_pipe
+from python.simulation.consumer_process import _serve_admitted_resource
 
 
 def serve_selected_resource_tls(
     sock: socket.socket, *, context: ssl.SSLContext, peer: PinnedTLSPeer, offer: SelectedPipeOffer,
     selection: PresentationResourceSelection,
     open_reader: Callable[[], SelectedReadService[PresentationResourceReading]],
+    request_timeout_seconds: float | None = None,
 ) -> None:
     """Peer and exact selection must match before acquiring the actual reader.
 
@@ -23,8 +26,9 @@ def serve_selected_resource_tls(
     and supplies a connected raw socket and trusted TLS context. This closes that socket, not
     the underlying Host or Content Owner.
     """
+    validate_tls_request_timeout(request_timeout_seconds)
     with open_selected_tls_socket(sock, context, peer, server_side=True) as sock:
-        with sock.makefile("rb") as incoming, sock.makefile("wb") as outgoing:
-            serve_admitted_resource_pipe(
-                incoming, outgoing, offer=offer, selection=selection, open_reader=open_reader,
-            )
+        stream = TLSExchangeStream(sock, request_timeout_seconds=request_timeout_seconds)
+        _serve_admitted_resource(
+            stream, stream, offer, selection, open_reader, exchange_guard=stream,
+        )

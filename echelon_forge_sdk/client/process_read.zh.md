@@ -50,5 +50,41 @@ scope、资源 pins 及 offer。新增独立 scoped 初始选择 profile，握�
 
 并非通用 Remote Host、PKI 管理或外部监听器；可信调用者负责证书、
 信任、socket、主体映射、独立 scope 与资源选择。租期不能中断阻塞
-Owner 调用或撤回已经发送的 detached 字节；socket 空闲超时并非完整
+Owner 调用或撤回已经发送的 detached 字节；仅 socket 空闲超时并非完整
 请求 deadline。未宣称分布式授权、持久策略、通用配额限流或 token 签发。
+
+
+### 显式本地 TLS 请求时限
+
+既有的选定 TLS 路由在客户端 `SelectedResourceTLSClient` 和服务端
+`serve_selected_resource_tls` / `ScopedResourceTLSAuthority.serve`
+增加可选参数 `request_timeout_seconds`，为有限正值且不超过一天的本地
+单调时间预算。其独立于既有必需的 socket 超时（TLS 握手仍受该超时
+限制）与授权租期，不新增 wire 字段、不改变两种精确编码 profile，
+亦不把 Owner 准入或时限决定移交客户端。无效本地配置在握手及 socket
+所有权转移前拒绝。
+
+客户端从协商、每次读取、关闭各自开始预算，覆盖请求、应答的所有
+帧头/体、二进制分块和最终 pin 验证。服务端从等待协商及每次后续
+请求开始各自预算，覆盖实际准入读取与发送，因而可在 socket 空闲
+超时之前主动关闭空闲连接。慢速持续发送的对端不能通过多次部分收包
+重置预算。未要求两端时钟同步或协商共同 deadline；未指定参数时
+保留既有 socket 空闲超时行为。
+
+本地时限用尽时抛出
+`echelon_forge_sdk.contracts.consumer_tls.TLSRequestDeadlineExceeded`，
+撤销对应路由，不返回不完整或逾期结果，不自动重试。其他传输/协议
+故障及有类型拒绝仍与 Owner 终态区分。已认证 scoped 服务端在取得
+专用 Host 锁后和实际 Owner 读取成功后再次检查预算；前一次失败
+不调用 Owner 或消耗新的读取尝试，后一次失败则已发生读取尝试仍
+消耗预算，不接受逾期结果。显式重新附着仍需通过相同精确可信准入，
+仅使用该授权剩余累计预算；不重建上一连接的结果、执行状态或
+重试权限。
+
+这是传输时限，而非可中断 Owner 操作。若 Owner 调用、锁等待或
+清理阻塞，服务端仍可能在时限后返回；客户端须自行应用本地预算
+停止等待，且已经发送的 detached 字节无法撤回。不宣称通用异步
+取消、持久状态恢复、服务监听器或 Remote 模式已获得验收。真实
+TLS 测试覆盖慢速帧头、全分块时限、实际 Owner 逾期结果、独立
+scope 锁竞争、清理、显式重新附着及预算耗尽，并保留既有精确安装
+Owner 验收。

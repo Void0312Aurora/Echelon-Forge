@@ -10,11 +10,15 @@ import ssl
 import socket
 
 from echelon_forge_sdk.client.process_read import SelectedResourcePipeClient
+from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
 from echelon_forge_sdk.contracts.consumer_process import SelectedPipeOffer, ScopedResourceTLSSelection
-from echelon_forge_sdk.contracts.consumer_tls import PinnedTLSPeer as PinnedTLSPeer, open_selected_tls_socket
+from echelon_forge_sdk.contracts.consumer_tls import (
+    PinnedTLSPeer as PinnedTLSPeer,
+    TLSExchangeStream,
+    open_selected_tls_socket,
+    validate_tls_request_timeout,
+)
 from echelon_forge_sdk.contracts.consumer_resources import PresentationResourceSelection
-
-
 
 
 class SelectedResourceTLSClient:
@@ -22,34 +26,61 @@ class SelectedResourceTLSClient:
 
     def __init__(self, sock: socket.socket, *, context: ssl.SSLContext,
                  server_hostname: str, peer: PinnedTLSPeer, offer: SelectedPipeOffer, selection: PresentationResourceSelection,
-                 scoped_selection: ScopedResourceTLSSelection | None = None) -> None:
+                 scoped_selection: ScopedResourceTLSSelection | None = None,
+                 request_timeout_seconds: float | None = None) -> None:
         self._stack = ExitStack()
+        self._closed = False
         try:
+            # Construction takes ownership of the supplied raw socket after
+            # validation of its transport type in open_selected_tls_socket.
+            validate_tls_request_timeout(request_timeout_seconds)
             sock = self._stack.enter_context(open_selected_tls_socket(
                 sock, context, peer, server_side=False, server_hostname=server_hostname,
             ))
-            incoming = self._stack.enter_context(sock.makefile("rb"))
-            outgoing = self._stack.enter_context(sock.makefile("wb"))
+            self._stream = TLSExchangeStream(sock, request_timeout_seconds=request_timeout_seconds)
+            self._stream.begin()
             self._client = SelectedResourcePipeClient(
-                incoming, outgoing, offer=offer, selection=selection, scoped_selection=scoped_selection,
+                self._stream, self._stream, offer=offer, selection=selection, scoped_selection=scoped_selection,
             )
+            self._stream.check()
         except BaseException:
             self._stack.close()
             raise
 
     @property
     def closed(self) -> bool:
-        return self._client.closed
+        return self._closed or self._client.closed
 
     def read(self):
+        if self.closed:
+            raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
+        self._stream.begin()
         try:
-            return self._client.read()
+            try:
+                result = self._client.read()
+            except ConsumerRefusal:
+                # A previously received refusal does not override a missed
+                # local deadline while decoding the reply.
+                self._stream.check()
+                raise
+            self._stream.check()  # includes complete payload verification
+            return result
+        except ConsumerRefusal:
+            raise
+        except BaseException:
+            self._closed = True
+            raise
         finally:
-            if self._client.closed:
+            if self.closed:
                 self._stack.close()
 
     def close(self) -> None:
+        if self.closed:
+            return
+        self._stream.begin()
         try:
             self._client.close()
+            self._stream.check()
         finally:
+            self._closed = True
             self._stack.close()

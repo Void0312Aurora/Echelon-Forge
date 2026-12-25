@@ -88,7 +88,7 @@ reader are closed on exit; the underlying owner/Host is not. The caller
 provisions trust, certificates, and the connected raw socket; no concurrent TLS context mutation is supported. A certificate pin
 is not general authorization or a principal/lease registry. This is only a
 selected TLS route candidate, not a qualified Remote Host, PKI lifecycle,
-distributed authority, deadline/cancellation, discovery or public service.
+distributed authority, owner cancellation, discovery or public service.
 
 ### Selected certificate-principal admission (round 9 candidate)
 
@@ -119,6 +119,53 @@ Remote Host/PKI management or an externally accessible listener. The
 caller provisions trust, socket, principal mapping, and independently
 selected Host scopes and resource expectations. The lease does not bound
 the duration of a blocking Owner call, interrupt an in-progress read, or
-retract accepted detached bytes already being sent. Idle socket timeout is
+retract accepted detached bytes already being sent. Idle socket timeout alone is
 not a complete request/transport deadline. No cross-process durable policy,
 distributed grant, general quota/rate limiting or token issuance is claimed.
+
+
+### Explicit local TLS exchange deadlines
+
+The existing selected TLS routes additionally accept the optional
+`request_timeout_seconds` argument at both
+`SelectedResourceTLSClient` and
+`serve_selected_resource_tls` / `ScopedResourceTLSAuthority.serve`.
+It is a finite positive local monotonic elapsed-time budget of at most one
+day. It is separate from the already-required finite socket timeout (which
+also bounds the TLS handshake) and the grant's independently enforced lease.
+It does not add a wire field, change either exact payload profile, or make the
+client responsible for an owner's admission/deadline decision. An invalid local
+policy is refused before the TLS handshake and before socket ownership transfer.
+
+The client starts a new budget for selection, each read, and close, including
+request bytes, all response frame headers/bodies and binary chunks, and final
+exact pin verification. The server starts its own budget while awaiting the
+initial selection and anew while awaiting each subsequent request, including
+the admitted read and output; it may therefore close an idle route at that
+budget before its socket inactivity timeout. A slow but continuously sending
+peer cannot replenish either local budget by sending more partial frames.
+No synchronized timestamps or common deadline negotiation are implied.
+Omitting the option preserves the existing socket inactivity timeout behavior.
+
+An expired local budget raises
+`echelon_forge_sdk.contracts.consumer_tls.TLSRequestDeadlineExceeded`, closes
+the affected route, withholds any incomplete/late result, and never
+automatically retries. Other protocol/transport errors and typed refusals
+retain their original distinction from owner outcomes. An authenticated
+scoped server checks its budget again after acquiring the serialized Host
+lock and immediately after a successful actual owner read. If the first
+check fails, no additional read attempt is charged or invoked; if the second
+fails, that actual read attempt remains charged and no late response is
+accepted. Explicit reattachment must pass the same exact trusted admission
+and uses only the remaining cumulative grant budget. No previous response,
+execution status or right to retry an interrupted operation is reconstructed.
+
+This is a transport deadline, not an interruptible owner operation. A server
+blocked inside an owner call (or waiting for its lock or cleanup) may return
+later than the budget; the client must apply its own budget to stop waiting,
+and previously transmitted detached bytes cannot be recalled. No general
+asynchronous cancellation, durable status recovery, service listener, or
+Remote-mode support is claimed. Real TLS tests cover slow headers, all-chunk
+deadlines, actual late owner results, independent scope lock contention,
+cleanup, explicit reattachment and budget exhaustion, alongside the existing
+exact installed owner probes.

@@ -5,11 +5,88 @@ from dataclasses import dataclass
 from hashlib import sha256
 from hmac import compare_digest
 from math import isfinite
+from time import monotonic
 import re
 import socket
 import ssl
 
 from echelon_forge_sdk.contracts.consumer_process import PipeProtocolError
+
+
+class TLSRequestDeadlineExceeded(PipeProtocolError):
+    """The local exchange budget elapsed; neither a grant nor an owner outcome."""
+
+
+def validate_tls_request_timeout(seconds: float | None) -> None:
+    """An optional, explicit local per-exchange budget, independent of the wire."""
+    if seconds is not None and (
+        type(seconds) not in (int, float)
+        or not 0 < seconds <= 86400
+        or not isfinite(seconds)
+    ):
+        raise ValueError("positive finite TLS request timeout of at most one day required")
+
+
+class TLSExchangeStream:
+    """A serialized binary stream with an absolute monotonic exchange deadline.
+
+    Socket inactivity timeout still applies. No buffered makefile operation
+    may silently wait for many separate socket receives under one deadline.
+    Both header/body and all binary chunks use the same clock budget; begin()
+    belongs to the caller at actual request/response boundaries, not IO calls.
+    """
+
+    def __init__(self, sock: ssl.SSLSocket, *, request_timeout_seconds: float | None) -> None:
+        validate_tls_request_timeout(request_timeout_seconds)
+        self._sock = sock
+        self._idle_timeout = sock.gettimeout()
+        if self._idle_timeout is None or not 0 < self._idle_timeout < float("inf"):
+            raise ValueError("finite positive TLS socket timeout required")
+        self._budget = request_timeout_seconds
+        self._expires_at: float | None = None
+
+    def begin(self) -> None:
+        self._expires_at = None if self._budget is None else monotonic() + self._budget
+
+    def check(self) -> None:
+        if self._expires_at is not None and monotonic() >= self._expires_at:
+            raise TLSRequestDeadlineExceeded("TLS exchange deadline exceeded")
+
+    def _prepare(self) -> bool:
+        if self._expires_at is None:
+            return False
+        remaining = self._expires_at - monotonic()
+        if remaining <= 0:
+            raise TLSRequestDeadlineExceeded("TLS exchange deadline exceeded")
+        self._sock.settimeout(min(self._idle_timeout, remaining))
+        return remaining <= self._idle_timeout
+
+    def read(self, size: int) -> bytes:
+        deadline_limited = self._prepare()
+        try:
+            result = self._sock.recv(size)
+        except TimeoutError as error:
+            if deadline_limited:
+                raise TLSRequestDeadlineExceeded("TLS exchange deadline exceeded") from error
+            self.check()
+            raise
+        self.check()
+        return result
+
+    def write(self, data: bytes | memoryview) -> int:
+        deadline_limited = self._prepare()
+        try:
+            written = self._sock.send(data)
+        except TimeoutError as error:
+            if deadline_limited:
+                raise TLSRequestDeadlineExceeded("TLS exchange deadline exceeded") from error
+            self.check()
+            raise
+        self.check()
+        return written
+
+    def flush(self) -> None:
+        self.check()
 
 
 @dataclass(frozen=True)
