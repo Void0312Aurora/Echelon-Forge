@@ -553,6 +553,9 @@ struct CompositionSession::Impl {
 
     std::shared_ptr<const Prepared> plan;
     RecordMap records;
+    // Empty until stop(). A member because constructing a map may allocate, which
+    // the noexcept stop() must not do.
+    RecordMap retiring;
     std::vector<std::uint64_t> generations;
     mutable std::recursive_mutex mutex;
     State state = State::constructing;
@@ -606,11 +609,11 @@ struct CompositionSession::Impl {
         }
         stop_requested = false;
         state = State::stopping;
-        RecordMap retiring;
         retiring.swap(records);
         if (plan) {
             release_records(retiring, plan->order, false);
         }
+        retiring.clear();
         state = State::stopped;
     }
 

@@ -1331,6 +1331,46 @@ TEST_CASE("callbacks may move and destroy the wrapper during candidate construct
     CHECK(std::count(log.begin(), log.end(), "instance-destroy:new-a") == 1);
 }
 
+TEST_CASE("stopping a session needs no allocation and hides retiring records") {
+    // TestInstance logs its destruction, which would allocate while measured.
+    struct SilentInstance final : k::ProviderInstance {
+        Number number;
+        std::optional<k::CompositionSession> *session = nullptr;
+        std::size_t *observed = nullptr;
+        ~SilentInstance() override { *observed = (*session)->provider_count(); }
+        void *query_service(std::string_view, const std::type_info &type) noexcept override {
+            return k::typed_service(number, type);
+        }
+    };
+    Log log;
+    auto factory = std::make_shared<TestFactory>(log, "factory");
+    std::optional<k::CompositionSession> session;
+    std::size_t observed_count = 99;
+    factory->build = [&](k::ConstructionContext &) {
+        auto instance = std::make_unique<SilentInstance>();
+        instance->session = &session;
+        instance->observed = &observed_count;
+        return InstanceResult::success(std::move(instance));
+    };
+    k::FactoryCatalog catalog;
+    REQUIRE(catalog.register_factory(factory));
+    REQUIRE(catalog.freeze());
+    auto plan = single_plan(factory);
+    auto realized = k::realize(prepared(catalog, plan));
+    REQUIRE(realized);
+    session.emplace(std::move(realized).value());
+    CHECK(session->provider_count() == 1);
+    {
+        // An escaping bad_alloc would terminate instead of failing a check.
+        allocation_fault::OneShotFailure failure;
+        session->stop();
+        CHECK(allocation_fault::fail_next);
+    }
+    CHECK(session->stopped());
+    CHECK(observed_count == 0);
+    CHECK(session->provider_count() == 0);
+}
+
 TEST_CASE("wrapper destruction exposes an inert wrapper to recursive cleanup") {
     Log log;
     log.reserve(50);
