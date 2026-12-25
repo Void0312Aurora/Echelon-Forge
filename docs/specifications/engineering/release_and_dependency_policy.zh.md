@@ -9,7 +9,7 @@ Canonical: `docs/specifications/engineering/release_and_dependency_policy.md`
 Owner: `engineering/release`
 Last verified: `2026-08-07`
 
-状态：已核验的依赖与发布治理基线。
+状态：已核验的依赖与发布治理基线。以上日期记录历史基线，而非之后某个候选版本的资格验证。
 
 本政策定义 Echelon Forge 最小发布治理面。发布工程负责跨仓门禁，各内容 owner 提供
 各自的版本语义、有界声明和验收证据；本政策不表示某次检出已经 release-ready。
@@ -80,9 +80,26 @@ release candidate 发布前，release owner 必须记录：
 - 第三方包、源码、模型、媒体、场景和留存产物许可证审查；
 - 对再分发文件的资产 provenance 审查，包括生成、下载、转换或解包资产。
 
-仓库当前缺少 canonical `CHANGELOG` 和专用 release checklist 文档。这是发布治理缺口，
-不是跳过 release notes 的理由。在这些文件出现前，release owner 必须先创建等价的
-release-note 与 checklist packet，再切 tag。
+使用维护中的[发布准备检查清单](../../guides/engineering/release_preparation.zh.md)以及
+canonical [CHANGELOG（英文）](../../../CHANGELOG.md)，在切 tag 前准备具体候选的说明、
+验证 receipt 与 owner 决策。保留[测试与 CI 指南](../../guides/engineering/testing_and_ci.md)
+所定义的精确 revision 与实际产物字节的适用完整 qualification；必需检查不可获取、缺失或
+失败时，不得发布。
+
+## 分发渠道
+
+主分支保持高速研发集成路径，遵循
+[CONTRIBUTING](../../../CONTRIBUTING.md#compatibility-lifecycle) 定义的实际兼容性义务。
+普通内部迁移及集成不需要 release candidate 审批。
+
+owner 主动选定的开发快照或预览可按相同发布门禁准备，并明确源码/产物、平台、支持与兼容性
+范围。允许仅提供源码，但不免除候选完整资格验证或资产及许可证义务。开发快照、预览、版本
+声明或 CI 通过，不代表通用稳定 API/ABI 保证、常规快照发布节奏、生产支持或长期支持。
+正式稳定版本或支持政策需要单独的 maintainer 决策。
+
+历史 review evidence 保留原有分类和来源记录，不等同于软件 release 或分发状态。Dry run
+或未经 qualification 的 artifact 不会仅因其存在而成为公开快照。每次公开软件快照或发布
+必须在适用门禁通过后由 owner 明确批准；代码合并或创建 tag 不会自动授权发布。
 
 ## 第三方与资产门禁
 
