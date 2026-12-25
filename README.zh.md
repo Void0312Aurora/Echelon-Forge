@@ -4,6 +4,15 @@
 
 Echelon Forge 是一个基于 C++ ECS（`flecs`）的多域仿真平台，提供强类型 `RuntimeFacade`、`nanobind` Python 绑定（`ef_py`）、场景编译器以及可选的强化学习 / 策略研究层。
 
+**项目状态：活跃的预发布开发阶段。** EF 目前可通过源码检出进行评估，架构、API 和数据格式仍在演进；
+不对整个项目作出生产可用性、跨版本 API/ABI 兼容性或支持期限承诺。已有的
+[具体兼容性义务](CONTRIBUTING.md#compatibility-lifecycle)仍然有效。
+[Releases](https://github.com/Void0312Aurora/Echelon-Forge/releases) 页面包含历史评审证据，并不等同于通用的受支持产品发行版。
+
+- **了解 EF：** [架构总览](docs/architecture/overview.md)、[多域成熟度](docs/domains/status_and_roadmap.md)与[项目发展方向及 RFC](docs/README.zh.md#项目发展方向及-rfc)。
+- **评估或集成：** [源码评估入口](#快速构建与测试)、[可用性与支持边界](docs/architecture/overview.md#5-availability-and-support-boundaries)、[变更说明（英文）](CHANGELOG.md)。
+- **讨论或贡献：** 问题与想法可在 [Discussions](https://github.com/Void0312Aurora/Echelon-Forge/discussions) 交流；缺陷和有界变更请求使用[现有 Issue 表单](https://github.com/Void0312Aurora/Echelon-Forge/issues/new/choose)。项目采用[维护者主导](CONTRIBUTING.md#current-collaboration-model)的模式，较大外部 PR 应先取得范围确认；敏感问题按[安全策略](SECURITY.md)报告。
+
 ## 核心能力
 
 - **权威 CPU ECS 仿真内核（`src/core/`、`src/systems/`、`src/models/`、`src/content/`）：** 固定步长确定性 C++ 运行时（`SimulationKernel`、`WorldBatchRuntime`）、纯状态序列化编解码器（`native_world_state_codec`）、气动与飞控、雷达/RWR/电子战、被动声呐、武器制导与毁伤链路、操纵面/结构解体耦合。
@@ -35,16 +44,32 @@ C++ 内部保持严格单向依赖（`interfaces/python -> runtime/facade -> cor
 
 ## 快速构建与测试
 
-从仓库根目录执行，准备 CMake、C++20 工具链与仓库虚拟环境（`.venv`）。
-以下步骤构建源码绑定并运行聚合原生测试，不等同于完整 CI 或 Windows Qualification。
-完整目标列表、Python 冒烟/契约、纯源码检查与覆盖率见[测试与 CI 指南](docs/guides/engineering/testing_and_ci.md)。
+使用全新的源码检出与仓库虚拟环境（`.venv`）。先克隆仓库并记录待评估的提交：
 
-### Linux / macOS
+```bash
+git clone https://github.com/Void0312Aurora/Echelon-Forge.git
+cd Echelon-Forge
+git rev-parse HEAD
+```
+
+现行 CI 环境为 Linux 与 Windows（见[测试与 CI 指南](docs/guides/engineering/testing_and_ci.md)）；
+macOS 与其他平台不在这些验收通道内。以下步骤构建源码绑定、运行聚合原生测试，
+并通过 Python 门面验证现有的空世界批运行生命周期。这是有界的工程评估，
+不等同于完整 CI 通道、已安装 SDK 验证或公开发行资格验收。首次构建可能耗时：未缓存的安装需要联网获取
+Git/CMake 依赖和 Python 包，聚合原生测试使用仓库内置 fixture。空世界测试不需要领域数据或预训练检查点；
+整个评估不需要可选训练栈（PyTorch、Stable-Baselines3、TensorBoard）或 GPU。
+
+### Linux
+
+安装 Git、Python（CI 使用 3.11，含 `venv` 与开发头文件）、CMake（最低 3.20）、Ninja 及 C++20 编译器。
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
+
+# Optional source-only tooling check, before any native build.
+python -m pytest -q tests/runners/test_suite_manifest.py
 
 cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -U 'Python*' \
@@ -52,24 +77,46 @@ cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DPython_FIND_VIRTUALENV=ONLY
 cmake --build build-workshop --target ef_py ef_test --parallel 2
 ctest --test-dir build-workshop -R '^ef_test_all$' --output-on-failure --no-tests=error
+
+export CMO_BUILD_DIR="$PWD/build-workshop"
+python -m pytest -q tests/runtime/facade/test_runtime_facade_core.py::RuntimeFacadeCoreTests::test_explicit_scenario_provider_runs_empty_native_batch_lifecycle
 ```
 
 ### Windows（PowerShell）
 
 使用 x64 MSVC Developer PowerShell，安装 Visual Studio 2022 / Build Tools、
-“使用 C++ 的桌面开发”工作负载、Windows SDK 和 CMake。
+“使用 C++ 的桌面开发”工作负载、Windows SDK、CMake、Git 与 Python 3.12（含 `py` 启动器）。
+测试与 CI 指南记录现行的 Windows Qualification 通道；下列本地快速入门步骤尚未在
+Windows 上独立进行端到端验证。
 
 ```powershell
 py -3.12 -m venv .venv
 $python = (Resolve-Path .venv\Scripts\python.exe).Path
 & $python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
 
+# Optional source-only tooling check, before any native build.
+& $python -m pytest -q tests/runners/test_suite_manifest.py
+
 cmake -S . -B build-local-win -G "Visual Studio 17 2022" -A x64 `
   -DBUILD_TESTING=ON "-DPython_EXECUTABLE=$python" -DPython_FIND_VIRTUALENV=ONLY `
   "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
 cmake --build build-local-win --config Release --target ef_py ef_test --parallel 2
 ctest --test-dir build-local-win -C Release -R '^ef_test_all$' --output-on-failure --no-tests=error
+
+$env:CMO_BUILD_DIR = (Resolve-Path build-local-win).Path
+& $python -m pytest -q tests/runtime/facade/test_runtime_facade_core.py::RuntimeFacadeCoreTests::test_explicit_scenario_provider_runs_empty_native_batch_lifecycle
 ```
+
+预期结果：可选的纯源码 pytest 检查通过，CTest 成功运行 `ef_test_all`，最后的 pytest 命令输出 `1 passed`。
+最后一项测试创建、重置并推进两个空世界，检查步数及健康状态，确认相同种子的重置可复现初始状态与 RNG 摘要。
+它并不验证任何领域场景或完整平台。按顺序执行命令，遇到非零退出状态、评估测试被跳过或找不到绑定，应停止排查，均不能视为评估成功。
+
+如果无法找到或导入绑定，请检查 `CMO_BUILD_DIR` 是否指向当前本地构建目录，以及 `ef_py` 是否针对所选 `.venv` 解释器构建。
+可使用现有 [Shell 辅助脚本](tools/maintenance/cmo_env.sh)或
+[PowerShell 辅助脚本](tools/maintenance/cmo_env.ps1)检查构建环境，完整目标及排障见
+[测试与 CI 指南](docs/guides/engineering/testing_and_ci.md)。报告失败时请附上 Git 提交、平台、Python 与构建工具版本、失败命令及输出。
+
+若要查看独立 C++ 基础层，见 [native Kernel](native/kernel/README.md)；这不是已安装的 SDK，也不是完整 EF 运行时能力评估。
 
 `pyproject.toml` 中的可选依赖分组：`.[test]`、`.[rl]`（Gymnasium、Stable-Baselines3、PyTorch）、`.[train]`（含 TensorBoard）、`.[world-model]`、`.[dev]`。
 
@@ -77,12 +124,9 @@ ctest --test-dir build-local-win -C Release -R '^ef_test_all$' --output-on-failu
 
 ## 常用工作流
 
-### 无 RL 空中仿真示例
-
-```bash
-source tools/maintenance/cmo_env.sh
-cmo_python python/simulation/air/demo.py
-```
+以下研究与开发工作流为源码构建成功后的 Bash 示例，并非首次运行评估路径。
+Windows 用户可使用 `tools/maintenance/cmo_env.ps1` 的 `python` 子命令调用等价的 Python 命令；
+平台设置见[测试与 CI 指南](docs/guides/engineering/testing_and_ci.md)。
 
 ### RL 训练与策略评估
 
@@ -111,7 +155,10 @@ cmo_python tools/eval/policy_execution_eval.py \
 
 ### 基准测试与核心架构门禁
 
+向量环境基准测试使用可选 RL 依赖；架构检查是独立的开发任务。
+
 ```bash
+source tools/maintenance/cmo_env.sh
 cmo_python tools/diagnostics/benchmark.py --family world_batch_vec_env --n-envs 8 --steps 128
 cmo_python -m pytest tests/architecture/information_state -q
 ```
@@ -124,7 +171,7 @@ cmo_python -m pytest tests/architecture/information_state -q
 - [scenarios/](scenarios/README.md) — 现行场景定义（`takeoff`、`cruise`、`landing`、`combined`、`air_combat`、`naval`、`ground`）。
 - [examples/](examples/README.md) — 活跃/冻结训练配置、平台/武器/传感器数据库、Web 可视化（`examples/viz/`）。
 - [tests/](tests/README.md) — C++/Python 冒烟套件、JSON 契约规格与核心架构门禁。
-- [tools/](tools/README.md) — 评估工具（`eval/`）、基准与演示（`diagnostics/`）、测试运行器（`runners/`）、Arnis 地形工具（`environment/`）、环境引导脚本（`maintenance/`）。
+- [tools/](tools/README.md) — 评估工具（`eval/`）、基准与演示（`diagnostics/`）、测试运行器（`runners/`）、环境引导脚本（`maintenance/`）。
 - [docs/](docs/README.zh.md) — 现行核心架构文档、多域路线图、测试与 CI 指南、技术标准与 ADR。
 
 ## 现行核心文档

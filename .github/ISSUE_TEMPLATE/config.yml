@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Questions and ideas
+    url: https://github.com/Void0312Aurora/Echelon-Forge/discussions
+    about: Use Discussions for questions and ideas; report reproducible defects or scoped requests using the issue forms.
   - name: Contribution policy
     url: https://github.com/Void0312Aurora/Echelon-Forge/blob/main/CONTRIBUTING.md
     about: Read the repository's conservative owner-maintained contribution policy.
