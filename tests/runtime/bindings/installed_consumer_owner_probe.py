@@ -365,7 +365,7 @@ def exercise_round7_owner_adoption(fixtures, plan_path: Path) -> dict:
     from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason, ConsumerServiceSelection
     from echelon_forge_sdk.contracts.consumer_publication import ROOM_TEMPERATURE_PUBLICATION_SERVICE, PublicationProgress
     from python.simulation.consumer_checkpoint import NeutralRecordCheckpointConsumerService
-    from python.simulation.consumer_host import EmbeddedReadBinding, EmbeddedReadHost
+    from python.simulation.consumer_host import EmbeddedReadBinding, EmbeddedReadHost, LocalReadHostLimits
     from python.simulation.consumer_publication import RoomTemperatureLatestPublicationAccess
     from python.simulation.consumer_record import NeutralTextRecordConsumerService
     from python.simulation.neutral_record_transfer import capture_world_record_checkpoint, describe_world_record_checkpoint
@@ -395,16 +395,29 @@ def exercise_round7_owner_adoption(fixtures, plan_path: Path) -> dict:
             contract_version=record_contract.contract_version,
         ), owner_scope_id=uuid4())
 
-    host = EmbeddedReadHost(bindings=(binding(0), binding(1)))
+    host = EmbeddedReadHost(bindings=(binding(0), binding(1)), limits=LocalReadHostLimits(2, 1))
     first, another = EmbeddedConsumerTransport().connect(host), EmbeddedConsumerTransport().connect(host)
     try:
         a, b = first.available_scoped_selections()
         assert a.selection == b.selection == record_contract and a.scope != b.scope
         assert first.available_selections() == ()
-        sa, sb = first.host.attach(a), another.host.attach(b)
+        sa = first.host.attach(a)
+        # Capacity is scoped across independent consumer connections. The
+        # second owner still admits an unrelated scope.
+        try:
+            another.host.attach(a)
+        except ConsumerRefusal as error:
+            assert error.reason is ConsumerRefusalReason.LOCAL_SESSION_CAPACITY_REACHED
+        else:
+            raise AssertionError("second connection bypassed per-scope session capacity")
+        sb = another.host.attach(b)
         assert sa.scoped_access.access_id != sb.scoped_access.access_id
         ra, rb = route(sa, record_contract), route(sb, record_contract)
         assert ra.read().world_ref == worlds[0].world_ref and rb.read().world_ref == worlds[1].world_ref
+        sa.close()
+        sa = another.host.attach(a)  # retiring an admitted session returns capacity
+        ra = route(sa, record_contract)
+        assert ra.read().world_ref == worlds[0].world_ref
         host.revoke_scope(a.scope)
         closed(ra.read)
         closed(lambda: another.host.attach(a))
@@ -470,6 +483,7 @@ def exercise_round7_owner_adoption(fixtures, plan_path: Path) -> dict:
     assert owner.is_current(endpoint.expected) and branch.valid()
     return {
         "actual_same_contract_scopes_and_local_revocation": "passed",
+        "actual_local_host_scope_capacity": "passed",
         "actual_latest_publication_cursor_and_gap": "passed",
         "actual_selected_checkpoint_metadata": "passed",
         "general_session_authority_stream_or_restore_qualified": False,

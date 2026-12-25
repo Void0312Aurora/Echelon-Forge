@@ -490,6 +490,16 @@ _SCOPED_TLS_PRINCIPAL_CANDIDATE = ConsumerCapabilityEvidence(
                "principal policy, dynamic registry, request deadline, arbitrary RPC or cross-release wire qualification."),
 )
 
+_LOCAL_HOST_SESSION_CAPACITY = ConsumerCapabilityEvidence(
+  scope="Actual selected local Host capacity admission before owner acquisition, with independent connection and scope accounting.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/runtime/bindings/test_consumer_scoped_tls.py",
+                       "tests/runtime/bindings/test_consumer_process_owner.py",
+                       "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
+  limitations=("Trusted caller-serialized opt-in Host-wide and per-scope active-session quotas, local typed refusal and "
+               "capacity release; no persistent lease, principal policy or concurrent/distributed admission guarantee."),
+)
+
 _TLS_EXCHANGE_DEADLINE_CANDIDATE = ConsumerCapabilityEvidence(
   scope="Actual selected TLS request deadline across complete framed resource exchanges, lock wait, and result verification.",
   mode=None,
@@ -654,7 +664,7 @@ _CATALOG = (
     "Exact prebound local read sessions qualify only trusted serialized reader lifetimes; "
     "exact same-contract owner scopes do not establish general multi-scope attachment, retained/concurrent "
     "leases, authoritative operation cancellation and recovery.",
-    (_SELECTED_LOCAL_HOST_SESSIONS, _SELECTED_LOCAL_READ_ATTEMPTS, _DURABLE_LOCAL_READ_METADATA, _SCOPED_LOCAL_HOST_ACCESS, _SELECTED_COMPLETION_STATUS, _ADMITTED_ROOM_STEP_STATUS, _DURABLE_ROOM_STEP, _DURABLE_ROOM_STEP_RECOVERY, _SDK_READ_METADATA_RECOVERY),
+    (_SELECTED_LOCAL_HOST_SESSIONS, _SELECTED_LOCAL_READ_ATTEMPTS, _DURABLE_LOCAL_READ_METADATA, _SCOPED_LOCAL_HOST_ACCESS, _SELECTED_COMPLETION_STATUS, _ADMITTED_ROOM_STEP_STATUS, _DURABLE_ROOM_STEP, _LOCAL_HOST_SESSION_CAPACITY, _DURABLE_ROOM_STEP_RECOVERY, _SDK_READ_METADATA_RECOVERY),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.WORLD_AUTHORING,
