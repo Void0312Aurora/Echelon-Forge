@@ -1,7 +1,7 @@
 """Conservative smoke orchestration for an exact GitHub workflow candidate.
 
 Only a small, owner-reviewed, human-facing documentation footprint is eligible
-for reduced PR validation. This is not a source/test dependency catalogue.
+for reduced PR and integrated-main validation. This is not a source/test dependency catalogue.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ PROSE_PATHS = frozenset({
     "docs/reference/architecture/composition_migration.md",
     "docs/reference/architecture/composition_migration.zh.md",
 })
-MANUAL_SCOPES = {"all", "windows-qualification", "kernel-and-configured-tests"}
+MANUAL_SCOPES = {"all", "windows-qualification", "kernel-and-configured-tests", "linux-release"}
 
 
 class CandidateError(ValueError):
@@ -47,9 +47,13 @@ def selected_jobs(scope: str) -> list[str]:
         return ["prose"]
     if scope not in MANUAL_SCOPES:
         raise CandidateError(f"unknown validation scope: {scope!r}")
-    jobs = ["source-archive"]
+    linux_jobs = ["build-and-test", "linux-native-release", "linux-wheel-release"]
+    if scope == "linux-release":
+        return linux_jobs + ["source-archive", "source-preflight"]
+    # Source integrity is a prerequisite even for affected manual native scopes.
+    jobs = ["source-archive", "source-preflight"]
     if scope != "windows-qualification":
-        jobs += ["native-kernel", "build-and-test"]
+        jobs += ["native-kernel", *linux_jobs]
     if scope != "kernel-and-configured-tests":
         jobs += ["windows-native-qualification", "windows-wheel-qualification", "windows-qualification"]
     if scope == "all":
@@ -86,7 +90,63 @@ def candidate_identity(repo: Path, event_name: str, event: dict, expected_sha: s
                 or pr["base"]["repo"]["full_name"].casefold() != repository.casefold()):
             raise CandidateError("invalid PR repository identity")
         identity.update(base=base, head=head, base_ref=base_ref, number=number, repository=repository)
-    elif event_name not in {"push", "workflow_dispatch"}:
+    elif event_name == "push":
+        # Compare the actual net integrated tree, not a PR result or the event's
+        # bounded commit/file lists. An absent comparison permits only full work.
+        before, after, ref = event.get("before"), event.get("after"), event.get("ref")
+        valid_before = isinstance(before, str) and re.fullmatch(r"[0-9a-f]{40}", before) and before != "0" * 40
+        if isinstance(after, str) and re.fullmatch(r"[0-9a-f]{40}", after) and after != commit:
+            raise CandidateError("push after SHA differs from tested commit")
+        normal_push = (after == commit and ref in {"refs/heads/main", "refs/heads/master"}
+                       and all(event.get(flag) is False for flag in ("forced", "created", "deleted"))) if isinstance(ref, str) else False
+        identity.update(base=before if valid_before else None,
+                        ref=ref if isinstance(ref, str) and ref in {"refs/heads/main", "refs/heads/master"} else None,
+                        normal_push=normal_push)
+    elif event_name == "workflow_dispatch":
+        inputs = event.get("inputs", {})
+        scope = inputs.get("scope", "all")
+        if scope not in MANUAL_SCOPES:
+            raise CandidateError(f"unknown manual scope: {scope!r}")
+        cache = inputs.get("compiler_cache", False)
+        if type(cache) is not bool and cache not in ("true", "false"):
+            raise CandidateError("invalid compiler cache input")
+        cache = cache is True or cache == "true"
+        if cache and scope != "linux-release":
+            raise CandidateError("compiler cache experiment requires the explicit linux-release scope")
+        wheel_cache = inputs.get("wheel_compiler_cache", False)
+        if type(wheel_cache) is not bool and wheel_cache not in ("true", "false"):
+            raise CandidateError("invalid wheel compiler cache input")
+        wheel_cache = wheel_cache is True or wheel_cache == "true"
+        if wheel_cache and scope != "linux-release":
+            raise CandidateError("wheel compiler cache experiment requires the explicit linux-release scope")
+        parallelism = inputs.get("windows_build_parallelism", "2")
+        if type(parallelism) is not str or parallelism not in {"2", "3", "4"}:
+            raise CandidateError("invalid Windows build parallelism input")
+        generator = inputs.get("windows_build_generator", "visual-studio")
+        if generator not in ("visual-studio", "ninja"):
+            raise CandidateError("invalid Windows build generator input")
+        windows_cache = inputs.get("windows_compiler_cache", False)
+        if type(windows_cache) is not bool and windows_cache not in ("true", "false"):
+            raise CandidateError("invalid Windows compiler cache input")
+        windows_cache = windows_cache is True or windows_cache == "true"
+        vs_cache = {}
+        for profile in ("native", "wheel"):
+            key = f"windows_vs_{profile}_compiler_cache"
+            value = inputs.get(key, False)
+            if type(value) is not bool and value not in ("true", "false"):
+                raise CandidateError(f"invalid Visual Studio {profile} compiler cache input")
+            vs_cache[key] = value is True or value == "true"
+        if (parallelism != "2" or generator != "visual-studio" or windows_cache
+                or any(vs_cache.values())) and scope != "windows-qualification":
+            raise CandidateError("Windows build experiment requires the explicit windows-qualification scope")
+        if windows_cache and generator != "ninja":
+            raise CandidateError("Windows compiler cache experiment requires Ninja")
+        if any(vs_cache.values()) and (generator != "visual-studio" or windows_cache):
+            raise CandidateError("Visual Studio cache experiment requires Visual Studio, not Ninja")
+        identity.update(manual_scope=scope, compiler_cache=cache, wheel_compiler_cache=wheel_cache,
+                        windows_build_parallelism=parallelism, windows_build_generator=generator,
+                        windows_compiler_cache=windows_cache, **vs_cache)
+    elif event_name != "schedule":
         raise CandidateError(f"unsupported event: {event_name!r}")
     return identity
 
@@ -162,16 +222,13 @@ def changed_entries(repo: Path, before: str, after: str) -> list[tuple[str, ...]
     return entries
 
 
-def prose_paths(repo: Path, identity: dict) -> tuple[list[str], str]:
-    """A positive narrow proof over both proposed and integrated changes."""
-    try:
-        bases = git(repo, "merge-base", "--all", identity["base"], identity["head"]).decode().splitlines()
-        if len(bases) != 1:
-            return [], "no unique PR comparison base"
-        proposed = changed_entries(repo, bases[0], identity["head"])
-        integrated = changed_entries(repo, identity["base"], identity["commit"])
-        paths = set()
-        for old_mode, new_mode, old_blob, new_blob, status, path in proposed + integrated:
+def audited_prose_paths(repo: Path, *comparisons: list[tuple[str, ...]]) -> tuple[list[str], str]:
+    """Require positive, nonempty, audited in-place text edits in each comparison."""
+    if not comparisons or any(not entries for entries in comparisons):
+        return [], "empty change comparison"
+    paths = set()
+    for entries in comparisons:
+        for old_mode, new_mode, old_blob, new_blob, status, path in entries:
             if (old_mode, new_mode, status) != ("100644", "100644", "M"):
                 return [], "change is not an in-place regular-file edit"
             if path not in PROSE_PATHS:
@@ -181,9 +238,29 @@ def prose_paths(repo: Path, identity: dict) -> tuple[list[str], str]:
             if any("\0" in blob.decode("utf-8") for blob in (old, new)):
                 return [], "non-text input in documentation footprint"
             paths.add(path)
-        if not integrated or not proposed:
-            return [], "empty proposed or integrated comparison"
-        return sorted(paths), "only audited in-place human-facing documentation edits"
+    return sorted(paths), "only audited in-place human-facing documentation edits"
+
+
+def prose_paths(repo: Path, identity: dict) -> tuple[list[str], str]:
+    """Positive narrow proof from the exact candidate's real Git comparisons."""
+    try:
+        if identity["event"] == "push":
+            base, commit = identity.get("base"), identity["commit"]
+            if not identity["normal_push"] or not base:
+                return [], "push is not a positively identified ordinary main update"
+            if git(repo, "rev-parse", "--is-shallow-repository").strip() != b"false":
+                return [], "push comparison requires complete history"
+            # A valid non-forced update must descend from the exact prior commit.
+            if git(repo, "rev-parse", "--verify", f"{base}^{{commit}}").decode().strip() != base:
+                return [], "push base is not an exact commit"
+            git(repo, "merge-base", "--is-ancestor", base, commit)
+            return audited_prose_paths(repo, changed_entries(repo, base, commit))
+        bases = git(repo, "merge-base", "--all", identity["base"], identity["head"]).decode().splitlines()
+        if len(bases) != 1:
+            return [], "no unique PR comparison base"
+        proposed = changed_entries(repo, bases[0], identity["head"])
+        integrated = changed_entries(repo, identity["base"], identity["commit"])
+        return audited_prose_paths(repo, proposed, integrated)
     except (subprocess.CalledProcessError, UnicodeError, CandidateError):
         return [], "comparison unavailable or ambiguous; retain full smoke"
 
@@ -192,16 +269,19 @@ def make_plan(repo: Path, event_name: str, event: dict, expected_sha: str) -> di
     identity = candidate_identity(repo, event_name, event, expected_sha)
     paths = []
     scope = "all"
-    reason = "normal main push retains full smoke"
-    if event_name == "pull_request":
+    reason = "scheduled full smoke"
+    if event_name in {"pull_request", "push"}:
         paths, reason = prose_paths(repo, identity)
         if paths:
             scope = "prose"
     elif event_name == "workflow_dispatch":
-        scope = event.get("inputs", {}).get("scope", "all")
-        if scope not in MANUAL_SCOPES:
-            raise CandidateError(f"unknown manual scope: {scope!r}")
-        reason = "explicit existing manual scope"
+        scope = identity["manual_scope"]
+        reason = ("explicit Linux release compiler cache experiment" if identity["compiler_cache"] or identity["wheel_compiler_cache"]
+                  else "explicit Windows MSVC/Ninja experiment (not Visual Studio qualification)"
+                  if identity["windows_build_generator"] == "ninja"
+                  else "explicit Windows Visual Studio compiler-cache experiment"
+                  if identity["windows_vs_native_compiler_cache"] or identity["windows_vs_wheel_compiler_cache"]
+                  else "explicit manual scope")
     return {
         "candidate": identity, "scope": scope, "reason": reason,
         "selected": selected_jobs(scope), "prose_paths": paths,
@@ -308,6 +388,8 @@ def verify_plan_candidate(repo: Path, plan: dict, event_name: str, event: dict, 
     actual = candidate_identity(repo, event_name, event, sha)
     if plan["candidate"] != actual:
         raise CandidateError("plan identity does not match this checkout/event")
+    if event_name == "workflow_dispatch" and plan["scope"] != actual["manual_scope"]:
+        raise CandidateError("plan scope does not match this manual request")
 
 
 def main() -> int:
@@ -316,12 +398,19 @@ def main() -> int:
     event_name = os.environ["GITHUB_EVENT_NAME"]
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     sha = os.environ["GITHUB_SHA"]
-    if mode == "plan":
+    if mode in {"plan", "coverage-plan"}:
+        if mode == "coverage-plan" and event_name != "push":
+            raise CandidateError("coverage impact selection is for ordinary pushes only")
         plan = make_plan(repo, event_name, event, sha)
         require_current_pr(repo, plan["candidate"])
         summary(["### Smoke selection", f"`{json.dumps(plan, sort_keys=True)}`"])
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
             stream.write(f"plan={json.dumps(plan)}\n")
+            if mode == "coverage-plan":
+                required = plan["scope"] != "prose"
+                stream.write(f"coverage_required={str(required).lower()}\n")
+                summary(["Coverage baseline: selected (full)" if required
+                         else "Coverage baseline: not selected / not evaluated (audited prose-only push)"])
         return 0
     if mode == "prose":
         plan = json.loads(os.environ["SMOKE_PLAN"])

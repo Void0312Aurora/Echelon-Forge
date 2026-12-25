@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -18,6 +20,12 @@ struct WorldRestoreOptions {
 
 // Friend access carrier for SimulationKernel private state serialization.
 struct NativeWorldStateCodec {
+    // Internal native state-transfer operation boundary. Held across a
+    // composite capture or guarded clone; individual codecs recurse on it.
+    [[nodiscard]] static std::unique_lock<std::recursive_mutex>
+    acquire_snapshot_operation(SimulationKernel &kernel);
+    // Non-owning native epoch, never a transferable snapshot or resource.
+    [[nodiscard]] static std::weak_ptr<const void> snapshot_incarnation(SimulationKernel &kernel);
     [[nodiscard]] static std::string serialize_world(SimulationKernel &kernel);
     [[nodiscard]] static bool restore_world(SimulationKernel &kernel,
                                             const std::vector<std::uint8_t> &payload);

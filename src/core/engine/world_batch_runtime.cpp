@@ -617,6 +617,33 @@ WorldBatchRuntime::spawn_typed_platform_unit(const TypedPlatformSpawnRequest &re
     }
 }
 
+runtime::mechanisms::reference_physics::RoomTemperatureReadout
+WorldBatchRuntime::read_room_temperature(const WorldEntityRef &ref, const std::string &unit) const {
+    ensure_batch_healthy();
+    if (ref.world_index >= world_count()) {
+        throw std::invalid_argument("room temperature readout world index is out of range");
+    }
+    const auto source =
+        checked_world(static_cast<size_t>(ref.world_index)).capture_room_temperature_readout(ref);
+    if (!source) {
+        throw std::invalid_argument(
+            "room temperature readout requires a live admitted ordinary room");
+    }
+    return source->reproject(unit);
+}
+
+bool WorldBatchRuntime::room_temperature_readout_is_current(
+    const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const {
+    ensure_batch_healthy();
+    const auto ref = readout.ref();
+    if (ref.world_index >= world_count()) {
+        return false;
+    }
+    const auto current =
+        checked_world(static_cast<size_t>(ref.world_index)).capture_room_temperature_readout(ref);
+    return current && current->same_current_source(readout);
+}
+
 bool WorldBatchRuntime::try_get_entity_kinematics(const WorldEntityRef &ref,
                                                   WorldEntityKinematics *state) const {
     ensure_batch_healthy();

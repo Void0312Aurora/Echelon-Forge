@@ -11,6 +11,8 @@
 
 #include <cstddef>
 #include <memory>
+#include <random>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -82,6 +84,26 @@ void verify_certified_realized_identities(const RuntimeFacadeIdentity &identity,
     }
 }
 } // namespace
+
+echelon_forge::runtime_contracts::v1::RuntimeIncarnationRef issue_native_runtime_incarnation() {
+    namespace rtc = echelon_forge::runtime_contracts::v1;
+    // Distinguish maintained host instances without deriving identity from
+    // data, memory addresses, or the selected configuration. Not a secret,
+    // authentication mechanism, or cross-process registry.
+    static const rtc::RuntimeHostIdentity host = [] {
+        std::random_device source;
+        std::uniform_int_distribution<std::uint64_t> distribution;
+        const auto make_identity = [&] {
+            rtc::RuntimeIdentity128 identity;
+            do {
+                identity = {distribution(source), distribution(source)};
+            } while (!identity.well_formed());
+            return identity;
+        };
+        return rtc::RuntimeHostIdentity{make_identity(), make_identity()};
+    }();
+    return {host, next_native_runtime_lifecycle_generation()};
+}
 
 RuntimeFacade::RuntimeFacade(std::size_t world_count)
     : RuntimeFacade(world_count,
@@ -157,8 +179,188 @@ RuntimeFacade::RuntimeFacade(RuntimeFacade &&) noexcept = default;
 RuntimeFacade &RuntimeFacade::operator=(RuntimeFacade &&) noexcept = default;
 RuntimeFacade::~RuntimeFacade() = default;
 
+runtime::mechanisms::reference_physics::RoomTemperatureReadout
+RuntimeFacade::read_room_temperature(const WorldEntityRef &ref, const std::string &unit) const {
+    if (!runtime_) {
+        throw std::logic_error("room temperature source facade is unavailable");
+    }
+    return runtime_->read_room_temperature(ref, unit);
+}
+
+bool RuntimeFacade::room_temperature_readout_is_current(
+    const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const {
+    return runtime_ && runtime_->room_temperature_readout_is_current(readout);
+}
+
+echelon_forge::runtime_contracts::v1::RuntimeIncarnationRef
+RuntimeFacade::runtime_incarnation_ref() const {
+    if (!runtime_ || !identity_) {
+        throw std::logic_error("runtime facade owner is unavailable");
+    }
+    // A failed batch cannot certify a live incarnation.
+    if (!runtime_->failure_status().healthy) {
+        throw std::logic_error("runtime facade owner is failed-closed");
+    }
+    return identity_->runtime_incarnation;
+}
+
+echelon_forge::runtime_contracts::v1::RuntimeWorldRef
+RuntimeFacade::runtime_world_ref(std::size_t world_index) const {
+    return {runtime_incarnation_ref(), static_cast<std::uint64_t>(world_index),
+            runtime_->native_runtime_world_generation(world_index)};
+}
+
+bool RuntimeFacade::runtime_world_ref_is_current(
+    const echelon_forge::runtime_contracts::v1::RuntimeWorldRef &expected) const {
+    if (!expected.well_formed() || expected.world_slot > std::numeric_limits<std::size_t>::max()) {
+        return false;
+    }
+    try {
+        return runtime_world_ref(static_cast<std::size_t>(expected.world_slot)) == expected;
+    } catch (const std::exception &) {
+        return false;
+    }
+}
+
+echelon_forge::runtime_contracts::v1::RuntimeEntityRef RuntimeFacade::runtime_entity_ref(
+    const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const {
+    // Validate the actual W2 publication before lifting it into this native
+    // owner. Facade callers serialize operations with lifecycle mutations.
+    if (!room_temperature_readout_is_current(readout)) {
+        throw std::invalid_argument("public room entity requires a current admitted readout");
+    }
+    const auto ref = readout.ref();
+    return {runtime_world_ref(static_cast<std::size_t>(ref.world_index)), ref.entity_id,
+            readout.source_entity_serial()};
+}
+
+bool RuntimeFacade::runtime_entity_ref_is_current(
+    const echelon_forge::runtime_contracts::v1::RuntimeEntityRef &expected) const {
+    if (!expected.well_formed() || !runtime_world_ref_is_current(expected.world)) {
+        return false;
+    }
+    try {
+        // Full generation-bearing local Flecs id plus actual non-zero stable
+        // spawn serial avoids reusing a public entity on allocator rollover.
+        const auto readout = read_room_temperature(WorldEntityRef{
+            .world_index = expected.world.world_slot, .entity_id = expected.entity_id});
+        return readout.source_entity_serial() == expected.entity_generation;
+    } catch (const std::exception &) {
+        return false;
+    }
+}
+
+echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef RuntimeFacade::runtime_episode_ref(
+    const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) {
+    if (!runtime_ || !identity_ || world_count() != 1 || readout.ref().world_index != 0) {
+        throw std::invalid_argument("runtime episode requires one selected ordinary-room world");
+    }
+    // Existing W2 native issuance verifies live admission, actual entity and
+    // exact room publication (including owner token). No separate episode law.
+    const auto source = runtime_entity_ref(readout);
+    auto &selection = identity_->selected_room_episode;
+    if (selection && selection->episode.world == source.world) {
+        if (selection->source != source ||
+            selection->composition_incarnation != identity_->composition_incarnation) {
+            throw std::invalid_argument(
+                "runtime episode selection changed; a new world epoch is required");
+        }
+        return selection->episode;
+    }
+    // In this maintained scope the kernel's reset/world lifetime IS the
+    // episode boundary. One actual issuer, never seed or state-digest identity.
+    const auto generation = source.world.world_generation;
+    selection = RuntimeSelectedRoomEpisode{
+        .episode = {source.world,
+                    {source.world.incarnation.incarnation_epoch, generation},
+                    generation},
+        .source = source,
+        .composition_incarnation = identity_->composition_incarnation,
+    };
+    return selection->episode;
+}
+
+bool RuntimeFacade::runtime_episode_ref_is_current(
+    const echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef &expected) const {
+    if (!expected.well_formed() || !runtime_ || !identity_ || !identity_->selected_room_episode ||
+        world_count() != 1) {
+        return false;
+    }
+    const auto &selection = *identity_->selected_room_episode;
+    return selection.episode == expected &&
+           selection.composition_incarnation == identity_->composition_incarnation &&
+           runtime_entity_ref_is_current(selection.source);
+}
+
+echelon_forge::runtime_contracts::v1::RuntimeRequestRef RuntimeFacade::runtime_request_ref(
+    const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const {
+    return runtime_result_ref(readout).request;
+}
+
+bool RuntimeFacade::runtime_request_ref_is_current(
+    const echelon_forge::runtime_contracts::v1::RuntimeRequestRef &expected) const {
+    return runtime_result_ref_is_current({expected});
+}
+
+echelon_forge::runtime_contracts::v1::RuntimeResultRef RuntimeFacade::runtime_result_ref(
+    const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const {
+    if (!identity_ || !identity_->selected_room_episode) {
+        throw std::invalid_argument("room publication has no selected runtime episode result");
+    }
+    const auto &selection = *identity_->selected_room_episode;
+    if (!selection.completion || !runtime_result_ref_is_current(selection.completion->result) ||
+        runtime_entity_ref(readout) != selection.source ||
+        readout.publication_index() != selection.completion->readout.publication_index()) {
+        throw std::invalid_argument("room publication has no current completed runtime result");
+    }
+    return selection.completion->result;
+}
+
+bool RuntimeFacade::runtime_result_ref_is_current(
+    const echelon_forge::runtime_contracts::v1::RuntimeResultRef &expected) const {
+    if (!expected.well_formed() || !runtime_episode_ref_is_current(expected.request.episode)) {
+        return false;
+    }
+    const auto &selection = *identity_->selected_room_episode;
+    try {
+        return selection.completion && selection.completion->result == expected &&
+               room_temperature_readout_is_current(selection.completion->readout) &&
+               runtime_entity_ref(selection.completion->readout) == selection.source;
+    } catch (const std::exception &) {
+        return false;
+    }
+}
+
 RuntimeNativeSnapshotFacts RuntimeFacade::native_snapshot_facts(std::size_t world_index) const {
     return runtime_->native_snapshot_facts(world_index);
+}
+
+RuntimeNativeSnapshotExpectation
+RuntimeFacade::native_snapshot_expectation(std::size_t world_index) const {
+    if (!runtime_) {
+        throw std::logic_error("native snapshot source facade is unavailable");
+    }
+    return runtime_->native_snapshot_expectation(world_index);
+}
+
+RuntimeNativeSnapshotCheckResult RuntimeFacade::validate_native_snapshot_expectation(
+    std::size_t world_index, const RuntimeNativeSnapshotExpectation &expected) const {
+    if (!runtime_) {
+        return {.status = RuntimeNativeSnapshotCheckStatus::SourceRejected,
+                .diagnostic = "native snapshot source facade is unavailable"};
+    }
+    return runtime_->validate_native_snapshot_expectation(world_index, expected);
+}
+
+RuntimeNativeBranchForkResult RuntimeFacade::fork_native_branch_if_current(
+    std::size_t world_index, const RuntimeNativeSnapshotExpectation &expected,
+    std::string intervention_digest, std::uint64_t horizon) {
+    if (!runtime_) {
+        return {.status = RuntimeNativeBranchForkStatus::SourceRejected,
+                .diagnostic = "native branch source facade is unavailable"};
+    }
+    return runtime_->fork_native_branch_if_current(world_index, expected,
+                                                   std::move(intervention_digest), horizon);
 }
 
 std::unique_ptr<RuntimeFacadeNativeBranch>

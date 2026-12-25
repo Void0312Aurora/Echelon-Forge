@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -36,6 +37,7 @@
 #include "core/interfaces/environment_model.h"
 #include "core/interfaces/weapon_release_service.h"
 #include "runtime/contracts/platform_capability_contracts.h"
+#include "runtime/contracts/mechanisms/room_temperature_readout.h"
 #include "systems/system_contribution_registry.h"
 #include "components/domains/ground/physiology/endurance_ground.h"
 
@@ -49,6 +51,7 @@ struct UnitDefinition;
 class IEngagementEventStore;
 class SimulationKernelCompositionTestAccess;
 class SimulationKernelTerrainTestAccess;
+class WorldBatchRuntime;
 struct TypedPlatformSpawnRequest;
 
 namespace runtime::composition {
@@ -97,6 +100,10 @@ struct SimulationKernelCompositionOptions {
     runtime::systems::PipelinePhasePolicy phase_policy =
         runtime::systems::PipelinePhasePolicy::SemanticCausalPhases;
 };
+
+// One monotonic generation allocator for the maintained native host image.
+// Values are never reused or derived from object addresses or source artifacts.
+[[nodiscard]] std::uint64_t next_native_runtime_lifecycle_generation();
 
 class SimulationKernel {
   public:
@@ -217,6 +224,7 @@ class SimulationKernel {
     [[nodiscard]] std::string requested_composition_sha256() const;
     [[nodiscard]] std::string resolved_composition_sha256() const;
     [[nodiscard]] std::uint64_t world_composition_generation() const noexcept;
+    [[nodiscard]] std::uint64_t native_runtime_world_generation() const;
     [[nodiscard]] std::array<std::uint64_t, 5> composition_scope_generations() const noexcept;
     [[nodiscard]] std::string executable_composition_graph_sha256() const;
     [[nodiscard]] runtime::systems::ContributionDomain domain_mask() const noexcept {
@@ -417,7 +425,12 @@ class SimulationKernel {
   private:
     friend class SimulationKernelCompositionTestAccess;
     friend class SimulationKernelTerrainTestAccess;
+    friend class WorldBatchRuntime;
     friend struct runtime::contracts::NativeWorldStateCodec;
+    // The batch owner selects the world slot; only this kernel reads its
+    // admitted room model/state under the owner operation lock.
+    [[nodiscard]] std::optional<runtime::mechanisms::reference_physics::RoomTemperatureReadout>
+    capture_room_temperature_readout(const WorldEntityRef &ref) const;
     void ensure_active(const char *operation) const;
     void ensure_state_transfer_component_reflection();
     // The in-place composition rebuild is retired from the production API.
@@ -462,4 +475,8 @@ class SimulationKernel {
     bool state_transfer_reflection_registered_ = false;
     bool exact_stage_trace_frame_active_ = false;
     bool shutdown_complete_ = false;
+    // The native state-transfer codec and detached room readout use this
+    // owner epoch. It owns no world resources; replacement retires expectations even when
+    // a reset or world restore reconstructs byte-identical state.
+    std::shared_ptr<const std::uint64_t> native_snapshot_incarnation_;
 };

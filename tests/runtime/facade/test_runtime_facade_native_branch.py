@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pickle
+
 import pytest
 
 from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
@@ -19,6 +21,55 @@ def _facts_tuple(value: object) -> tuple[object, ...]:
         value.terminated,
         value.episode_seed,
     )
+
+
+def test_native_snapshot_expectation_is_owner_checked_and_not_transferable() -> None:
+    facade = ef_py.RuntimeFacade(2)
+    second = ef_py.RuntimeFacade(1)
+    status = ef_py.RuntimeNativeSnapshotCheckStatus
+    expected = facade.native_snapshot_expectation()
+    facts = _facts_tuple(expected.facts)
+    checked = facade.validate_native_snapshot_expectation(0, expected)
+    assert checked.current()
+    assert checked.status == status.Current
+    assert checked.diagnostic == ""
+    assert facade.validate_native_snapshot_expectation(1, expected).status == status.WrongOwner
+    assert second.validate_native_snapshot_expectation(0, expected).status == status.WrongOwner
+    assert facade.validate_native_snapshot_expectation(99, expected).status == status.InvalidRequest
+
+    # Facts are detached by value. A caller cannot modify the expectation
+    # by editing this DTO, forge one directly, or serialize it as a payload.
+    detached = expected.facts
+    detached.step += 1
+    assert _facts_tuple(expected.facts) == facts
+    with pytest.raises(TypeError):
+        ef_py.RuntimeNativeSnapshotExpectation()
+    with pytest.raises((TypeError, AttributeError)):
+        pickle.dumps(expected)
+    with pytest.raises((TypeError, AttributeError)):
+        checked.status = status.WrongOwner
+    assert facade.validate_native_snapshot_expectation(0, expected).current()
+
+    child = facade.fork_native_branch(0, "a" * 64, 2)
+    assert child is not None
+    child_expected = child.snapshot_expectation()
+    assert child.validate_snapshot_expectation(child_expected).current()
+    assert child.validate_snapshot_expectation(expected).status == status.WrongOwner
+    assert facade.validate_native_snapshot_expectation(0, child_expected).status == status.WrongOwner
+    assert _facts_tuple(child_expected.facts) == facts
+
+    facade.step_batch()
+    stale = facade.validate_native_snapshot_expectation(0, expected)
+    assert stale.status == status.StaleState
+    assert not stale.current()
+    assert stale.diagnostic
+    assert child.validate_snapshot_expectation(child_expected).current()
+    facade.reset_batch()
+    assert facade.validate_native_snapshot_expectation(0, expected).status == status.RetiredExpectation
+    assert child.validate_snapshot_expectation(child_expected).current()
+
+    del child
+    assert facade.validate_native_snapshot_expectation(0, child_expected).status == status.RetiredExpectation
 
 
 def test_maintained_facade_exposes_native_identity_and_isolated_child_branch() -> None:

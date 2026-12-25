@@ -31,6 +31,10 @@ inline constexpr std::string_view kErrorServiceTypeMismatch =
     "runtime.composition.service_type_mismatch";
 inline constexpr std::string_view kErrorRuntimeNotFrozen = "runtime.composition.runtime_not_frozen";
 inline constexpr std::string_view kErrorRuntimeShutdown = "runtime.composition.runtime_shutdown";
+inline constexpr std::string_view kErrorScopeOwnerMismatch =
+    "runtime.composition.scope_owner_mismatch";
+inline constexpr std::string_view kErrorScopeGenerationStale =
+    "runtime.composition.scope_generation_stale";
 inline constexpr std::string_view kErrorRebuildBarrierRejected =
     "runtime.composition.rebuild_barrier_rejected";
 inline constexpr std::string_view kErrorReplacementBoundaryViolation =

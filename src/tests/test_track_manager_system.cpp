@@ -125,6 +125,9 @@ TEST_SUITE("track_manager_system") {
         const std::uint64_t dead_id = live.id();
         live.destruct();
         CHECK(referenced_entity_alliance(world, dead_id) == nullptr);
+        auto unclassified = world.entity();
+        CHECK(referenced_entity_alliance(world, unclassified.id()) == nullptr);
+        CHECK(referenced_entity_alliance(world, 0) == nullptr);
     }
 
     TEST_CASE("kinematic association decouples track IDs from truth IDs and handles close "
@@ -635,6 +638,21 @@ TEST_SUITE("track_manager_system") {
             CHECK(after_legacy->tracks[1].entity_id == 0);
             CHECK(after_legacy->tracks[1].track_id != after_legacy->tracks[0].track_id);
             CHECK(after_legacy->tracks[1].y == doctest::Approx(-20000.0));
+            CHECK(after_legacy->tracks[1].classification == TrackClass::Unknown);
+
+            // Missing truth identity does not invalidate an explicit sender classification.
+            foreign_local.status_code = static_cast<int>(TrackClass::Hostile);
+            foreign_local.timestamp = 1.7;
+            CommQueue classified{};
+            classified.inbox.push_back(foreign_local);
+            legacy_node.set<CommQueue>(classified);
+            world.progress(0.2);
+
+            REQUIRE(after_legacy->tracks.size() == 2);
+            CHECK(after_legacy->tracks[0].entity_id == 1);
+            CHECK(after_legacy->tracks[0].y == doctest::Approx(10000.0));
+            CHECK(after_legacy->tracks[1].entity_id == 0);
+            CHECK(after_legacy->tracks[1].classification == TrackClass::Hostile);
         }
     }
 

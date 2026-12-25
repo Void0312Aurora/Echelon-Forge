@@ -11,7 +11,7 @@ were enforcing documentation rather than behavior.
 The maintained Python smoke inputs are executed through `tools/runners/`:
 
 - `tests/smoke/ci_smoke_suite.json` — the maintained pytest smoke gate.
-- `tests/smoke/ci_authoring_qualification_suite.json` — focused maintained authoring-owner regression shared by Linux release and Windows native qualification; case-level JUnit results are separate from smoke.
+- `tests/smoke/ci_authoring_qualification_suite.json` — focused maintained authoring-owner regression shared by Linux release and Windows native qualification; case-level JUnit results are separate from smoke. This includes the actual Native public owner identity cases (cross-owner currentness, exact publication, retirement/resize, and failed-step recovery) in `tests/runtime/bindings/test_runtime_public_owner_identity.py`; the existing reference-physics behavior file remains selected by smoke alone.
 - `tests/smoke/ci_contract_suite.json` — the maintained JSON contract smoke gate.
 
 These live under `tests/smoke/`, not `tests/suites/`. Native tests are selected

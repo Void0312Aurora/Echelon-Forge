@@ -79,7 +79,9 @@ struct RuntimeEpisodeRef {
 };
 
 // Execution requests are episode-scoped. Host lifecycle commands use private
-// host-control types and cannot masquerade as simulation requests.
+// host-control types and cannot masquerade as simulation requests. Internal
+// execution attempts need not be admitted as public requests: that boundary
+// is defined by the actual owner, not by constructing this value.
 struct RuntimeRequestRef {
 #define EF_RUNTIME_REQUEST_REF_FIELD(type, name, default_value) type name = default_value;
 #include <echelon_forge/runtime_contracts/detail/runtime_request_ref_fields.inc>
@@ -91,8 +93,13 @@ struct RuntimeRequestRef {
 };
 
 // There is exactly one authoritative terminal-result identity per admitted
-// request. Streaming fragments, if introduced later, require a separately
-// reviewed protocol and cannot create another result identity namespace here.
+// request. The selected synchronous native facade owner admits the public
+// request and result together only with successfully qualified completion.
+// Internal failed or unqualified attempts are not admitted public requests.
+// Other owners, including ones admitting requests before terminal completion,
+// must satisfy the terminal identity obligation for their admitted requests.
+// Streaming fragments, if introduced later, require a separately reviewed
+// protocol and cannot create another result identity namespace here.
 struct RuntimeResultRef {
 #define EF_RUNTIME_RESULT_REF_FIELD(type, name, default_value) type name = default_value;
 #include <echelon_forge/runtime_contracts/detail/runtime_result_ref_fields.inc>
@@ -111,9 +118,14 @@ struct RuntimeResultRef {
     return lhs.well_formed() && rhs.well_formed() && lhs == rhs;
 }
 
-// well_formed() proves only local non-zero structural shape. P4 must validate
-// freshness, tombstones, enclosing generations and the active lease through
-// the singular host authority before any reference can access runtime truth.
+// well_formed() proves only local non-zero structural shape. P4 requires the
+// singular actual host/owner authority to check freshness, retirement and all
+// enclosing generations for the supported operation. Caller-serialized
+// read-only owner queries validate currentness at the operation, returning
+// detached values, not retained access to runtime truth. Any operation
+// requiring an active lease to access runtime truth must also validate that
+// lease through its actual owner; no value or currentness check confers one.
+// Such retained/concurrent access is outside the selected facade contract.
 [[nodiscard]] std::uint32_t runtime_identity_contract_generation() noexcept;
 
 #define EF_ASSERT_PUBLIC_VALUE_CONTRACT(type_name)                                                 \

@@ -84,6 +84,7 @@ class JsonCursor {
     friend Result<std::string> read_string(const JsonCursor &cursor);
     friend Result<bool> read_bool(const JsonCursor &cursor);
     friend Result<std::int64_t> read_int64(const JsonCursor &cursor);
+    friend Result<std::uint64_t> read_uint64(const JsonCursor &cursor);
 };
 
 struct JsonMember {
@@ -100,6 +101,9 @@ struct JsonMember {
 // Accepts signed integers and representable unsigned integers, never floating
 // values (including lexical 1.0/1e0/-0.0). Out-of-range unsigned values fail.
 [[nodiscard]] Result<std::int64_t> read_int64(const JsonCursor &cursor);
+// Exact nonnegative integer, including the full uint64 range. No coercion
+// from floating values, strings, or booleans; lexical integer -0 is zero.
+[[nodiscard]] Result<std::uint64_t> read_uint64(const JsonCursor &cursor);
 [[nodiscard]] Result<std::vector<std::string>> read_string_array(const JsonCursor &cursor);
 
 enum class MissingFieldOrder { unsigned_utf8, declared };
