@@ -415,13 +415,16 @@ def test_source_producer_isolates_contaminated_backend_inputs(
     assert not list((tmp_path / "contaminated-stage").glob("source-input-*"))
 
 
-@pytest.mark.parametrize("change", ["modified", "staged", "deleted", "added", "staged_then_reverted"])
+@pytest.mark.parametrize("change", ["modified", "staged", "deleted", "added", "staged_then_reverted", "mode_only"])
 def test_source_producer_rejects_tracked_changes(
     backend_checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str,
 ) -> None:
     root = backend_checkout
     path = root / "README.md"
-    if change == "deleted":
+    if change == "mode_only":
+        subprocess.run(["git", "-C", str(root), "update-index", "--chmod=+x", "README.md"], check=True)
+        assert path.read_bytes() == b"unit example\n"
+    elif change == "deleted":
         path.unlink()
     elif change == "added":
         path = root / "new-tracked.txt"
@@ -436,6 +439,76 @@ def test_source_producer_rejects_tracked_changes(
     with pytest.raises(ValueError, match="clean tracked Git tree"):
         _run_producer(root, stage, monkeypatch)
     assert not stage.exists()
+
+
+def test_source_producer_uses_git_lf_blob_despite_actual_crlf_checkout(
+    backend_checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("scikit_build_core")
+    root = backend_checkout
+    # Force a real attribute-driven checkout, not a nominal eol=crlf
+    # attribute on a file that has only ever been written with LF.
+    path = root / "docs/owned.md"
+    path.unlink()
+    subprocess.run(["git", "-C", str(root), "checkout-index", "--force", "--index", "docs/owned.md"], check=True)
+    assert path.read_bytes() == b"genuine tracked docs\r\n"
+    blob = subprocess.check_output(["git", "-C", str(root), "show", "HEAD:docs/owned.md"])
+    assert blob == b"genuine tracked docs\n"
+    assert not subprocess.check_output([
+        "git", "-C", str(root), "status", "--porcelain=v1", "--untracked-files=no",
+    ])
+    result = _run_producer(root, tmp_path / "crlf-stage", monkeypatch)
+    assert (Path(result["source_root"]) / "docs/owned.md").read_bytes() == blob
+    assert result["inventory"]["changed_tracked_bytes"] == []
+    assert result["inventory"]["changed_executable_mode"] == []
+    assert path.read_bytes() == b"genuine tracked docs\r\n"
+
+
+def test_source_stage_case_distinct_git_paths_do_not_silently_alias(
+    strict_checkout: Path, tmp_path: Path, record_property,
+) -> None:
+    # Git objects can contain both names, even when the destination filesystem
+    # is case-insensitive. Build the neutral tree through the index so the
+    # test itself does not depend on whether the checkout can represent them.
+    root = strict_checkout
+    labels = {"Case.txt": b"first exact blob\n", "case.txt": b"second exact blob\n"}
+    for label, contents in labels.items():
+        oid = subprocess.check_output(
+            ["git", "-C", str(root), "hash-object", "-w", "--stdin"], input=contents,
+        ).decode("ascii").strip()
+        subprocess.run([
+            "git", "-C", str(root), "-c", "core.ignorecase=false", "update-index",
+            "--add", "--cacheinfo", f"100644,{oid},{label}",
+        ], check=True)
+    subprocess.run([
+        "git", "-C", str(root), "-c", "user.name=Test", "-c",
+        "user.email=test@example.invalid", "-c", "commit.gpgsign=false",
+        "commit", "-qm", "case-distinct source identities",
+    ], check=True)
+    archive = _archive(tmp_path / "case-distinct.tar.gz", [
+        ("sample-1/README.md", b"unit example\n", 0o644),
+        ("sample-1/CMakeLists.txt", b"# build control\n", 0o644),
+        ("sample-1/pyproject.toml", b"# package control\n", 0o644),
+        ("sample-1/PKG-INFO", b"Name: sample\n", 0o644),
+        *((f"sample-1/{label}", contents, 0o644) for label, contents in labels.items()),
+    ])
+    case_probe = tmp_path / "CaseSensitivityProbe"
+    case_probe.touch()
+    case_insensitive = (tmp_path / "casesensitivityprobe").exists()
+    record_property("case_insensitive_destination", str(case_insensitive).lower())
+    destination = tmp_path / "case-stage"
+    if case_insensitive:
+        # Collision is detectable on the real Windows destination and must
+        # fail closed, preserving the first member instead of replacing it.
+        with pytest.raises(FileExistsError):
+            extract_verified_source(root, archive, destination, "HEAD", ("sample.txt",))
+        assert (destination / "sample-1" / "Case.txt").read_bytes() == labels["Case.txt"]
+    else:
+        source, inventory = extract_verified_source(root, archive, destination, "HEAD", ("sample.txt",))
+        for label, contents in labels.items():
+            assert (source / label).read_bytes() == contents
+        assert inventory["missing_tracked"] == ["sample.txt"]
+        assert inventory["changed_tracked_bytes"] == []
 
 
 @pytest.mark.parametrize("attribute", ["export-ignore", "export-subst"])

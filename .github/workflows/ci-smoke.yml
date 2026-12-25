@@ -664,6 +664,7 @@ jobs:
         run: >-
           python -m pytest -q tests/experiment/test_native_pilot.py
           tests/experiment/test_runtime_candidate.py tests/experiment/test_external_candidate_capability.py
+          tests/architecture/build_system/test_source_distribution_inventory.py::test_source_stage_case_distinct_git_paths_do_not_silently_alias
           --junitxml=verification-results/external-candidate-contracts.xml
 
       - name: Run maintained authoring qualification
