@@ -332,6 +332,103 @@ compiler/toolchain and dependency identity plus the current job and consumer
 results. A green experiment is not approval to turn it on for normal CI or
 supported Visual Studio builds.
 
+#### Same-generator Visual Studio/MSBuild compiler-cache trial
+
+CMake's [compiler-launcher property](https://cmake.org/cmake/help/latest/prop_tgt/LANG_COMPILER_LAUNCHER.html)
+works for Makefile/Ninja generators, not Visual Studio. The earlier MSVC/Ninja
+success does not establish MSBuild tracking, compiler command shape, or
+incremental correctness. The sccache/MSBuild launcher limitations are discussed
+in [sccache #909](https://github.com/mozilla/sccache/issues/909) and
+[#1063](https://github.com/mozilla/sccache/issues/1063). For Visual Studio use
+the separate [ccache MSBuild recipe](https://github.com/ccache/ccache/wiki/MS-Visual-Studio):
+a SHA256-verified ccache 4.14.4 binary, copied as `cl.exe` in a private
+directory outside the compiler installation/PATH, with `CLToolPath` and
+`UseMultiToolTask=true` **only on the MSBuild build invocation**. No CMake
+launcher, global project settings, alternate generator, file tracker disable,
+PDB option change, or source/target/check omission is permitted. The
+[CL task](https://learn.microsoft.com/en-us/visualstudio/msbuild/cl-task)
+tracker and exact original compiler/linker remain essential. In particular,
+`ef_weapon_release_boundary` requires its existing `/FI` dependency fence;
+unsupported ccache option/PCH requests may pass through to the real compiler,
+but their reasons must be recorded, and the fence is not removed.
+
+With `scope=windows-qualification` and `windows_build_generator=visual-studio`,
+independently set `windows_vs_native_compiler_cache=true` and/or
+`windows_vs_wheel_compiler_cache=true`. Both jobs and their aggregate still
+run; selected experiments report distinct check names, not ordinary
+qualification. Settings cannot be combined with Ninja. Normal PR, push,
+schedule, and default manual builds retain their unmodified paths.
+The wheel receives two separate PEP 517 `build.tool-args` values (the
+[scikit-build-core build-only setting](https://scikit-build-core.readthedocs.io/en/stable/reference/configs.html#build-tool-args)),
+not CMake configure flags. Repeated pip config-settings and preservation of a
+path containing spaces were checked with scikit-build-core 1.2.1, the backend
+observed in the previous ordinary Windows wheel run; backend versions may
+change, so actual hosted results are still required.
+
+Every selected worker first runs isolated fixtures using the actual default
+Visual Studio generator and exact x64 compiler. Fixture sources and build
+trees belong to the checked-out workspace, outside the AppData/system TEMP
+paths excluded by [MSBuild FileTracker](https://github.com/dotnet/msbuild/blob/main/src/Utilities/TrackedDependencies/FileTracker.cs).
+The isolated compiler-cache storage remains outside the source/build trees.
+Required evidence includes
+zero configure-probe requests (including an intentionally negative check),
+three separate C/C++ translation units and distinct tracked object files,
+cold/warm clean-tree builds, no-op incremental rebuild, one localized source
+edit, a transitive shared-header edit, flags edit, and real linked executable
+behavior. Cold and warm response-file invocations with a path containing
+spaces must replay `/showIncludes` and reproduce an object that links/runs.
+The forced-include fixture must still compile and respond to its header edit,
+whether cacheable or passed through. An actual MSBuild Clean must leave the
+cache usable. CL read/write/command tlogs must retain individual source/object
+and transitive-header dependencies. Hosted Visual Studio 18 MultiToolTask
+emits `Microsoft.Build.CPPTasks.CL.read/write.*.tlog` with ordinary
+`CL.command.*.tlog`; the gate checks the actual task family (not a mix
+with ordinary CL trackers). Tlog layout, response-file handling,
+MultiToolTask behavior and tracking on cache hits depend on the hosted
+Visual Studio/toolset version; a local parser contract does not prove them.
+The experiment fails closed rather than forcing success, including if a new
+tracker format needs explicit review. Inspect the partial probe receipt and
+build logs when this occurs. All of the fixture's raw tlogs are retained under
+`vs-cache-tracking/`; when the first cached build fails its tracker proof,
+the diagnostic-only uncached fixture builds with and without MultiToolTask
+retain their own tlogs and results. Neither can replace the failed gate.
+The real product gate reuses exactly the same MTT tracker-family selector,
+excludes configure-only tracking, and retains the product tlogs under
+`vs-cache-tracking/product/` before validating counts and compiler fences.
+
+Only each profile's compiler entries under a dedicated user-temporary folder
+are restored/saved. The namespace includes profile, compiler/frontend/linker
+hashes, runner image, CMake/Python ABI, generator, configuration, verified
+launcher, strict local-only preprocessor mode, runner implementation and
+build-input hashes. Native and canonical-source Wheel never share entries;
+nothing restores build trees, dependencies, sdist/wheel artifacts, launcher,
+tool configuration or qualification outputs. No cache entries are saved
+unless that profile's existing product compilation, link and full
+qualification/installed-consumer checks all pass. The evidence receipts
+`vs-cache-probe.json`, `vs-cache-restore.json`, `vs-cache-requests.log`
+and the existing measured build JSON expose actual compiler identity,
+tracker and flag counts (including the real Native forced include),
+per-source requests, cacheable/bypassed fractions and classified aggregate
+stats. Errors, unexpected direct/remote activity, unsupported multi-TU
+invocations, or absent product evidence fail the experiment.
+
+Compare each profile independently against the ordinary uncached manual
+control at the **same actual** generator/toolchain, commit/tree, configuration,
+runner image, backend/dependency identity and requested worker count. The
+uncached wheel auto-selects its generator: check its recorded actual CMake
+identity, not just the dispatch input. If it differs, do not compare without
+a separately verified same-generator uncached control. Run cold, warm, and
+cross-revision localized-source/shared-header trials; verify the same full
+tests and installed artifacts, cache restore identities and actual hits. The
+MultiToolTask property may affect effective intra-project concurrency beyond
+CMake's worker request; report system-wide CPU/RAM and job/phase times,
+including the probe and restore overhead, and do not assume identical
+effective concurrency. Neither fixture success nor an unmeasured speedup
+establishes deployment readiness. Disable either manual option to roll back
+without touching the normal VS route. Routine activation would require
+reviewed hosted compatibility and performance evidence, separately for each
+profile; this change does not enable it.
+
 ### Linux compiler-cache qualification and controlled rollout
 
 For an affected Linux release-only follow-up or compiler performance
