@@ -80,7 +80,8 @@ TEST_SUITE("world_batch_runtime") {
         CHECK(runtime.world_elapsed_simulation_time_seconds(0) == 0.5);
         CHECK(runtime.world_elapsed_simulation_time_seconds(1) == 0.25);
 
-        const auto prior_generation = runtime.world_raw_quarantine(1).native_runtime_world_generation();
+        const auto prior_generation =
+            runtime.world_raw_quarantine(1).native_runtime_world_generation();
         runtime.reset_world(0, 66);
         CHECK(runtime.committed_world_step_index(0) == 0);
         CHECK(runtime.committed_world_step_index(1) == 2);
@@ -88,7 +89,8 @@ TEST_SUITE("world_batch_runtime") {
         runtime.resize(2);
         CHECK(runtime.committed_world_step_index(0) == 0);
         CHECK(runtime.committed_world_step_index(1) == 0);
-        CHECK(runtime.world_raw_quarantine(1).native_runtime_world_generation() != prior_generation);
+        CHECK(runtime.world_raw_quarantine(1).native_runtime_world_generation() !=
+              prior_generation);
         runtime.step_batch();
         runtime.reset_batch({1, 2});
         CHECK(runtime.committed_world_step_index(0) == 0);
@@ -195,7 +197,6 @@ TEST_SUITE("world_batch_runtime") {
         kernel.end_exact_stage_trace_frame();
         CHECK_FALSE(kernel.committed_world_step_index().has_value());
     }
-
 
     TEST_CASE("native branch retires when stepping fails after pilot action publication") {
         RuntimeFacade facade(1);

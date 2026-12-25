@@ -987,8 +987,9 @@ double WorldBatchRuntime::world_time_step(std::size_t world_index) const {
     return checked_world(world_index).get_time_step();
 }
 
-WorldGeometryReadout WorldBatchRuntime::read_world_geometry(
-    std::size_t world_index, std::uint64_t expected_generation) const {
+WorldGeometryReadout
+WorldBatchRuntime::read_world_geometry(std::size_t world_index,
+                                       std::uint64_t expected_generation) const {
     ensure_batch_healthy();
     const auto &world = checked_world(world_index);
     auto operation = world.acquire_composition_operation();
@@ -1022,21 +1023,24 @@ WorldGeometryReadout WorldBatchRuntime::read_world_geometry(
                                 .sea_state = settings.maritime_state.sea_state,
                                 .wave_heading_deg = settings.maritime_state.wave_heading_deg,
                                 .wave_period_s = settings.maritime_state.wave_period_s,
-                                .thermocline_configured = settings.maritime_state.thermocline_configured};
+                                .thermocline_configured =
+                                    settings.maritime_state.thermocline_configured};
     result.zones.reserve(settings.zones.size());
     for (const auto &zone : settings.zones) {
         // Do not silently erase a nonrectangular shape or a vertical offset
         // that the maintained WorldZoneDefinition cannot represent.
-        if (zone.type != 0 || zone.center_z != 0.0 ||
-            !std::isfinite(zone.center_x) || !std::isfinite(zone.center_y) ||
-            !std::isfinite(zone.width) || !std::isfinite(zone.length) ||
-            !std::isfinite(zone.heading_deg) || zone.width <= 0 || zone.length <= 0) {
+        if (zone.type != 0 || zone.center_z != 0.0 || !std::isfinite(zone.center_x) ||
+            !std::isfinite(zone.center_y) || !std::isfinite(zone.width) ||
+            !std::isfinite(zone.length) || !std::isfinite(zone.heading_deg) || zone.width <= 0 ||
+            zone.length <= 0) {
             throw std::logic_error("world geometry provider returned unsupported rectangular zone");
         }
         result.zones.push_back({.world_index = static_cast<std::uint64_t>(world_index),
                                 .name = zone.name,
-                                .x = zone.center_x, .y = zone.center_y,
-                                .width = zone.width, .length = zone.length,
+                                .x = zone.center_x,
+                                .y = zone.center_y,
+                                .width = zone.width,
+                                .length = zone.length,
                                 .heading = zone.heading_deg,
                                 .surface_type = static_cast<int>(zone.surface)});
     }

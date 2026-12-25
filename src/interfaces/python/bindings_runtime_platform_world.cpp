@@ -70,10 +70,12 @@ void bind_runtime_platform_world(nb::module_ &m) {
     nb::class_<WorldGeometryReadout>(m, "WorldGeometryReadout")
         .def_ro("flat_terrain", &WorldGeometryReadout::flat_terrain)
         .def_ro("zones", &WorldGeometryReadout::zones)
-        .def_prop_ro("frame_anchor", [](const WorldGeometryReadout &value) {
-            return nb::make_tuple(value.frame_anchor.latitude_deg,
-                                  value.frame_anchor.longitude_deg, value.frame_anchor.height_m);
-        })
+        .def_prop_ro("frame_anchor",
+                     [](const WorldGeometryReadout &value) {
+                         return nb::make_tuple(value.frame_anchor.latitude_deg,
+                                               value.frame_anchor.longitude_deg,
+                                               value.frame_anchor.height_m);
+                     })
         .def_ro("wind_speed_mps", &WorldGeometryReadout::wind_speed_mps)
         .def_ro("wind_dir_from_deg", &WorldGeometryReadout::wind_dir_from_deg)
         .def_ro("wind_shear_mps_per_km", &WorldGeometryReadout::wind_shear_mps_per_km)
