@@ -151,6 +151,12 @@ def test_inventory_preserves_every_target_family_and_holds_incomplete_scope() ->
      "tests/runtime/bindings/test_prebound_prefab_consumer_authoring.py"),
     (ConsumerCapabilityFamily.SNAPSHOT_EVENTS_STREAMING, "ef.neutral_record.commit_delivery 2",
      "tests/runtime/bindings/test_consumer_record_history.py"),
+    (ConsumerCapabilityFamily.SESSION_LIFECYCLE, "Opt-in shared exact-owner local attachment capacity",
+     "tests/runtime/bindings/test_embedded_consumer_host.py"),
+    (ConsumerCapabilityFamily.WORLD_AUTHORING, "ef.scenario.selected_static_world_materialization 3",
+     "tests/runtime/bindings/test_prebound_prefab_consumer_authoring.py"),
+    (ConsumerCapabilityFamily.SNAPSHOT_EVENTS_STREAMING, "ef.neutral_record.commit_delivery 3",
+     "tests/runtime/bindings/test_consumer_record_history.py"),
   )
   assert len(embedded) == len(expected)
   for family, scope, check in expected:
@@ -173,6 +179,11 @@ def test_inventory_preserves_every_target_family_and_holds_incomplete_scope() ->
   ]
   assert len(pipe) == 1 and pipe[0].mode is None
   assert "not a qualified Remote deployment" in pipe[0].limitations
+  input_lock_binary = [
+    evidence for evidence in consumer_capability_family(ConsumerCapabilityFamily.EXPERIMENT_RESEARCH).qualified_slices
+    if "independently pinned pair over separately selected bounded binary chunks" in evidence.scope
+  ]
+  assert len(input_lock_binary) == 1 and input_lock_binary[0].mode is None
   assert isinstance(catalog, tuple)
   with pytest.raises(FrozenInstanceError):
     catalog[0].held_reason = "pretend qualified"

@@ -24,6 +24,7 @@ def test_same_neutral_adoption_driver_exercises_actual_owners_from_checkout():
     result = exercise_owner_adoption(fixtures, fixtures.PLAN_PATH)
     assert result["actual_selected_room_read"] == result["actual_selected_record_read"] == "passed"
     assert result["actual_cross_host_owner_entry_fence"] == "passed"
+    assert result["actual_cross_host_owner_attachment_capacity"] == "passed"
     assert result["general_host_or_write_authority_qualified"] is False
 
 
@@ -155,3 +156,4 @@ def test_actual_byte_bounded_record_history_adoption(tmp_path):
     assert result["actual_byte_bounded_record_history"] == "passed"
     assert result["actual_acknowledged_record_delivery"] == "passed"
     assert result["actual_durable_record_delivery_checkpoint"] == "passed"
+    assert result["actual_live_record_delivery_checkpoint_resume"] == "passed"

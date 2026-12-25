@@ -119,6 +119,22 @@ def exercise_owner_adoption(fixtures, plan_path: Path) -> dict:
         room_host.close()
         time_host.close()
 
+    # The opt-in limit belongs to the exact owner, not a Host's independent capacity.
+    limited_room = RoomTemperatureObservationOwner(runtime, identity, embedded_read_session_limit=1)
+    limited_room_host = create_room_temperature_read_host(limited_room)
+    limited_time_host = create_room_time_facts_host(limited_room)
+    try:
+        limited_time_selection, = limited_time_host.available_selections()
+        limited_session = limited_room_host.attach(room_selection)
+        refuse(ConsumerRefusalReason.LOCAL_SESSION_CAPACITY_REACHED,
+               lambda: limited_time_host.attach(limited_time_selection))
+        assert read(limited_session, room_selection).read().source_facts["entity"] == identity
+        limited_session.close()
+        assert read(limited_time_host.attach(limited_time_selection), limited_time_selection).read() is not None
+    finally:
+        limited_room_host.close()
+        limited_time_host.close()
+
     host = EmbeddedReadHost(bindings=(
         EmbeddedReadBinding(room_selection, room_service),
         EmbeddedReadBinding(record_selection, record_service),
@@ -170,6 +186,7 @@ def exercise_owner_adoption(fixtures, plan_path: Path) -> dict:
         return {
             "actual_selected_room_read": "passed",
             "actual_cross_host_owner_entry_fence": "passed",
+            "actual_cross_host_owner_attachment_capacity": "passed",
             "actual_selected_record_read": "passed",
             "owner_publication_and_stale_refusal": "passed",
             "independent_connection_and_host_cleanup": "passed",
@@ -1058,7 +1075,7 @@ def exercise_byte_bounded_record_history_adoption(fixtures, directory: Path) -> 
     from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
     from echelon_forge_sdk.contracts.consumer_record_journal import (
         NEUTRAL_RECORD_BYTE_JOURNAL_SERVICE, NEUTRAL_RECORD_DELIVERY_SERVICE, NEUTRAL_RECORD_DURABLE_DELIVERY_SERVICE,
-        RecordDeliveryRefusal, RecordDeliveryRefusalCode, RecordJournalCursor, RecordJournalRefusal,
+        NEUTRAL_RECORD_RESUMABLE_DELIVERY_SERVICE, RecordDeliveryRefusal, RecordDeliveryRefusalCode, RecordJournalCursor, RecordJournalRefusal,
         RecordJournalRefusalCode,
     )
     from python.simulation.consumer_record_journal import NeutralRecordDeliveryService, NeutralRecordJournalService
@@ -1073,7 +1090,7 @@ def exercise_byte_bounded_record_history_adoption(fixtures, directory: Path) -> 
     live = NeutralRecordJournalService(endpoint, contract_ref=route.contract_ref, contract_version=route.contract_version)
     offline = NeutralRecordHistoryReader(path, source=source)
     baseline, tail_text = live.snapshot().cursor, ""
-    delivery = other = durable = None
+    delivery = other = durable = resumed = None
     try:
         for index in range(3):
             tail_text = f"selected neutral record {index}: " + "Ω" * 400
@@ -1122,6 +1139,23 @@ def exercise_byte_bounded_record_history_adoption(fixtures, directory: Path) -> 
         assert pending.page == page and durable.acknowledge(pending.receipt) == page.next_cursor
         accepted = offline.recover_delivery_checkpoint(key)
         assert accepted.checkpoint.receipt == pending.receipt and accepted.checkpoint.acknowledged_cursor == page.next_cursor
+        resume_route = NEUTRAL_RECORD_RESUMABLE_DELIVERY_SERVICE
+        def resume():
+            return NeutralRecordDeliveryService.resume(endpoint, contract_ref=resume_route.contract_ref,
+                                                       contract_version=resume_route.contract_version,
+                                                       expected_checkpoint=accepted.checkpoint)
+        try:
+            resume()
+        except RecordDeliveryRefusal as error:
+            assert error.code is RecordDeliveryRefusalCode.CHECKPOINT_IN_USE
+        else:
+            raise AssertionError("duplicate live checkpoint access allowed")
+        durable.close()
+        resumed = resume()
+        assert resumed.acknowledged_cursor == page.next_cursor
+        assert resumed.acknowledge(pending.receipt) == page.next_cursor
+        assert not resumed.poll().page.commits
+        assert offline.recover_delivery_checkpoint(key).checkpoint == accepted.checkpoint
         endpoint.roster.reset(episode_seed=4)
         try:
             other.acknowledge(independent.receipt)
@@ -1133,7 +1167,7 @@ def exercise_byte_bounded_record_history_adoption(fixtures, directory: Path) -> 
         assert offline.recover().retirement is RecordHistoryRetirement.RESET
         assert offline.recover_delivery_checkpoint(key).checkpoint == accepted.checkpoint
     finally:
-        for access in (delivery, other, durable):
+        for access in (delivery, other, durable, resumed):
             if access is not None:
                 access.close()
         live.close()
@@ -1143,6 +1177,7 @@ def exercise_byte_bounded_record_history_adoption(fixtures, directory: Path) -> 
         "actual_byte_bounded_record_history": "passed",
         "actual_acknowledged_record_delivery": "passed",
         "actual_durable_record_delivery_checkpoint": "passed",
+        "actual_live_record_delivery_checkpoint_resume": "passed",
         "byte_record_history_selection": {
             "generation": source.generation.hex, "agent_id": source.agent_id,
             "reset_index": source.reset_index, "max_retained_bytes": source.max_retained_bytes,
