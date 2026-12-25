@@ -182,6 +182,47 @@ void install_missile(SimulationKernel &kernel, Missile missile) {
 
 TEST_SUITE("native_world_state_codec") {
 
+    TEST_CASE("coherent in-process clone inherits only actual committed owner lineage") {
+        SimulationKernel source;
+        source.set_time_step(0.25);
+        source.step();
+        source.step();
+        const auto source_generation = source.native_runtime_world_generation();
+        REQUIRE(source.committed_world_step_index() == 2);
+
+        // Legacy step and barrier remain independent caller-supplied
+        // metadata, not the actual owner position.
+        auto cloned = runtime::contracts::NativeWorldStateCodec::clone_world(source, 99, 123);
+        REQUIRE(cloned.kernel != nullptr);
+        CHECK(cloned.local_entity_remap.empty());
+        CHECK(cloned.kernel->committed_world_step_index() == 2);
+        CHECK(source.committed_world_step_index() == 2);
+        CHECK(cloned.kernel->native_runtime_world_generation() != source_generation);
+        CHECK(cloned.kernel->elapsed_simulation_time_seconds() == 0.5);
+        CHECK(runtime::contracts::serialize_native_clock_state(*cloned.kernel, 99, 123) ==
+              runtime::contracts::serialize_native_clock_state(source, 99, 123));
+        cloned.kernel->step();
+        CHECK(cloned.kernel->committed_world_step_index() == 3);
+        CHECK(source.committed_world_step_index() == 2);
+
+        // An invalid legacy barrier rejects the complete child transaction;
+        // the unchanged valid source was not recertified or retired.
+        CHECK_THROWS((void)runtime::contracts::NativeWorldStateCodec::clone_world(source, 99, 0));
+        CHECK(source.committed_world_step_index() == 2);
+
+        const auto legacy_clock = runtime::contracts::serialize_native_clock_state(source, 99, 123);
+        REQUIRE(runtime::contracts::restore_native_clock_state(source, to_bytes(legacy_clock)));
+        CHECK_FALSE(source.committed_world_step_index().has_value());
+        auto unknown = runtime::contracts::NativeWorldStateCodec::clone_world(source, 99, 123);
+        REQUIRE(unknown.kernel != nullptr);
+        CHECK_FALSE(unknown.kernel->committed_world_step_index().has_value());
+        unknown.kernel->step();
+        CHECK_FALSE(unknown.kernel->committed_world_step_index().has_value());
+        unknown.kernel->reset(42);
+        CHECK(unknown.kernel->committed_world_step_index() == 0);
+    }
+
+
     TEST_CASE("standalone legacy state restore does not certify a committed step lineage") {
         SimulationKernel source;
         source.step();

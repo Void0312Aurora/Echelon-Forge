@@ -84,12 +84,28 @@ generation-bearing source/publication guard as elapsed time, not an inferred
 index. The existing SDK v1 time route still reports None. The separately negotiated
 v2 read-only route projects only this exact selected Native owner count.
 
-This is a prerequisite, not the unified step migration: legacy snapshot and
-branch counters and clock fields are still separate, and the owner-derived
-transfer transaction and general time/visibility/provider qualification must
-still be completed. Internal trusted read routes that currently use raw
-leases need a qualified boundary before they can preserve step evidence.
-No new general SDK capability is advertised.
+The maintained in-process native clone now uses one four-shard transaction
+owned by `NativeWorldStateCodec`: capture actual source lineage and
+incarnation, canonical World/RNG/clock/settings, then restore and re-export
+all shards and verify the projected composition on a newly restored child
+incarnation. The codec's existing canonical logical identities provide the
+source/child entity remap; the clone no longer exposes raw Flecs leases for
+name mapping. Only the complete verified owner transaction may transfer a
+known position; absent source evidence remains absent across the clone.
+A separate legacy supplied step/barrier is preserved by the existing
+clock codec but cannot certify count. Unsupported transfer profiles refuse
+before capture and failed admitted World serialization retires uncertain
+source evidence. The ordinary-room reference profile still does not admit
+Native state transfer. A neutral empty-input branch advances independently
+without exposing a raw lease; nonempty branch/compatibility reads that
+still expose raw capability remain unqualified.
+
+This is not the unified migration: legacy snapshot/branch step counters,
+event and barrier fields remain distinct and unchanged; portable versioned
+owner-derived state-transfer metadata and cross-process admission,
+remaining trusted owner reads, general provider/time/visibility,
+and the original complete acceptance remain HELD. No new general SDK
+capability is advertised.
 
 ## Actual acceptance gates (all remain applicable)
 

@@ -4,7 +4,6 @@
 #include "runtime/facade/internal/testing/runtime_facade_test_access.h"
 #include "runtime/facade/runtime_facade_internal.h"
 #include "echelon_forge/kernel/hash.h"
-#include "runtime/contracts/composition/resolved_execution_plan.v1.generated.h"
 
 #include <algorithm>
 #include <cctype>
@@ -44,10 +43,6 @@ bool valid_pilot_action(const PilotAction &action) {
            action.jammer_mode >= -1 && action.jammer_mode <= 2;
 }
 
-std::vector<std::uint8_t> bytes(const std::string &value) {
-    return {value.begin(), value.end()};
-}
-
 RuntimeNativeSnapshotFacts snapshot_for(SimulationKernel &kernel, std::uint64_t step) {
     const std::string world = runtime::contracts::serialize_native_world_state(kernel);
     const std::string rng = runtime::contracts::serialize_native_rng_state(kernel);
@@ -64,110 +59,11 @@ RuntimeNativeSnapshotFacts snapshot_for(SimulationKernel &kernel, std::uint64_t 
 
 using EntityRemap = std::unordered_map<std::uint64_t, std::uint64_t>;
 
-struct ClonedKernel {
-    std::shared_ptr<SimulationKernel> kernel;
-    // Source-local entity ids to target-local entity ids.  The public branch
-    // keeps its source ids as stable handles and composes this map at every
-    // checkpoint/fork boundary.
-    EntityRemap local_entity_remap;
-};
-
-ClonedKernel clone_kernel(SimulationKernel &source, std::uint64_t step) {
-    // Existing unguarded checkpoint/fork callers also receive a coherent
-    // native transfer bundle. Guarded callers already hold this recursive lock
-    // from comparison through clone. Neither contract makes facade-level
-    // sequence counters or branch ownership multi-thread safe.
-    auto operation = runtime::contracts::NativeWorldStateCodec::acquire_snapshot_operation(source);
-    std::unordered_map<std::string, std::uint64_t> source_ids_by_name;
-    {
-        auto lease = source.acquire_world_lease();
-        lease.world().query<SimObject>().each([&](flecs::entity entity, const SimObject &) {
-            std::string name = entity.name() != nullptr ? entity.name() : "";
-            if (name.empty() || name.starts_with('#')) {
-                name = "p4b-simobject-" + std::to_string(entity.id());
-            }
-            source_ids_by_name.emplace(std::move(name), static_cast<std::uint64_t>(entity.id()));
-        });
-    }
-    const std::string world = runtime::contracts::serialize_native_world_state(source);
-    const std::string rng = runtime::contracts::serialize_native_rng_state(source);
-    // The native codec requires a nonzero barrier sequence even for the
-    // initial step-zero snapshot. This branch barrier is local to the child;
-    // it does not claim a candidate-host episode barrier.
-    const std::string clock =
-        runtime::contracts::serialize_native_clock_state(source, step, step + 1);
-    const std::string settings = runtime::contracts::serialize_native_scenario_settings(source);
-
-    // Preserve the source kernel's admitted composition (domain mask and
-    // pipeline phase policy) on the generated default execution plan before
-    // restoring reflected ECS state, RNG, clock, and scenario settings.
-    // Non-default execution profiles (e.g. MechanismReferenceV1) fail closed
-    // in serialize_native_world_state(source) above.
-    const SimulationKernelCompositionOptions composition_options{
-        .domain_mask = source.domain_mask(),
-        .phase_policy = source.pipeline_phase_policy(),
-    };
-    auto child = std::make_shared<SimulationKernel>(
-        std::string(runtime::contracts::generated::kDefaultResolvedExecutionPlanJson),
-        composition_options);
-    if (!runtime::contracts::restore_native_world_state(*child, bytes(world))) {
-        throw std::runtime_error("native child branch could not restore world state");
-    }
-    if (!runtime::contracts::restore_native_rng_state(*child, bytes(rng))) {
-        throw std::runtime_error("native child branch could not restore RNG state");
-    }
-    if (!runtime::contracts::restore_native_clock_state(*child, bytes(clock))) {
-        throw std::runtime_error("native child branch could not restore clock state");
-    }
-    if (!runtime::contracts::restore_native_scenario_settings(*child, bytes(settings))) {
-        throw std::runtime_error("native child branch could not restore scenario settings");
-    }
-
-    // A successful individual restore is not sufficient to publish a
-    // state-transfer owner. Re-export the actual child through the same
-    // admitted codecs, requiring the original canonical contents and
-    // executable composition before handing an independent world to the
-    // caller. The existing default execution-graph admission permits
-    // distinct manifest metadata; compare the existing projected graph,
-    // not an unrelated manifest identity. Local incarnation/generation and
-    // Flecs entity ids are not transferred; the world codec projects logical
-    // entity identities.
-    if (runtime::contracts::serialize_native_world_state(*child) != world ||
-        runtime::contracts::serialize_native_rng_state(*child) != rng ||
-        runtime::contracts::serialize_native_clock_state(*child, step, step + 1) != clock ||
-        runtime::contracts::serialize_native_scenario_settings(*child) != settings ||
-        child->executable_composition_graph_sha256() !=
-            source.executable_composition_graph_sha256() ||
-        child->domain_mask() != source.domain_mask() ||
-        child->pipeline_phase_policy() != source.pipeline_phase_policy()) {
-        throw std::runtime_error("native child branch did not reproduce admitted source state");
-    }
-
-    const auto document = nlohmann::json::parse(world);
-    if (!document.contains("results") || !document.at("results").is_array()) {
-        throw std::runtime_error("native child branch world state has no entity identities");
-    }
-    EntityRemap remap;
-    remap.reserve(document.at("results").size());
-    auto lease = child->acquire_world_lease();
-    for (const auto &result : document.at("results")) {
-        if (!result.is_object() || !result.contains("name") || !result.at("name").is_string()) {
-            throw std::runtime_error("native child branch entity identity is malformed: " +
-                                     result.dump());
-        }
-        const auto name = result.at("name").get_ref<const std::string &>();
-        const auto source_id = source_ids_by_name.find(name);
-        if (source_id == source_ids_by_name.end()) {
-            throw std::runtime_error("native child branch entity identity has no source owner: " +
-                                     name);
-        }
-        const auto entity = lease.world().lookup(name.c_str());
-        if (!entity.is_valid() || !entity.is_alive() || !entity.has<SimObject>() ||
-            !remap.emplace(source_id->second, static_cast<std::uint64_t>(entity.id())).second) {
-            throw std::runtime_error("native child branch entity identity was not restored");
-        }
-    }
-    return {.kernel = std::move(child), .local_entity_remap = std::move(remap)};
+runtime::contracts::NativeWorldClone clone_kernel(SimulationKernel &source, std::uint64_t step) {
+    // The legacy branch barrier remains local (step+1), not a scheduler or
+    // candidate-host barrier. The codec owns the entire admitted clone and
+    // certifies committed lineage independently of this existing metadata.
+    return runtime::contracts::NativeWorldStateCodec::clone_world(source, step, step + 1);
 }
 
 std::optional<std::uint64_t> translate_entity(const EntityRemap &remap, std::uint64_t external_id) {
@@ -466,7 +362,10 @@ bool RuntimeFacadeNativeBranch::step_pilot_actions(
             }
             translated.emplace_back(*entity_id, &assignment.action);
         }
-        {
+        if (!translated.empty()) {
+            // No entity capability is needed for the existing empty-input
+            // fixed advance. Nonempty compatibility paths still use raw
+            // leases and leave committed step lineage unqualified.
             auto lease = state_->kernel->acquire_world_lease();
             for (const auto &[entity_id, _action] : translated) {
                 const auto entity = lease.world().entity(entity_id);

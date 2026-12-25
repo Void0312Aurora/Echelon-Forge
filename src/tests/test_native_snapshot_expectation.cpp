@@ -22,6 +22,54 @@ RuntimeNativeBranchForkResult checked_fork(RuntimeFacade &facade, std::size_t wo
 } // namespace
 
 TEST_SUITE("NativeSnapshotExpectation") {
+    TEST_CASE("actual branch and checkpoint inherit independent committed World lineage") {
+        RuntimeFacade facade(1);
+        facade.step_batch();
+        auto &source = RuntimeFacadeTestAccess::world_batch_runtime(facade).world_raw_quarantine(0);
+        REQUIRE(source.committed_world_step_index() == 1);
+
+        const auto expected = facade.native_snapshot_expectation(0);
+        auto forked = facade.fork_native_branch_if_current(0, expected, kDigest, 3);
+        REQUIRE(forked.status == ForkStatus::Forked);
+        REQUIRE(forked.branch != nullptr);
+        auto &branch_kernel = RuntimeFacadeTestAccess::native_branch_kernel(*forked.branch);
+        CHECK(source.committed_world_step_index() == 1);
+        CHECK(branch_kernel.committed_world_step_index() == 1);
+        CHECK(forked.branch->runtime_world_ref() != facade.runtime_world_ref(0));
+        CHECK(forked.branch->snapshot_facts().step == 1);
+        CHECK(forked.branch->snapshot_facts().event_cursor == 1);
+
+        // Existing neutral empty-input advance uses the actual independent
+        // kernel, with no raw entity capability or domain action.
+        REQUIRE(forked.branch->step_pilot_actions({}));
+        CHECK(branch_kernel.committed_world_step_index() == 2);
+        CHECK(source.committed_world_step_index() == 1);
+        CHECK(forked.branch->snapshot_facts().step == 2);
+        CHECK(forked.branch->snapshot_facts().event_cursor == 2);
+
+        auto checkpoint = forked.branch->checkpoint();
+        REQUIRE(checkpoint != nullptr);
+        auto &checkpoint_kernel = RuntimeFacadeTestAccess::native_branch_kernel(*checkpoint);
+        CHECK(checkpoint_kernel.committed_world_step_index() == 2);
+        CHECK(checkpoint->runtime_world_ref() != forked.branch->runtime_world_ref());
+        REQUIRE(checkpoint->step_pilot_actions({}));
+        CHECK(checkpoint_kernel.committed_world_step_index() == 3);
+        CHECK(branch_kernel.committed_world_step_index() == 2);
+        CHECK(source.committed_world_step_index() == 1);
+    }
+
+    TEST_CASE("unadmitted reference profile clone does not retire a genuine source count") {
+        RuntimeFacade reference(
+            1, std::string(
+                   runtime::contracts::generated::kMechanismReferenceResolvedExecutionPlanJson));
+        auto &source = RuntimeFacadeTestAccess::world_batch_runtime(reference).world_raw_quarantine(0);
+        REQUIRE(source.committed_world_step_index() == 0);
+        CHECK(reference.fork_native_branch(0, kDigest, 1) == nullptr);
+        CHECK(source.committed_world_step_index() == 0);
+        CHECK_NOTHROW(reference.step_batch());
+        CHECK(source.committed_world_step_index() == 1);
+    }
+
     TEST_CASE("public native identity certifies actual owner lifecycle, not copied values") {
         RuntimeFacade facade(2);
         RuntimeFacade other(1);

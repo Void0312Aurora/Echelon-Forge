@@ -12,6 +12,7 @@
 #include "core/engine/simulation_kernel.h"
 #include "core/interfaces/unit_factory.h"
 #include "runtime/contracts/platform_capability_contracts.h"
+#include "runtime/contracts/composition/resolved_execution_plan.v1.generated.h"
 #include "echelon_forge/kernel/hash.h"
 
 #include <flecs/addons/json.h>
@@ -24,6 +25,7 @@
 #include <cctype>
 #include <cmath>
 #include <functional>
+#include <exception>
 #include <limits>
 #include <set>
 #include <sstream>
@@ -1763,8 +1765,23 @@ std::string NativeWorldStateCodec::serialize_world(SimulationKernel &kernel) {
     return serialize_world_locked(kernel);
 }
 
-std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kernel) {
+std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kernel,
+                                                           LogicalEntityIds *logical_ids) {
     ensure_world_transfer_admitted(kernel.execution_profile_);
+    // Hierarchy serialization temporarily mutates the actual ECS. A capture
+    // that unwinds after admission cannot certify a prior committed lineage,
+    // including when an unexpected allocation or restoration fails. The
+    // provider refusal above is preflight and does not alter the source.
+    struct CaptureFailureFence {
+        std::optional<std::uint64_t> &lineage;
+        int uncaught = std::uncaught_exceptions();
+        ~CaptureFailureFence() {
+            if (std::uncaught_exceptions() > uncaught) {
+                lineage.reset();
+            }
+        }
+    } failure_fence{kernel.committed_world_step_index_};
+
     // Register transfer reflection lazily so the ordinary simulation path
     // keeps its stable entity-id allocation. State-transfer admission owns
     // this additional Flecs schema surface and is the first path that needs
@@ -2101,6 +2118,15 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
             return lhs.at("child") < rhs.at("child");
         });
         document["child_of"] = std::move(child_of);
+        if (logical_ids) {
+            logical_ids->clear();
+            logical_ids->reserve(entity_keys.size());
+            for (const auto &[entity_id, name] : entity_keys) {
+                logical_ids->emplace(name, entity_id);
+            }
+        }
+    } else if (logical_ids) {
+        throw std::runtime_error("native child branch world state has no entity identities");
     }
     if (!unreflected_components.empty()) {
         std::sort(unreflected_components.begin(), unreflected_components.end());
@@ -2690,6 +2716,95 @@ bool NativeWorldStateCodec::restore_clock(SimulationKernel &kernel,
     kernel.time_step = restored.time_step;
     kernel.world_state_mutated_ = true;
     return true;
+}
+
+NativeWorldClone NativeWorldStateCodec::clone_world(SimulationKernel &source,
+                                                       std::uint64_t legacy_step,
+                                                       std::uint64_t legacy_barrier) {
+    // Capture all source fields under its owner operation. Do not start a
+    // raw Flecs lease: even a const-world lease cannot certify currentness.
+    auto source_operation = acquire_snapshot_operation(source);
+    ensure_world_transfer_admitted(source.execution_profile_);
+    const auto source_incarnation = source.native_snapshot_incarnation_;
+    if (!source_incarnation) {
+        throw std::logic_error("native child branch source has no active incarnation");
+    }
+    const auto source_committed_step = source.committed_world_step_index();
+
+    LogicalEntityIds source_ids;
+    const std::string world = serialize_world_locked(source, &source_ids);
+    const std::string rng = serialize_rng(source);
+    const std::string clock = serialize_clock(source, legacy_step, legacy_barrier);
+    const std::string settings = serialize_scenario_settings(source);
+
+    const SimulationKernelCompositionOptions composition_options{
+        .domain_mask = source.domain_mask(),
+        .phase_policy = source.pipeline_phase_policy(),
+    };
+    auto child = std::make_shared<SimulationKernel>(
+        std::string(runtime::contracts::generated::kDefaultResolvedExecutionPlanJson),
+        composition_options);
+    auto child_operation = acquire_snapshot_operation(*child);
+    const auto child_initial_incarnation = child->native_snapshot_incarnation_;
+    if (!restore_world(*child, bytes(world))) {
+        throw std::runtime_error("native child branch could not restore world state");
+    }
+    if (!restore_rng(*child, bytes(rng))) {
+        throw std::runtime_error("native child branch could not restore RNG state");
+    }
+    if (!restore_clock(*child, bytes(clock))) {
+        throw std::runtime_error("native child branch could not restore clock state");
+    }
+    if (!restore_scenario_settings(*child, bytes(settings))) {
+        throw std::runtime_error("native child branch could not restore scenario settings");
+    }
+
+    // A successful single shard restore never authorizes the count. The
+    // actual child must reproduce the complete canonical source contents
+    // and composition under a distinct, newly restored owner incarnation.
+    LogicalEntityIds child_ids;
+    if (serialize_world_locked(*child, &child_ids) != world ||
+        serialize_rng(*child) != rng ||
+        serialize_clock(*child, legacy_step, legacy_barrier) != clock ||
+        serialize_scenario_settings(*child) != settings ||
+        child->executable_composition_graph_sha256() !=
+            source.executable_composition_graph_sha256() ||
+        child->domain_mask() != source.domain_mask() ||
+        child->pipeline_phase_policy() != source.pipeline_phase_policy() ||
+        !child->native_snapshot_incarnation_ ||
+        child->native_snapshot_incarnation_ == child_initial_incarnation ||
+        child->native_snapshot_incarnation_ == source_incarnation ||
+        source.native_snapshot_incarnation_ != source_incarnation) {
+        throw std::runtime_error("native child branch did not reproduce admitted source state");
+    }
+
+    if (source_ids.size() != child_ids.size()) {
+        throw std::runtime_error("native child branch logical entity closure changed");
+    }
+    std::unordered_map<std::uint64_t, std::uint64_t> remap;
+    remap.reserve(source_ids.size());
+    for (const auto &[name, source_id] : source_ids) {
+        const auto target = child_ids.find(name);
+        if (target == child_ids.end() || !remap.emplace(source_id, target->second).second) {
+            throw std::runtime_error("native child branch entity identity was not restored");
+        }
+    }
+
+    // Only this live, coherent owner transaction may inherit actual known
+    // position. A detached legacy step, clock field, or unknown preceding
+    // lineage never becomes an authoritative count. The source remains
+    // independent and the target's identity (not its pointer or clock) is new.
+    child->committed_world_step_index_.reset();
+    if (source_committed_step &&
+        source.committed_world_step_index() == source_committed_step &&
+        !child->has_unfinished_native_pipeline() &&
+        !child->exact_stage_trace_frame_active_ &&
+        !child->world_step_commit_in_progress_ &&
+        child->active_raw_world_leases_ == 0 &&
+        child->elapsed_simulation_time_seconds() == source.elapsed_simulation_time_seconds()) {
+        child->committed_world_step_index_ = source_committed_step;
+    }
+    return {.kernel = std::move(child), .local_entity_remap = std::move(remap)};
 }
 
 std::string serialize_native_world_state(SimulationKernel &kernel) {

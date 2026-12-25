@@ -58,10 +58,19 @@ lease 也并非不可变能力，所以原始 lease 保守地使该 episode 位�
 沿用 elapsed time 的精确 generation/source/publication 准入，不从发布计数推算。
 既有 SDK v1 time route 仍返回 None；单独商定的只读 v2 路径仅投影此精确实际 Native 计数。
 
-这是所有权迁移的前置基础，而非统一迁移已完成：legacy snapshot/branch 计数和
-clock 字段仍独立；仍须完成真实 owner-derived transfer transaction 与通用时间、
-可见性、provider 验收。使用 raw lease 的内部可信读操作须经过准入后才能保留步证据。
-不新增通用 SDK 支持宣称。
+维护中的进程内 Native clone 现由 `NativeWorldStateCodec` 所有者完成同一 four-shard
+transaction：捕获实际来源 lineage、incarnation 和 canonical World/RNG/clock/settings，
+在新恢复的 child incarnation 上恢复、重新导出核对各 shard 及实际组合投影。
+codec 原有 canonical logical identity 直接用于 source/child entity remap，不再为名字映射
+暴露 raw Flecs lease。仅完整核对的实际 owner transaction 可继承已知步位置；未知来源
+在 clone 后仍未知。既有 clock codec 保留独立 legacy step/barrier 参数，但这些参数不认证计数。
+未准入 transfer profile 在捕获前拒绝；准入后若 World serialization 失败则撤销不确定步证据。
+普通房间 reference profile 仍不支持 Native State Transfer。中性空输入 branch 能独立推进且
+不暴露 raw lease；其他仍暴露兼容 raw capability 的 branch/兼容读取尚不认证。
+
+这不是统一迁移：legacy snapshot/branch step 计数、event 和 barrier 字段仍独立不变；
+可移植版本化 owner-derived state-transfer 元数据和跨进程准入、其他内部可信读路径、
+通用 provider/time/visibility 及原始全部验收仍为 HELD。不新增通用 SDK 支持宣称。
 
 ## 实际验收门禁（所有门禁继续适用）
 

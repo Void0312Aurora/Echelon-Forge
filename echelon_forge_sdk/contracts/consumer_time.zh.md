@@ -54,7 +54,8 @@ v2 在相同调用者串行化边界及独立选定的精确当前 World/room/pu
 lease 并非不可变能力，所以经 raw lease 的既有兼容读取即使没有观察到效应，也可能使此计数失效。
 
 [所有者迁移设计](../../docs/architecture/work/issues/rfc636_authoritative_world_step_design.zh.md)
-仍为 HELD：legacy branch/snapshot sequence 及 clock codec 仍独立，reference room profile
+仍为 HELD：已核对的进程内 Native clone 可继承精确实际 owner lineage，但 legacy
+branch/snapshot sequence 及 clock codec 仍独立，reference room profile
 仍拒绝 Native State Transfer，v2 不能认证通用 State Transfer、其他 provider、
 调度 barrier、event position 或生产采用门禁。不由此选定的 Embedded 路径宣称通用能力或兼容性。
 v2 仍仅读取；既有 v1 控制契约只核对独立选定的 v1 预期。

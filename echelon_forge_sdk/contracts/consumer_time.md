@@ -76,8 +76,9 @@ leases can mutate, existing compatibility reads using raw leases may retire
 this count even if the read itself observes no effect.
 
 The [owner migration design](../../docs/architecture/work/issues/rfc636_authoritative_world_step_design.md)
-remains HELD: the legacy branch/snapshot sequence and clock codec are still
-separate, the reference room profile still refuses Native state transfer,
+remains HELD: a verified in-process Native clone can inherit exact live
+owner lineage, but the legacy branch/snapshot sequence and clock codec are
+still separate, the reference room profile still refuses Native state transfer,
 and v2 does not certify general state transfer, other providers, scheduling
 barriers, event positions, or a production adoption gate. No compatibility
 claim or general capability is implied by this bounded selected Embedded

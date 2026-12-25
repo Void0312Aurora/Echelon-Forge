@@ -4,6 +4,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 class SimulationKernel;
@@ -16,6 +17,14 @@ struct WorldRestoreOptions {
     // happy-path full-world pre-image serialization overhead (#428). Set true
     // to also capture a pre-mutation rollback snapshot after validation passes.
     bool capture_rollback_preimage = false;
+};
+
+// Result of the actual in-process owner-controlled four-shard clone.
+// Entity handles are mapped by the same canonical logical identities as
+// the World codec. No detached step or epoch may be supplied to certify it.
+struct NativeWorldClone {
+    std::shared_ptr<SimulationKernel> kernel;
+    std::unordered_map<std::uint64_t, std::uint64_t> local_entity_remap;
 };
 
 // Friend access carrier for SimulationKernel private state serialization.
@@ -43,9 +52,16 @@ struct NativeWorldStateCodec {
     [[nodiscard]] static std::string serialize_scenario_settings(SimulationKernel &kernel);
     [[nodiscard]] static bool restore_scenario_settings(SimulationKernel &kernel,
                                                         const std::vector<std::uint8_t> &payload);
+    // Reuse the maintained clone transaction. Legacy supplied step/barrier
+    // values retain their codec meaning but never certify committed lineage.
+    [[nodiscard]] static NativeWorldClone clone_world(SimulationKernel &source,
+                                                      std::uint64_t legacy_step,
+                                                      std::uint64_t legacy_barrier);
 
   private:
-    [[nodiscard]] static std::string serialize_world_locked(SimulationKernel &kernel);
+    using LogicalEntityIds = std::unordered_map<std::string, std::uint64_t>;
+    [[nodiscard]] static std::string serialize_world_locked(
+        SimulationKernel &kernel, LogicalEntityIds *logical_ids = nullptr);
 };
 
 // Shared pure state-serialization entrypoints consumed by the maintained facade
