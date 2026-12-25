@@ -27,6 +27,8 @@ on:
           - serial
           - sharded
           - compare
+          - serial-diagnostic
+          - sharded-diagnostic
         default: serial
   schedule:
     - cron: "17 2 * * *"
@@ -63,7 +65,7 @@ jobs:
         run: python -B -m tools.runners.ci_impact coverage-plan
 
   coverage-baseline:
-    name: nightly / coverage baseline
+    name: ${{ github.event_name == 'workflow_dispatch' && inputs.cpp_test_mode == 'serial-diagnostic' && 'experiment / Coverage serial runtime diagnostic' || github.event_name == 'workflow_dispatch' && inputs.cpp_test_mode == 'sharded-diagnostic' && 'experiment / Coverage sharded runtime diagnostic' || 'nightly / coverage baseline' }}
     needs: [impact]
     if: >-
       !cancelled() &&
@@ -72,7 +74,7 @@ jobs:
     runs-on: ubuntu-latest
     # The compare experiment additionally executes two full native controls
     # and reports all three native-only profiles. The ordinary job stays at 45 min.
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.cpp_test_mode == 'compare' && 90 || 45 }}
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && (inputs.cpp_test_mode == 'compare' || inputs.cpp_test_mode == 'serial-diagnostic' || inputs.cpp_test_mode == 'sharded-diagnostic') && 90 || 45 }}
 
     steps:
       - name: Checkout
@@ -148,7 +150,7 @@ jobs:
           python -B -m tools.runners.ci_compiler_cache verify --profile coverage --build build-coverage --source "$GITHUB_WORKSPACE" > coverage-cache-evidence/compiler-cache-build.json
 
       - name: Run C++ tests for gcov data
-        if: github.event_name != 'workflow_dispatch' || (inputs.cpp_test_mode != 'sharded' && inputs.cpp_test_mode != 'compare')
+        if: github.event_name != 'workflow_dispatch' || (inputs.cpp_test_mode != 'sharded' && inputs.cpp_test_mode != 'compare' && inputs.cpp_test_mode != 'serial-diagnostic' && inputs.cpp_test_mode != 'sharded-diagnostic')
         run: |
           # Keep the aggregate plus both independent kernel suites. Other focused
           # ef_test selections would only repeat cases already in the aggregate.
@@ -162,6 +164,61 @@ jobs:
           ./.venv/bin/python -B -m tools.runners.ci_coverage_sharding \
             --build build-coverage --output coverage-reports/cpp-test-execution \
             --mode "$CPP_TEST_MODE"
+
+      # Temporary diagnostic ref only. Longer serial deadline measures the full
+      # result of the slow control, not an ordinary successful CTest run.
+      - name: Record diagnostic runner and configured test identity
+        if: github.event_name == 'workflow_dispatch' && (inputs.cpp_test_mode == 'serial-diagnostic' || inputs.cpp_test_mode == 'sharded-diagnostic')
+        run: |
+          set -euo pipefail
+          mkdir -p coverage-reports/runtime-diagnostic
+          out=coverage-reports/runtime-diagnostic
+          git rev-parse HEAD 'HEAD^{tree}' > "$out/checkout.txt"
+          lscpu > "$out/lscpu.txt"
+          nproc > "$out/nproc.txt"
+          free -h > "$out/memory.txt"
+          grep -E '^CMAKE_(C|CXX)_(COMPILER|FLAGS):' build-coverage/CMakeCache.txt > "$out/configured-toolchain.txt"
+          gcc --version > "$out/gcc-version.txt"
+          ctest --version > "$out/ctest-version.txt"
+          ctest --test-dir build-coverage -L nightly -R '^(ef_test_all|kernel_core|kernel_json)$' --show-only=json-v1 > "$out/ctest-inventory.json"
+          for file in /sys/fs/cgroup/cpu.max /sys/fs/cgroup/cpu.stat /proc/pressure/cpu /proc/stat; do
+            if [[ -r "$file" ]]; then printf '%s\n' "$file"; cat "$file"; fi
+          done > "$out/resources-before.txt"
+
+      - name: Measure complete serial control (diagnostic deadline only)
+        if: github.event_name == 'workflow_dispatch' && inputs.cpp_test_mode == 'serial-diagnostic'
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/coverage-reports/runtime-diagnostic"
+          # Preserve all configured CTest suites. 3000 s is ONLY the diagnostic
+          # upper bound; the existing ordinary 1500 s result remains failed.
+          rc=0
+          /usr/bin/time -v -o "$out/native-time.txt" ctest --test-dir build-coverage -L nightly -R '^(ef_test_all|kernel_core|kernel_json)$' --timeout 3000 --output-junit "$out/native-ctest.xml" --output-on-failure --no-tests=error || rc=$?
+          printf '%s\n' "$rc" > "$out/native-returncode.txt"
+          printf 'ordinary_aggregate_timeout_seconds=1500\ndiagnostic_timeout_seconds=3000\n' > "$out/budgets.txt"
+          if [[ -f build-coverage/Testing/Temporary/LastTest.log ]]; then
+            cp build-coverage/Testing/Temporary/LastTest.log "$out/LastTest.log"
+          fi
+          exit "$rc"
+
+      - name: Measure complete sharded control
+        if: github.event_name == 'workflow_dispatch' && inputs.cpp_test_mode == 'sharded-diagnostic'
+        run: |
+          set -euo pipefail
+          out=coverage-reports/runtime-diagnostic
+          rc=0
+          /usr/bin/time -v -o "$out/native-time.txt" ./.venv/bin/python -B -m tools.runners.ci_coverage_sharding --build build-coverage --output coverage-reports/cpp-test-execution --mode sharded || rc=$?
+          printf '%s\n' "$rc" > "$out/native-returncode.txt"
+          exit "$rc"
+
+      - name: Retain diagnostic runner resource counters
+        if: always() && github.event_name == 'workflow_dispatch' && (inputs.cpp_test_mode == 'serial-diagnostic' || inputs.cpp_test_mode == 'sharded-diagnostic')
+        run: |
+          mkdir -p coverage-reports/runtime-diagnostic
+          out=coverage-reports/runtime-diagnostic
+          for file in /sys/fs/cgroup/cpu.max /sys/fs/cgroup/cpu.stat /proc/pressure/cpu /proc/stat; do
+            if [[ -r "$file" ]]; then printf '%s\n' "$file"; cat "$file"; fi
+          done > "$out/resources-after.txt"
 
       - name: Generate retained coverage reports
         run: |
