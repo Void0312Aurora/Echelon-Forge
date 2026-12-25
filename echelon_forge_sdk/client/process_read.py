@@ -10,6 +10,7 @@ from typing import BinaryIO
 from echelon_forge_sdk.composition.identity import encode_ascii_finite_json_bytes
 
 from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
+from echelon_forge_sdk.contracts.consumer_evidence import InputLockArtifactBytes, InputLockEvidenceSelectionV2
 from echelon_forge_sdk.contracts.consumer_process import (
     MAX_SEQUENCE,
     PRESENTATION_RESOURCE_BULK_CODEC,
@@ -17,6 +18,8 @@ from echelon_forge_sdk.contracts.consumer_process import (
     SelectedPipeOffer,
     ScopedResourceTLSSelection,
     decode_resource_reading,
+    decode_input_lock_artifacts,
+    input_lock_handshake,
     frame,
     read_frame,
     read_bulk_resource_reading,
@@ -29,25 +32,15 @@ from echelon_forge_sdk.contracts.consumer_resources import (
 )
 
 
-class SelectedResourcePipeClient:
-    """One serialized request/reply and one independently selected resource."""
+class _SelectedReadPipeClient:
+    """Shared exact selected request/reply lifecycle, without owner semantics."""
 
-    def __init__(
-        self, incoming: BinaryIO, outgoing: BinaryIO, *,
-        offer: SelectedPipeOffer, selection: PresentationResourceSelection,
-        scoped_selection: ScopedResourceTLSSelection | None = None,
-    ) -> None:
-        if scoped_selection is not None and (
-            type(scoped_selection) is not ScopedResourceTLSSelection
-            or scoped_selection.offer != offer or scoped_selection.resource != selection
-        ):
-            raise ValueError("exact matching scoped selection required")
-        self._scoped = scoped_selection is not None
-        expected = scoped_selection.to_payload() if self._scoped else resource_handshake(offer, selection)
+    def __init__(self, incoming: BinaryIO, outgoing: BinaryIO, *, offer: SelectedPipeOffer,
+                 expected: dict, scoped: bool = False) -> None:
+        self._scoped = scoped
         self._incoming = incoming
         self._outgoing = outgoing
         self._offer = offer
-        self._selection = selection
         self._sequence = 0
         self._closed = False
         try:
@@ -96,6 +89,31 @@ class SelectedResourcePipeClient:
             self._closed = True
             raise
 
+    def close(self) -> None:
+        if self._closed:
+            return
+        try:
+            if self._exchange("close", {}, "closed") != {}:
+                raise PipeProtocolError("unexpected close response")
+        finally:
+            self._closed = True
+
+
+class SelectedResourcePipeClient(_SelectedReadPipeClient):
+    """One serialized request/reply and one independently selected resource."""
+
+    def __init__(self, incoming: BinaryIO, outgoing: BinaryIO, *, offer: SelectedPipeOffer,
+                 selection: PresentationResourceSelection,
+                 scoped_selection: ScopedResourceTLSSelection | None = None) -> None:
+        if scoped_selection is not None and (
+            type(scoped_selection) is not ScopedResourceTLSSelection
+            or scoped_selection.offer != offer or scoped_selection.resource != selection
+        ):
+            raise ValueError("exact matching scoped selection required")
+        expected = scoped_selection.to_payload() if scoped_selection is not None else resource_handshake(offer, selection)
+        self._selection = selection
+        super().__init__(incoming, outgoing, offer=offer, expected=expected, scoped=scoped_selection is not None)
+
     def read(self) -> PresentationResourceReading:
         bulk = self._offer.payload_profile == PRESENTATION_RESOURCE_BULK_CODEC
         body = self._exchange("read", {}, "reading_binary" if bulk else "reading")
@@ -107,11 +125,19 @@ class SelectedResourcePipeClient:
             self._closed = True
             raise
 
-    def close(self) -> None:
-        if self._closed:
-            return
+
+class SelectedInputLockPipeClient(_SelectedReadPipeClient):
+    """Exact independently pinned artifact bytes; not Experiment status or authority."""
+
+    def __init__(self, incoming: BinaryIO, outgoing: BinaryIO, *, offer: SelectedPipeOffer,
+                 selection: InputLockEvidenceSelectionV2) -> None:
+        self._selection = selection
+        super().__init__(incoming, outgoing, offer=offer, expected=input_lock_handshake(offer, selection))
+
+    def read(self) -> InputLockArtifactBytes:
+        body = self._exchange("read", {}, "reading")
         try:
-            if self._exchange("close", {}, "closed") != {}:
-                raise PipeProtocolError("unexpected close response")
-        finally:
+            return decode_input_lock_artifacts(body, self._selection)
+        except BaseException:
             self._closed = True
+            raise

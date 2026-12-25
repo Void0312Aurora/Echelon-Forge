@@ -17,6 +17,9 @@ from echelon_forge_sdk.composition.identity import (
     reject_duplicate_json_pairs,
 )
 from echelon_forge_sdk.contracts.consumer_host import ConsumerServiceSelection, LocalOwnerServiceSelection
+from echelon_forge_sdk.contracts.consumer_evidence import (
+    INPUT_LOCK_EVIDENCE_V2_SERVICE, InputLockArtifactBytes, InputLockEvidenceSelectionV2,
+)
 from echelon_forge_sdk.contracts.consumer_resources import (
     PRESENTATION_RESOURCE_READ,
     PresentationResourceReading,
@@ -25,6 +28,7 @@ from echelon_forge_sdk.contracts.consumer_resources import (
 )
 
 PIPE_PROTOCOL = "ef.consumer.selected_read.pipe.v1"
+INPUT_LOCK_ARTIFACT_CODEC = "ef.consumer.input_lock_artifacts.base64.v1"
 PRESENTATION_RESOURCE_CODEC = "ef.consumer.presentation_resource_read.base64.v1"
 PRESENTATION_RESOURCE_BULK_CODEC = "ef.consumer.presentation_resource_read.binary_chunks.v1"
 MAX_FRAME_BYTES = 8 * 1024 * 1024
@@ -81,18 +85,67 @@ def resource_bulk_pipe_offer(max_frame_bytes: int, max_payload_bytes: int) -> Se
                              max_frame_bytes, max_payload_bytes)
 
 
+def input_lock_pipe_offer(max_frame_bytes: int) -> SelectedPipeOffer:
+    """Exactly one bounded, preselected InputLock artifact pair."""
+    return SelectedPipeOffer(INPUT_LOCK_EVIDENCE_V2_SERVICE, INPUT_LOCK_ARTIFACT_CODEC, max_frame_bytes)
+
+
+def _pin_payload(value) -> dict:
+    return {"profile": value.pin.profile, "digest": value.pin.digest, "size_bytes": value.size_bytes}
+
+
+def input_lock_handshake(offer: SelectedPipeOffer, selection: InputLockEvidenceSelectionV2) -> dict:
+    """No path, publisher assertion or execution status is accepted on the wire."""
+    if type(offer) is not SelectedPipeOffer or offer != input_lock_pipe_offer(offer.max_frame_bytes):
+        raise ValueError("exact InputLock artifact pipe offer required")
+    if type(selection) is not InputLockEvidenceSelectionV2:
+        raise TypeError("exact InputLock artifact selection required")
+    payload = {"offer": offer.to_payload(), "selection": {
+        "source_ref": selection.source_ref,
+        "projection": _pin_payload(selection.projection),
+        "native_input_lock": _pin_payload(selection.native_input_lock),
+    }}
+    # Exact worst-case ASCII envelope size before any actual owner acquisition.
+    data_size = sum(4 * ((item.size_bytes + 2) // 3) for item in (selection.projection, selection.native_input_lock))
+    empty = frame(MAX_SEQUENCE, "reading", {"projection_b64": "", "native_input_lock_b64": ""})
+    if data_size + len(encode_ascii_finite_json_bytes(empty)) > offer.max_frame_bytes:
+        raise ValueError("InputLock artifact sizes cannot fit selected frame budget")
+    if max(len(encode_ascii_finite_json_bytes(frame(0, kind, payload))) for kind in ("select", "selected")) > offer.max_frame_bytes:
+        raise ValueError("InputLock selection exceeds selected frame budget")
+    return payload
+
+
+def encode_input_lock_artifacts(artifacts: InputLockArtifactBytes, selection: InputLockEvidenceSelectionV2) -> dict:
+    if type(artifacts) is not InputLockArtifactBytes or artifacts.selection != selection:
+        raise PipeProtocolError("InputLock artifact result differs from independent selection")
+    if not selection.projection.matches(artifacts.projection) or not selection.native_input_lock.matches(artifacts.native_input_lock):
+        raise PipeProtocolError("InputLock artifact result differs from exact pins")
+    return {"projection_b64": base64.b64encode(artifacts.projection).decode("ascii"),
+            "native_input_lock_b64": base64.b64encode(artifacts.native_input_lock).decode("ascii")}
+
+
+def decode_input_lock_artifacts(body: dict, selection: InputLockEvidenceSelectionV2) -> InputLockArtifactBytes:
+    if type(body) is not dict or set(body) != {"projection_b64", "native_input_lock_b64"}:
+        raise PipeProtocolError("invalid InputLock artifact reading shape")
+    try:
+        return InputLockArtifactBytes(
+            selection, _decode_exact_base64(body["projection_b64"], selection.projection.size_bytes),
+            _decode_exact_base64(body["native_input_lock_b64"], selection.native_input_lock.size_bytes),
+        )
+    except (TypeError, ValueError) as error:
+        raise PipeProtocolError("InputLock artifact bytes differ from independent pins") from error
+
+
 def resource_selection_payload(selection: PresentationResourceSelection) -> dict:
     if type(selection) is not PresentationResourceSelection:
         raise TypeError("exact resource selection required")
-    def pin(value):
-        return {"profile": value.pin.profile, "digest": value.pin.digest, "size_bytes": value.size_bytes}
     return {
         "key": [selection.key.namespace, selection.key.local_id, selection.key.exact_version],
         "owner_ref": selection.owner_ref,
         "media_type": selection.media_type,
         "format_version": selection.format_version,
-        "descriptor": pin(selection.descriptor),
-        "content": pin(selection.content),
+        "descriptor": _pin_payload(selection.descriptor),
+        "content": _pin_payload(selection.content),
     }
 
 
@@ -199,25 +252,27 @@ def encode_resource_reading(reading: PresentationResourceReading, selection: Pre
     }
 
 
+def _decode_exact_base64(value: object, size: int) -> bytes:
+    if type(value) is not str or len(value) != 4 * ((size + 2) // 3):
+        raise PipeProtocolError("resource transfer size mismatch")
+    try:
+        raw = base64.b64decode(value, validate=True)
+    except (ValueError, binascii.Error) as error:
+        raise PipeProtocolError("invalid base64 transfer") from error
+    if len(raw) != size or base64.b64encode(raw).decode("ascii") != value:
+        raise PipeProtocolError("non-exact resource transfer encoding")
+    return raw
+
+
+
 def decode_resource_reading(body: dict, selection: PresentationResourceSelection) -> PresentationResourceReading:
     fields = {"descriptor_b64", "content_b64", "declared_source_ref", "declared_license"}
     if type(body) is not dict or set(body) != fields or any(type(body[k]) is not str for k in fields):
         raise PipeProtocolError("invalid resource reading shape")
 
-    def decode(value: str, size: int) -> bytes:
-        if len(value) != 4 * ((size + 2) // 3):
-            raise PipeProtocolError("resource transfer size mismatch")
-        try:
-            raw = base64.b64decode(value, validate=True)
-        except (ValueError, binascii.Error) as error:
-            raise PipeProtocolError("invalid base64 transfer") from error
-        if len(raw) != size or base64.b64encode(raw).decode("ascii") != value:
-            raise PipeProtocolError("non-exact resource transfer encoding")
-        return raw
-
     reading = PresentationResourceReading(
-        selection, decode(body["descriptor_b64"], selection.descriptor.size_bytes),
-        decode(body["content_b64"], selection.content.size_bytes),
+        selection, _decode_exact_base64(body["descriptor_b64"], selection.descriptor.size_bytes),
+        _decode_exact_base64(body["content_b64"], selection.content.size_bytes),
         body["declared_source_ref"], body["declared_license"],
     )
     return _verified_wire_reading(reading, selection)

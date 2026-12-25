@@ -261,3 +261,216 @@ def test_nested_pipe_admission_during_actual_preflight_uses_generic_busy_refusal
         assert not session.closed
     finally:
         host.close()
+
+
+def _input_lock_route(tmp_path):
+    from echelon_forge_sdk.contracts.consumer_evidence import INPUT_LOCK_EVIDENCE_V2_SERVICE, InputLockEvidenceSelectionV2
+    from echelon_forge_sdk.contracts.consumer_process import input_lock_pipe_offer
+    from python.experiment.consumer_evidence import InputLockEvidenceConsumerServiceV2
+    from tests.runtime.bindings.consumer_passive_owner_fixtures import _lock_pair, _pin
+
+    _, prior, projection, native = _lock_pair(tmp_path)
+    selected = InputLockEvidenceSelectionV2(prior.source_ref, _pin(projection.read_bytes()), _pin(native.read_bytes()))
+    created = []
+
+    def acquire():
+        reader = InputLockEvidenceConsumerServiceV2(
+            selected, projection_path=projection, native_input_lock_path=native,
+            max_projection_bytes=selected.projection.size_bytes, max_native_bytes=selected.native_input_lock.size_bytes,
+            contract=INPUT_LOCK_EVIDENCE_V2_SERVICE,
+        )
+        created.append(reader)
+        return reader
+
+    return selected, projection, native, input_lock_pipe_offer(4096), acquire, created
+
+
+def _input_lock_exchange(selected, offer, acquire, *requests):
+    from echelon_forge_sdk.contracts.consumer_process import input_lock_handshake
+    from python.simulation.consumer_process import serve_admitted_input_lock_pipe
+
+    incoming, outgoing = BytesIO(), BytesIO()
+    for request in (frame(0, "select", input_lock_handshake(offer, selected)), *requests):
+        write_frame(incoming, request, offer.max_frame_bytes)
+    incoming.seek(0)
+    serve_admitted_input_lock_pipe(incoming, outgoing, offer=offer, selection=selected, open_reader=acquire)
+    return outgoing.getvalue()
+
+
+def test_input_lock_actual_owner_transport_exact_two_pins_and_close(tmp_path):
+    from echelon_forge_sdk.client.process_read import SelectedInputLockPipeClient
+
+    selected, projection, native, offer, acquire, created = _input_lock_route(tmp_path)
+    raw = _input_lock_exchange(selected, offer, acquire, frame(1, "read", {}), frame(2, "close", {}))
+    client = SelectedInputLockPipeClient(BytesIO(raw), BytesIO(), offer=offer, selection=selected)
+    data = client.read()
+    assert data.selection == selected and data.projection == projection.read_bytes()
+    assert data.native_input_lock == native.read_bytes()
+    assert not hasattr(data, "declared_status") and not hasattr(data, "receipt")
+    client.close()
+    assert client.closed and len(created) == 1 and created[0].closed
+
+
+@pytest.mark.parametrize("field", ["source_ref", "pin", "size", "profile", "path"])
+def test_input_lock_exact_mismatched_handshake_prevents_owner_acquisition(tmp_path, field):
+    from echelon_forge_sdk.contracts.consumer_process import input_lock_handshake
+    from python.simulation.consumer_process import serve_admitted_input_lock_pipe
+
+    selected, _, _, offer, acquire, created = _input_lock_route(tmp_path)
+    body = input_lock_handshake(offer, selected)
+    if field == "source_ref":
+        body["selection"]["source_ref"] = "different"
+    elif field == "pin":
+        body["selection"]["projection"]["digest"] = "0" * 64
+    elif field == "size":
+        body["selection"]["projection"]["size_bytes"] += 1
+    elif field == "profile":
+        body["offer"]["payload_profile"] = "unsupported"
+    else:
+        body["selection"]["path"] = "arbitrary"
+    outgoing = BytesIO()
+    serve_admitted_input_lock_pipe(_requests(frame(0, "select", body)), outgoing,
+                                   offer=offer, selection=selected, open_reader=acquire)
+    assert created == []
+    outgoing.seek(0)
+    assert read_frame(outgoing, offer.max_frame_bytes) == frame(0, "refused", {"reason": "unsupported_contract"})
+
+
+def test_input_lock_response_budget_before_any_owner_or_wire_io(tmp_path):
+    from dataclasses import replace
+    from echelon_forge_sdk.client.process_read import SelectedInputLockPipeClient
+    from python.simulation.consumer_process import serve_admitted_input_lock_pipe
+
+    selected, _, _, offer, acquire, created = _input_lock_route(tmp_path)
+    oversized = replace(selected, projection=replace(selected.projection, size_bytes=offer.max_frame_bytes))
+    incoming, outgoing = BytesIO(), BytesIO()
+    with pytest.raises(ValueError, match="sizes cannot fit"):
+        serve_admitted_input_lock_pipe(incoming, outgoing, offer=offer, selection=oversized, open_reader=acquire)
+    with pytest.raises(ValueError, match="sizes cannot fit"):
+        SelectedInputLockPipeClient(incoming, outgoing, offer=offer, selection=oversized)
+    assert created == [] and not outgoing.getvalue()
+
+
+def test_input_lock_revalidates_actual_owner_on_every_read_and_refusal_is_typed(tmp_path):
+    from echelon_forge_sdk.client.process_read import SelectedInputLockPipeClient
+    from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
+
+    selected, projection, _, offer, acquire, created = _input_lock_route(tmp_path)
+    def changed_owner():
+        owner = acquire()
+        original = owner.read
+        def read():
+            result = original()
+            projection.write_bytes(b"changed")
+            return result
+        owner.read = read
+        return owner
+
+    raw = _input_lock_exchange(selected, offer, changed_owner, frame(1, "read", {}), frame(2, "read", {}), frame(3, "close", {}))
+    client = SelectedInputLockPipeClient(BytesIO(raw), BytesIO(), offer=offer, selection=selected)
+    assert selected.projection.matches(client.read().projection)
+    with pytest.raises(ConsumerRefusal) as refused:
+        client.read()
+    assert refused.value.reason is ConsumerRefusalReason.OWNER_REFUSED
+    assert not refused.value.diagnostic
+    client.close()
+    assert created[0].closed
+
+
+@pytest.mark.parametrize("damage", ["pin", "extra_metadata", "invalid_encoding", "foreign_sequence"])
+def test_input_lock_client_never_accepts_unverified_peer_bytes(tmp_path, damage):
+    import base64
+    from echelon_forge_sdk.client.process_read import SelectedInputLockPipeClient
+
+    selected, _, _, offer, acquire, _ = _input_lock_route(tmp_path)
+    raw = BytesIO(_input_lock_exchange(selected, offer, acquire, frame(1, "read", {}), frame(2, "close", {})))
+    first, second = read_frame(raw, offer.max_frame_bytes), read_frame(raw, offer.max_frame_bytes)
+    if damage == "pin":
+        second["body"]["projection_b64"] = base64.b64encode(b"x" * selected.projection.size_bytes).decode("ascii")
+    elif damage == "extra_metadata":
+        second["body"]["declared_status"] = "completed"
+    elif damage == "invalid_encoding":
+        second["body"]["native_input_lock_b64"] = "*" * len(second["body"]["native_input_lock_b64"])
+    else:
+        second["sequence"] = 2
+    client = SelectedInputLockPipeClient(_requests(first, second), BytesIO(), offer=offer, selection=selected)
+    with pytest.raises(PipeProtocolError):
+        client.read()
+    assert client.closed
+
+
+@pytest.mark.parametrize("case", ["success", "wrong_pin", "wrong_selection"])
+def test_actual_input_lock_tls_route_reuses_verified_peer_admission(tmp_path, case):
+    from concurrent.futures import ThreadPoolExecutor
+    from dataclasses import replace
+    import socket
+    from echelon_forge_sdk.client.process_tls import SelectedInputLockTLSClient
+    from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal
+    from echelon_forge_sdk.contracts.consumer_tls import PinnedTLSPeer
+    from python.simulation.consumer_process_tls import serve_selected_input_lock_tls
+    from tests.runtime.bindings.consumer_process_probe import _tls_context, _tls_pin
+
+    selected, projection, native, offer, acquire, created = _input_lock_route(tmp_path)
+    a, b = socket.socketpair()
+    with a, b, ThreadPoolExecutor(max_workers=1) as executor:
+        a.settimeout(5); b.settimeout(5)
+        future = executor.submit(serve_selected_input_lock_tls, a, context=_tls_context("server"),
+                                 peer=_tls_pin("client") if case != "wrong_pin" else PinnedTLSPeer("0"*64),
+                                 offer=offer, selection=selected, open_reader=acquire, request_timeout_seconds=5)
+        def connect():
+            return SelectedInputLockTLSClient(b, context=_tls_context("client"), server_hostname="localhost",
+                                              peer=_tls_pin("server"), offer=offer,
+                                              selection=selected if case != "wrong_selection" else replace(selected, source_ref="other"),
+                                              request_timeout_seconds=5)
+        if case == "success":
+            client = connect()
+            data = client.read()
+            assert data.projection == projection.read_bytes() and data.native_input_lock == native.read_bytes()
+            client.close()
+            future.result(timeout=5)
+            assert len(created) == 1 and created[0].closed
+        else:
+            with pytest.raises((OSError, PipeProtocolError, ConsumerRefusal)):
+                connect()
+            if case == "wrong_pin":
+                with pytest.raises((OSError, PipeProtocolError)):
+                    future.result(timeout=5)
+            else:
+                future.result(timeout=5)
+            assert created == []
+
+
+def test_real_independent_sdk_only_input_lock_process_and_actual_tls(tmp_path):
+    import json
+    from tests.runtime.bindings.consumer_process_probe import exercise_input_lock_tls
+
+    selected, projection, native, _, _, _ = _input_lock_route(tmp_path)
+    shutil.copyfile(projection, tmp_path / "selected-input-lock-projection.json")
+    shutil.copyfile(native, tmp_path / "selected-input-lock-native.json")
+    facts = {"lock_source": selected.source_ref,
+             "projection": [selected.projection.pin.digest, selected.projection.size_bytes],
+             "native": [selected.native_input_lock.pin.digest, selected.native_input_lock.size_bytes]}
+    root = Path(__file__).resolve().parents[3]
+    helper = Path(__file__).with_name("consumer_process_probe.py").resolve()
+    sdk_only = tmp_path / "sdk-only"
+    shutil.copytree(root / "echelon_forge_sdk", sdk_only / "echelon_forge_sdk",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    server = """
+import json, runpy, pathlib, sys
+sys.path.insert(0, sys.argv[1])
+probe = runpy.run_path(sys.argv[2])
+probe['serve_input_lock'](sys.stdin.buffer, sys.stdout.buffer, json.loads(sys.argv[3]), pathlib.Path.cwd())
+"""
+    command = [sys.executable, "-I", "-S", "-c", server, str(root), str(helper), json.dumps(facts)]
+    client = """
+import importlib.util, json, pathlib, runpy, sys
+sys.path.insert(0, sys.argv[1])
+assert importlib.util.find_spec('python') is None and importlib.util.find_spec('ef_py') is None
+probe = runpy.run_path(sys.argv[2])
+result = probe['exercise_client'](sys.argv[4:], pathlib.Path.cwd(), 'input-lock', input_lock_facts=json.loads(sys.argv[3]))
+assert result['actual_input_lock_over_private_pipe'] == 'passed'
+assert not any(name.split('.')[0] in ('python', 'ef_py') for name in sys.modules)
+"""
+    subprocess.run([sys.executable, "-I", "-S", "-c", client, str(sdk_only), str(helper), json.dumps(facts), *command],
+                   cwd=tmp_path, check=True, capture_output=True, timeout=30)
+    assert exercise_input_lock_tls(facts, tmp_path)["actual_selected_input_lock_tls_route"] == "passed"

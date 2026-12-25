@@ -182,3 +182,22 @@ Remote-mode support is claimed. Real TLS tests cover slow headers, all-chunk
 deadlines, actual late owner results, independent scope lock contention,
 cleanup, explicit reattachment and budget exhaustion, alongside the existing
 exact installed owner probes.
+
+## Independently selected Experiment InputLock artifact route
+
+The exact `ef.consumer.input_lock_artifacts.base64.v1` offer uses the existing
+`echelon_forge.experiment.input_lock_artifacts` version 2 owner contract.
+`SelectedInputLockPipeClient` and `SelectedInputLockTLSClient` reuse the same
+canonical frames, sequence/refusal handling, TLS peer admission and total
+exchange deadline. Trusted server assembly independently binds the exact pair
+and actual Experiment owner factory before connection. The selection and worst-case
+response frame must fit the negotiated budget before acquisition. Each read invokes
+that owner, and the SDK verifies both independent raw pins and exact byte sizes.
+No request-controlled path selection or semantic status is carried by the protocol;
+returned `InputLockArtifactBytes` can contain owner-authored document metadata but
+is not an admitted outcome, a RunReceipt or execution authority. The actual owner
+can refuse changed artifacts; the detached result is not a currentness guarantee.
+Private pipes still require trusted assembly; the TLS route verifies both peers
+on a supplied connected socket. Neither is a general Remote Host, job authority,
+listener, principal registry or persistent resumable operation service. Existing
+resource base64/bulk and scoped TLS exact contracts remain unchanged.

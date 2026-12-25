@@ -239,8 +239,94 @@ def exercise_scoped_tls() -> dict:
             "general_remote_host_qualified": False}
 
 
-def exercise_client(server_command: list[str], cwd: Path, profile="base64") -> dict:
-    from echelon_forge_sdk.client.process_read import SelectedResourcePipeClient
+def input_lock_selection(facts):
+    from echelon_forge_sdk.composition.declarations import ContentPin
+    from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
+    from echelon_forge_sdk.contracts.consumer_evidence import InputLockEvidenceSelectionV2
+
+    def pin(value):
+        return PinnedByteSelection(ContentPin("raw-file-sha256.v1", value[0]), value[1])
+    return InputLockEvidenceSelectionV2(facts["lock_source"], pin(facts["projection"]), pin(facts["native"]))
+
+
+def _input_lock_host(selection, directory):
+    from echelon_forge_sdk.contracts.consumer_evidence import INPUT_LOCK_EVIDENCE_V2_SERVICE
+    from python.experiment.consumer_evidence import InputLockEvidenceConsumerServiceV2
+    from python.simulation.consumer_host import EmbeddedReadHost
+
+    contract = INPUT_LOCK_EVIDENCE_V2_SERVICE
+    def factory():
+        return InputLockEvidenceConsumerServiceV2(
+            selection, projection_path=directory / "selected-input-lock-projection.json",
+            native_input_lock_path=directory / "selected-input-lock-native.json",
+            max_projection_bytes=selection.projection.size_bytes, max_native_bytes=selection.native_input_lock.size_bytes,
+            contract=contract,
+        )
+    host = EmbeddedReadHost(contract, factory)
+    readers = []
+    def acquire():
+        session = host.attach(contract)
+        reader = session.service(contract.family, contract_ref=contract.contract_ref,
+                                 contract_version=contract.contract_version)
+        readers.append(reader)
+        return reader
+    return host, acquire, readers
+
+
+def serve_input_lock(incoming, outgoing, facts, directory):
+    from echelon_forge_sdk.contracts.consumer_process import input_lock_pipe_offer
+    from python.simulation.consumer_process import serve_admitted_input_lock_pipe
+
+    selection = input_lock_selection(facts)
+    host, acquire, readers = _input_lock_host(selection, directory)
+    try:
+        serve_admitted_input_lock_pipe(incoming, outgoing, offer=input_lock_pipe_offer(4096),
+                                       selection=selection, open_reader=acquire)
+        assert len(readers) == 1 and readers[0].closed and not host.closed
+    finally:
+        host.close()
+
+
+def _verify_input_lock(first, selection):
+    assert first.selection == selection
+    assert selection.projection.matches(first.projection) and selection.native_input_lock.matches(first.native_input_lock)
+    assert not hasattr(first, "declared_status") and not hasattr(first, "receipt")
+
+
+def exercise_input_lock_tls(facts, directory):
+    import socket
+    from concurrent.futures import ThreadPoolExecutor
+    from echelon_forge_sdk.client.process_tls import SelectedInputLockTLSClient
+    from echelon_forge_sdk.contracts.consumer_process import input_lock_pipe_offer
+    from python.simulation.consumer_process_tls import serve_selected_input_lock_tls
+
+    selection = input_lock_selection(facts)
+    offer = input_lock_pipe_offer(4096)
+    host, acquire, readers = _input_lock_host(selection, directory)
+    a, b = socket.socketpair()
+    try:
+        with a, b, ThreadPoolExecutor(max_workers=1) as executor:
+            a.settimeout(10); b.settimeout(10)
+            future = executor.submit(serve_selected_input_lock_tls, a, context=_tls_context("server"),
+                                     peer=_tls_pin("client"), offer=offer, selection=selection,
+                                     open_reader=acquire, request_timeout_seconds=10)
+            client = SelectedInputLockTLSClient(b, context=_tls_context("client"), server_hostname="localhost",
+                                               peer=_tls_pin("server"), offer=offer, selection=selection,
+                                               request_timeout_seconds=10)
+            try:
+                _verify_input_lock(client.read(), selection)
+            finally:
+                client.close()
+            future.result(timeout=15)
+        assert len(readers) == 1 and readers[0].closed and not host.closed
+    finally:
+        host.close()
+    return {"actual_selected_input_lock_tls_route": "passed", "general_remote_host_qualified": False}
+
+
+def exercise_client(server_command: list[str], cwd: Path, profile="base64", *, input_lock_facts=None) -> dict:
+    from echelon_forge_sdk.client.process_read import SelectedInputLockPipeClient, SelectedResourcePipeClient
+    from echelon_forge_sdk.contracts.consumer_process import input_lock_pipe_offer
     from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
 
     with TemporaryDirectory(prefix="ef-selected-pipe-", dir=cwd) as logs:
@@ -249,13 +335,18 @@ def exercise_client(server_command: list[str], cwd: Path, profile="base64") -> d
         ) as process:
             try:
                 assert process.stdin is not None and process.stdout is not None
-                selection = selected_swatch()
-                client = SelectedResourcePipeClient(
-                    process.stdout, process.stdin, offer=_offer(profile), selection=selection,
-                )
-                first = client.read()
-                assert first.selection == selection and first.data == b"P3\n1 1\n255\n0 128 0\n"
-                assert first.declared_source_ref == "owner-selected-swatch" and first.declared_license == "CC0-1.0"
+                if input_lock_facts is not None:
+                    selection = input_lock_selection(input_lock_facts)
+                    client = SelectedInputLockPipeClient(process.stdout, process.stdin,
+                                                        offer=input_lock_pipe_offer(4096), selection=selection)
+                    first = client.read()
+                    _verify_input_lock(first, selection)
+                else:
+                    selection = selected_swatch()
+                    client = SelectedResourcePipeClient(process.stdout, process.stdin, offer=_offer(profile), selection=selection)
+                    first = client.read()
+                    assert first.selection == selection and first.data == b"P3\n1 1\n255\n0 128 0\n"
+                    assert first.declared_source_ref == "owner-selected-swatch" and first.declared_license == "CC0-1.0"
                 assert client.read() == first
                 client.close()
                 client.close()
@@ -274,6 +365,9 @@ def exercise_client(server_command: list[str], cwd: Path, profile="base64") -> d
                 if process.poll() is None:
                     process.kill()
                     process.wait(timeout=15)
+    if input_lock_facts is not None:
+        return {"actual_input_lock_over_private_pipe": "passed", "independent_expected_input_lock_pins": "passed",
+                "remote_authority_or_network_transport_qualified": False}
     return {"actual_content_over_private_pipe": "passed", "independent_expected_resource_pins": "passed",
             "remote_authority_or_network_transport_qualified": False, "payload_profile": _offer(profile).payload_profile}
 
@@ -322,15 +416,23 @@ def main():
     for name in ("sdk-wheel", "sdk-receipt", "cmo-wheel", "cmo-receipt", "server-evidence"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--server-python", type=Path)
-    parser.add_argument("--profile", choices=("base64", "binary"), default="base64")
+    parser.add_argument("--profile", choices=("base64", "binary", "input-lock"), default="base64")
+    parser.add_argument("--input-lock-selection", type=Path)
     args = parser.parse_args()
+    if (args.profile == "input-lock") != (args.input_lock_selection is not None):
+        parser.error("an independent InputLock selection is required only for its exact profile")
+    facts = json.loads(args.input_lock_selection.read_text(encoding="utf-8")) if args.input_lock_selection else None
     server = args.role == "server"
     root, sdk, cmo = _installed(args, server=server)
     startup, expected_path = frozenset(sys.modules), tuple(sys.path)
     if server:
-        serve_swatch(sys.stdin.buffer, sys.stdout.buffer, args.profile)
+        if facts is None:
+            serve_swatch(sys.stdin.buffer, sys.stdout.buffer, args.profile)
+        else:
+            serve_input_lock(sys.stdin.buffer, sys.stdout.buffer, facts, args.input_lock_selection.parent)
         origins = _origins(root, sdk, cmo, startup, expected_path)
-        assert "python.simulation.consumer_process" in origins and "python.content.presentation_resource" in origins
+        assert "python.simulation.consumer_process" in origins
+        assert ("python.content.presentation_resource" if facts is None else "python.experiment.consumer_evidence") in origins
         args.server_evidence.write_text(json.dumps({
             "revision": cmo["revision"], "sdk_wheel_sha256": sdk["wheel_sha256"],
             "cmo_wheel_sha256": cmo["wheel_sha256"], "server_origins": origins,
@@ -342,7 +444,9 @@ def main():
         for name in ("sdk-wheel", "sdk-receipt", "cmo-wheel", "cmo-receipt", "server-evidence"):
             command += ["--" + name, str(getattr(args, name.replace("-", "_")).resolve())]
         command += ["--profile", args.profile]
-        result = exercise_client(command, Path.cwd(), args.profile)
+        if facts is not None:
+            command += ["--input-lock-selection", str(args.input_lock_selection.resolve())]
+        result = exercise_client(command, Path.cwd(), args.profile, input_lock_facts=facts)
         origins = _origins(root, sdk, None, startup, expected_path)
         assert "echelon_forge_sdk.client.process_read" in origins
         peer = json.loads(args.server_evidence.read_text(encoding="utf-8"))

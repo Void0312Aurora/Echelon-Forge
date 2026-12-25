@@ -9,7 +9,10 @@ from contextlib import ExitStack
 import ssl
 import socket
 
-from echelon_forge_sdk.client.process_read import SelectedResourcePipeClient
+from functools import partial
+
+from echelon_forge_sdk.client.process_read import SelectedInputLockPipeClient, SelectedResourcePipeClient
+from echelon_forge_sdk.contracts.consumer_evidence import InputLockArtifactBytes, InputLockEvidenceSelectionV2
 from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
 from echelon_forge_sdk.contracts.consumer_process import SelectedPipeOffer, ScopedResourceTLSSelection
 from echelon_forge_sdk.contracts.consumer_tls import (
@@ -21,13 +24,11 @@ from echelon_forge_sdk.contracts.consumer_tls import (
 from echelon_forge_sdk.contracts.consumer_resources import PresentationResourceSelection
 
 
-class SelectedResourceTLSClient:
-    """Own one supplied TLS socket and one independently selected resource access."""
+class _SelectedTLSClient:
+    """Shared verified socket, selected-client lifetime and exchange deadline."""
 
-    def __init__(self, sock: socket.socket, *, context: ssl.SSLContext,
-                 server_hostname: str, peer: PinnedTLSPeer, offer: SelectedPipeOffer, selection: PresentationResourceSelection,
-                 scoped_selection: ScopedResourceTLSSelection | None = None,
-                 request_timeout_seconds: float | None = None) -> None:
+    def __init__(self, sock: socket.socket, *, context: ssl.SSLContext, server_hostname: str,
+                 peer: PinnedTLSPeer, open_client, request_timeout_seconds: float | None = None) -> None:
         self._stack = ExitStack()
         self._closed = False
         try:
@@ -39,9 +40,7 @@ class SelectedResourceTLSClient:
             ))
             self._stream = TLSExchangeStream(sock, request_timeout_seconds=request_timeout_seconds)
             self._stream.begin()
-            self._client = SelectedResourcePipeClient(
-                self._stream, self._stream, offer=offer, selection=selection, scoped_selection=scoped_selection,
-            )
+            self._client = open_client(self._stream, self._stream)
             self._stream.check()
         except BaseException:
             self._stack.close()
@@ -84,3 +83,30 @@ class SelectedResourceTLSClient:
         finally:
             self._closed = True
             self._stack.close()
+
+
+class SelectedResourceTLSClient(_SelectedTLSClient):
+    """Own one supplied TLS socket and one independently selected resource access."""
+
+    def __init__(self, sock: socket.socket, *, context: ssl.SSLContext,
+                 server_hostname: str, peer: PinnedTLSPeer, offer: SelectedPipeOffer, selection: PresentationResourceSelection,
+                 scoped_selection: ScopedResourceTLSSelection | None = None,
+                 request_timeout_seconds: float | None = None) -> None:
+        super().__init__(sock, context=context, server_hostname=server_hostname, peer=peer,
+                         open_client=partial(SelectedResourcePipeClient, offer=offer, selection=selection,
+                                             scoped_selection=scoped_selection),
+                         request_timeout_seconds=request_timeout_seconds)
+
+
+class SelectedInputLockTLSClient(_SelectedTLSClient):
+    """Read exact preselected artifacts over a mutually verified connection."""
+
+    def __init__(self, sock: socket.socket, *, context: ssl.SSLContext, server_hostname: str,
+                 peer: PinnedTLSPeer, offer: SelectedPipeOffer, selection: InputLockEvidenceSelectionV2,
+                 request_timeout_seconds: float | None = None) -> None:
+        super().__init__(sock, context=context, server_hostname=server_hostname, peer=peer,
+                         open_client=partial(SelectedInputLockPipeClient, offer=offer, selection=selection),
+                         request_timeout_seconds=request_timeout_seconds)
+
+    def read(self) -> InputLockArtifactBytes:
+        return super().read()

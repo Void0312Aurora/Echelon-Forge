@@ -10,6 +10,9 @@ from typing import BinaryIO, Callable, Protocol
 from echelon_forge_sdk.composition.identity import encode_ascii_finite_json_bytes
 
 from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerDeploymentMode
+from echelon_forge_sdk.contracts.consumer_evidence import (
+    InputLockEvidenceReadingV2, InputLockEvidenceSelectionV2,
+)
 from echelon_forge_sdk.contracts.consumer_host import (
     ConsumerRefusal, ConsumerRefusalReason, SelectedReadService, local_refusal_for_legacy_profile,
 )
@@ -19,6 +22,8 @@ from echelon_forge_sdk.contracts.consumer_process import (
     PipeProtocolError,
     SelectedPipeOffer,
     encode_resource_reading,
+    encode_input_lock_artifacts,
+    input_lock_handshake,
     frame,
     read_frame,
     resource_handshake,
@@ -32,8 +37,7 @@ from echelon_forge_sdk.contracts.consumer_resources import (
 )
 
 
-def _initial_selection(incoming, outgoing, offer, selection) -> dict | None:
-    expected = resource_handshake(offer, selection)
+def _initial_selection(incoming, outgoing, offer, expected) -> dict | None:
     request = read_frame(incoming, offer.max_frame_bytes)
     if request["sequence"] != 0 or request["kind"] != "select":
         raise PipeProtocolError("initial exact selection required")
@@ -59,17 +63,17 @@ def _wire_refusal(refusal: ConsumerRefusal) -> dict:
     return {"reason": reason.value}
 
 
-def _serve_selected(incoming, outgoing, offer, selection, reader, expected, *, terminal_closed_refusal=False,
-                    exchange_guard: _ExchangeGuard | None = None):
+def _serve_selected_loop(incoming, outgoing, offer, reader, expected, *, write_reading, terminal_closed_refusal=False,
+                         exchange_guard: _ExchangeGuard | None = None):
     if not isinstance(reader, SelectedReadService):
         raise TypeError("selected read access required")
     if (
         reader.deployment_mode is not ConsumerDeploymentMode.EMBEDDED
-        or not PRESENTATION_RESOURCE_READ.matches(
+        or not offer.service.matches(
             reader.family, contract_ref=reader.contract_ref, contract_version=reader.contract_version,
         )
     ):
-        raise ValueError("actual exact selected local resource access required")
+        raise ValueError("actual exact selected local service access required")
     limit = offer.max_frame_bytes
     write_frame(outgoing, frame(0, "selected", expected), limit)
     seq = 1
@@ -96,12 +100,28 @@ def _serve_selected(incoming, outgoing, offer, selection, reader, expected, *, t
             if terminal_closed_refusal and wire_refusal["reason"] == ConsumerRefusalReason.LOCAL_ACCESS_CLOSED.value:
                 return
         else:
-            if offer.payload_profile == PRESENTATION_RESOURCE_BULK_CODEC:
-                write_bulk_resource_reading(outgoing, seq, reading, selection, offer)
-            else:
-                write_frame(outgoing, frame(seq, "reading", encode_resource_reading(reading, selection)), limit)
+            write_reading(outgoing, seq, reading)
         seq += 1
     raise PipeProtocolError("pipe sequence exhausted")
+
+
+def _resource_writer(offer, selection):
+    def write(outgoing, sequence, reading):
+        if offer.payload_profile == PRESENTATION_RESOURCE_BULK_CODEC:
+            write_bulk_resource_reading(outgoing, sequence, reading, selection, offer)
+        else:
+            write_frame(outgoing, frame(sequence, "reading", encode_resource_reading(reading, selection)),
+                        offer.max_frame_bytes)
+    return write
+
+
+def _serve_selected(incoming, outgoing, offer, selection, reader, expected, *, terminal_closed_refusal=False,
+                    exchange_guard: _ExchangeGuard | None = None):
+    """Resource route retained for existing scoped TLS authority."""
+    resource_handshake(offer, selection)
+    _serve_selected_loop(incoming, outgoing, offer, reader, expected,
+                         write_reading=_resource_writer(offer, selection),
+                         terminal_closed_refusal=terminal_closed_refusal, exchange_guard=exchange_guard)
 
 
 def serve_selected_resource_pipe(
@@ -118,7 +138,7 @@ def serve_selected_resource_pipe(
                     reader.family, contract_ref=reader.contract_ref, contract_version=reader.contract_version,
                 )):
             raise ValueError("actual exact selected local resource access required")
-        expected = _initial_selection(incoming, outgoing, offer, selection)
+        expected = _initial_selection(incoming, outgoing, offer, resource_handshake(offer, selection))
         if expected is not None:
             _serve_selected(incoming, outgoing, offer, selection, reader, expected)
     finally:
@@ -141,11 +161,17 @@ def serve_admitted_resource_pipe(
 
 def _serve_admitted_resource(incoming, outgoing, offer, selection, open_reader, *,
                              exchange_guard: _ExchangeGuard | None = None):
+    _serve_admitted(incoming, outgoing, offer, resource_handshake(offer, selection), open_reader,
+                    write_reading=_resource_writer(offer, selection), exchange_guard=exchange_guard)
+
+
+def _serve_admitted(incoming, outgoing, offer, expected, open_reader, *, write_reading,
+                    exchange_guard: _ExchangeGuard | None = None):
     if not callable(open_reader):
         raise TypeError("explicit selected owner factory required")
     if exchange_guard is not None:
         exchange_guard.begin()
-    expected = _initial_selection(incoming, outgoing, offer, selection)
+    expected = _initial_selection(incoming, outgoing, offer, expected)
     if expected is None:
         return
     if exchange_guard is not None:
@@ -160,7 +186,30 @@ def _serve_admitted_resource(incoming, outgoing, offer, selection, open_reader, 
     try:
         if exchange_guard is not None:
             exchange_guard.check()
-        _serve_selected(incoming, outgoing, offer, selection, reader, expected,
-                        exchange_guard=exchange_guard)
+        _serve_selected_loop(incoming, outgoing, offer, reader, expected,
+                             write_reading=write_reading, exchange_guard=exchange_guard)
     finally:
         reader.close()
+
+
+def _serve_admitted_input_lock(incoming, outgoing, offer, selection, open_reader, *,
+                               exchange_guard: _ExchangeGuard | None = None):
+    expected = input_lock_handshake(offer, selection)
+
+    def write(stream, sequence, reading):
+        # Do not transmit declared status as independent SDK/runtime authority.
+        if type(reading) is not InputLockEvidenceReadingV2:
+            raise PipeProtocolError("actual owner-admitted InputLock evidence required")
+        write_frame(stream, frame(sequence, "reading", encode_input_lock_artifacts(reading.artifacts, selection)),
+                    offer.max_frame_bytes)
+
+    _serve_admitted(incoming, outgoing, offer, expected, open_reader,
+                    write_reading=write, exchange_guard=exchange_guard)
+
+
+def serve_admitted_input_lock_pipe(
+    incoming: BinaryIO, outgoing: BinaryIO, *, offer: SelectedPipeOffer,
+    selection: InputLockEvidenceSelectionV2, open_reader: Callable[[], SelectedReadService[InputLockEvidenceReadingV2]],
+) -> None:
+    """Trusted preselected assembly; acquire existing Experiment owner only after exact handshake."""
+    _serve_admitted_input_lock(incoming, outgoing, offer, selection, open_reader)

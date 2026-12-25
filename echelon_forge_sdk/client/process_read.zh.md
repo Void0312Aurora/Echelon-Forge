@@ -96,3 +96,15 @@ Owner 调用或撤回已经发送的 detached 字节；仅 socket 空闲超时�
 TLS 测试覆盖慢速帧头、全分块时限、实际 Owner 逾期结果、独立
 scope 锁竞争、清理、显式重新附着及预算耗尽，并保留既有精确安装
 Owner 验收。
+
+## 独立选择的 Experiment InputLock 文件对
+
+`ef.consumer.input_lock_artifacts.base64.v1` 精确传输 profile 复用已有
+`echelon_forge.experiment.input_lock_artifacts` v2 Owner 读取接口、私有管道
+序号和拒绝处理、双向 TLS 认证及请求总时限。可信装配先独立固定两个
+文件的原始哈希、字节数及实际 Experiment Owner；选择帧和最坏情况响应帧
+均须在 Owner 获取之前满足预算。每次读取重新调用 Owner，SDK 独立验证两个
+文件的精确字节。协议不允许请求控制文件路径或声称语义运行状态；返回的
+`InputLockArtifactBytes` 可包含 Owner 原有文档元数据，但不是运行结果、
+RunReceipt 或执行权限。原资源的 base64/bulk 及 scoped TLS 契约保持不变。
+此路径不宣称通用 Remote Host、作业、监听器、principal 注册或持久恢复能力。
