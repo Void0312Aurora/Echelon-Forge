@@ -57,10 +57,10 @@ Issue、review 或已批准的 release record，而不是提交临时日志或�
 - [ ] 取得现有 `verified-source-archive` CI artifact 中未改动的 backend 构建源码包及
   `source-archive-receipt.json`，或采用维护中的
   [source-distribution staging 命令](testing_and_ci.md#source-distribution-inventory)
-  在局部本地 dry run 中生成两者。本地生产时，使用精确候选的全新 checkout/worktree，
-  其中不得存在本地构建目录、解包的依赖或测试产物；tracked Git 状态干净并不能排除被忽略
-  的文件混入归档。如果 inventory 因额外文件拒绝归档，保留失败证据，再从全新的精确 checkout
-  重试；不得绕过或放宽检查。精确 inventory 与已裁定省略项检查必须通过，并绑定源码包
+  在局部本地 dry run 中生成两者。维护中的 producer 要求精确候选的 tracked Git 状态干净，
+  在调用 backend 前将 Git blob 与未跟踪及忽略的工作区内容隔离（见 staging 指南）。
+  直接在 checkout 中调用 backend 并不等同于此 producer。若物化或 inventory 失败，
+  保留失败证据并修正原因后再重试；不得绕过或放宽检查。精确 inventory 与已裁定省略项检查必须通过，并绑定源码包
   SHA-256、源码 commit/tree 和保留的 receipt。GitHub 自动生成的源码 ZIP/TAR 或 checkout
   构建均不等同于已验证的 distribution。
 - [ ] 检查维护中每条 production-wheel 路径使用同一源码包的 handoff 和实际全新解包，
