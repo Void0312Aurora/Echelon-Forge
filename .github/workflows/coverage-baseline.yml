@@ -27,6 +27,7 @@ on:
           - serial
           - sharded
           - compare
+          - atomic-cost-diagnostic
         default: serial
   schedule:
     - cron: "17 2 * * *"
@@ -67,6 +68,7 @@ jobs:
     needs: [impact]
     if: >-
       !cancelled() &&
+      !(github.event_name == 'workflow_dispatch' && inputs.cpp_test_mode == 'atomic-cost-diagnostic') &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && needs.impact.result == 'success' && needs.impact.outputs.required != 'false'))
     runs-on: ubuntu-latest
@@ -203,3 +205,92 @@ jobs:
           name: coverage-baseline-reports
           path: coverage-reports
           if-no-files-found: warn
+
+  # Isolated temporary experiment, not a substitute for any ordinary
+  # qualification. Measure old vs atomic instrumentation on the SAME runner.
+  atomic-cost-diagnostic:
+    name: experiment / Coverage instrumentation cost (not qualification)
+    if: github.event_name == 'workflow_dispatch' && inputs.cpp_test_mode == 'atomic-cost-diagnostic'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install system build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build
+      - name: Create original coverage virtual environment
+        run: |
+          python -m venv .venv
+          ./.venv/bin/python -m pip install --upgrade pip -c requirements/constraints-smoke.txt
+          ./.venv/bin/python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
+          ./.venv/bin/python -m pip install -c requirements/constraints-smoke.txt coverage gcovr
+      - name: Measure full serial CTest with both instrumentation modes
+        env:
+          CACHE_REQUESTED: ${{ inputs.compiler_cache }}
+        run: |
+          set -euo pipefail
+          [[ "$CACHE_REQUESTED" == "false" ]] || { echo "Diagnostic must be uncached"; exit 1; }
+          out="$GITHUB_WORKSPACE/atomic-cost-evidence"
+          build="$GITHUB_WORKSPACE/build-coverage-diagnostic"
+          mkdir -p "$out"
+          git rev-parse HEAD 'HEAD^{tree}' > "$out/checkout.txt"
+          lscpu > "$out/lscpu.txt"
+          nproc > "$out/nproc.txt"
+          gcc --version > "$out/gcc-version.txt"
+          ctest --version > "$out/ctest-version.txt"
+          printf 'ordinary_ctest_timeout=1500\ndiagnostic_only_timeout=3000\norder=historical,atomic\n' > "$out/design.txt"
+          snapshot() {
+            for f in /sys/fs/cgroup/cpu.max /sys/fs/cgroup/cpu.stat /proc/pressure/cpu /proc/stat; do
+              if [[ -r "$f" ]]; then printf '%s\n' "$f"; cat "$f"; fi
+            done
+          }
+          failed=0
+          for mode in historical atomic; do
+            dest="$out/$mode"
+            mkdir -p "$dest"
+            flags="--coverage -O0 -g"
+            if [[ "$mode" == atomic ]]; then flags+=" -fprofile-update=atomic"; fi
+            [[ "$build" == "$GITHUB_WORKSPACE/build-coverage-diagnostic" ]]
+            rm -rf "$build"
+            cmake -S . -B "$build" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Debug \
+              -DBUILD_TESTING=ON -DEF_KERNEL_BUILD_TESTS=ON -DEF_KERNEL_WITH_JSON=ON \
+              -DPython_EXECUTABLE="$GITHUB_WORKSPACE/.venv/bin/python" \
+              -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" \
+              -DCMAKE_EXE_LINKER_FLAGS="--coverage" -DCMAKE_SHARED_LINKER_FLAGS="--coverage" \
+              | tee "$dest/configure.log"
+            /usr/bin/time -v -o "$dest/build-time.txt" \
+              cmake --build "$build" --target ef_core ef_py ef_test ef_kernel_test ef_kernel_json_test -j2 \
+              | tee "$dest/build.log"
+            grep -E '^CMAKE_(C|CXX)_(COMPILER|FLAGS):' "$build/CMakeCache.txt" > "$dest/configured-toolchain.txt"
+            ctest --test-dir "$build" -L nightly -R '^(ef_test_all|kernel_core|kernel_json)$' \
+              --show-only=json-v1 > "$dest/ctest-inventory.json"
+            snapshot > "$dest/resources-before.txt"
+            rc=0
+            /usr/bin/time -v -o "$dest/native-time.txt" \
+              ctest --test-dir "$build" -L nightly -R '^(ef_test_all|kernel_core|kernel_json)$' \
+              --timeout 3000 --output-junit "$dest/native-ctest.xml" \
+              --output-on-failure --no-tests=error || rc=$?
+            printf '%s\n' "$rc" > "$dest/native-returncode.txt"
+            if [[ -f "$build/Testing/Temporary/LastTest.log" ]]; then
+              cp "$build/Testing/Temporary/LastTest.log" "$dest/LastTest.log"
+            fi
+            snapshot > "$dest/resources-after.txt"
+            if [[ "$rc" != 0 ]]; then failed=1; fi
+          done
+          exit "$failed"
+      - name: Upload diagnostic measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: atomic-cost-evidence
+          path: atomic-cost-evidence
+          if-no-files-found: error
