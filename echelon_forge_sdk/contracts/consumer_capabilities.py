@@ -243,6 +243,15 @@ _SELECTED_INLINE_AUTHORING = ConsumerCapabilityEvidence(
     "World generation/materialization, write or execution authority."
   ),
 )
+_SELECTED_STATIC_WORLD_MATERIALIZATION = ConsumerCapabilityEvidence(
+  scope="ef.scenario.selected_static_world_materialization 1: actual pinned compiler-to-fresh Native World static setup.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/runtime/bindings/test_prebound_prefab_consumer_authoring.py",
+                       "tests/architecture/runtime_contracts/test_consumer_authoring_resources.py"),
+  limitations=("Trusted caller-serialized EF assembly, optional maintained NumPy materializer, exact inline/prefab pins "
+               "and independent product pin; static empty flat landscape only, no external assets, independent actual "
+               "zone readback, generic W4/U3-W closure, arbitrary Host operation or complete portable state."),
+)
 _SELECTED_PRESENTATION_RESOURCE = ConsumerCapabilityEvidence(
   scope="ef.presentation-resource.v1.selected_read 1: exact descriptor and payload pins, actual "
         "Content owner verification and detached bytes and declared metadata.",
@@ -681,7 +690,7 @@ _CATALOG = (
      "Actual producer-to-adopter and materialized-result qualification"),
     "Existing selected compile and setup paths do not qualify a general generation/materialization "
     "service or the required World/asset consuming-owner handoff.",
-    (_SELECTED_INLINE_AUTHORING, _PREBOUND_PREFAB_AUTHORING),
+    (_SELECTED_INLINE_AUTHORING, _PREBOUND_PREFAB_AUTHORING, _SELECTED_STATIC_WORLD_MATERIALIZATION),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.WORLD_ENTITY_ACCESS,

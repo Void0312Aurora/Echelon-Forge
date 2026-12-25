@@ -97,6 +97,8 @@ def test_inventory_preserves_every_target_family_and_holds_incomplete_scope() ->
      "tests/runtime/bindings/test_consumer_read_journal.py"),
     (ConsumerCapabilityFamily.WORLD_AUTHORING, "ef.scenario.prebound_prefab_compiled_inspection 1",
      "tests/runtime/bindings/test_prebound_prefab_consumer_authoring.py"),
+    (ConsumerCapabilityFamily.WORLD_AUTHORING, "ef.scenario.selected_static_world_materialization 1",
+     "tests/runtime/bindings/test_prebound_prefab_consumer_authoring.py"),
     (ConsumerCapabilityFamily.REPLAY_OFFLINE, "echelon_forge.experiment.recorded_trace_history 1",
      "tests/experiment/test_consumer_history.py"),
     (ConsumerCapabilityFamily.ENVIRONMENT, "ef.environment_substrate.world_zone_projection_inspection 1",
