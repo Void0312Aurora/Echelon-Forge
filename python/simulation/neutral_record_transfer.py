@@ -478,6 +478,7 @@ class SelectedNeutralRecordJournal:
 
     def __init__(self, endpoint: NeutralRecordEndpoint) -> None:
         self._selected = SelectedNeutralRecordMember(endpoint)
+        self._delivery_lease: tuple[_RecordHistoryWriter, UUID, object] | None = None
         self._source = _record_journal_source(
             endpoint, self._selected._current("neutral_record.journal_generation_not_current")[2],
         )
@@ -514,19 +515,53 @@ class SelectedNeutralRecordJournal:
             raise NeutralRecordTransferError("neutral_record.durable_history_source_mismatch")
         return state, writer
 
-    def _register_delivery_checkpoint(self, checkpoint: RecordDeliveryCheckpoint) -> None:
+    def _open_delivery_checkpoint(self, checkpoint: RecordDeliveryCheckpoint, *, resume: bool) -> None:
         state, writer = self._delivery_history()
-        writer.register_delivery_checkpoint(state.revision, state.commits, checkpoint)
+        subscription = checkpoint.selection.subscription_id
+        if self._delivery_lease is not None:
+            raise NeutralRecordTransferError("neutral_record.delivery_access_already_acquired")
+        lease = writer.claim_delivery_access(subscription, resume=resume)
+        try:
+            if resume:
+                # Verify the independently selected acknowledgment against
+                # the real owner's existing durable row; do not register
+                # or update a checkpoint during live reattachment.
+                writer.require_delivery_checkpoint(state.revision, state.commits, checkpoint)
+            else:
+                writer.register_delivery_checkpoint(state.revision, state.commits, checkpoint)
+        except BaseException:
+            writer.release_delivery_access(subscription, lease)
+            raise
+        self._delivery_lease = writer, subscription, lease
+
+    def _bound_delivery_history(
+        self, checkpoint: RecordDeliveryCheckpoint,
+    ) -> tuple[_RecordPublicationState, _RecordHistoryWriter]:
+        state, writer = self._delivery_history()
+        bound = self._delivery_lease
+        if (bound is None or bound[0] is not writer
+                or bound[1] != checkpoint.selection.subscription_id):
+            raise NeutralRecordTransferError("neutral_record.delivery_access_not_current")
+        writer.require_delivery_access(bound[1], bound[2])
+        return state, writer
 
     def _require_delivery_checkpoint(self, checkpoint: RecordDeliveryCheckpoint) -> None:
-        state, writer = self._delivery_history()
+        state, writer = self._bound_delivery_history(checkpoint)
         writer.require_delivery_checkpoint(state.revision, state.commits, checkpoint)
 
     def _acknowledge_delivery_checkpoint(
         self, previous: RecordDeliveryCheckpoint, next_checkpoint: RecordDeliveryCheckpoint,
     ) -> None:
-        state, writer = self._delivery_history()
+        state, writer = self._bound_delivery_history(previous)
         writer.acknowledge_delivery_checkpoint(state.revision, state.commits, previous, next_checkpoint)
+
+    def _release_delivery_access(self) -> None:
+        bound, self._delivery_lease = self._delivery_lease, None
+        if bound is not None:
+            # Exact release intentionally does not require the previous
+            # owner to be live. It cannot release any successor access.
+            writer, subscription, lease = bound
+            writer.release_delivery_access(subscription, lease)
 
     def snapshot(self) -> NeutralRecordJournalSnapshot:
         state = self._current()

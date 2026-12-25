@@ -5,12 +5,13 @@ from __future__ import annotations
 from uuid import UUID, uuid4
 
 from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerCapabilityFamily, ConsumerDeploymentMode
-from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
+from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason, ConsumerServiceSelection
 from echelon_forge_sdk.contracts.consumer_record_history import RecordDeliveryCheckpoint, RecordDeliveryCheckpointSelection
 from echelon_forge_sdk.contracts.consumer_record_journal import (
     NEUTRAL_RECORD_BYTE_JOURNAL_SERVICE,
     NEUTRAL_RECORD_DELIVERY_SERVICE,
     NEUTRAL_RECORD_DURABLE_DELIVERY_SERVICE,
+    NEUTRAL_RECORD_RESUMABLE_DELIVERY_SERVICE,
     NEUTRAL_RECORD_JOURNAL_CAPACITY,
     NEUTRAL_RECORD_JOURNAL_SERVICE,
     NeutralRecordDelivery,
@@ -110,6 +111,7 @@ class NeutralRecordDeliveryService:
     limits. All calls, including owner mutations and calls on other
     subscriptions, remain caller-serialized. Retention and commit progression
     belong to the actual owner; a slow consumer does not pin its history.
+    V3 additionally permits an explicit same-live-owner checkpoint resume.
     """
 
     def __init__(
@@ -117,18 +119,44 @@ class NeutralRecordDeliveryService:
         after: RecordJournalCursor, limit: int, max_bytes: int,
         subscription_id: UUID | None = None,
     ) -> None:
-        route = next((route for route in (
-            NEUTRAL_RECORD_DELIVERY_SERVICE, NEUTRAL_RECORD_DURABLE_DELIVERY_SERVICE,
-        ) if route.matches(self.family, contract_ref=contract_ref, contract_version=contract_version)), None)
-        if route is None:
-            raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
-        durable = route == NEUTRAL_RECORD_DURABLE_DELIVERY_SERVICE
+        route = self._require_route(contract_ref, contract_version)
+        durable = route != NEUTRAL_RECORD_DELIVERY_SERVICE
         if (durable and type(subscription_id) is not UUID) or (not durable and subscription_id is not None):
             raise ValueError("only durable delivery accepts an independently selected subscription UUID")
+        self._require_limits(limit, max_bytes)
+        # Validate the actual selected cursor before constructing the durable
+        # baseline; retain the original typed cursor refusal/contract order.
+        selected = self._preflight(endpoint, after, max_bytes)
+        checkpoint = None
+        if durable:
+            checkpoint = RecordDeliveryCheckpoint(RecordDeliveryCheckpointSelection(subscription_id, after, limit, max_bytes))
+            self._open_checkpoint(selected, checkpoint, resume=False)
+        self._initialize(selected, route, after, limit, max_bytes, checkpoint)
+
+    @staticmethod
+    def _require_route(contract_ref: str, contract_version: str) -> ConsumerServiceSelection:
+        route = next((route for route in (
+            NEUTRAL_RECORD_DELIVERY_SERVICE, NEUTRAL_RECORD_DURABLE_DELIVERY_SERVICE,
+            NEUTRAL_RECORD_RESUMABLE_DELIVERY_SERVICE,
+        ) if route.matches(
+            ConsumerCapabilityFamily.SNAPSHOT_EVENTS_STREAMING,
+            contract_ref=contract_ref, contract_version=contract_version,
+        )), None)
+        if route is None:
+            raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
+        return route
+
+    @staticmethod
+    def _require_limits(limit: int, max_bytes: int) -> None:
         if type(limit) is not int or not 0 < limit <= NEUTRAL_RECORD_JOURNAL_CAPACITY:
             raise RecordJournalRefusal(RecordJournalRefusalCode.INVALID_LIMIT)
         if not valid_record_byte_limit(max_bytes):
             raise RecordJournalRefusal(RecordJournalRefusalCode.INVALID_BYTE_LIMIT)
+
+    @staticmethod
+    def _preflight(
+        endpoint: NeutralRecordEndpoint, after: RecordJournalCursor, max_bytes: int,
+    ) -> SelectedNeutralRecordJournal:
         try:
             selected = SelectedNeutralRecordJournal(endpoint)
             if selected.source.selection != NEUTRAL_RECORD_BYTE_JOURNAL_SERVICE:
@@ -137,21 +165,63 @@ class NeutralRecordDeliveryService:
             # this exact current retained range. Preflight neither stages a
             # delivery nor advances the selected owner.
             selected.read_events(after=after, limit=1, max_bytes=max_bytes)
-            checkpoint = None
-            if durable:
-                checkpoint = RecordDeliveryCheckpoint(RecordDeliveryCheckpointSelection(subscription_id, after, limit, max_bytes))
-                selected._register_delivery_checkpoint(checkpoint)
+            return selected
         except NeutralRecordTransferError as error:
             raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, str(error)) from error
+
+    @staticmethod
+    def _open_checkpoint(
+        selected: SelectedNeutralRecordJournal, checkpoint: RecordDeliveryCheckpoint, *, resume: bool,
+    ) -> None:
+        try:
+            selected._open_delivery_checkpoint(checkpoint, resume=resume)
+        except NeutralRecordTransferError as error:
+            raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, str(error)) from error
+
+    def _initialize(
+        self, selected: SelectedNeutralRecordJournal, route: ConsumerServiceSelection,
+        after: RecordJournalCursor, limit: int, max_bytes: int,
+        checkpoint: RecordDeliveryCheckpoint | None,
+    ) -> None:
         self._selected: SelectedNeutralRecordJournal | None = selected
         self._route = route
         self._checkpoint = checkpoint
-        self._subscription_id = subscription_id if durable else uuid4()
+        self._subscription_id = checkpoint.selection.subscription_id if checkpoint is not None else uuid4()
         self._acknowledged = after
         self._limit = limit
         self._max_bytes = max_bytes
         self._pending: NeutralRecordDelivery | None = None
-        self._last_ack: RecordDeliveryReceipt | None = None
+        self._last_ack = checkpoint.receipt if checkpoint is not None else None
+
+    @classmethod
+    def resume(
+        cls, endpoint: NeutralRecordEndpoint, *, contract_ref: str, contract_version: str,
+        expected_checkpoint: RecordDeliveryCheckpoint,
+    ) -> NeutralRecordDeliveryService:
+        """Trusted v3 reattachment to one exact, still-live owner/writer.
+
+        Assembly independently selects the current actual endpoint and the
+        entire expected durable acknowledgment. No old owner is recovered;
+        even an SDK-recovered checkpoint is only an expectation, never a
+        reattachment grant or proof that the owner still exists.
+        """
+        route = cls._require_route(contract_ref, contract_version)
+        if route != NEUTRAL_RECORD_RESUMABLE_DELIVERY_SERVICE:
+            raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
+        if type(expected_checkpoint) is not RecordDeliveryCheckpoint:
+            raise TypeError("exact independently selected delivery checkpoint required")
+        selection = expected_checkpoint.selection
+        after = expected_checkpoint.acknowledged_cursor
+        selected = cls._preflight(endpoint, after, selection.max_bytes)
+        cls._open_checkpoint(selected, expected_checkpoint, resume=True)
+        access = object.__new__(cls)
+        access._initialize(selected, route, after, selection.limit, selection.max_bytes, expected_checkpoint)
+        return access
+
+    def __reduce_ex__(self, protocol: int):
+        # Copying one live access could otherwise duplicate its pending
+        # delivery and cursor while aliasing an owner-issued claim.
+        raise TypeError("selected record delivery access is not transferable")
 
     @property
     def family(self) -> ConsumerCapabilityFamily:
@@ -257,6 +327,8 @@ class NeutralRecordDeliveryService:
 
     def close(self) -> None:
         """Drop local pending delivery and release the selected owner access."""
-        self._selected = None
+        selected, self._selected = self._selected, None
         self._pending = None
         self._last_ack = None
+        if selected is not None:
+            selected._release_delivery_access()

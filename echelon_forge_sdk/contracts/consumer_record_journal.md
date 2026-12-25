@@ -339,7 +339,7 @@ finally:
   absent current byte-bounded history, or capacity exhaustion refuse. Per
   actual generation at most 64 fixed-size rows are retained, each at most
   1024 canonical body bytes; these are not a global database-file, process
-  memory or multi-tenant capacity guarantee. No closed row is reused or evicted.
+  memory or multi-tenant capacity guarantee. No closed row is repurposed or evicted.
 - Poll remains one bounded immutable pending page and never acknowledges.
   Durable attach, poll/retry and ACK revalidate the exact actual selected
   owner/member generation and the selected owner's history/checkpoint.
@@ -365,8 +365,8 @@ finally:
   actual head and retirement in one read transaction. It supports hard process
   loss and retired history as detached evidence. Neither recovered evidence nor
   an old UUID authorizes reopening a writer or reattaching a historical owner.
-  A continuation requires a *new* independently selected live endpoint,
-  explicit cursor and new UUID. A fresh baseline does not assert acknowledgment
+  Under version 2, a continuation requires a *new* independently selected
+  live endpoint, explicit cursor and new UUID. A fresh baseline does not assert acknowledgment
   of all earlier revisions. Pending pages, live identity, cumulative processing,
   and exactly-once processing are not reconstructed.
 
@@ -378,6 +378,78 @@ process without importing EF runtime or Native bindings. Caller serialization,
 trusted local filesystem and prior dedicated source owner boundaries remain;
 there is no general coherent publication, concurrent/Remote subscription,
 qualified physical power-loss durability or public transport/ABI change.
+
+## Optional same-live-owner delivery reattachment
+
+The separately negotiated `ef.neutral_record.commit_delivery` version `3`
+retains the durable acknowledgment profile and adds an explicit resume
+operation on the **same still-live** actual selected owner and history writer.
+The original v1/v2 selections, receipt and persisted checkpoint encodings
+remain unchanged; no file migration, new row or history writer is introduced
+by a resume. Version 3 accepts newly selected subscription UUIDs with the
+ordinary constructor like version 2. Only version 3 explicitly accepts
+`NeutralRecordDeliveryService.resume`; v2 construction still refuses a
+previously registered UUID.
+
+```python
+# The previous local access has closed. Trusted assembly independently
+# selects the live current endpoint, the existing history source and the
+# exact durable subscription. Neither the checkpoint nor UNKNOWN retirement
+# re-establishes a historical owner.
+observed = reader.recover_delivery_checkpoint(selection)
+resumed = NeutralRecordDeliveryService.resume(
+    current_endpoint,
+    contract_ref="ef.neutral_record.commit_delivery", contract_version="3",
+    expected_checkpoint=observed.checkpoint,
+)
+try:
+    pending = resumed.poll()
+    if pending.receipt is not None:
+        consume(pending.page.commits)
+        continuation = resumed.acknowledge(pending.receipt)
+finally:
+    resumed.close()
+```
+
+- Reattachment independently checks the exact current admitted endpoint,
+  selected owner generation and writer, the complete expected canonical
+  checkpoint (including receipt and body evidence), and the actual
+  continuation's retained cursor and fixed bounds. An explicitly selected
+  checkpoint already committed under v2 can be used by this v3 operation.
+  Missing or changed checkpoint, stale or foreign owner, expired cursor,
+  or insufficient next-page byte limit refuses; no automatic refresh.
+- The actual writer issues one bounded process-local nontransferable claim
+  per active durable subscription (at most 64), including v2 registrations.
+  Resume over an active subscription refuses `CHECKPOINT_IN_USE` before
+  the checkpoint transaction. Failed verification releases the attempted
+  claim; close releases only its own exact claim without changing the
+  durable row. The caller must explicitly close; owner reset, close or
+  quarantine invalidates all claims of this writer. Repeated old close
+  cannot release a successfully reattached successor. Existing caller
+  serialization and SQLite thread affinity still apply; the claim is not a
+  general multi-client synchronization or portable lease protocol.
+- Only the last durably acknowledged receipt is reattached. The previous
+  local pending page and receipt were never persisted and are not recovered.
+  If its records remain retained, the next poll returns their actual
+  contiguous page with a new delivery UUID. The most recent durably
+  accepted exact receipt is still idempotent; any abandoned pending receipt
+  cannot acknowledge the new delivery. No assertion of exactly-once
+  consumer processing is made.
+- After a lost ACK response the previous access closes without advancing its
+  local continuation. Explicitly read and independently select the newly
+  observed durable position. If SQLite did commit, resuming the older
+  checkpoint refuses rather than replaying or ignoring that advancement.
+  If it did not commit, retained records can be polled again. There is no
+  automatic retry, pending persistence, or recovery of an owner whose
+  process was lost. Detached SDK-only recovery after process loss or
+  retirement remains available; it confers no live reattachment authority.
+
+The actual owner tests exercise same-generation resume after explicit close
+and ACK response loss on both sides of commit, exact stale checkpoint
+refusal, concurrent/reentrant claim refusal, no pending receipt restoration,
+idempotent last acknowledgment, expiry and retirement. This remains a
+selected local record path, not general World/Information publication,
+remote delivery, or an approved persistent multi-owner lease.
 
 **Original #636 gates remain:** no general World/Information snapshot or
 multi-owner concurrent snapshot barrier, reliable Native publication/event

@@ -205,7 +205,8 @@ def read_record_history(db: sqlite3.Connection, source: RecordJournalSource) -> 
 
 # A separate opt-in delivery profile reserves one fixed-size checkpoint for
 # each admitted subscription over the existing v2 owner file. No row is
-# evicted or reopened for writing, even after the corresponding access closes.
+# evicted or repurposed for another subscription, and the old writer is never
+# reopened. Explicit live v3 resume uses the same still-live owner/writer.
 MAX_RECORD_DELIVERY_CHECKPOINTS = 64
 MAX_RECORD_DELIVERY_CHECKPOINT_BYTES = 1024
 _DELIVERY_COLUMNS = (

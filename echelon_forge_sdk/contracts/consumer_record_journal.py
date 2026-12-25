@@ -43,6 +43,11 @@ NEUTRAL_RECORD_DURABLE_DELIVERY_SERVICE = ConsumerServiceSelection(
     "ef.neutral_record.commit_delivery",
     "2",
 )
+NEUTRAL_RECORD_RESUMABLE_DELIVERY_SERVICE = ConsumerServiceSelection(
+    ConsumerCapabilityFamily.SNAPSHOT_EVENTS_STREAMING,
+    "ef.neutral_record.commit_delivery",
+    "3",
+)
 NEUTRAL_RECORD_JOURNAL_CAPACITY = 64
 MAX_RECORD_JOURNAL_BYTES = 16 * 1024 * 1024
 MAX_RECORD_REVISION = (1 << 64) - 1
@@ -367,6 +372,7 @@ class RecordDeliveryRefusalCode(str, Enum):
     ACK_NOT_PENDING = "ack_not_pending"
     CHECKPOINT_ALREADY_EXISTS = "checkpoint_already_exists"
     CHECKPOINT_CAPACITY_EXHAUSTED = "checkpoint_capacity_exhausted"
+    CHECKPOINT_IN_USE = "checkpoint_in_use"
 
 
 class RecordDeliveryRefusal(ValueError):

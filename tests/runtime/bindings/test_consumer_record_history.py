@@ -13,11 +13,11 @@ ensure_repo_imports()
 import ef_py  # noqa: E402
 
 from echelon_forge_sdk.contracts.consumer_record_history import (  # noqa: E402
-    MAX_RECORD_DELIVERY_CHECKPOINTS, NeutralRecordHistoryReader, RecordDeliveryCheckpointSelection,
+    MAX_RECORD_DELIVERY_CHECKPOINTS, NeutralRecordHistoryReader, RecordDeliveryCheckpoint, RecordDeliveryCheckpointSelection,
     RecordHistoryError, RecordHistoryRetirement,
 )
 from echelon_forge_sdk.contracts.consumer_record_journal import (  # noqa: E402
-    NEUTRAL_RECORD_DELIVERY_SERVICE, NEUTRAL_RECORD_JOURNAL_CAPACITY, NeutralRecordCommit,
+    NEUTRAL_RECORD_DELIVERY_SERVICE, NEUTRAL_RECORD_JOURNAL_CAPACITY, NEUTRAL_RECORD_RESUMABLE_DELIVERY_SERVICE, NeutralRecordCommit,
     NeutralRecordDeliveryAccess, RecordCommitKind, RecordDeliveryRefusal, RecordDeliveryRefusalCode,
     RecordJournalRefusal, RecordJournalRefusalCode, record_commit_size,
 )
@@ -652,7 +652,7 @@ def test_actual_delivery_refuses_invalid_policy_cursor_or_contract_before_acquis
     reader = _enable(tmp_path / "history.db", endpoint, max_retained_bytes=4096)
     zero = reader.recover().snapshot.cursor
     with pytest.raises(ConsumerRefusal) as error:
-        _delivery(endpoint, zero, version="3")
+        _delivery(endpoint, zero, version="4")
     assert error.value.reason is ConsumerRefusalReason.UNSUPPORTED_CONTRACT
     with pytest.raises(ValueError, match="independently selected subscription UUID"):
         _delivery(endpoint, zero, version="2")
@@ -983,3 +983,189 @@ def test_actual_durable_delivery_reset_does_not_authorize_new_owner_access(tmp_p
     assert history.recover_delivery_checkpoint(selection) == retired
     endpoint.roster.close()
     history.close()
+
+
+def _resume(endpoint, expected_checkpoint, *, version="3"):
+    return NeutralRecordDeliveryService.resume(
+        endpoint, contract_ref=NEUTRAL_RECORD_RESUMABLE_DELIVERY_SERVICE.contract_ref,
+        contract_version=version, expected_checkpoint=expected_checkpoint,
+    )
+
+
+def test_actual_live_delivery_resume_exact_ack_single_access_and_no_pending_reconstruction(tmp_path):
+    endpoint, _ = _endpoint()
+    world = _selection(ef_py.RuntimeFacade(1))
+    reader = _enable(tmp_path / "history.db", endpoint, max_retained_bytes=4096)
+    zero = reader.recover().snapshot.cursor
+    access, selection = _durable_delivery(endpoint, zero)
+    baseline = reader.recover_delivery_checkpoint(selection).checkpoint
+    # Existing v2 constructor and version semantics are preserved. Only v3
+    # explicitly permits reattachment to the same live owner's durable row.
+    with pytest.raises(ConsumerRefusal) as exc:
+        _resume(endpoint, baseline, version="2")
+    assert exc.value.reason is ConsumerRefusalReason.UNSUPPORTED_CONTRACT
+    with pytest.raises(RecordDeliveryRefusal) as exc:
+        _resume(endpoint, baseline)
+    assert exc.value.code is RecordDeliveryRefusalCode.CHECKPOINT_IN_USE
+
+    for value in ("first", "second", "third"):
+        endpoint = replace(endpoint, expected=record_world_text(endpoint, world, value))
+    delivered = access.poll()
+    expected_cursor = access.acknowledge(delivered.receipt)
+    abandoned = access.poll()
+    observed = reader.recover_delivery_checkpoint(selection)
+    assert observed.checkpoint.receipt == delivered.receipt
+    assert expected_cursor == observed.checkpoint.acknowledged_cursor
+    assert observed.head.revision == 3
+    with pytest.raises(RecordDeliveryRefusal) as exc:
+        _resume(endpoint, observed.checkpoint)
+    assert exc.value.code is RecordDeliveryRefusalCode.CHECKPOINT_IN_USE
+
+    access.close()
+    with pytest.raises(RecordHistoryError, match="checkpoint diverged"):
+        _resume(endpoint, baseline)
+    # The failed exact comparison released its reservation. Resume uses the
+    # same existing checkpoint rather than creating a row or advancing it.
+    resumed = _resume(endpoint, observed.checkpoint)
+    assert resumed.contract_version == "3" and isinstance(resumed, NeutralRecordDeliveryAccess)
+    assert resumed.acknowledged_cursor == expected_cursor
+    assert reader.recover_delivery_checkpoint(selection) == observed
+    access.close()  # repeated old close never releases the successor claim
+    with pytest.raises(RecordDeliveryRefusal) as exc:
+        _resume(endpoint, observed.checkpoint)
+    assert exc.value.code is RecordDeliveryRefusalCode.CHECKPOINT_IN_USE
+    import copy
+    with pytest.raises(TypeError, match="not transferable"):
+        copy.copy(resumed)
+    retry = resumed.poll()
+    assert retry.page == abandoned.page
+    assert retry.receipt.subscription_id == abandoned.receipt.subscription_id
+    assert retry.receipt != abandoned.receipt  # old unacknowledged pending page/receipt is not restored
+    with pytest.raises(RecordDeliveryRefusal) as exc:
+        resumed.acknowledge(abandoned.receipt)
+    assert exc.value.code is RecordDeliveryRefusalCode.ACK_NOT_PENDING
+    assert resumed.acknowledge(delivered.receipt) == expected_cursor
+    assert resumed.poll() == retry  # idempotent last exact ACK cannot consume the new pending page
+    assert resumed.acknowledge(retry.receipt).revision == 3
+    final = reader.recover_delivery_checkpoint(selection)
+    assert final.checkpoint.receipt == retry.receipt and final.checkpoint.selection == selection
+    resumed.close()
+    endpoint.roster.close()
+    reader.close()
+
+
+def test_actual_live_delivery_resume_reentrant_claim_and_unknown_checkpoint_refusal(tmp_path, monkeypatch):
+    endpoint, _ = _endpoint()
+    reader = _enable(tmp_path / "history.db", endpoint, max_retained_bytes=4096)
+    zero = reader.recover().snapshot.cursor
+    # New v3 registrations retain the same actual checkpoint format.
+    selection = RecordDeliveryCheckpointSelection(uuid4(), zero, 2, 4096)
+    access = _delivery(endpoint, zero, version="3", subscription_id=selection.subscription_id)
+    baseline = reader.recover_delivery_checkpoint(selection)
+    access.close()
+    missing = RecordDeliveryCheckpoint(replace(selection, subscription_id=uuid4()))
+    with pytest.raises(RecordHistoryError, match="checkpoint not found"):
+        _resume(endpoint, missing)
+
+    original = _RecordHistoryWriter.require_delivery_checkpoint
+    overlaps = []
+
+    def concurrent_open(writer, revision, commits, checkpoint):
+        # Actual second trusted assembly enters the same selected owner before
+        # the first resume finishes its SQLite validation; no SQL call is
+        # permitted for the losing subscription claimant.
+        with pytest.raises(RecordDeliveryRefusal) as exc:
+            _resume(endpoint, checkpoint)
+        overlaps.append(exc.value.code)
+        return original(writer, revision, commits, checkpoint)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_RecordHistoryWriter, "require_delivery_checkpoint", concurrent_open)
+        resumed = _resume(endpoint, baseline.checkpoint)
+    assert overlaps == [RecordDeliveryRefusalCode.CHECKPOINT_IN_USE]
+    assert reader.recover_delivery_checkpoint(selection) == baseline
+    assert resumed.poll().receipt is None
+    resumed.close()
+    endpoint.roster.close()
+    reader.close()
+
+
+@pytest.mark.parametrize("after_commit", [False, True])
+def test_actual_live_delivery_resume_requires_explicit_latest_checkpoint_after_ack_loss(tmp_path, monkeypatch, after_commit):
+    endpoint, owner = _endpoint()
+    world = _selection(ef_py.RuntimeFacade(1))
+    path = tmp_path / "history.db"
+    reader = _enable(path, endpoint, max_retained_bytes=4096)
+    zero = reader.recover().snapshot.cursor
+    access, selection = _durable_delivery(endpoint, zero)
+    before = reader.recover_delivery_checkpoint(selection).checkpoint
+    endpoint = replace(endpoint, expected=record_world_text(endpoint, world, "actual acknowledgment loss"))
+    pending = access.poll()
+    original = _RecordHistoryWriter.acknowledge_delivery_checkpoint
+
+    def lose_response(writer, revision, commits, previous, next_checkpoint):
+        if after_commit:
+            original(writer, revision, commits, previous, next_checkpoint)
+        raise OSError("injected response loss")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_RecordHistoryWriter, "acknowledge_delivery_checkpoint", lose_response)
+        with pytest.raises(OSError, match="response loss"):
+            access.acknowledge(pending.receipt)
+    assert access.closed and access.acknowledged_cursor == zero
+    assert owner.is_current(endpoint.expected)
+    recovered = reader.recover_delivery_checkpoint(selection)
+    if after_commit:
+        assert recovered.checkpoint.receipt == pending.receipt
+        with pytest.raises(RecordHistoryError, match="checkpoint diverged"):
+            _resume(endpoint, before)
+    else:
+        assert recovered.checkpoint == before
+    resumed = _resume(endpoint, recovered.checkpoint)
+    if after_commit:
+        assert resumed.acknowledge(pending.receipt).revision == 1
+        assert resumed.poll().receipt is None
+    else:
+        redelivered = resumed.poll()
+        assert redelivered.page == pending.page and redelivered.receipt != pending.receipt
+        with pytest.raises(RecordDeliveryRefusal) as exc:
+            resumed.acknowledge(pending.receipt)
+        assert exc.value.code is RecordDeliveryRefusalCode.ACK_NOT_PENDING
+        assert resumed.acknowledge(redelivered.receipt).revision == 1
+    resumed.close()
+    endpoint.roster.close()
+    reader.close()
+
+
+def test_actual_live_delivery_resume_refuses_gap_and_retired_owner(tmp_path):
+    endpoint, owner = _endpoint()
+    world = _selection(ef_py.RuntimeFacade(1))
+    size = record_commit_size(NeutralRecordCommit(
+        1, RecordCommitKind.WRITE, "x", project_native_world_ref(world.world_ref)[0], None,
+    ))
+    reader = _enable(tmp_path / "history.db", endpoint, max_retained_bytes=size * 2)
+    zero = reader.recover().snapshot.cursor
+    access, selection = _durable_delivery(endpoint, zero, max_bytes=size)
+    access.close()
+    for _ in range(5):
+        endpoint = replace(endpoint, expected=record_world_text(endpoint, world, "x"))
+    observed = reader.recover_delivery_checkpoint(selection)
+    with pytest.raises(RecordJournalRefusal) as exc:
+        _resume(endpoint, observed.checkpoint)
+    assert exc.value.code is RecordJournalRefusalCode.CURSOR_EXPIRED
+    assert reader.recover_delivery_checkpoint(selection) == observed
+    endpoint.roster.reset(episode_seed=21)
+    retired = reader.recover_delivery_checkpoint(selection)
+    assert retired.retirement is RecordHistoryRetirement.RESET
+    with pytest.raises(ConsumerRefusal) as exc:
+        _resume(endpoint, retired.checkpoint)
+    assert exc.value.reason is ConsumerRefusalReason.OWNER_REFUSED
+    fresh = replace(endpoint, member=endpoint.roster.capture_member("record"), expected=owner.capture())
+    new_reader = _enable(tmp_path / "new.db", fresh, max_retained_bytes=size * 2)
+    with pytest.raises(RecordJournalRefusal) as exc:
+        _resume(fresh, retired.checkpoint)
+    assert exc.value.code is RecordJournalRefusalCode.WRONG_SOURCE
+    assert new_reader.recover().snapshot.cursor.revision == 0
+    endpoint.roster.close()
+    reader.close()
+    new_reader.close()

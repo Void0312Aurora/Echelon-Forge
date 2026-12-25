@@ -198,7 +198,7 @@ reset 产生新 generation 时恢复为 v1 策略，直至受信装配端再次�
 - 注册仅保留起始行，不等同于确认。无效/过期起点、来源不匹配、重复订阅 UUID、
   未启用实际当前 v2 历史或容量不足均拒绝。每个实际 generation 最多保留 64 行，
   每行规范 body 至多 1024 字节，不代表全局数据库文件、进程内存或多租户配额。
-  关闭后的行不复用、不淘汰。
+  关闭后的行不会改配给其他订阅或被淘汰。
 - poll 仍最多保留一页有界不可变待确认页，不推进确认。持久订阅注册、poll/重试和
   ACK 均复核实际选定所有者/成员/代际以及选定历史和检查点。只有精确待确认 receipt
   被原有 `EXTRA` SQLite 事务确认后才推进本地游标；记录起止位置、页 body 字节数及
@@ -212,7 +212,7 @@ reset 产生新 generation 时恢复为 v1 策略，直至受信装配端再次�
   摘要是受信本地模型下的数据检查，不是身份认证或处理完成证明。
 - 独立读取精确匹配来源、订阅、起点、限额、规范行及 receipt，并在同一事务读取实际
   head/retirement，支持进程强制退出及退役后的脱离证据。不能据此重启 writer、恢复
-  历史 live owner 或旧订阅 UUID；续读须使用新的独立选择实际 endpoint、显式游标
+  历史 live owner；version 2 续读须使用新的独立选择实际 endpoint、显式游标
   及新的 UUID，起始行不意味着此前数据已确认。待确认页、live identity、exactly-once
   处理均不可从文件重建。
 
@@ -221,6 +221,44 @@ reset 产生新 generation 时恢复为 v1 策略，直至受信装配端再次�
 篡改、确认前后强制退出及不导入 EF runtime/Native 的独立 SDK-only 恢复过程。
 仍要求调用方串行化及受信本地文件系统，不提供通用一致性发布、并发/Remote 订阅、
 物理断电耐久性验收或公共传输/ABI。
+
+## 可选的同一仍存活 owner 交付重新接入
+
+独立协商的 `ef.neutral_record.commit_delivery` version `3` 沿用持久确认契约，
+新增针对**同一仍存活**实际选定 owner 和 history writer 的显式重新接入操作。
+原有 v1/v2 选择、receipt 及持久检查点编码不变；resume 不迁移文件、不创建新行、
+也不重新打开历史 writer。version 3 可以像 version 2 一样通过普通构造函数注册
+新订阅 UUID；只有 version 3 支持显式 `NeutralRecordDeliveryService.resume`，
+version 2 构造仍拒绝已注册 UUID。
+
+装配端必须在旧访问关闭后，独立选定实际当前 endpoint、原来源和准确订阅，
+从 `reader.recover_delivery_checkpoint(selection)` 获取脱离证据，并调用
+`NeutralRecordDeliveryService.resume(current_endpoint,
+contract_ref="ef.neutral_record.commit_delivery", contract_version="3",
+expected_checkpoint=observed.checkpoint)`。结果仍使用原有 poll/acknowledge/close 操作。
+
+- 重新接入复核独立选定的实际当前成员、owner generation 和 writer、完整预期
+  规范检查点（包括 receipt 和正文证据），以及实际续读游标是否仍保留且符合固有限额。
+  version 3 可显式选定此前 version 2 已提交行；无效、变化、过期或外来来源拒绝，
+  下一页超过限额亦拒绝，不自动改变选择。
+- 实际 writer 给每个活跃持久订阅（包括 v2 注册）签发一个有界进程内不可转移 claim，
+  最多 64 个。已有活访问时再次 resume 在检查点事务前明确拒绝
+  `CHECKPOINT_IN_USE`。失败验证释放此次 claim，close 仅释放自身 claim，
+  不改变持久行；调用方须显式 close。owner reset、close 或隔离故障使旧 claim
+  失效，重复关闭旧访问不会释放后续接入者。原有调用方串行化和 SQLite 线程亲和性
+  仍适用，这不是通用多客户同步、远程或可移植租约。
+- 仅重新接入最后一次持久确认的 receipt；旧待确认页与 receipt 从未持久化，不恢复。
+  若实际记录仍保留，重新 poll 返回连续实际记录并生成新的交付 UUID。最后一次已持久
+  确认仍可精确幂等重试，已丢弃的待确认 receipt 不能确认新页，不宣称 exactly-once 处理。
+- ACK 响应丢失时旧访问关闭且不推进本地游标，调用方须显式读取并独立选定最新持久位置。
+  SQLite 已提交时旧 checkpoint 不能 resume；未提交时可重新 poll 仍保留的实际记录。
+  不自动重试、不持久化待确认页、不恢复进程已丢失的 owner。SDK-only 退役或进程丢失后
+  的脱离恢复不构成重新接入的活权限。
+
+实际所有者测试覆盖关闭后同代际 resume、提交前后 ACK 响应丢失、准确陈旧检查点拒绝、
+重叠或重入 claim 拒绝、旧待确认 receipt 不恢复、最后确认幂等性、过期和退役。
+这些是选定本地记录路径门禁，不是通用 World/Information 发布、Remote 交付或
+持久多 owner 租约验收。
 
 **#636 原始门禁继续保留：**通用 World/Information 快照、多所有者并发快照屏障、
 可靠 Native 发布/事件日志、任意事件 schema、跨 reset 可见 tombstone、通用推送/背压、

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+from threading import Lock
+from uuid import UUID
 
 from echelon_forge_sdk.composition.byte_facts import raw_sha256
 from echelon_forge_sdk.contracts.consumer_record_history import (
@@ -24,6 +26,11 @@ class _RecordHistoryWriter:
         # Caller exclusively reserved the new selected file. Failure from
         # this point quarantines the selected actual record generation.
         self._source = source
+        # One in-process access per durable subscription, for this actual
+        # writer only. The existing caller serialization and SQLite thread
+        # affinity still apply to all history operations.
+        self._delivery_leases: dict[UUID, object] = {}
+        self._delivery_lease_lock = Lock()
         self._source_bytes = history_source_bytes(source)
         self._db = connect_existing_local_journal(path, synchronous="EXTRA")
         try:
@@ -90,6 +97,29 @@ class _RecordHistoryWriter:
             self._db.execute("UPDATE head SET retirement=?", (reason.value,))
             self._require_state(revision, commits, reason)
 
+    def claim_delivery_access(self, subscription: UUID, *, resume: bool) -> object:
+        with self._delivery_lease_lock:
+            if subscription in self._delivery_leases:
+                raise RecordDeliveryRefusal(
+                    RecordDeliveryRefusalCode.CHECKPOINT_IN_USE if resume
+                    else RecordDeliveryRefusalCode.CHECKPOINT_ALREADY_EXISTS,
+                )
+            if len(self._delivery_leases) >= MAX_RECORD_DELIVERY_CHECKPOINTS:
+                raise RecordDeliveryRefusal(RecordDeliveryRefusalCode.CHECKPOINT_CAPACITY_EXHAUSTED)
+            lease = object()
+            self._delivery_leases[subscription] = lease
+            return lease
+
+    def require_delivery_access(self, subscription: UUID, lease: object) -> None:
+        with self._delivery_lease_lock:
+            if self._delivery_leases.get(subscription) is not lease:
+                raise RecordHistoryError("selected live delivery access retired")
+
+    def release_delivery_access(self, subscription: UUID, lease: object) -> None:
+        with self._delivery_lease_lock:
+            if self._delivery_leases.get(subscription) is lease:
+                del self._delivery_leases[subscription]
+
     def register_delivery_checkpoint(
         self, revision: int, commits: tuple[NeutralRecordCommit, ...], checkpoint: RecordDeliveryCheckpoint,
     ) -> None:
@@ -145,4 +175,6 @@ class _RecordHistoryWriter:
         # subscription to advance. The actual record state is unchanged.
 
     def close(self) -> None:
+        with self._delivery_lease_lock:
+            self._delivery_leases.clear()
         self._db.close()
