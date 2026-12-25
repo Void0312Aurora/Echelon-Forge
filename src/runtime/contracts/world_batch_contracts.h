@@ -62,14 +62,26 @@ struct WorldZoneDefinition {
 #include "runtime/contracts/detail/platform/world_zone_definition.inc"
 };
 
-// Detached projection of the actual provider's local-frame anchor and
-// rectangular zone geometry.
-// Stored provider order is retained. This is not a writable layout, a terrain
-// query, a complete scenario settings payload or a portable state closure.
+// Detached projection of the actual provider's local-frame anchor,
+// rectangular zone geometry and ambient settings at the same read boundary.
+// Stored provider order is retained. Ambient values are the stored base
+// configuration, not a sampled field or an environment response. This is not
+// a writable layout, a terrain query, a complete scenario settings payload or
+// a portable state closure.
 struct WorldGeometryReadout {
     bool flat_terrain = false;
     std::vector<WorldZoneDefinition> zones;
     geodesy::GeodeticAnchor frame_anchor{};
+    double wind_speed_mps = 0.0;
+    double wind_dir_from_deg = 0.0;
+    double wind_shear_mps_per_km = 0.0;
+    double sun_azimuth_deg = 0.0;
+    double sun_elevation_deg = 0.0;
+    bool maritime_configured = false;
+    double sea_state = 0.0;
+    double wave_heading_deg = 0.0;
+    double wave_period_s = 8.0;
+    bool thermocline_configured = false;
 };
 
 struct WorldSpawnRequest {

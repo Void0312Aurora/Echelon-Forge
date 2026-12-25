@@ -341,13 +341,17 @@ def test_prebound_assembly_rejects_contract_substitution_and_mutable_input(neutr
 
 
 @pytest.mark.parametrize("profile", ["inline", "prefab"])
-@pytest.mark.parametrize("contract_version,explicit_anchor", [("1", False), ("2", False), ("2", True)])
+@pytest.mark.parametrize("contract_version,explicit_anchor,explicit_ambient", [
+    ("1", False, False), ("2", False, False), ("2", True, False),
+    ("3", False, False), ("3", True, True),
+])
 def test_selected_static_source_to_actual_fresh_native_worlds(
-    profile, contract_version, explicit_anchor, neutral_sources, monkeypatch,
+    profile, contract_version, explicit_anchor, explicit_ambient, neutral_sources, monkeypatch,
 ):
     import ef_py
     from echelon_forge_sdk.contracts.consumer_authoring import (
-        StaticScenarioFrameAnchor, StaticScenarioMaterializationSelection, StaticScenarioZoneEvidence,
+        StaticScenarioEnvironmentSettings, StaticScenarioFrameAnchor, StaticScenarioMaritimeSettings,
+        StaticScenarioMaterializationSelection, StaticScenarioZoneEvidence,
     )
     from python.scenario.runtime import load_compiled_scenario_for_setup_target
     from python.scenario.compiler.common import DEFAULT_GEODETIC_ANCHOR
@@ -356,24 +360,39 @@ def test_selected_static_source_to_actual_fresh_native_worlds(
     from tests.runtime.bindings.consumer_passive_owner_fixtures import selected_inline_source
 
     expected_anchor = None
-    if contract_version == "2":
+    if contract_version in ("2", "3"):
         expected_anchor = StaticScenarioFrameAnchor(
             *((12.5, 123.0, 6.0) if explicit_anchor else DEFAULT_GEODETIC_ANCHOR),
         )
 
-    def selected_source_with_anchor(source):
-        if not explicit_anchor:
+    expected_ambient = None
+    if contract_version == "3":
+        expected_ambient = (
+            StaticScenarioEnvironmentSettings(
+                7.5, 55.0, -1.5, 123.0, 18.0, StaticScenarioMaritimeSettings(0.0, 28.0, 6.0),
+            ) if explicit_ambient else StaticScenarioEnvironmentSettings(10.0, 270.0, 4.0, 0.0, 45.0)
+        )
+
+    def selected_source_with_environment(source):
+        if not explicit_anchor and not explicit_ambient:
             return source
         raw = json.loads(source)
-        raw["environment"]["geodetic_anchor"] = {
-            "latitude_deg": expected_anchor.latitude_deg,
-            "longitude_deg": expected_anchor.longitude_deg,
-            "height_m": expected_anchor.height_m,
-        }
+        if explicit_anchor:
+            raw["environment"]["geodetic_anchor"] = {
+                "latitude_deg": expected_anchor.latitude_deg,
+                "longitude_deg": expected_anchor.longitude_deg,
+                "height_m": expected_anchor.height_m,
+            }
+        if explicit_ambient:
+            raw["environment"].update(
+                wind={"speed_mps": 7.5, "dir_from_deg": 55.0, "shear_mps_per_km": -1.5},
+                illumination={"sun_azimuth_deg": 123.0, "sun_elevation_deg": 18.0},
+                maritime={"sea_state": 0.0, "wave_heading_deg": 28.0, "wave_period_s": 6.0},
+            )
         return _json(raw)
 
     if profile == "inline":
-        source = selected_source_with_anchor(selected_inline_source())
+        source = selected_source_with_environment(selected_inline_source())
         selected = InlineScenarioSelection(_pin(source))
         authoring = InlineScenarioInspectionService(
             selected, source, contract_ref=INLINE_SCENARIO_INSPECTION.contract_ref,
@@ -383,7 +402,7 @@ def test_selected_static_source_to_actual_fresh_native_worlds(
         expected_compiled = ScenarioCompiler.compile_data(json.loads(source))
     else:
         selected, source, prefabs = neutral_sources
-        source = selected_source_with_anchor(source)
+        source = selected_source_with_environment(source)
         selected = replace(selected, source=_pin(source))
         authoring = _reader((selected, source, prefabs))
         expected_compiled = ScenarioCompiler.compile_prebound_sources(
@@ -395,7 +414,7 @@ def test_selected_static_source_to_actual_fresh_native_worlds(
     # Independent assembly compiles its expected product via the maintained
     # owner in a separate call, not by trusting the materializer output.
     selection = StaticScenarioMaterializationSelection(
-        selected, _pin(product_bytes), (123, 456), contract_version, expected_anchor,
+        selected, _pin(product_bytes), (123, 456), contract_version, expected_anchor, expected_ambient,
     )
     comparison = ef_py.RuntimeFacade(2)
     load_compiled_scenario_for_setup_target(comparison, expected_compiled, seeds=selection.seeds)
@@ -436,6 +455,20 @@ def test_selected_static_source_to_actual_fresh_native_worlds(
         expected_frame = expected_compiled.runtime_metadata.layout_template.geodetic_anchor
         assert own.frame_anchor == separate.frame_anchor == expected_frame
         assert row.native_geometry.frame_anchor == StaticScenarioFrameAnchor(*expected_frame)
+        assert row.native_environment == expected_ambient
+        if expected_ambient is not None:
+            for actual in (own, separate):
+                assert actual.wind_speed_mps == expected_ambient.wind_speed_mps
+                assert actual.wind_dir_from_deg == expected_ambient.wind_dir_from_deg
+                assert actual.wind_shear_mps_per_km == expected_ambient.wind_shear_mps_per_km
+                assert actual.sun_azimuth_deg == expected_ambient.sun_azimuth_deg
+                assert actual.sun_elevation_deg == expected_ambient.sun_elevation_deg
+                assert not actual.thermocline_configured
+                assert actual.maritime_configured is (expected_ambient.maritime is not None)
+                if expected_ambient.maritime is not None:
+                    assert actual.sea_state == expected_ambient.maritime.sea_state
+                    assert actual.wave_heading_deg == expected_ambient.maritime.wave_heading_deg
+                    assert actual.wave_period_s == expected_ambient.maritime.wave_period_s
         def zone_value(zone):
             return StaticScenarioZoneEvidence(
                 zone.name, zone.x, zone.y, zone.width, zone.length, zone.heading, zone.surface_type,
@@ -546,6 +579,130 @@ def test_static_geometry_parity_refuses_changed_actual_setup(monkeypatch, corrup
     mismatch = "local-frame anchor does not match" if corruption == "anchor" else "geometry does not match"
     with pytest.raises(RuntimeError, match=mismatch):
         materialize_selected_static_scenario(reader, selection=request)
+
+
+@pytest.mark.parametrize("corruption", ["wind", "sun", "maritime_value", "maritime_unconfigured"])
+def test_static_ambient_parity_refuses_changed_actual_setup(monkeypatch, corruption):
+    import ef_py
+    from echelon_forge_sdk.contracts.consumer_authoring import (
+        StaticScenarioEnvironmentSettings, StaticScenarioFrameAnchor, StaticScenarioMaritimeSettings,
+        StaticScenarioMaterializationSelection,
+    )
+    from python.scenario.compiler.common import DEFAULT_GEODETIC_ANCHOR
+    from python.simulation.consumer_authoring import materialize_selected_static_scenario
+    from tests.runtime.bindings.consumer_passive_owner_fixtures import selected_inline_source
+
+    raw = json.loads(selected_inline_source())
+    raw["environment"].update(
+        wind={"speed_mps": 6.0, "dir_from_deg": 40.0, "shear_mps_per_km": -1.0},
+        illumination={"sun_azimuth_deg": 17.0, "sun_elevation_deg": -12.0},
+        maritime={"sea_state": 0.0, "wave_heading_deg": 43.0, "wave_period_s": 6.0},
+    )
+    source = _json(raw)
+    selected = InlineScenarioSelection(_pin(source))
+    product = _pin(encode_codepoint_finite_json_bytes(ScenarioCompiler.compile_data(raw).instantiate()))
+    reader = InlineScenarioInspectionService(
+        selected, source, contract_ref=INLINE_SCENARIO_INSPECTION.contract_ref,
+        contract_version=INLINE_SCENARIO_INSPECTION.contract_version,
+        max_source_bytes=4096, max_product_bytes=4096,
+    )
+    expected = StaticScenarioEnvironmentSettings(
+        6.0, 40.0, -1.0, 17.0, -12.0, StaticScenarioMaritimeSettings(0.0, 43.0, 6.0),
+    )
+    selection = StaticScenarioMaterializationSelection(
+        selected, product, (17,), "3", StaticScenarioFrameAnchor(*DEFAULT_GEODETIC_ANCHOR), expected,
+    )
+    native, evidence = materialize_selected_static_scenario(reader, selection=selection)
+    assert evidence.worlds[0].native_environment == expected
+    native.resize(0)
+
+    actual_apply = ef_py.RuntimeFacade.apply_world_setup
+    committed = []
+
+    def apply_changed(target, setup):
+        if corruption == "wind":
+            assignments = setup.wind_assignments
+            assignments[0].speed_mps += 1.0
+            setup.wind_assignments = assignments
+        elif corruption == "sun":
+            assignments = setup.sun_assignments
+            assignments[0].azimuth_deg += 1.0
+            setup.sun_assignments = assignments
+        else:
+            assignments = setup.maritime_assignments
+            if corruption == "maritime_value":
+                assignments[0].sea_state = 1.0
+            else:
+                assignments[0].configured = False
+            setup.maritime_assignments = assignments
+        result = actual_apply(target, setup)
+        # A real successful Native setup, not a fabricated readout or owner.
+        committed.append(target.batch_failure_status().healthy)
+        return result
+
+    monkeypatch.setattr(ef_py.RuntimeFacade, "apply_world_setup", apply_changed)
+    with pytest.raises(RuntimeError, match="World ambient settings do not match"):
+        materialize_selected_static_scenario(reader, selection=selection)
+    assert committed == [True]
+
+
+@pytest.mark.parametrize("problem", [
+    "wrong_independent_wind", "wrong_maritime_presence", "v1_explicit_wind", "v2_explicit_illumination",
+    "unknown_maritime_field", "malformed_wind", "negative_speed", "wrap_direction", "clamp_sun",
+    "wrap_maritime_heading", "short_wave_period", "out_of_range_sea", "nonfinite_wind",
+])
+def test_static_ambient_checks_exact_selection_before_native_setup(problem, monkeypatch):
+    import ef_py
+    from echelon_forge_sdk.contracts.consumer_authoring import (
+        StaticScenarioEnvironmentSettings, StaticScenarioFrameAnchor, StaticScenarioMaritimeSettings,
+        StaticScenarioMaterializationSelection,
+    )
+    from python.scenario.compiler.common import DEFAULT_GEODETIC_ANCHOR
+    from python.simulation.consumer_authoring import materialize_selected_static_scenario
+    from tests.runtime.bindings.consumer_passive_owner_fixtures import selected_inline_source
+
+    raw = json.loads(selected_inline_source())
+    environment = raw["environment"]
+    changes = {
+        "v1_explicit_wind": {"wind": {}},
+        "v2_explicit_illumination": {"illumination": {}},
+        "unknown_maritime_field": {"maritime": {"unselected_layer": 1.0}},
+        "malformed_wind": {"wind": []},
+        "negative_speed": {"wind": {"speed_mps": -1.0}},
+        "wrap_direction": {"wind": {"dir_from_deg": 360.0}},
+        "clamp_sun": {"illumination": {"sun_elevation_deg": 100.0}},
+        "wrap_maritime_heading": {"maritime": {"wave_heading_deg": -1.0}},
+        "short_wave_period": {"maritime": {"wave_period_s": 1.0}},
+        "out_of_range_sea": {"maritime": {"sea_state": 13.0}},
+        "nonfinite_wind": {"wind": {"speed_mps": "nan"}},
+    }
+    environment.update(changes.get(problem, {}))
+    source = _json(raw)
+    selected = InlineScenarioSelection(_pin(source))
+    product = _pin(encode_codepoint_finite_json_bytes(ScenarioCompiler.compile_data(raw).instantiate()))
+    reader = InlineScenarioInspectionService(
+        selected, source, contract_ref=INLINE_SCENARIO_INSPECTION.contract_ref,
+        contract_version=INLINE_SCENARIO_INSPECTION.contract_version,
+        max_source_bytes=4096, max_product_bytes=4096,
+    )
+    version = "1" if problem == "v1_explicit_wind" else "2" if problem == "v2_explicit_illumination" else "3"
+    anchor = StaticScenarioFrameAnchor(*DEFAULT_GEODETIC_ANCHOR) if version != "1" else None
+    expected = None
+    if version == "3":
+        expected = StaticScenarioEnvironmentSettings(10.0, 270.0, 4.0, 0.0, 45.0)
+        if problem == "wrong_independent_wind":
+            expected = replace(expected, wind_speed_mps=11.0)
+        if problem == "wrong_maritime_presence":
+            expected = replace(expected, maritime=StaticScenarioMaritimeSettings(0.0, 0.0, 8.0))
+    selection = StaticScenarioMaterializationSelection(selected, product, (17,), version, anchor, expected)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Native owner must not be created before exact ambient admission")
+
+    monkeypatch.setattr(ef_py, "RuntimeFacade", forbidden)
+    with pytest.raises(ConsumerRefusal) as error:
+        materialize_selected_static_scenario(reader, selection=selection)
+    assert error.value.reason is ConsumerRefusalReason.OWNER_REFUSED
 
 
 @pytest.mark.parametrize("problem", ["wrong_source", "wrong_product", "product_size", "randomized", "unknown_field",

@@ -126,12 +126,27 @@ which is verified against the actual compiler's resolved local-frame anchor
 before any Native owner creation. Both explicit and inherited anchor values
 can be independently selected under v2.
 
+Version 3 (`STATIC_SCENARIO_MATERIALIZATION_V3`) also requires independent
+`StaticScenarioEnvironmentSettings`: base wind speed/direction/shear,
+sun azimuth/elevation and an optional `StaticScenarioMaritimeSettings`
+sea/wave override. `None` for the maritime setting means *not configured*,
+distinct from an explicitly authored calm sea. These are already-canonical
+provider settings, not sampled fields or compiler-learned expectations.
+
 The supported static profile is flat terrain and the maintained zone layout
 fields, with finite normalized geometry and positive zone dimensions,
 explicit time step, no entity spawns, no randomization, no other
 authored/runtime settings or external file lookup. Version 2 permits that
 one additional existing compiler input, `environment.geodetic_anchor`;
-version 1 continues to refuse it. It uses the
+version 1 continues to refuse it. Version 3 additionally permits the
+maintained `wind`, `illumination` and `maritime` objects, restricted to
+their supported speed/direction/shear, azimuth/elevation and
+sea-state/wave-heading/wave-period keys. Defaults are compiler-owned.
+The profile refuses noncanonical values that the provider would wrap or
+clamp, non-zero wind reference altitude, unsupported layer settings and
+non-object or unknown nested fields before creating Native owners. It does
+not recreate the provider's normalizer or reinterpret the existing compiler.
+It uses the
 existing trusted source and compiler product budgets. This is a selected
 profile, not a reduction of the ScenarioCompiler's ordinary capabilities
 or an RFC-wide World count maximum. No data, graphics, model providers or
@@ -160,7 +175,13 @@ and exact rectangular name, local-frame center X/Y, width/length, heading
 and numeric surface code. The same settings export now includes an actual
 detached local-frame anchor (latitude and longitude in degrees, datum
 height in metres; exact finite owner values, not a coordinate transform).
-It is checked against the compiler's resolved frame for both v1 and v2.
+It is checked against the compiler's resolved frame for v1–v3. For v3
+only, the actual base wind and sun scalars and maritime override presence
+and values are independently compared to the selected and compiled canonical
+configuration. The provider read is the same exact generation/operation
+as geometry, and unselected thermocline configuration refuses. This is
+a detached projection of stored provider settings, not a sample of the
+environment response.
 The materializer checks the exact multiset of
 these normalized values, including duplicate occurrences, against the
 independently pinned compiler layout before publishing evidence. The EF-only result is `(native_owner, detached_evidence)`;
@@ -178,11 +199,13 @@ layout or portable closure digest. The separate optional
 `StaticScenarioWorldEvidence.native_geometry` projection records the
 verified actual static geometry; old detached evidence constructed without
 it retains explicit unknown geometry. Its optional `frame_anchor` similarly
-preserves explicit unknown in old detached evidence. New v2 value validation
-requires every World to carry precisely the independently selected anchor;
-missing or different values refuse without importing Native or the compiler.
-Neither the geometry projection nor the
-World-payload digest establishes all environment settings, loaded GIS
+preserves explicit unknown in old detached evidence. New v2/v3 value
+validation requires every World to carry precisely the independently selected
+anchor; missing or different values refuse without importing Native or the
+compiler. The separate `native_environment` is absent for v1/v2. V3
+requires every World to carry precisely the selected ambient settings, not just
+one representative World. Neither these selected projections nor the
+World-payload digest establishes all environment provider settings, loaded GIS
 layers, terrain response, coordinate-transform parity, ordering/overlap
 semantics, general spatial query
 or arbitrary shape parity.

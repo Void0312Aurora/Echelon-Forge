@@ -78,7 +78,8 @@ def test_selected_authoring_and_resource_contracts_are_distinct_and_exact():
 def test_static_materialization_passive_selection_and_actual_fact_shape():
     from echelon_forge_sdk.contracts.consumer_authoring import (
         MAX_SELECTED_STATIC_WORLDS, InlineScenarioInspection, StaticScenarioMaterializationSelection,
-        StaticScenarioFrameAnchor, StaticScenarioGeometryEvidence, StaticScenarioMaterializationEvidence,
+        StaticScenarioEnvironmentSettings, StaticScenarioFrameAnchor, StaticScenarioGeometryEvidence,
+        StaticScenarioMaritimeSettings, StaticScenarioMaterializationEvidence,
         StaticScenarioWorldEvidence, StaticScenarioZoneEvidence,
     )
     from echelon_forge_sdk.contracts.runtime_identity_projection import project_runtime_identity, read_runtime_identity
@@ -119,7 +120,34 @@ def test_static_materialization_passive_selection_and_actual_fact_shape():
     with pytest.raises(ValueError, match="requires v2"):
         replace(selected, expected_anchor=anchor)
     with pytest.raises(ValueError, match="unsupported"):
-        replace(selected, contract_version="3")
+        replace(selected, contract_version="4")
+    default_settings = StaticScenarioEnvironmentSettings(10.0, 270.0, 4.0, 0.0, 45.0)
+    configured_calm = replace(default_settings, maritime=StaticScenarioMaritimeSettings(0.0, 22.0, 8.0))
+    assert default_settings != configured_calm
+    for value in ({"wind_speed_mps": -1.0}, {"wind_dir_from_deg": 360.0},
+                  {"wind_shear_mps_per_km": float("inf")}, {"sun_azimuth_deg": -1.0},
+                  {"sun_elevation_deg": 90.1}, {"sun_azimuth_deg": True}):
+        with pytest.raises(ValueError):
+            replace(default_settings, **value)
+    for value in ({"sea_state": 13.0}, {"wave_heading_deg": -1.0},
+                  {"wave_heading_deg": 360.0}, {"wave_period_s": 1.0}):
+        with pytest.raises(ValueError):
+            replace(configured_calm.maritime, **value)
+    with pytest.raises(ValueError, match="requires v3"):
+        replace(framed, expected_environment=default_settings)
+    with pytest.raises(TypeError, match="ambient environment"):
+        replace(framed, contract_version="3")
+    ambient = replace(framed, contract_version="3", expected_environment=configured_calm)
+    ambient_worlds = tuple(replace(world, native_environment=configured_calm) for world in exact_worlds)
+    assert replace(evidence, selection=ambient, worlds=ambient_worlds).worlds == ambient_worlds
+    for candidate_worlds in (
+        exact_worlds,
+        (ambient_worlds[0], replace(ambient_worlds[1], native_environment=default_settings)),
+    ):
+        with pytest.raises(ValueError, match="ambient environment readback"):
+            replace(evidence, selection=ambient, worlds=candidate_worlds)
+    with pytest.raises(ValueError, match="requires independent v3"):
+        replace(evidence, selection=framed, worlds=ambient_worlds)
     for candidate_worlds in (
         worlds, new_worlds,
         (exact_worlds[0], replace(worlds[1], native_geometry=replace(anchored, frame_anchor=alternate))),

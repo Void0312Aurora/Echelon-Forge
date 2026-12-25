@@ -1012,7 +1012,17 @@ WorldGeometryReadout WorldBatchRuntime::read_world_geometry(
     }
     WorldGeometryReadout result{.flat_terrain = settings.flat_terrain,
                                 .zones = {},
-                                .frame_anchor = settings.geodetic_anchor};
+                                .frame_anchor = settings.geodetic_anchor,
+                                .wind_speed_mps = settings.wind_speed_mps,
+                                .wind_dir_from_deg = settings.wind_dir_from_deg,
+                                .wind_shear_mps_per_km = settings.wind_shear_mps_per_km,
+                                .sun_azimuth_deg = settings.sun_azimuth_deg,
+                                .sun_elevation_deg = settings.sun_elevation_deg,
+                                .maritime_configured = settings.maritime_state.configured,
+                                .sea_state = settings.maritime_state.sea_state,
+                                .wave_heading_deg = settings.maritime_state.wave_heading_deg,
+                                .wave_period_s = settings.maritime_state.wave_period_s,
+                                .thermocline_configured = settings.maritime_state.thermocline_configured};
     result.zones.reserve(settings.zones.size());
     for (const auto &zone : settings.zones) {
         // Do not silently erase a nonrectangular shape or a vertical offset

@@ -12,12 +12,15 @@ from echelon_forge_sdk.contracts.consumer_authoring import (
     INLINE_SCENARIO_INSPECTION,
     PREBOUND_PREFAB_SCENARIO_INSPECTION,
     STATIC_SCENARIO_MATERIALIZATION_V2,
+    STATIC_SCENARIO_MATERIALIZATION_V3,
     InlineScenarioInspection,
     InlineScenarioSelection,
     PreboundPrefabScenarioInspection,
     PreboundPrefabScenarioSelection,
+    StaticScenarioEnvironmentSettings,
     StaticScenarioFrameAnchor,
     StaticScenarioGeometryEvidence,
+    StaticScenarioMaritimeSettings,
     StaticScenarioMaterializationEvidence,
     StaticScenarioMaterializationSelection,
     StaticScenarioWorldEvidence,
@@ -288,8 +291,25 @@ def _require_static_world_profile(
     template = compiled.runtime_metadata.layout_template
     environment = product.get("environment", {})
     allowed_environment = {"time_step", "terrain_type", "zones"}
-    if selection.contract_version == STATIC_SCENARIO_MATERIALIZATION_V2.contract_version:
+    if selection.contract_version in (
+        STATIC_SCENARIO_MATERIALIZATION_V2.contract_version,
+        STATIC_SCENARIO_MATERIALIZATION_V3.contract_version,
+    ):
         allowed_environment.add("geodetic_anchor")
+    if selection.contract_version == STATIC_SCENARIO_MATERIALIZATION_V3.contract_version:
+        allowed_environment.update(("wind", "illumination", "maritime"))
+        for name, allowed in (
+            ("wind", {"speed_mps", "dir_from_deg", "shear_mps_per_km"}),
+            ("illumination", {"sun_azimuth_deg", "sun_elevation_deg"}),
+            ("maritime", {"sea_state", "wave_heading_deg", "wave_period_s"}),
+        ):
+            if name in environment and (
+                not isinstance(environment[name], dict) or set(environment[name]) - allowed
+            ):
+                raise ConsumerRefusal(
+                    ConsumerRefusalReason.OWNER_REFUSED,
+                    f"unsupported selected static {name} configuration",
+                )
     if (
         set(product) - {"scenario_name", "environment", "entities"}
         or set(environment) - allowed_environment
@@ -315,6 +335,52 @@ def _require_static_world_profile(
             ConsumerRefusalReason.OWNER_REFUSED, "selected static zone geometry must be finite with positive dimensions",
         )
     return float(template.time_step_s)
+
+
+def _require_static_ambient_settings(
+    compiled: CompiledScenario, *, selection: StaticScenarioMaterializationSelection,
+) -> None:
+    """Admit only already-canonical compiler settings; never emulate owner normalization."""
+    if selection.contract_version != STATIC_SCENARIO_MATERIALIZATION_V3.contract_version:
+        return
+    template = compiled.runtime_metadata.layout_template
+    if template.wind_ref_alt_m != 0.0:
+        raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, "unsupported selected wind origin")
+    try:
+        configured = StaticScenarioEnvironmentSettings(
+            template.wind_speed_mps, template.wind_dir_from_deg, template.wind_shear_mps_per_km,
+            template.sun_azimuth_deg, template.sun_elevation_deg,
+            StaticScenarioMaritimeSettings(
+                template.sea_state, template.wave_heading_deg, template.wave_period_s,
+            ) if template.maritime_configured else None,
+        )
+    except (TypeError, ValueError) as error:
+        raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, str(error)) from error
+    if configured != selection.expected_environment:
+        raise ConsumerRefusal(
+            ConsumerRefusalReason.OWNER_REFUSED, "independent ambient environment settings selection mismatch",
+        )
+
+
+def _read_static_ambient_settings(
+    readout: ef_py.WorldGeometryReadout,
+) -> StaticScenarioEnvironmentSettings:
+    """Project stored settings returned by the same exact provider read as geometry."""
+    if readout.thermocline_configured or (
+        not readout.maritime_configured
+        and (readout.sea_state, readout.wave_heading_deg, readout.wave_period_s) != (0.0, 0.0, 8.0)
+    ):
+        raise RuntimeError("actual materialized World contains unselected maritime settings")
+    try:
+        return StaticScenarioEnvironmentSettings(
+            readout.wind_speed_mps, readout.wind_dir_from_deg, readout.wind_shear_mps_per_km,
+            readout.sun_azimuth_deg, readout.sun_elevation_deg,
+            StaticScenarioMaritimeSettings(
+                readout.sea_state, readout.wave_heading_deg, readout.wave_period_s,
+            ) if readout.maritime_configured else None,
+        )
+    except (TypeError, ValueError) as error:
+        raise RuntimeError("actual materialized World contains noncanonical ambient settings") from error
 
 
 def materialize_selected_static_scenario(
@@ -344,6 +410,7 @@ def materialize_selected_static_scenario(
         raise ConsumerRefusal(
             ConsumerRefusalReason.OWNER_REFUSED, "independent local-frame anchor selection mismatch",
         )
+    _require_static_ambient_settings(compiled, selection=selection)
     # Compare the independently pinned compiler's normalized authored geometry
     # against the actual provider, not the forwarded setup request or the
     # legacy World-payload digest (which excludes scenario settings).
@@ -393,9 +460,15 @@ def materialize_selected_static_scenario(
             raise RuntimeError("actual materialized World geometry does not match selected compiler product")
         if frame_anchor != expected_anchor:
             raise RuntimeError("actual materialized World local-frame anchor does not match selected compiler product")
+        actual_environment = None
+        if selection.contract_version == STATIC_SCENARIO_MATERIALIZATION_V3.contract_version:
+            actual_environment = _read_static_ambient_settings(readout)
+            if actual_environment != selection.expected_environment:
+                raise RuntimeError("actual materialized World ambient settings do not match selected compiler product")
         identity, _ = project_native_world_ref(current)
         facts.append(StaticScenarioWorldEvidence(
             identity, snapshot.episode_seed, configured, snapshot.state_digest,
             StaticScenarioGeometryEvidence(readout.flat_terrain, zones, frame_anchor),
+            actual_environment,
         ))
     return native, StaticScenarioMaterializationEvidence(selection, inspection, tuple(facts))

@@ -128,6 +128,10 @@ STATIC_SCENARIO_MATERIALIZATION_V2 = ConsumerServiceSelection(
     STATIC_SCENARIO_MATERIALIZATION.family,
     STATIC_SCENARIO_MATERIALIZATION.contract_ref, "2",
 )
+STATIC_SCENARIO_MATERIALIZATION_V3 = ConsumerServiceSelection(
+    STATIC_SCENARIO_MATERIALIZATION.family,
+    STATIC_SCENARIO_MATERIALIZATION.contract_ref, "3",
+)
 MAX_SELECTED_STATIC_WORLDS = 16
 
 
@@ -153,13 +157,70 @@ class StaticScenarioFrameAnchor:
 
 
 @dataclass(frozen=True)
+class StaticScenarioMaritimeSettings:
+    """Selected configured sea/wave override, not a sampled water field.
+
+    None at the environment settings level means no override. In particular
+    an explicit calm sea remains distinguishable from an unconfigured provider.
+    """
+
+    sea_state: float
+    wave_heading_deg: float
+    wave_period_s: float
+
+    def __post_init__(self) -> None:
+        if (
+            any(type(value) is not float or not math.isfinite(value) for value in (
+                self.sea_state, self.wave_heading_deg, self.wave_period_s,
+            ))
+            or not 0.0 <= self.sea_state <= 12.0
+            or not 0.0 <= self.wave_heading_deg < 360.0
+            or self.wave_period_s < 2.0
+        ):
+            raise ValueError("expected canonical finite sea/wave override")
+
+
+@dataclass(frozen=True)
+class StaticScenarioEnvironmentSettings:
+    """Exact ambient provider settings within the selected deterministic profile.
+
+    The base wind/sun values already lie inside the provider's canonical
+    ranges; this value neither normalizes authored inputs nor samples a field.
+    No thermocline or other environment layer is selected by this profile.
+    """
+
+    wind_speed_mps: float
+    wind_dir_from_deg: float
+    wind_shear_mps_per_km: float
+    sun_azimuth_deg: float
+    sun_elevation_deg: float
+    maritime: StaticScenarioMaritimeSettings | None = None
+
+    def __post_init__(self) -> None:
+        if (
+            any(type(value) is not float or not math.isfinite(value) for value in (
+                self.wind_speed_mps, self.wind_dir_from_deg, self.wind_shear_mps_per_km,
+                self.sun_azimuth_deg, self.sun_elevation_deg,
+            ))
+            or self.wind_speed_mps < 0.0
+            or not 0.0 <= self.wind_dir_from_deg < 360.0
+            or not 0.0 <= self.sun_azimuth_deg < 360.0
+            or not -90.0 <= self.sun_elevation_deg <= 90.0
+        ):
+            raise ValueError("expected canonical finite base wind and sun settings")
+        if self.maritime is not None and type(self.maritime) is not StaticScenarioMaritimeSettings:
+            raise TypeError("expected optional exact configured sea/wave override")
+
+
+@dataclass(frozen=True)
 class StaticScenarioMaterializationSelection:
     """Independent source, exact compiler product bytes and per-World seeds.
 
     This authoring choice is not authorization to execute, source relocation,
     complete runtime resource closure or a general Host operation admission.
     Version 2 strengthens the detached evidence with a separately selected
-    exact frame anchor; the default version 1 remains its original profile.
+    exact frame anchor; version 3 additionally selects ambient provider
+    settings independently. The default version 1 remains its original profile.
     """
 
     authoring: InlineScenarioSelection | PreboundPrefabScenarioSelection
@@ -167,6 +228,7 @@ class StaticScenarioMaterializationSelection:
     seeds: tuple[int, ...]
     contract_version: str = STATIC_SCENARIO_MATERIALIZATION.contract_version
     expected_anchor: StaticScenarioFrameAnchor | None = None
+    expected_environment: StaticScenarioEnvironmentSettings | None = None
 
     def __post_init__(self) -> None:
         if type(self.authoring) not in (InlineScenarioSelection, PreboundPrefabScenarioSelection):
@@ -181,13 +243,22 @@ class StaticScenarioMaterializationSelection:
         if type(self.contract_version) is not str or self.contract_version not in (
             STATIC_SCENARIO_MATERIALIZATION.contract_version,
             STATIC_SCENARIO_MATERIALIZATION_V2.contract_version,
+            STATIC_SCENARIO_MATERIALIZATION_V3.contract_version,
         ):
             raise ValueError("unsupported selected static materialization contract version")
-        if self.contract_version == STATIC_SCENARIO_MATERIALIZATION_V2.contract_version:
+        if self.contract_version in (
+            STATIC_SCENARIO_MATERIALIZATION_V2.contract_version,
+            STATIC_SCENARIO_MATERIALIZATION_V3.contract_version,
+        ):
             if type(self.expected_anchor) is not StaticScenarioFrameAnchor:
-                raise TypeError("v2 requires independently selected local-frame anchor")
+                raise TypeError("v2/v3 requires independently selected local-frame anchor")
         elif self.expected_anchor is not None:
-            raise ValueError("explicit local-frame selection requires v2 materialization")
+            raise ValueError("explicit local-frame selection requires v2 or v3 materialization")
+        if self.contract_version == STATIC_SCENARIO_MATERIALIZATION_V3.contract_version:
+            if type(self.expected_environment) is not StaticScenarioEnvironmentSettings:
+                raise TypeError("v3 requires independently selected ambient environment settings")
+        elif self.expected_environment is not None:
+            raise ValueError("explicit ambient settings selection requires v3 materialization")
 
 
 @dataclass(frozen=True)
@@ -248,6 +319,8 @@ class StaticScenarioWorldEvidence:
     Configured cadence and seed are read from that owner. Geometry, when
     present, is independently read back from the actual selected provider;
     None retains compatibility with older detached evidence without readback.
+    Ambient provider readback is a separate selected v3 projection; older
+    profiles carry no verified ambient settings.
     """
 
     world_identity: bytes = field(repr=False)
@@ -255,6 +328,7 @@ class StaticScenarioWorldEvidence:
     configured_time_step_s: float
     native_world_payload_sha256: str
     native_geometry: StaticScenarioGeometryEvidence | None = None
+    native_environment: StaticScenarioEnvironmentSettings | None = None
 
     def __post_init__(self) -> None:
         if type(self.world_identity) is not bytes:
@@ -270,6 +344,8 @@ class StaticScenarioWorldEvidence:
             raise ValueError("expected actual Native World payload digest")
         if self.native_geometry is not None and type(self.native_geometry) is not StaticScenarioGeometryEvidence:
             raise TypeError("expected optional detached actual provider geometry")
+        if self.native_environment is not None and type(self.native_environment) is not StaticScenarioEnvironmentSettings:
+            raise TypeError("expected optional detached actual ambient provider settings")
 
 
 @dataclass(frozen=True)
@@ -302,10 +378,17 @@ class StaticScenarioMaterializationEvidence:
         ):
             raise ValueError("actual selected World observations do not match expected seeds")
         geometry = tuple(world.native_geometry for world in self.worlds)
-        if self.selection.contract_version == STATIC_SCENARIO_MATERIALIZATION_V2.contract_version and any(
-            value is None or value.frame_anchor != self.selection.expected_anchor for value in geometry
-        ):
-            raise ValueError("actual local-frame anchor readback must match independent v2 selection")
+        if self.selection.contract_version in (
+            STATIC_SCENARIO_MATERIALIZATION_V2.contract_version,
+            STATIC_SCENARIO_MATERIALIZATION_V3.contract_version,
+        ) and any(value is None or value.frame_anchor != self.selection.expected_anchor for value in geometry):
+            raise ValueError("actual local-frame anchor readback must match independent v2/v3 selection")
+        ambient = tuple(world.native_environment for world in self.worlds)
+        if self.selection.contract_version == STATIC_SCENARIO_MATERIALIZATION_V3.contract_version:
+            if any(value != self.selection.expected_environment for value in ambient):
+                raise ValueError("actual ambient environment readback must match independent v3 selection")
+        elif any(value is not None for value in ambient):
+            raise ValueError("ambient environment readback requires independent v3 selection")
         if any(value is not None for value in geometry):
             if any(
                 value is None or not value.flat_terrain or len(value.zones) != self.inspection.zone_count

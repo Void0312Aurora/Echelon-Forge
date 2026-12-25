@@ -73,7 +73,17 @@ void bind_runtime_platform_world(nb::module_ &m) {
         .def_prop_ro("frame_anchor", [](const WorldGeometryReadout &value) {
             return nb::make_tuple(value.frame_anchor.latitude_deg,
                                   value.frame_anchor.longitude_deg, value.frame_anchor.height_m);
-        });
+        })
+        .def_ro("wind_speed_mps", &WorldGeometryReadout::wind_speed_mps)
+        .def_ro("wind_dir_from_deg", &WorldGeometryReadout::wind_dir_from_deg)
+        .def_ro("wind_shear_mps_per_km", &WorldGeometryReadout::wind_shear_mps_per_km)
+        .def_ro("sun_azimuth_deg", &WorldGeometryReadout::sun_azimuth_deg)
+        .def_ro("sun_elevation_deg", &WorldGeometryReadout::sun_elevation_deg)
+        .def_ro("maritime_configured", &WorldGeometryReadout::maritime_configured)
+        .def_ro("sea_state", &WorldGeometryReadout::sea_state)
+        .def_ro("wave_heading_deg", &WorldGeometryReadout::wave_heading_deg)
+        .def_ro("wave_period_s", &WorldGeometryReadout::wave_period_s)
+        .def_ro("thermocline_configured", &WorldGeometryReadout::thermocline_configured);
 
     nb::class_<WorldSpawnRequest> world_spawn_request_class(m, "WorldSpawnRequest");
     world_spawn_request_class.def(nb::init<>());
