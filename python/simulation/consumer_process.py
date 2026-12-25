@@ -49,6 +49,15 @@ class _ExchangeGuard(Protocol):
     def check(self) -> None: ...
 
 
+def _wire_refusal(refusal: ConsumerRefusal) -> dict:
+    # Existing resource pipe/TLS v1 peers do not negotiate local Host
+    # capacity diagnostics. Keep the original generic owner-refused reason.
+    reason = refusal.reason
+    if reason is ConsumerRefusalReason.LOCAL_SESSION_CAPACITY_REACHED:
+        reason = ConsumerRefusalReason.OWNER_REFUSED
+    return {"reason": reason.value}
+
+
 def _serve_selected(incoming, outgoing, offer, selection, reader, expected, *, terminal_closed_refusal=False,
                     exchange_guard: _ExchangeGuard | None = None):
     if not isinstance(reader, SelectedReadService):
@@ -81,7 +90,7 @@ def _serve_selected(incoming, outgoing, offer, selection, reader, expected, *, t
         try:
             reading = reader.read()
         except ConsumerRefusal as refusal:
-            write_frame(outgoing, frame(seq, "refused", {"reason": refusal.reason.value}), limit)
+            write_frame(outgoing, frame(seq, "refused", _wire_refusal(refusal)), limit)
             if terminal_closed_refusal and refusal.reason is ConsumerRefusalReason.LOCAL_ACCESS_CLOSED:
                 return
         else:
@@ -142,7 +151,7 @@ def _serve_admitted_resource(incoming, outgoing, offer, selection, open_reader, 
     try:
         reader = open_reader()
     except ConsumerRefusal as refusal:
-        write_frame(outgoing, frame(0, "refused", {"reason": refusal.reason.value}), offer.max_frame_bytes)
+        write_frame(outgoing, frame(0, "refused", _wire_refusal(refusal)), offer.max_frame_bytes)
         return
     if not isinstance(reader, SelectedReadService):
         raise TypeError("selected read access required")

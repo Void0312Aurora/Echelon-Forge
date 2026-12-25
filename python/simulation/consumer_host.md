@@ -369,6 +369,43 @@ operation guarantee. There is no automatic retry, credential, remote status,
 durable readout or general operation cancellation. These distinctions are
 intentional and do not shrink the wider RFC.
 
+## Optional local active-session limits
+
+Trusted assembly may supply `EmbeddedReadHost(..., limits=LocalReadHostLimits(
+max_active_sessions=..., max_active_sessions_per_scope=...))` using the same
+local owner module. The host-wide positive bound applies across all active
+attachments, contracts and independent connections. The optional positive
+per-scope limit (no larger than the host bound) groups every service in the
+same independently assembled Host incarnation and owner scope. Unscoped
+legacy routes use the host-wide limit only: no implicit owner scope is
+invented. Omission preserves the legacy trusted caller-serialized setup.
+
+An exhausted valid route refuses with
+`ConsumerRefusalReason.LOCAL_SESSION_CAPACITY_REACHED` *before* invoking the
+owner factory or preflight read; malformed, foreign or revoked selectors
+retain their original refusal. This local refusal is never a remote capacity
+disclosure: the existing selected resource pipe/TLS v1 profile maps it to
+the generic owner refusal without diagnostic. An in-progress factory or
+preflight cannot recursively attach another session. This is not permission
+to use the Host concurrently/reentrantly.
+
+Closing a connection/service/session, revoking its selected scope, or
+closing the Host releases capacity as the actual route is retired. Failed
+factory and preflight do not leave a phantom active session. A cleanup
+exception remains observable under the existing route-first revocation
+semantics: this limits *active local access routes*, not the number of
+resources a broken external provider failed to reclaim. Other scopes and
+their active sessions remain independent. No authentication, lease, owner
+operation capacity, byte quota or general concurrent admission is inferred.
+
+Actual neutral Content resource and existing InputLock evidence owners
+exercise shared cross-contract scope grouping, host-wide refusal across
+separate SDK connections, preflight failure, reentrant factory refusal,
+cleanup, scope revocation and fresh attachment in
+[`test_consumer_scoped_tls.py`](../../tests/runtime/bindings/test_consumer_scoped_tls.py).
+The actual selected pipe test verifies compatibility of its old on-wire
+refusal without another owner invocation.
+
 ## Remaining Host and operation obligations
 
 Generalized provider discovery/selection, world creation, automatic or

@@ -18,6 +18,7 @@ class ConsumerRefusalReason(str, Enum):
     UNIMPLEMENTED = "unimplemented"
     LOCAL_ACCESS_CLOSED = "local_access_closed"
     OWNER_REFUSED = "owner_refused"
+    LOCAL_SESSION_CAPACITY_REACHED = "local_session_capacity_reached"
     READ_ATTEMPT_SCOPE_MISMATCH = "read_attempt_scope_mismatch"
     READ_ATTEMPT_CAPACITY_REACHED = "read_attempt_capacity_reached"
     READ_ATTEMPT_JOURNAL_UNAVAILABLE = "read_attempt_journal_unavailable"

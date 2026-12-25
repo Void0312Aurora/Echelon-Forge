@@ -156,3 +156,36 @@ def test_selected_owner_response_overhead_exceeds_budget_without_partial_result(
     output.seek(0)
     assert read_frame(output, offer.max_frame_bytes) == frame(0, "selected", handshake)
     assert output.read() == b""
+
+
+def test_local_host_capacity_refusal_preserves_original_wire_reason():
+    from python.simulation.consumer_host import EmbeddedReadHost, LocalReadHostLimits
+    from python.simulation.consumer_process import serve_admitted_resource_pipe
+
+    selection, offer, service = _service()
+    factory_calls = []
+
+    def factory():
+        factory_calls.append(1)
+        return service
+
+    host = EmbeddedReadHost(PRESENTATION_RESOURCE_READ, factory, limits=LocalReadHostLimits(1))
+    session = host.attach(PRESENTATION_RESOURCE_READ)
+    try:
+        def acquire():
+            return host.attach(PRESENTATION_RESOURCE_READ).service(
+                PRESENTATION_RESOURCE_READ.family,
+                contract_ref=PRESENTATION_RESOURCE_READ.contract_ref,
+                contract_version=PRESENTATION_RESOURCE_READ.contract_version,
+            )
+
+        output = BytesIO()
+        serve_admitted_resource_pipe(
+            _requests(frame(0, "select", resource_handshake(offer, selection))), output,
+            offer=offer, selection=selection, open_reader=acquire,
+        )
+        output.seek(0)
+        assert read_frame(output, 4096) == frame(0, "refused", {"reason": "owner_refused"})
+        assert output.read() == b"" and factory_calls == [1] and not session.closed
+    finally:
+        host.close()

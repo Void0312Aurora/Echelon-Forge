@@ -398,3 +398,153 @@ def test_scoped_deadline_while_waiting_for_owner_lock_never_invokes_late_read(mo
     finally:
         authority.close()
         host.close()
+
+
+def test_actual_embedded_host_session_capacity_is_shared_across_contracts_and_connections(tmp_path):
+    from echelon_forge_sdk.client.transport import EmbeddedConsumerTransport
+    from echelon_forge_sdk.contracts.consumer_evidence import INPUT_LOCK_EVIDENCE_SERVICE
+    from python.experiment.consumer_evidence import InputLockEvidenceConsumerService
+    from python.simulation.consumer_host import LocalReadHostLimits
+    from tests.runtime.bindings.consumer_passive_owner_fixtures import _lock_pair
+
+    scope_a, scope_b, scope_c = uuid4(), uuid4(), uuid4()
+    built = [[], [], [], []]
+    _, lock, projection, native = _lock_pair(tmp_path / "input")
+
+    def make_resource(i):
+        reader = _resource()[3]
+        built[i].append(reader)
+        return reader
+
+    def make_evidence():
+        reader = InputLockEvidenceConsumerService(
+            lock, projection_path=projection, native_input_lock_path=native,
+            contract=INPUT_LOCK_EVIDENCE_SERVICE,
+        )
+        built[3].append(reader)
+        return reader
+
+    host = EmbeddedReadHost(
+        bindings=(
+            EmbeddedReadBinding(PRESENTATION_RESOURCE_READ, lambda: make_resource(0), owner_scope_id=scope_a),
+            EmbeddedReadBinding(INPUT_LOCK_EVIDENCE_SERVICE, make_evidence, owner_scope_id=scope_a),
+            EmbeddedReadBinding(PRESENTATION_RESOURCE_READ, lambda: make_resource(1), owner_scope_id=scope_b),
+            EmbeddedReadBinding(PRESENTATION_RESOURCE_READ, lambda: make_resource(2), owner_scope_id=scope_c),
+        ),
+        limits=LocalReadHostLimits(2, 1),
+    )
+    a_resource, a_evidence, b, c = host.available_scoped_selections()
+    first, second = (EmbeddedConsumerTransport().connect(host) for _ in range(2))
+    try:
+        a_session = first.host.attach(a_resource)
+        with pytest.raises(ConsumerRefusal) as err:
+            second.host.attach(a_evidence)
+        assert err.value.reason is ConsumerRefusalReason.LOCAL_SESSION_CAPACITY_REACHED
+        assert not built[3]  # no additional owner factory/preflight
+        b_session = second.host.attach(b)
+        with pytest.raises(ConsumerRefusal) as err:
+            first.host.attach(c)
+        assert err.value.reason is ConsumerRefusalReason.LOCAL_SESSION_CAPACITY_REACHED
+        assert not built[2]
+        old = a_session.scoped_access
+        a_session.close()
+        a_other = first.host.attach(a_evidence)
+        assert a_other.scoped_access != old
+        host.revoke_scope(a_resource.scope)
+        assert a_other.closed and built[3][0].closed and not b_session.closed
+        with pytest.raises(ConsumerRefusal) as err:
+            first.host.attach(a_resource)
+        assert err.value.reason is ConsumerRefusalReason.LOCAL_ACCESS_CLOSED
+        c_session = first.host.attach(c)
+        reader = c_session.service(
+            PRESENTATION_RESOURCE_READ.family,
+            contract_ref=PRESENTATION_RESOURCE_READ.contract_ref,
+            contract_version=PRESENTATION_RESOURCE_READ.contract_version,
+        )
+        assert reader.read().data == _resource()[2]
+        first.close()
+        assert c_session.closed and not b_session.closed
+    finally:
+        first.close()
+        second.close()
+        host.close()
+
+
+def test_embedded_host_capacity_released_after_factory_preflight_failure_and_close(monkeypatch):
+    from python.simulation.consumer_host import LocalReadHostLimits
+
+    created = []
+    mode = ["factory-refusal"]
+
+    def open_reader():
+        if mode[0] == "factory-refusal":
+            raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED)
+        reader = _resource()[3]
+        if mode[0] == "preflight-refusal":
+            reader._max_content_bytes = 1
+        created.append(reader)
+        return reader
+
+    host = EmbeddedReadHost(PRESENTATION_RESOURCE_READ, open_reader, limits=LocalReadHostLimits(1))
+    try:
+        for failure in ("factory-refusal", "preflight-refusal"):
+            mode[0] = failure
+            with pytest.raises(ConsumerRefusal) as err:
+                host.attach(PRESENTATION_RESOURCE_READ)
+            assert err.value.reason is ConsumerRefusalReason.OWNER_REFUSED
+        assert len(created) == 1 and created[0].closed
+        mode[0] = "healthy"
+        first = host.attach(PRESENTATION_RESOURCE_READ)
+        with pytest.raises(ConsumerRefusal) as err:
+            host.attach(PRESENTATION_RESOURCE_READ)
+        assert err.value.reason is ConsumerRefusalReason.LOCAL_SESSION_CAPACITY_REACHED
+        assert len(created) == 2
+
+        def broken_cleanup():
+            raise RuntimeError("actual adapter cleanup failure")
+
+        original_close = created[1].close
+        monkeypatch.setattr(created[1], "close", broken_cleanup)
+        with pytest.raises(RuntimeError, match="cleanup failure"):
+            first.close()
+        # This is active local route capacity, not a guarantee that a broken
+        # provider's independent resource was reclaimed.
+        assert first.closed and not created[1].closed
+        original_close()
+        latest = host.attach(PRESENTATION_RESOURCE_READ)
+        assert not latest.closed
+        latest.close()
+        assert created[2].closed
+    finally:
+        host.close()
+
+
+def test_reentrant_factory_cannot_bypass_pending_host_admission():
+    from python.simulation.consumer_host import LocalReadHostLimits
+
+    calls = []
+    reenter = [True]
+
+    def open_reader():
+        calls.append(1)
+        if reenter[0]:
+            host.attach(PRESENTATION_RESOURCE_READ)
+        return _resource()[3]
+
+    host = EmbeddedReadHost(PRESENTATION_RESOURCE_READ, open_reader, limits=LocalReadHostLimits(1))
+    try:
+        with pytest.raises(RuntimeError, match="reentrant"):
+            host.attach(PRESENTATION_RESOURCE_READ)
+        assert calls == [1]
+        reenter[0] = False
+        session = host.attach(PRESENTATION_RESOURCE_READ)
+        assert not session.closed and calls == [1, 1]
+    finally:
+        host.close()
+
+
+@pytest.mark.parametrize("host_limit,scope_limit", [(True,None), (0,None), (-1,None), (1,True), (1,0), (1,2)])
+def test_host_limits_reject_invalid_configuration(host_limit, scope_limit):
+    from python.simulation.consumer_host import LocalReadHostLimits
+    with pytest.raises(ValueError):
+        LocalReadHostLimits(host_limit, scope_limit)

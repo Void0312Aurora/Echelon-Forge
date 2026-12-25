@@ -266,3 +266,27 @@ Host 关闭后 owner 仍然存活。实际多服务测试
 验证同合同的两个实际 neutral record owner 与独立 native World 选择、精确 scoped／外来选择拒绝、
 本地 access identity、读取尝试与 journal 隔离、实际来源失效不回退、scope 撤销与清理异常隔离。
 本验证不证明持续 live 或并发 owner access、通用 operation 协议、安全、独立发布、权威 operation status 或远程传输。
+
+
+## 可选本地 active-session 上限
+
+可信组装方可向同一 owner 模块的 `EmbeddedReadHost` 显式传入
+`limits=LocalReadHostLimits(max_active_sessions=..., max_active_sessions_per_scope=...)`。
+Host 全局正整数上限覆盖跨合同和所有独立连接的活动 session；
+可选 per-scope 正整数上限不超过全局限制，对同一 Host incarnation
+及组装 owner scope 的全部合同合计。旧 unscoped 路由仅适用全局
+上限，不构造隐式 owner scope；未指定参数时保留旧可信串行组装。
+
+有效路由预算用尽时在 owner factory 或 preflight 读取调用之前以
+`ConsumerRefusalReason.LOCAL_SESSION_CAPACITY_REACHED` 拒绝；
+无效、外部或撤销 selector 保留原有拒绝语义。旧选定资源 pipe/TLS
+v1 不暴露这一新的本地容量诊断，仅映射为一般 owner 拒绝。
+factory/preflight 执行途中不能重入并绕过 admission；不意味着
+Host 可并发或重入使用。
+
+连接、读取服务或 session 关闭、选定 scope 撤销及 Host 关闭按
+原路径撤销活动访问并释放容量。factory/preflight 失败不遗留
+虚假 session。清理异常继续可见，而且活动访问先撤销；上限
+限制的是**本地活动访问路由**而不是出错 provider 未能释放的资源。
+不影响其他 scope，不宣称认证、租约、Owner operation 配额、字节
+配额或通用并发准入。

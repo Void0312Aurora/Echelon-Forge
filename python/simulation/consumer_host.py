@@ -298,6 +298,23 @@ class EmbeddedReadBinding(Generic[_BindingReadingT]):
                 raise ValueError("read journal requires exact opted-in selected binding")
 
 
+@dataclass(frozen=True)
+class LocalReadHostLimits:
+    """Trusted assembly capacity, not a consumer claim or an owner lifetime."""
+
+    max_active_sessions: int
+    max_active_sessions_per_scope: int | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.max_active_sessions) is not int or self.max_active_sessions <= 0:
+            raise ValueError("positive Host active-session limit required")
+        per_scope = self.max_active_sessions_per_scope
+        if per_scope is not None and (
+            type(per_scope) is not int or not 0 < per_scope <= self.max_active_sessions
+        ):
+            raise ValueError("positive per-scope active-session limit within Host limit required")
+
+
 class EmbeddedReadHost(Generic[_ReadingT]):
     """Exact local routing to explicitly prebound actual owner contracts.
 
@@ -315,10 +332,12 @@ class EmbeddedReadHost(Generic[_ReadingT]):
     @overload
     def __init__(
         self, selection: ConsumerServiceSelection, open_service: Callable[[], SelectedReadService[_ReadingT]],
+        *, limits: LocalReadHostLimits | None = None,
     ) -> None: ...
 
     @overload
-    def __init__(self, *, bindings: Iterable[EmbeddedReadBinding[_ReadingT]]) -> None: ...
+    def __init__(self, *, bindings: Iterable[EmbeddedReadBinding[_ReadingT]],
+                 limits: LocalReadHostLimits | None = None) -> None: ...
 
     def __init__(
         self,
@@ -326,7 +345,12 @@ class EmbeddedReadHost(Generic[_ReadingT]):
         open_service: Callable[[], SelectedReadService[_ReadingT]] | None = None,
         *,
         bindings: Iterable[EmbeddedReadBinding[_ReadingT]] | None = None,
+        limits: LocalReadHostLimits | None = None,
     ) -> None:
+        if limits is not None and type(limits) is not LocalReadHostLimits:
+            raise TypeError("exact trusted local Host limits required")
+        self._limits = limits
+        self._admission_in_progress = False
         # Keep the existing single-binding constructor as shorthand. Both
         # construction paths enter the same exact, immutable routing map.
         if bindings is None:
@@ -411,6 +435,39 @@ class EmbeddedReadHost(Generic[_ReadingT]):
         binding = routes.get(selection)
         if binding is None:
             raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
+        # No capacity bypass via a factory/preflight recursively starting a
+        # second attachment before the first is recorded. Neither old nor new
+        # paths promise reentrant or concurrent Host access.
+        if self._admission_in_progress:
+            raise RuntimeError("reentrant local Host admission is unsupported")
+        self._require_capacity(selection)
+        self._admission_in_progress = True
+        try:
+            return self._open_selected(selection, binding)
+        finally:
+            self._admission_in_progress = False
+
+    def _require_capacity(self, selection: ConsumerServiceSelection | LocalOwnerServiceSelection) -> None:
+        limits = self._limits
+        if limits is None:
+            return
+        if len(self._sessions) >= limits.max_active_sessions:
+            raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_SESSION_CAPACITY_REACHED)
+        per_scope = limits.max_active_sessions_per_scope
+        if per_scope is not None and type(selection) is LocalOwnerServiceSelection:
+            # Group all exact service contracts in the same trusted scope,
+            # not equal selectors across independent owner scopes.
+            current = sum(
+                session.scoped_access is not None and session.scoped_access.selection.scope == selection.scope
+                for session in self._sessions
+            )
+            if current >= per_scope:
+                raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_SESSION_CAPACITY_REACHED)
+
+    def _open_selected(
+        self, selection: ConsumerServiceSelection | LocalOwnerServiceSelection,
+        binding: EmbeddedReadBinding[_ReadingT],
+    ) -> SelectedReadSession[_ReadingT]:
         # The caller's key selects the assembly route; session metadata and
         # actual provider checks use that prebound contract, never an offer
         # or an identity supplied by the consumer.
