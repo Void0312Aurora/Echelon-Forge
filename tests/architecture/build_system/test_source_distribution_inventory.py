@@ -318,3 +318,165 @@ def test_source_stage_checks_same_revision_archive_handoff(
         assert not receipt.exists()
         assert not (stage / "extracted").exists()
     assert archive.read_bytes() == archive_bytes
+
+
+def _commit_fixture(root: Path, message: str) -> None:
+    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+    subprocess.run([
+        "git", "-C", str(root), "-c", "user.name=Test", "-c",
+        "user.email=test@example.invalid", "-c", "commit.gpgsign=false",
+        "commit", "-qm", message,
+    ], check=True)
+
+
+@pytest.fixture
+def backend_checkout(strict_checkout: Path) -> Path:
+    root = strict_checkout
+    (root / "pyproject.toml").write_text(
+        '[build-system]\nrequires=["scikit-build-core"]\n'
+        'build-backend="scikit_build_core.build"\n'
+        '[project]\nname="scope_probe"\nversion="0.1.0"\n'
+        '[tool.scikit-build]\nsdist.exclude=["/sample.txt"]\n', encoding="utf-8",
+    )
+    (root / ".gitignore").write_text("build-*/\n_deps/\n!docs/\n", encoding="utf-8")
+    (root / ".gitattributes").write_text("docs/owned.md text eol=crlf\n", encoding="utf-8")
+    (root / "docs").mkdir()
+    (root / "docs/owned.md").write_bytes(b"genuine tracked docs\n")
+    (root / "script.sh").write_bytes(b"#!/bin/sh\ntrue\n")
+    _commit_fixture(root, "real backend controls")
+    # The canonical production backend is Linux. Record executable mode there;
+    # Windows consumes that same verified archive and has separate mode tests.
+    if sys.platform != "win32":
+        (root / "script.sh").chmod(0o755)
+        _commit_fixture(root, "executable control")
+    return root
+
+
+def _run_producer(root: Path, stage: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
+    receipt = stage.parent / (stage.name + ".json")
+    monkeypatch.setattr(sdist_wheel_stage, "REPOSITORY_ONLY_RESOURCES", ("sample.txt",))
+    monkeypatch.setattr(sys, "argv", [
+        "stage", "--root", str(root), "--stage", str(stage), "--receipt", str(receipt),
+    ])
+    assert sdist_wheel_stage.main() == 0
+    return json.loads(receipt.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_source_producer_isolates_contaminated_backend_inputs(
+    backend_checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reverse: bool,
+) -> None:
+    # Required in the source-archive CI job, which installs the actual backend.
+    # Other source-only pytest invocations need not provision a build backend.
+    pytest.importorskip("scikit_build_core")
+    root = backend_checkout
+    clean = _run_producer(root, tmp_path / "clean-stage", monkeypatch)
+    markers = [
+        root / build / dep / f"child{j}" / directory / "not-source.md"
+        for build in ("build-workshop", "build-alternative")
+        for dep in ("_deps", "_deps2", "dependency")
+        for j in range(4) for directory in ("a", "b", "docs", "z")
+    ]
+    markers.extend([root / "untracked.md", root / "docs/untracked.md"])
+    for path in reversed(markers) if reverse else markers:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("not part of the selected revision\n", encoding="utf-8")
+    subprocess.run([
+        "git", "-C", str(root), "check-ignore", "-q", str(markers[0]),
+    ], check=True)
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    subprocess.run([
+        sys.executable, "-I", "-B", "-c",
+        "from scikit_build_core.build import build_sdist; import sys; build_sdist(sys.argv[1])",
+        str(raw),
+    ], cwd=root, check=True)
+    raw_inventory = compare_source_distribution(root, next(raw.glob("*.tar.gz")))
+    # Raw backend is not qualified. The untracked root marker is not ignored;
+    # the exact ignored leak count depends on backend version and traversal order.
+    assert "untracked.md" in raw_inventory["additional_archive_files"]
+    dirty = _run_producer(root, tmp_path / "contaminated-stage", monkeypatch)
+    for result in (clean, dirty):
+        inventory = result["inventory"]
+        assert inventory["missing_tracked"] == ["sample.txt"]
+        assert inventory["additional_archive_files"] == ["PKG-INFO"]
+        assert inventory["changed_tracked_bytes"] == []
+        assert inventory["changed_executable_mode"] == []
+        extracted = Path(result["source_root"])
+        assert (extracted / "docs/owned.md").read_bytes() == b"genuine tracked docs\n"
+        assert not (extracted / "docs/untracked.md").exists()
+        assert not (extracted / "untracked.md").exists()
+        assert not (extracted / "build-workshop").exists()
+    assert clean["revision"] == dirty["revision"]
+    assert clean["tree"] == dirty["tree"]
+    for field in clean["inventory"].keys() - {"archive_sha256"}:
+        assert clean["inventory"][field] == dirty["inventory"][field]
+    assert all(path.exists() for path in markers)
+    assert not list((tmp_path / "contaminated-stage").glob("source-input-*"))
+
+
+@pytest.mark.parametrize("change", ["modified", "staged", "deleted", "added", "staged_then_reverted"])
+def test_source_producer_rejects_tracked_changes(
+    backend_checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str,
+) -> None:
+    root = backend_checkout
+    path = root / "README.md"
+    if change == "deleted":
+        path.unlink()
+    elif change == "added":
+        path = root / "new-tracked.txt"
+        path.write_text("new content\n", encoding="utf-8")
+    else:
+        path.write_text("modified\n", encoding="utf-8")
+    if change in {"staged", "added", "staged_then_reverted"}:
+        subprocess.run(["git", "-C", str(root), "add", str(path)], check=True)
+    if change == "staged_then_reverted":
+        path.write_bytes(b"unit example\n")
+    stage = tmp_path / "must-not-stage"
+    with pytest.raises(ValueError, match="clean tracked Git tree"):
+        _run_producer(root, stage, monkeypatch)
+    assert not stage.exists()
+
+
+@pytest.mark.parametrize("attribute", ["export-ignore", "export-subst"])
+def test_source_producer_preserves_raw_blobs_despite_export_attributes(
+    backend_checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, attribute: str,
+) -> None:
+    pytest.importorskip("scikit_build_core")
+    root = backend_checkout
+    (root / "README.md").write_bytes(b"$Format:%H$\n")
+    (root / ".gitattributes").write_text(f"README.md {attribute}\n", encoding="utf-8")
+    _commit_fixture(root, "export alteration")
+    result = _run_producer(root, tmp_path / "exact-stage", monkeypatch)
+    assert (Path(result["source_root"]) / "README.md").read_bytes() == b"$Format:%H$\n"
+    assert result["inventory"]["changed_tracked_bytes"] == []
+    assert result["inventory"]["missing_tracked"] == ["sample.txt"]
+
+
+def test_source_producer_rejects_unsupported_git_objects(
+    backend_checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = backend_checkout
+    # A gitlink is not a regular Git blob; it may not become a source input.
+    head = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+    subprocess.run([
+        "git", "-C", str(root), "update-index", "--add", "--cacheinfo", f"160000,{head},external",
+    ], check=True)
+    subprocess.run([
+        "git", "-C", str(root), "-c", "user.name=Test", "-c",
+        "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "gitlink",
+    ], check=True)
+    with pytest.raises(ValueError, match="unsupported Git tree entry"):
+        sdist_wheel_stage._materialize_revision(root, "HEAD", tmp_path / "snapshot")
+    assert not (tmp_path / "snapshot").exists()
+
+
+def test_source_producer_requires_new_external_stage(
+    backend_checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValueError, match="outside the checkout"):
+        _run_producer(backend_checkout, backend_checkout / "nested-stage", monkeypatch)
+    existing = tmp_path / "existing-stage"
+    existing.mkdir()
+    with pytest.raises(FileExistsError):
+        _run_producer(backend_checkout, existing, monkeypatch)
