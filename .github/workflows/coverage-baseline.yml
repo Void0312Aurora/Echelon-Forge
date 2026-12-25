@@ -16,6 +16,10 @@ on:
       - converted_to_draft
   workflow_dispatch:
     inputs:
+      dependency_fetch_probe:
+        description: Isolated exact-pin network acquisition probe; NOT Coverage qualification.
+        type: boolean
+        default: false
       compiler_cache:
         description: Explicit instrumented Debug/GCC compiler-cache experiment.
         type: boolean
@@ -62,11 +66,30 @@ jobs:
         id: select
         run: python -B -m tools.runners.ci_impact coverage-plan
 
+  dependency-fetch-probe:
+    name: experiment / kernel dependency acquisition (not qualification)
+    if: github.event_name == 'workflow_dispatch' && inputs.dependency_fetch_probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact diagnostic candidate
+        uses: actions/checkout@v4
+      - name: Compare complete Git clone with exact-SHA shallow fetch
+        run: python3 .github/diagnostics/kernel_dependency_fetch_probe.py --output dependency-fetch-evidence
+      - name: Retain dependency acquisition evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-fetch-evidence
+          path: dependency-fetch-evidence
+          if-no-files-found: error
+
   coverage-baseline:
     name: nightly / coverage baseline
     needs: [impact]
     if: >-
       !cancelled() &&
+      !(github.event_name == 'workflow_dispatch' && inputs.dependency_fetch_probe) &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && needs.impact.result == 'success' && needs.impact.outputs.required != 'false'))
     runs-on: ubuntu-latest
