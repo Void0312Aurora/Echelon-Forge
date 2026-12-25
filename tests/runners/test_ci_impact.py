@@ -476,12 +476,26 @@ class ImpactTest(unittest.TestCase):
         self.assertEqual(plan["selected"], selected_jobs("all"))
         verify_plan_candidate(self.repo, plan, "workflow_dispatch", event, sha)
         with self.assertRaisesRegex(CandidateError, "plan identity does not match"):
-            verify_plan_candidate(self.repo, plan, "workflow_dispatch", {"inputs": {"scope": "all"}}, sha)
+            verify_plan_candidate(self.repo, plan, "workflow_dispatch", {"inputs": {"scope": "all", "kernel_exact_fetch": False}}, sha)
         for value in (1, None, "yes"):
             with self.assertRaises(CandidateError):
                 make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "all", "kernel_exact_fetch": value}}, sha)
-        with self.assertRaisesRegex(CandidateError, "requires the explicit all scope"):
-            make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "linux-release", "kernel_exact_fetch": True}}, sha)
+        for event_name, payload in (("push", self.push_event()), ("schedule", {}), ("workflow_dispatch", {})):
+            self.assertTrue(make_plan(self.repo, event_name, payload, sha)["candidate"]["kernel_exact_fetch"])
+        for scope in ("all", "kernel-and-configured-tests", "windows-qualification", "linux-release"):
+            plan = make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": scope}}, sha)
+            self.assertEqual(plan["selected"], selected_jobs(scope))
+            self.assertEqual(plan["candidate"]["kernel_exact_fetch"], scope in {"all", "kernel-and-configured-tests"})
+            control = make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": scope, "kernel_exact_fetch": False}}, sha)
+            self.assertFalse(control["candidate"]["kernel_exact_fetch"])
+            self.assertEqual(control["selected"], plan["selected"])
+
+    def test_pr_default_uses_exact_fetch_without_changing_selection(self):
+        self.write("code.py", "value = 2\n")
+        event = self.merge()
+        plan = self.plan(event)
+        self.assertTrue(plan["candidate"]["kernel_exact_fetch"])
+        self.assertEqual(plan["selected"], selected_jobs("all"))
 
     def test_manual_cache_experiment_is_scoped_and_bound_to_event(self):
         sha = self.sha()
@@ -672,7 +686,7 @@ class ResultsTest(unittest.TestCase):
 
     def test_each_matrix_completion_must_match_candidate(self):
         plan, _ = self.results("all")
-        plan["candidate"] = {"commit": "a" * 40, "tree": "b" * 40}
+        plan["candidate"] = {"commit": "a" * 40, "tree": "b" * 40, "kernel_exact_fetch": True}
         with TemporaryDirectory() as temp:
             root = Path(temp)
             self.assertEqual(len(check_kernel_rows(plan, root)), 4)
@@ -681,7 +695,22 @@ class ResultsTest(unittest.TestCase):
                     path = root / f"kernel-verification-{os_name}-json-{json_mode}" / "completed.txt"
                     path.parent.mkdir()
                     path.write_text("a" * 40 + "\n" + "b" * 40 + "\n")
+                    consumer = ("composition-json-path-consumer" if json_mode == "ON"
+                                else "composition-contract-consumer")
+                    evidence = {"checkout": {"commit": "a" * 40, "tree": "b" * 40},
+                                "prior_step_status": "success", "builds": {
+                                    name: {"configure": {"EF_KERNEL_SHALLOW_FETCH": "ON"}}
+                                    for name in ("kernel-core", "kernel-tests", "kernel-consumer-build", consumer)}}
+                    evidence_path = path.parent / "kernel-build-evidence.json"
+                    evidence_path.write_text(json.dumps(evidence))
             self.assertEqual(check_kernel_rows(plan, root), [])
+            evidence_text = evidence_path.read_text()
+            evidence["builds"]["kernel-tests"]["configure"]["EF_KERNEL_SHALLOW_FETCH"] = "OFF"
+            evidence_path.write_text(json.dumps(evidence))
+            self.assertEqual(len(check_kernel_rows(plan, root)), 1)
+            evidence_path.unlink()
+            self.assertEqual(len(check_kernel_rows(plan, root)), 1)
+            evidence_path.write_text(evidence_text)
             path.write_text("c" * 40 + "\n" + "b" * 40 + "\n")
             self.assertEqual(len(check_kernel_rows(plan, root)), 1)
 

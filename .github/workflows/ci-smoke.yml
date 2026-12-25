@@ -27,9 +27,9 @@ on:
           - kernel-and-configured-tests
           - linux-release
       kernel_exact_fetch:
-        description: Explicit exact-SHA shallow acquisition experiment (all scope, Fast and Kernel matrix).
+        description: Use exact-SHA shallow acquisition for selected Fast/Kernel jobs; false selects the original mechanism.
         type: boolean
-        default: false
+        default: true
       compiler_cache:
         description: Explicit Linux checkout compiler-cache experiment (linux-release scope only).
         type: boolean
