@@ -189,3 +189,75 @@ def test_local_host_capacity_refusal_preserves_original_wire_reason():
         assert output.read() == b"" and factory_calls == [1] and not session.closed
     finally:
         host.close()
+
+
+def test_local_expiry_refusal_keeps_existing_wire_vocabulary_without_late_owner_read(monkeypatch):
+    from python.simulation import consumer_host
+    from python.simulation.consumer_host import EmbeddedReadBinding, EmbeddedReadHost
+
+    selection, offer, service = _service()
+    clock = [42.0]
+    monkeypatch.setattr(consumer_host, "monotonic", lambda: clock[0])
+    host = EmbeddedReadHost(bindings=(
+        EmbeddedReadBinding(PRESENTATION_RESOURCE_READ, lambda: service, session_lifetime_seconds=3.0),
+    ))
+    session = host.attach(PRESENTATION_RESOURCE_READ)
+    try:
+        reader = session.service(PRESENTATION_RESOURCE_READ.family,
+                                 contract_ref=PRESENTATION_RESOURCE_READ.contract_ref,
+                                 contract_version=PRESENTATION_RESOURCE_READ.contract_version)
+        assert service.read.call_count == 1
+        clock[0] += 3
+        output = BytesIO()
+        serve_selected_resource_pipe(
+            _requests(frame(0, "select", resource_handshake(offer, selection)),
+                      frame(1, "read", {}), frame(2, "close", {})),
+            output, offer=offer, selection=selection, reader=reader,
+        )
+        output.seek(0)
+        assert read_frame(output, 4096)["kind"] == "selected"
+        assert read_frame(output, 4096) == frame(1, "refused", {"reason": "local_access_closed"})
+        assert read_frame(output, 4096) == frame(2, "closed", {})
+        assert output.read() == b""
+        assert service.read.call_count == 1 and service.closed and session.closed
+    finally:
+        host.close()
+
+
+def test_nested_pipe_admission_during_actual_preflight_uses_generic_busy_refusal():
+    from python.simulation.consumer_host import EmbeddedReadHost
+    from python.simulation.consumer_process import serve_admitted_resource_pipe
+
+    selection, offer, service = _service()
+    factory_calls = []
+    original_read = service.read
+
+    def factory():
+        factory_calls.append(True)
+        return service
+
+    host = EmbeddedReadHost(PRESENTATION_RESOURCE_READ, factory)
+
+    def read():
+        output = BytesIO()
+        serve_admitted_resource_pipe(
+            _requests(frame(0, "select", resource_handshake(offer, selection))),
+            output, offer=offer, selection=selection,
+            open_reader=lambda: host.attach(PRESENTATION_RESOURCE_READ).service(
+                PRESENTATION_RESOURCE_READ.family,
+                contract_ref=PRESENTATION_RESOURCE_READ.contract_ref,
+                contract_version=PRESENTATION_RESOURCE_READ.contract_version,
+            ),
+        )
+        output.seek(0)
+        assert read_frame(output, 4096) == frame(0, "refused", {"reason": "owner_refused"})
+        assert output.read() == b""
+        return original_read()
+
+    service.read = read
+    try:
+        session = host.attach(PRESENTATION_RESOURCE_READ)
+        assert factory_calls == [True] and original_read.call_count == 1
+        assert not session.closed
+    finally:
+        host.close()

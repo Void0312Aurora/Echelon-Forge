@@ -62,7 +62,15 @@ Host 将非空输入复制为确切 route map，在任何 factory 调用前拒�
 这只证明本地撤销，而非任意 provider 清理成功。`closed` 指本地路由生命周期，而非 owner／来源 currentness；
 在外部保留并关闭 factory 创建的 provider 不属于受支持的组装行为。
 
-attach、route、read、追踪读取与 close 及全部底层 owner 操作必须在调用方串行化且不可重入的条件下进行。
+同一个 Host 的 attach、route、read、追踪读取及日志写入、session close、
+scope 撤销和 Host close 受独占的非阻塞入口保护。并发或重入请求在修改状态或进入
+实际 owner 之前以 `LOCAL_ACCESS_BUSY` 拒绝，不排队、不自动重试；失败的 busy close
+不宣称访问已撤销。不可变 selector inventory、closed 及身份元数据可作为时间点快照，
+不是 owner 准入或同步屏障。SDK connection 对自己的 attach／inventory／close 作同样
+的拒绝保护；若 close 遇到 Host busy，会禁止新的 attach，保留未完成关闭的 session，
+要求显式重试 close，而不能宣称该 session 已撤销。独立 Host、独立日志访问及外部
+实际 owner 活动仍由调用方负责串行化且不可重入；不宣称并行 owner／factory 安全、
+线程迁移支持或跨 Host 同步。
 这里仅有同一可信进程中的独立本地 reader 生命周期，不是认证、安全 capability handle、并发 session、
 持久 live access 或传输复用；Python 属性与 Protocol 不隔离不可信代码。
 
@@ -156,17 +164,17 @@ Key 仅对**同一选定 session 中的无参数读取**去重，correlation 为
 | `PREPARED` | 本地保留名额，未调用 owner，也未获得 owner 准入。 |
 | `INVOKING` | 本地同步读进入执行的内部状态。 |
 | `READ_RETURNED` | 实际 owner guard 的读取已返回；保留历史不可变读值，不代表当下有效。 |
-| `READ_REFUSED` | 实际 provider 的 `ConsumerRefusal`；保留原 reason 与本地 diagnostic，不推论成功。 |
+| `READ_REFUSED` | 实际 provider 的 `ConsumerRefusal` 或实际 owner 入口前本地期限届满；保留本地 reason 与 diagnostic，不推论成功。 |
 | `CANCELLED_BEFORE_READ` | 取消尚未执行的本地预约，此尝试未调用 owner。 |
 | `INDETERMINATE` | 意外异常已经向上传播，没有确立成功读取或权威失败／回滚。 |
 | `NOT_RETAINED` | 本 session 未保留该 key；不调用 owner，不推论其他 session 状态。 |
 
-`execute_read` 对 PREPARED 尝试仅一次调用既有实际 owner `read()`，保留真实返回值或拒绝。
+`execute_read` 对 PREPARED 尝试至多一次调用既有实际 owner `read()`；本地期限门禁可在 INVOKING 日志提交后禁止实际入口，否则保留真实返回值或拒绝。
 尽管 attach 已经 preflight，实际读取仍然执行 owner guard。重复执行、查询及尝试取消已调用的读取均返回历史状态，
 不再次调用 owner，也不校验 live currentness。预期拒绝明确记录；意外异常传播，并将该尝试记录为不可重执行的 INDETERMINATE。
 无 timeout 推论或自动重试。普通 `read()` 保持可用；新的追踪读取必须显式使用新 key。仅支持调用前取消，
 不提供 owner cancellation acknowledgement，不能撤销一次读取或改变 owner operation。
-调用方继续负责全部访问串行化及不可重入。
+同一 Host 拒绝重叠调用；Host 以外的 owner／日志访问仍由调用方串行化。
 
 配置值只限制**此 session 保留的尝试数量**，并非 byte budget、全局 session 上限或面对不可信方的资源限制。
 在本地 session 生命周期内不逐出、替换或复用已完成／取消 key。达到上限后新 key 以 `READ_ATTEMPT_CAPACITY_REACHED` 拒绝；
@@ -209,7 +217,7 @@ Key 与 correlation 标签保留原文本限制且须为有效 UTF-8，不做归
 | --- | --- |
 | `PREPARED` | 持久记录预约，未记录进入 callback 的 marker；新 session 不可继续执行。 |
 | `READ_RETURNED` | 旧本地 adapter 观察实际读取返回并记录；**读值不可获得**，不代表当下有效。 |
-| `READ_REFUSED` | 旧本地 adapter 记录实际 provider 拒绝；仅保留 reason，不保留 diagnostic 或读值。 |
+| `READ_REFUSED` | 旧本地 adapter 记录实际 provider 或入场前期限拒绝；保留 v1 兼容 reason，不保留 diagnostic 或读值。 |
 | `CANCELLED_BEFORE_READ` | 旧本地预约在进入 callback 前取消。 |
 | `INDETERMINATE` | 中断的 INVOKING marker 或记录的意外异常；无法确认实际 owner 是否读取或返回，不推论执行或回滚。 |
 | `NOT_RETAINED` | 此确切引用没有记录，不构成权威证据。 |
@@ -275,14 +283,14 @@ Host 关闭后 owner 仍然存活。实际多服务测试
 Host 全局正整数上限覆盖跨合同和所有独立连接的活动 session；
 可选 per-scope 正整数上限不超过全局限制，对同一 Host incarnation
 及组装 owner scope 的全部合同合计。旧 unscoped 路由仅适用全局
-上限，不构造隐式 owner scope；未指定参数时保留旧可信串行组装。
+上限，不构造隐式 owner scope；未指定参数时继续采用既有不限活动容量的策略。
 
 有效路由预算用尽时在 owner factory 或 preflight 读取调用之前以
 `ConsumerRefusalReason.LOCAL_SESSION_CAPACITY_REACHED` 拒绝；
 无效、外部或撤销 selector 保留原有拒绝语义。旧选定资源 pipe/TLS
 v1 不暴露这一新的本地容量诊断，仅映射为一般 owner 拒绝。
-factory/preflight 执行途中不能重入并绕过 admission；不意味着
-Host 可并发或重入使用。
+factory/preflight 执行途中不能重入并绕过 admission；同一 Host 非阻塞拒绝竞争操作，
+不授权实际 owner 并行执行。
 
 连接、读取服务或 session 关闭、选定 scope 撤销及 Host 关闭按
 原路径撤销活动访问并释放容量。factory/preflight 失败不遗留
@@ -290,3 +298,29 @@ Host 可并发或重入使用。
 限制的是**本地活动访问路由**而不是出错 provider 未能释放的资源。
 不影响其他 scope，不宣称认证、租约、Owner operation 配额、字节
 配额或通用并发准入。
+
+
+## 可选的本地 attachment 有界生命周期
+
+可信组装者可在 `EmbeddedReadBinding` 指定 `session_lifetime_seconds`，要求有限、
+大于零且不超过一天；默认 `None` 保留原不限生命周期策略。每次精确 attach 自己的
+单调时钟期限在 factory/preflight 之前开始；读取、状态查询或脱离的访问身份不会
+续期。factory 迟到则关闭新 reader，不进入实际 owner preflight；preflight 迟到不发布
+已准入 session。每次 route 操作在入口及成功返回前检查期限，拒绝迟到结果，
+不取消或回滚已经进入的 owner 调用。
+
+期限届满在下一次访问或后续有效 attach 检查容量前清理；不给未过期的其他 reader
+或预绑定 scope 造成撤销，不运行后台计时器，不关闭 World。selector inventory 仍
+只观察元数据，不触发清理。过期 reader 清理异常可能使该 attach 失败且不打开新
+provider；已撤销 route 的拒绝原因保持本地 `LOCAL_SESSION_EXPIRED`。显式重新 attach
+仍必须实际 preflight，并使用新身份及期限，不复活旧 handle、key 或权限。
+
+已经提交 INVOKING 日志但实际 owner 尚未进入时，期限可禁止执行；若实际 owner
+已经返回，v1 日志可能真实记录 READ_RETURNED 但拒绝迟到交付。不构成结果交付、
+回滚或权威 outcome 证据。既有 v1 日志和 pipe/TLS profile 将新 busy 原因映射为
+OWNER_REFUSED，将本地期限届满映射为 LOCAL_ACCESS_CLOSED；本地 typed 原因仍保留，
+wire 不发送私有诊断。不宣称认证、持久/可转移 owner lease、分布式 grant 或实时调度。
+[实际双 scope 测试](../../tests/runtime/bindings/test_scoped_consumer_host.py)与
+[实际持久日志测试](../../tests/runtime/bindings/test_consumer_read_journal.py)
+验证冲突拒绝、延期关闭、factory/preflight 迟到、容量回收与重新 attach，以及实际 owner
+入口前后期限届满的区别。

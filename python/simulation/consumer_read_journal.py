@@ -14,7 +14,7 @@ from typing import Iterator
 from uuid import UUID
 
 from echelon_forge_sdk.contracts.consumer_host import (
-    ConsumerRefusal, ConsumerRefusalReason, ConsumerServiceSelection,
+    ConsumerRefusal, ConsumerRefusalReason, ConsumerServiceSelection, local_refusal_for_legacy_profile,
 )
 from echelon_forge_sdk.contracts.consumer_operations import (
     LocalReadAttemptMetadata, LocalReadAttemptRecoveryAccess, LocalReadAttemptRef,
@@ -147,10 +147,16 @@ class LocalReadAttemptJournal:
             or current.state not in _TRANSITIONS.get(previous.state, ())
         ):
             raise RuntimeError("invalid local journal transition")
+        # The v1 file retains compatible refusal vocabulary. In-memory
+        # typed local status keeps its original reason.
+        stored_refusal = (
+            local_refusal_for_legacy_profile(current.refusal_reason).value
+            if current.refusal_reason is not None else None
+        )
         with self._write() as db:
             result = db.execute(
                 "UPDATE attempts SET state=?, refusal=? WHERE scope=? AND key=? AND correlation=? AND state=?",
-                (current.state.value, current.refusal_reason.value if current.refusal_reason is not None else None,
+                (current.state.value, stored_refusal,
                  previous.reference.session_scope.hex, previous.reference.idempotency_key,
                  previous.correlation, previous.state.value),
             )

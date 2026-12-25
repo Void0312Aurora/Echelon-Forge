@@ -99,7 +99,8 @@ class SelectedReadOperationAccess(SelectedReadService[_ReadingT], Protocol[_Read
     """Optional tracked-read extension to an actual selected local reader.
 
     Only an explicitly opted-in Host route supplies this access. Every new
-    execute uses the ordinary owner's read and its guard. Recovery or repeated
+    execute uses the ordinary owner's read and its guard at most once; local
+    lifetime may refuse actual entry or late delivery. Recovery or repeated
     execute only returns the historical status for the same prepared request,
     never a new invocation, freshness check or authoritatively admitted
     Runtime result. Cancellation is supported only before the read begins.
@@ -121,8 +122,8 @@ class LocalReadAttemptMetadata:
     """Recovered local metadata only; no owner readout or diagnostic survives.
 
     READ_RETURNED confirms the previous local adapter recorded a returned
-    read; its value is unavailable. READ_REFUSED retains only the refusal
-    reason. An interrupted INVOKING marker is exposed as INDETERMINATE,
+    read; its value is unavailable and delivery is not established. READ_REFUSED
+    retains only a v1-compatible refusal reason. An interrupted INVOKING marker is exposed as INDETERMINATE,
     never as proof that the old owner read ran or a rollback occurred.
     PREPARED describes a reservation, not permission to resume execution.
     """

@@ -237,3 +237,249 @@ def test_independent_scoped_journal_namespaces_recover_metadata_after_scope_revo
     finally:
         first_journal.close()
         second_journal.close()
+
+
+def test_overlapping_actual_owner_publication_and_lifecycle_refuse_without_entry(owner_assembly, scopes, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    host = EmbeddedReadHost(bindings=(scopes["a"], scopes["b"]))
+    left = EmbeddedConsumerTransport().connect(host)
+    right = EmbeddedConsumerTransport().connect(host)
+    a, b = host.available_scoped_selections()
+    first = left.host.attach(a)
+    second = right.host.attach(b)
+    first_reader, second_reader = _route(first, _RECORD), _route(second, _RECORD)
+    prepared = first_reader.prepare_read("key", correlation="single invocation")
+    provider = owner_assembly["built_record"][0]
+    other_provider = scopes["built_other"][0]
+    other_calls = []
+    actual_other = other_provider.read
+    entered, finish = Event(), Event()
+    original = provider.read
+    calls = []
+
+    def read():
+        result = original()
+        calls.append(True)
+        # Keep the actual read's result inside the Host operation.
+        entered.set()
+        assert finish.wait(timeout=10)
+        return result
+
+    def other():
+        other_calls.append(True)
+        return actual_other()
+
+    monkeypatch.setattr(provider, "read", read)
+    monkeypatch.setattr(other_provider, "read", other)
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(first_reader.execute_read, prepared.reference)
+            try:
+                assert entered.wait(timeout=10)
+                for competing in (
+                    lambda: first_reader.read_status(prepared.reference),
+                    lambda: first_reader.execute_read(prepared.reference),
+                    lambda: first_reader.cancel_read(prepared.reference),
+                    lambda: first_reader.prepare_read("new", correlation="busy"),
+                    first_reader.read,
+                    second_reader.read,
+                    lambda: right.host.attach(b),
+                    first.close,
+                    host.close,
+                    lambda: host.revoke_scope(a.scope),
+                ):
+                    _assert_refuses(ConsumerRefusalReason.LOCAL_ACCESS_BUSY, competing)
+                # Immutable Host inventory and detached references are safe
+                # metadata snapshots, not owner admission.
+                assert host.available_scoped_selections() == (a, b)
+                assert first.scoped_access.selection == a and not host.closed
+                # A failed connection close must not orphan the busy session.
+                _assert_refuses(ConsumerRefusalReason.LOCAL_ACCESS_BUSY, left.close)
+                _assert_refuses(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED, lambda: left.host.attach(a))
+                assert not first.closed and not second.closed and not host.closed
+                assert calls == [True] and not other_calls
+                assert len(owner_assembly["built_record"]) == len(scopes["built_other"]) == 1
+            finally:
+                finish.set()
+            assert pending.result(timeout=10).reading.text == "selected owner record"
+        left.close()  # explicit cleanup retry after the owner leaves its fence
+        assert first.closed and provider.closed and not second.closed
+        assert second_reader.read().text == "independent scoped record"
+        assert other_calls == [True]
+        # Refused work was not queued. The owner has not been retired.
+        assert host.available_scoped_selections() == (a, b)
+        assert owner_assembly["record"].is_current(owner_assembly["endpoint"].expected)
+    finally:
+        finish.set()
+        left.close()
+        right.close()
+        host.close()
+
+
+def test_connection_reentry_during_actual_preflight_refuses_and_keeps_session(owner_assembly, scopes, monkeypatch):
+    binding = scopes["a"]
+    actual_open = binding.open_service
+    nested = []
+    connection = None
+
+    def open_service():
+        provider = actual_open()
+        actual_read = provider.read
+
+        def preflight():
+            _assert_refuses(ConsumerRefusalReason.LOCAL_ACCESS_BUSY, connection.close)
+            _assert_refuses(ConsumerRefusalReason.LOCAL_ACCESS_BUSY, lambda: connection.host.attach(a))
+            _assert_refuses(ConsumerRefusalReason.LOCAL_ACCESS_BUSY, host.close)
+            assert host.available_scoped_selections() == (a,) and not host.closed
+            nested.append(True)
+            return actual_read()
+
+        monkeypatch.setattr(provider, "read", preflight)
+        return provider
+
+    host = EmbeddedReadHost(bindings=(replace(binding, open_service=open_service),))
+    connection = EmbeddedConsumerTransport().connect(host)
+    a, = host.available_scoped_selections()
+    try:
+        session = connection.host.attach(a)
+        assert nested == [True] and not session.closed
+        connection.close()
+        assert session.closed and owner_assembly["built_record"][0].closed
+        assert owner_assembly["record"].is_current(owner_assembly["endpoint"].expected)
+    finally:
+        connection.close()
+        host.close()
+
+
+def test_attachment_expiry_before_actual_preflight_and_reaping_without_scope_retirement(owner_assembly, scopes, monkeypatch):
+    from python.simulation import consumer_host
+    from python.simulation.consumer_host import LocalReadHostLimits
+
+    clock = [100.0]
+    monkeypatch.setattr(consumer_host, "monotonic", lambda: clock[0])
+    binding = scopes["a"]
+    actual_open = binding.open_service
+    owner_reads = []
+    slow_factory = [True]
+
+    def open_service():
+        provider = actual_open()
+        actual_read = provider.read
+
+        def read():
+            owner_reads.append(True)
+            return actual_read()
+
+        monkeypatch.setattr(provider, "read", read)
+        if slow_factory[0]:
+            clock[0] += 5
+        return provider
+
+    binding = replace(binding, open_service=open_service, session_lifetime_seconds=5.0)
+    host = EmbeddedReadHost(bindings=(binding, scopes["b"]), limits=LocalReadHostLimits(2, 1))
+    try:
+        a, b = host.available_scoped_selections()
+        _assert_refuses(ConsumerRefusalReason.LOCAL_SESSION_EXPIRED, lambda: host.attach(a))
+        assert not owner_reads and owner_assembly["built_record"][0].closed
+        slow_factory[0] = False
+        first, second = host.attach(a), host.attach(b)
+        first_reader, second_reader = _route(first, _RECORD), _route(second, _RECORD)
+        assert first_reader.read().text == "selected owner record"
+        old_access = first.scoped_access
+        assert len(owner_reads) == 2
+        clock[0] += 5  # exact exclusive end boundary; no renewal by reading
+        assert host.available_scoped_selections() == (a, b)
+        assert not first.closed  # no idle timer or discovery-side cleanup
+        fresh = host.attach(a)  # lazy expiry cleanup releases exact scope capacity
+        assert first.closed and owner_assembly["built_record"][1].closed
+        assert fresh.scoped_access.selection == old_access.selection
+        assert fresh.scoped_access.access_id != old_access.access_id
+        _assert_refuses(ConsumerRefusalReason.LOCAL_SESSION_EXPIRED, first_reader.read)
+        assert len(owner_reads) == 3  # expired old reader made no owner entry
+        assert _route(fresh, _RECORD).read().text == "selected owner record"
+        assert second_reader.read().text == "independent scoped record"
+        assert host.available_scoped_selections() == (a, b)
+        assert owner_assembly["record"].is_current(owner_assembly["endpoint"].expected)
+    finally:
+        host.close()
+
+
+def test_late_preflight_closes_reader_without_admitting_session(owner_assembly, scopes, monkeypatch):
+    from python.simulation import consumer_host
+
+    clock = [20.0]
+    monkeypatch.setattr(consumer_host, "monotonic", lambda: clock[0])
+    binding = scopes["a"]
+    calls = []
+    slow_read = [True]
+
+    def open_service():
+        provider = binding.open_service()
+        actual_read = provider.read
+
+        def read():
+            actual = actual_read()
+            calls.append(actual.text)
+            if slow_read[0]:
+                clock[0] += 2
+            return actual
+
+        monkeypatch.setattr(provider, "read", read)
+        return provider
+
+    host = EmbeddedReadHost(bindings=(
+        replace(binding, open_service=open_service, session_lifetime_seconds=2.0),
+    ))
+    try:
+        a, = host.available_scoped_selections()
+        _assert_refuses(ConsumerRefusalReason.LOCAL_SESSION_EXPIRED, lambda: host.attach(a))
+        assert calls == ["selected owner record"]
+        assert owner_assembly["built_record"][0].closed
+        slow_read[0] = False
+        assert not host.attach(a).closed  # new actual attachment, no implicit retry
+        assert calls == ["selected owner record", "selected owner record"]
+    finally:
+        host.close()
+
+
+@pytest.mark.parametrize("lifetime", [True, 0, -1, float("nan"), float("inf"), 86401, "1", 10**400])
+def test_invalid_local_attachment_lifetime_refused_before_any_owner_open(scopes, owner_assembly, lifetime):
+    with pytest.raises(ValueError, match="positive local session lifetime"):
+        replace(scopes["a"], session_lifetime_seconds=lifetime)
+    assert owner_assembly["built_record"] == []
+
+
+def test_expired_reader_cleanup_failure_retires_local_route_before_new_preflight(owner_assembly, scopes, monkeypatch):
+    from python.simulation import consumer_host
+    from python.simulation.consumer_host import LocalReadHostLimits
+
+    clock = [15.0]
+    monkeypatch.setattr(consumer_host, "monotonic", lambda: clock[0])
+    host = EmbeddedReadHost(
+        bindings=(replace(scopes["a"], session_lifetime_seconds=1), scopes["b"]),
+        limits=LocalReadHostLimits(2, 1),
+    )
+    try:
+        a, b = host.available_scoped_selections()
+        first, other = host.attach(a), host.attach(b)
+        first_reader, other_reader = _route(first, _RECORD), _route(other, _RECORD)
+        actual = owner_assembly["built_record"][0]
+
+        def broken_cleanup():
+            raise RuntimeError("actual cleanup failure")
+
+        original_close = actual.close
+        monkeypatch.setattr(actual, "close", broken_cleanup)
+        clock[0] += 1
+        with pytest.raises(RuntimeError, match="actual cleanup failure"):
+            host.attach(a)
+        assert first.closed and first_reader.closed and not other.closed
+        assert len(owner_assembly["built_record"]) == 1
+        _assert_refuses(ConsumerRefusalReason.LOCAL_SESSION_EXPIRED, first_reader.read)
+        original_close()
+        assert not host.attach(a).closed
+        assert other_reader.read().text == "independent scoped record"
+    finally:
+        host.close()

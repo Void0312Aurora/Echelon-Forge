@@ -17,11 +17,27 @@ class ConsumerRefusalReason(str, Enum):
     UNSUPPORTED_CONTRACT = "unsupported_contract"
     UNIMPLEMENTED = "unimplemented"
     LOCAL_ACCESS_CLOSED = "local_access_closed"
+    LOCAL_ACCESS_BUSY = "local_access_busy"
+    LOCAL_SESSION_EXPIRED = "local_session_expired"
     OWNER_REFUSED = "owner_refused"
     LOCAL_SESSION_CAPACITY_REACHED = "local_session_capacity_reached"
     READ_ATTEMPT_SCOPE_MISMATCH = "read_attempt_scope_mismatch"
     READ_ATTEMPT_CAPACITY_REACHED = "read_attempt_capacity_reached"
     READ_ATTEMPT_JOURNAL_UNAVAILABLE = "read_attempt_journal_unavailable"
+
+
+def local_refusal_for_legacy_profile(reason: ConsumerRefusalReason) -> ConsumerRefusalReason:
+    """Preserve existing v1 wire/journal refusal vocabulary.
+
+    New local lifecycle refusals do not negotiate a new wire or durable
+    metadata version. Busy is a generic refusal there; expired
+    local access is closed. Neither projection asserts owner effects.
+    """
+    if reason is ConsumerRefusalReason.LOCAL_ACCESS_BUSY:
+        return ConsumerRefusalReason.OWNER_REFUSED
+    if reason is ConsumerRefusalReason.LOCAL_SESSION_EXPIRED:
+        return ConsumerRefusalReason.LOCAL_ACCESS_CLOSED
+    return reason
 
 
 class ConsumerRefusal(RuntimeError):

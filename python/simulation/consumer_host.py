@@ -1,13 +1,18 @@
-"""Caller-serialized local Host access to explicitly prebound read services.
+"""Exclusive local Host access to explicitly prebound read services.
 
 This adapter owns only local access lifetimes. The trusted assembly selects
 actual owners/factories before any consumer attaches. It is not an engine Host,
-provider registry, authorization boundary, lease or concurrent access guard.
+provider registry, authorization boundary, authority lease or parallel execution.
+The same Host refuses conflicting calls; unrelated actual owner access remains
+externally serialized.
 """
 from __future__ import annotations
 
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
+from math import isfinite
+from threading import Lock
+from time import monotonic
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Callable, Generic, Iterable, Mapping, TypeVar, overload
 from uuid import UUID, uuid4
@@ -66,7 +71,8 @@ class _SessionReadAccess(Generic[_ReadingT]):
         return self._session.closed
 
     def read(self) -> _ReadingT:
-        return self._session._read()
+        with self._session._operation():
+            return self._session._read()
 
     def close(self) -> None:
         # One selected service per session. Releasing it closes this local
@@ -106,6 +112,12 @@ class _RetainedSessionReadAccess(_SessionReadAccess[_ReadingT]):
     def prepare_read(
         self, idempotency_key: str, *, correlation: str,
     ) -> LocalReadAttemptStatus[_ReadingT]:
+        with self._session._operation():
+            return self._prepare_read(idempotency_key, correlation=correlation)
+
+    def _prepare_read(
+        self, idempotency_key: str, *, correlation: str,
+    ) -> LocalReadAttemptStatus[_ReadingT]:
         self._require_open()
         reference = LocalReadAttemptRef(self._scope, self._session._selection, idempotency_key, self._journal_id)
         validate_read_attempt_label(correlation)
@@ -124,6 +136,10 @@ class _RetainedSessionReadAccess(_SessionReadAccess[_ReadingT]):
         return prepared
 
     def read_status(self, reference: LocalReadAttemptRef) -> LocalReadAttemptStatus[_ReadingT]:
+        with self._session._operation():
+            return self._read_status(reference)
+
+    def _read_status(self, reference: LocalReadAttemptRef) -> LocalReadAttemptStatus[_ReadingT]:
         self._require_open()
         if (
             type(reference) is not LocalReadAttemptRef
@@ -138,7 +154,11 @@ class _RetainedSessionReadAccess(_SessionReadAccess[_ReadingT]):
         return retained
 
     def execute_read(self, reference: LocalReadAttemptRef) -> LocalReadAttemptStatus[_ReadingT]:
-        prepared = self.read_status(reference)
+        with self._session._operation():
+            return self._execute_read(reference)
+
+    def _execute_read(self, reference: LocalReadAttemptRef) -> LocalReadAttemptStatus[_ReadingT]:
+        prepared = self._read_status(reference)
         if prepared.state is not LocalReadAttemptState.PREPARED:
             # Neither status recovery nor a duplicate, unknown, cancelled or
             # indeterminate submission can invoke the owner.
@@ -177,7 +197,11 @@ class _RetainedSessionReadAccess(_SessionReadAccess[_ReadingT]):
             raise
 
     def cancel_read(self, reference: LocalReadAttemptRef) -> LocalReadAttemptStatus[_ReadingT]:
-        prepared = self.read_status(reference)
+        with self._session._operation():
+            return self._cancel_read(reference)
+
+    def _cancel_read(self, reference: LocalReadAttemptRef) -> LocalReadAttemptStatus[_ReadingT]:
+        prepared = self._read_status(reference)
         if prepared.state is not LocalReadAttemptState.PREPARED:
             return prepared
         cancelled = replace(prepared, state=LocalReadAttemptState.CANCELLED_BEFORE_READ)
@@ -196,10 +220,14 @@ class _EmbeddedReadSession(Generic[_ReadingT]):
         self,
         selection: ConsumerServiceSelection | LocalOwnerServiceSelection,
         provider: SelectedReadService[_ReadingT],
-        release: Callable[[_EmbeddedReadSession[_ReadingT]], None],
+        host: EmbeddedReadHost[_ReadingT],
         retained_read_limit: int,
         attempt_journal: LocalReadAttemptJournal | None,
+        deadline: float | None,
     ) -> None:
+        self._host: EmbeddedReadHost[_ReadingT] | None = host
+        self._deadline = deadline
+        self._retirement_reason = ConsumerRefusalReason.LOCAL_ACCESS_CLOSED
         self._access_id = uuid4()
         self._scoped_access = (
             LocalScopedReadAccessRef(selection, self._access_id)
@@ -207,7 +235,6 @@ class _EmbeddedReadSession(Generic[_ReadingT]):
         )
         self._selection = selection.selection if type(selection) is LocalOwnerServiceSelection else selection
         self._provider: SelectedReadService[_ReadingT] | None = provider
-        self._release: Callable[[_EmbeddedReadSession[_ReadingT]], None] | None = release
         self._route: _SessionReadAccess[_ReadingT] | None = (
             _RetainedSessionReadAccess(self, retained_read_limit, attempt_journal)
             if retained_read_limit else _SessionReadAccess(self)
@@ -221,40 +248,90 @@ class _EmbeddedReadSession(Generic[_ReadingT]):
     def scoped_access(self) -> LocalScopedReadAccessRef | None:
         return self._scoped_access
 
+    def _expired(self, now: float) -> bool:
+        return self._deadline is not None and now >= self._deadline
+
+    def _require_current(self) -> None:
+        if self.closed:
+            raise ConsumerRefusal(self._retirement_reason)
+        if self._expired(monotonic()):
+            failure = ConsumerRefusal(ConsumerRefusalReason.LOCAL_SESSION_EXPIRED)
+            try:
+                self._close(ConsumerRefusalReason.LOCAL_SESSION_EXPIRED)
+            except BaseException as cleanup_failure:
+                raise failure from cleanup_failure
+            raise failure
+
+    @contextmanager
+    def _operation(self):
+        # Public session/route operations share the same Host-local fence.
+        # Never hold it for a consumer's external work with detached values.
+        host = self._host
+        if host is None:
+            raise ConsumerRefusal(self._retirement_reason)
+        with host._fence():
+            self._require_current()
+            try:
+                yield
+            except BaseException as failure:
+                # Even after a late owner failure the route expires. Preserve
+                # the primary actual error, not a synthesized owner outcome.
+                if not self.closed and self._expired(monotonic()):
+                    try:
+                        self._close(ConsumerRefusalReason.LOCAL_SESSION_EXPIRED)
+                    except BaseException as cleanup_failure:
+                        raise failure from cleanup_failure
+                raise
+            else:
+                # Reject a late successful result/status as local expiry, but
+                # do not undo a real owner invocation or durable journal fact.
+                self._require_current()
+
     def service(
         self, family: ConsumerCapabilityFamily, *, contract_ref: str, contract_version: str,
     ) -> SelectedReadService[_ReadingT]:
-        route = self._route
-        if route is None:
-            raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
-        if not self._selection.matches(
-            family, contract_ref=contract_ref, contract_version=contract_version,
-        ):
-            raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
-        return route
+        with self._operation():
+            if not self._selection.matches(
+                family, contract_ref=contract_ref, contract_version=contract_version,
+            ):
+                raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
+            return self._route
 
     def _read(self) -> _ReadingT:
+        # A tracked-attempt journal transition may consume time before actual
+        # owner entry. Reject entry if already expired, without dropping the
+        # tracked attempt until its real no-read refusal is recorded.
         if self._provider is None:
-            raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
+            raise ConsumerRefusal(self._retirement_reason)
+        if self._expired(monotonic()):
+            raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_SESSION_EXPIRED)
         # Actual owner guard is repeated by the provider for each read. The
         # successful attach preflight does not imply retained currentness.
         return self._provider.read()
 
     def close(self) -> None:
-        """Revoke the local route first, then release just this provider adapter."""
-        provider, release = self._provider, self._release
+        """Release the local route; refuse overlap with actual owner work."""
+        host = self._host
+        if host is not None:
+            with host._fence():
+                self._close()
+
+    def _close(self, reason: ConsumerRefusalReason = ConsumerRefusalReason.LOCAL_ACCESS_CLOSED) -> None:
+        """Revoke under the Host fence before fallible provider cleanup."""
+        provider, host = self._provider, self._host
         if provider is None:
             return
+        self._retirement_reason = reason
         self._provider = None
-        self._release = None
+        self._host = None
         route, self._route = self._route, None
         if route is not None:
             route._discard_attempts()
         try:
             provider.close()
         finally:
-            if release is not None:
-                release(self)
+            if host is not None:
+                host._release(self)
 
 
 _BindingReadingT = TypeVar("_BindingReadingT", covariant=True)
@@ -279,6 +356,9 @@ class EmbeddedReadBinding(Generic[_BindingReadingT]):
     # Assembly-provided scope grouping for independently preselected owners.
     # Neither this label nor the Host-issued scoped selector is owner authority.
     owner_scope_id: UUID | None = None
+    # Optional attachment-local deadline, not a credential, remote grant,
+    # persistent lease or configurable consumer authority reservation.
+    session_lifetime_seconds: float | None = None
 
     def __post_init__(self) -> None:
         if type(self.selection) is not ConsumerServiceSelection or not callable(self.open_service):
@@ -287,6 +367,11 @@ class EmbeddedReadBinding(Generic[_BindingReadingT]):
             raise TypeError("embedded owner scope requires an exact UUID")
         if type(self.retained_read_limit) is not int or self.retained_read_limit < 0:
             raise ValueError("embedded read retention requires a finite nonnegative attempt count")
+        lifetime = self.session_lifetime_seconds
+        if lifetime is not None and (
+            type(lifetime) not in (int, float) or not 0 < lifetime <= 86400 or not isfinite(lifetime)
+        ):
+            raise ValueError("positive local session lifetime of at most one day required")
         if self.attempt_journal is not None:
             # The optional host journal uses SQLite; preserve ordinary
             # embedded reads on Python builds without that stdlib extension.
@@ -325,8 +410,9 @@ class EmbeddedReadHost(Generic[_ReadingT]):
     produce an independently closeable fresh reader of its fixed owner and
     contract, without giving the Host ownership of the underlying runtime.
     Each attached session still routes to precisely one selected service.
-    All calls, including actual owner operations and close, must be externally
-    serialized and non-reentrant. No multi-thread safety or authority implied.
+    A Host-local nonblocking fence refuses overlapping/reentrant access.
+    Unrelated owner activity and separate Hosts still require external
+    serialization. No shared-owner parallelism or authority implied.
     """
 
     @overload
@@ -350,7 +436,7 @@ class EmbeddedReadHost(Generic[_ReadingT]):
         if limits is not None and type(limits) is not LocalReadHostLimits:
             raise TypeError("exact trusted local Host limits required")
         self._limits = limits
-        self._admission_in_progress = False
+        self._operation_lock = Lock()
         # Keep the existing single-binding constructor as shorthand. Both
         # construction paths enter the same exact, immutable routing map.
         if bindings is None:
@@ -408,8 +494,20 @@ class EmbeddedReadHost(Generic[_ReadingT]):
     def closed(self) -> bool:
         return self._routes is None
 
+    @contextmanager
+    def _fence(self):
+        # Refuse rather than queue or claim concurrent execution. This
+        # protects a single actual Host, not independently assembled owners.
+        if not self._operation_lock.acquire(blocking=False):
+            raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_BUSY, "concurrent or reentrant local Host access")
+        try:
+            yield
+        finally:
+            self._operation_lock.release()
+
     def available_selections(self) -> tuple[ConsumerServiceSelection, ...]:
         """Exact trusted local route metadata, not owner discovery or admission."""
+        # Immutable point-in-time metadata is not an owner access.
         routes = self._routes
         if routes is None:
             raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
@@ -417,6 +515,7 @@ class EmbeddedReadHost(Generic[_ReadingT]):
 
     def available_scoped_selections(self) -> tuple[LocalOwnerServiceSelection, ...]:
         """Exact active locally assembled scopes; no inference of access or liveness."""
+        # Immutable point-in-time metadata is not an owner access.
         routes = self._routes
         if routes is None:
             raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
@@ -425,27 +524,27 @@ class EmbeddedReadHost(Generic[_ReadingT]):
     def attach(
         self, selection: ConsumerServiceSelection | LocalOwnerServiceSelection,
     ) -> SelectedReadSession[_ReadingT]:
-        routes = self._routes
-        if routes is None:
-            raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
-        if type(selection) not in (ConsumerServiceSelection, LocalOwnerServiceSelection):
-            raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
-        if type(selection) is LocalOwnerServiceSelection and selection.scope in self._revoked_scopes:
-            raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
-        binding = routes.get(selection)
-        if binding is None:
-            raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
-        # No capacity bypass via a factory/preflight recursively starting a
-        # second attachment before the first is recorded. Neither old nor new
-        # paths promise reentrant or concurrent Host access.
-        if self._admission_in_progress:
-            raise RuntimeError("reentrant local Host admission is unsupported")
-        self._require_capacity(selection)
-        self._admission_in_progress = True
-        try:
+        with self._fence():
+            routes = self._routes
+            if routes is None:
+                raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
+            if type(selection) not in (ConsumerServiceSelection, LocalOwnerServiceSelection):
+                raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
+            if type(selection) is LocalOwnerServiceSelection and selection.scope in self._revoked_scopes:
+                raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
+            binding = routes.get(selection)
+            if binding is None:
+                raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
+            # Expired attachments cannot exhaust active capacity indefinitely.
+            # Reap only for an actual exact selected route, not a discovery or
+            # malformed request. Cleanup failures remain explicit.
+            now = monotonic()
+            self._close_sessions(
+                (session for session in self._sessions if session._expired(now)),
+                reason=ConsumerRefusalReason.LOCAL_SESSION_EXPIRED,
+            )
+            self._require_capacity(selection)
             return self._open_selected(selection, binding)
-        finally:
-            self._admission_in_progress = False
 
     def _require_capacity(self, selection: ConsumerServiceSelection | LocalOwnerServiceSelection) -> None:
         limits = self._limits
@@ -472,8 +571,14 @@ class EmbeddedReadHost(Generic[_ReadingT]):
         # actual provider checks use that prebound contract, never an offer
         # or an identity supplied by the consumer.
         expected = binding.selection
+        deadline = (
+            None if binding.session_lifetime_seconds is None
+            else monotonic() + binding.session_lifetime_seconds
+        )
         if binding.attempt_journal is not None:
             binding.attempt_journal._require_db()
+        if deadline is not None and monotonic() >= deadline:
+            raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_SESSION_EXPIRED)
         provider = binding.open_service()
         if any(session._provider is provider for session in self._sessions):
             # Do not close a duplicate returned by broken owner assembly:
@@ -493,6 +598,8 @@ class EmbeddedReadHost(Generic[_ReadingT]):
             # This actual synchronous owner read verifies the selected source
             # and optional completion at attach time. No value is exposed by
             # attach, and it creates no request/result ID, lease or permission.
+            if deadline is not None and monotonic() >= deadline:
+                raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_SESSION_EXPIRED)
             provider.read()
             if provider.closed or self._routes is None or self._routes.get(selection) is not binding:
                 raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
@@ -500,9 +607,11 @@ class EmbeddedReadHost(Generic[_ReadingT]):
                 LocalOwnerServiceSelection(LocalOwnerScopeRef(self._incarnation, binding.owner_scope_id), expected)
                 if binding.owner_scope_id is not None else expected
             )
+            if deadline is not None and monotonic() >= deadline:
+                raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_SESSION_EXPIRED)
             session = _EmbeddedReadSession(
                 admitted_selection,
-                provider, self._release, binding.retained_read_limit, binding.attempt_journal,
+                provider, self, binding.retained_read_limit, binding.attempt_journal, deadline,
             )
             self._sessions[session] = None
         except BaseException as failure:
@@ -525,39 +634,44 @@ class EmbeddedReadHost(Generic[_ReadingT]):
         local sessions, retaining no ability to rebind that label. Unrelated
         scoped and legacy sessions remain untouched.
         """
-        routes = self._routes
-        if routes is None:
-            raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
-        if type(scope) is not LocalOwnerScopeRef or scope.host_incarnation != self._incarnation:
-            raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
-        if scope in self._revoked_scopes:
-            return
-        selected = tuple(
-            key for key in routes if type(key) is LocalOwnerServiceSelection and key.scope == scope
-        )
-        if not selected:
-            raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
-        self._revoked_scopes.add(scope)
-        excluded = set(selected)
-        self._routes = MappingProxyType({key: binding for key, binding in routes.items() if key not in excluded})
-        self._close_sessions(
-            session for session in self._sessions
-            if session.scoped_access is not None and session.scoped_access.selection.scope == scope
-        )
+        with self._fence():
+            routes = self._routes
+            if routes is None:
+                raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
+            if type(scope) is not LocalOwnerScopeRef or scope.host_incarnation != self._incarnation:
+                raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
+            if scope in self._revoked_scopes:
+                return
+            selected = tuple(
+                key for key in routes if type(key) is LocalOwnerServiceSelection and key.scope == scope
+            )
+            if not selected:
+                raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
+            self._revoked_scopes.add(scope)
+            excluded = set(selected)
+            self._routes = MappingProxyType({key: binding for key, binding in routes.items() if key not in excluded})
+            self._close_sessions(
+                session for session in self._sessions
+                if session.scoped_access is not None and session.scoped_access.selection.scope == scope
+            )
 
     @staticmethod
-    def _close_sessions(sessions: Iterable[_EmbeddedReadSession[_ReadingT]]) -> None:
+    def _close_sessions(
+        sessions: Iterable[_EmbeddedReadSession[_ReadingT]], *,
+        reason: ConsumerRefusalReason = ConsumerRefusalReason.LOCAL_ACCESS_CLOSED,
+    ) -> None:
         # ExitStack drains all callbacks and propagates a cleanup failure
         # with its exception context. Register in reverse to close in attach
         # order. The local route revokes before each fallible provider close.
         with ExitStack() as cleanup:
             for session in reversed(tuple(sessions)):
-                cleanup.callback(session.close)
+                cleanup.callback(session._close, reason)
 
     def close(self) -> None:
         """Close all local routes, never implicitly shut down an owner runtime."""
-        if self.closed:
-            return
-        self._routes = None
-        self._revoked_scopes.clear()
-        self._close_sessions(self._sessions)
+        with self._fence():
+            if self.closed:
+                return
+            self._routes = None
+            self._revoked_scopes.clear()
+            self._close_sessions(self._sessions)

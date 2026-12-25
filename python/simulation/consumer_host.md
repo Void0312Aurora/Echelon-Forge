@@ -1,6 +1,6 @@
 # Trusted embedded read Host and local session
 
-The generic `EmbeddedReadHost` is a local caller-serialized access adapter
+The generic `EmbeddedReadHost` is an exclusive local access adapter
 for **explicitly prebound actual owner/service contracts**. It does not own a
 World, runtime, capability catalog, provider registration, general selection
 of owners, authorization or an authoritative operation ledger. This bounded implementation
@@ -97,10 +97,27 @@ local revocation, not arbitrary provider cleanup success. `closed` describes
 that route's local lifecycle, not the owner/source's currentness; holding a
 factory-created provider externally and closing it is not supported assembly.
 
-Calls to attach, route, read, tracked-read access, close, and all underlying owner operations must
-be externally serialized and non-reentrant. These are independent local reader
-lifetimes in a trusted process, not authentication, secure capability handles,
-concurrent sessions, retained live owner access or transport-level multiplexing.
+The same Host has a nonblocking exclusive-access fence covering attachment,
+route lookup, actual factory/preflight/read, tracked-attempt transitions
+(including journal writes), session close and trusted scope/Host revocation.
+Overlapping or reentrant operations refuse with `LOCAL_ACCESS_BUSY` before
+mutation or owner entry; they are not queued or implicitly retried. Immutable
+Host selector inventories and detached `closed`/identity metadata remain
+point-in-time observations, never authority or a synchronization barrier.
+An unsuccessful busy close does not revoke the targeted route.
+
+The SDK connection fences its own attach/inventory/close lifecycle. If
+connection teardown cannot close a session because the Host is busy, it
+disables further attachments and retains the unfinished cleanup for explicit
+`connection.close()` retry; the failed close does not claim the outstanding
+session is revoked. Provider cleanup failures after actual route revocation
+remain errors, not restored access. This is one-Host exclusive access, not
+parallel independent-owner/factory safety, cross-Host synchronization,
+thread migration qualification or safe external owner borrowing. Unrelated
+owner activity, journal access and multiple Hosts must still be externally
+serialized and non-reentrant. These are independent local reader lifetimes in
+a trusted process, not authentication, secure capability handles, concurrent
+owner execution, retained live owner access or transport-level multiplexing.
 No untrusted code isolation is provided by Python attributes or Protocols.
 
 
@@ -228,13 +245,14 @@ fingerprint or idempotency contract for mutable payloads.
 | `PREPARED` | Local reservation, no owner invocation or admission. |
 | `INVOKING` | Local read entry, an internal transition for synchronous execution. |
 | `READ_RETURNED` | Actual owner-guarded read returned; retained immutable historical value, not live truth. |
-| `READ_REFUSED` | Actual provider `ConsumerRefusal` observed; preserve reason and local diagnostic, no success implied. |
+| `READ_REFUSED` | Actual provider `ConsumerRefusal` or local attachment expiry before owner entry; preserve the local reason and diagnostic, no success implied. |
 | `CANCELLED_BEFORE_READ` | Local cancellation of a prepared reservation; no owner callback was invoked by this attempt. |
 | `INDETERMINATE` | Unexpected failure propagated; neither a successful read nor an authoritative failure/rollback was established. |
 | `NOT_RETAINED` | Key absent in this session, no owner invocation or claim about other sessions. |
 
-`execute_read` calls the existing selected owner `read()` path exactly once
-for a prepared attempt, retaining its actual returned value or refusal. It
+`execute_read` invokes the existing selected owner `read()` path at most once
+for a prepared attempt. A local lifetime gate may refuse actual entry after
+a durable INVOKING marker. Otherwise the actual returned value or refusal is retained. It
 repeats the actual owner guard even though attach performed preflight. Retrying
 an existing reference, looking up status, and cancelling an already-invoked
 attempt return the historical status; they do not invoke the owner or validate
@@ -244,7 +262,8 @@ is no timeout inference and no automatic retry. New ordinary reads remain
 available through `read()`; fresh tracked values require an explicit new key.
 Only cancellation **before** read invocation is supported. Cancellation is not
 an owner cancellation acknowledgement and can neither undo a read nor alter an
-owner operation. All access stays externally serialized and non-reentrant.
+owner operation. Only one selected Host call may enter at a time; other
+owner/journal operations outside this Host remain caller-serialized.
 
 The configured limit bounds retained **attempt count for this session**; it
 is not a byte budget, global session cap or adversarial accounting scheme.
@@ -318,7 +337,7 @@ caller still serializes all accesses including actual owner operations.
 | --- | --- |
 | `PREPARED` | Reservation durably recorded; no committed entry marker. Not resumable through a new session. |
 | `READ_RETURNED` | Old local adapter observed an actual read return and recorded it; the read value is **unavailable**, no currentness claim. |
-| `READ_REFUSED` | Old local adapter recorded a provider refusal; reason retained, diagnostic and reading unavailable. |
+| `READ_REFUSED` | Old local adapter recorded a provider or pre-entry lifetime refusal; v1-compatible reason retained, diagnostic and reading unavailable. |
 | `CANCELLED_BEFORE_READ` | Old local reservation was cancelled before callback entry. |
 | `INDETERMINATE` | Interrupted `INVOKING` marker or recorded unexpected failure; cannot know whether the owner read occurred/returned. No execution or rollback inferred. |
 | `NOT_RETAINED` | No row for this exact reference; not authority evidence. |
@@ -378,7 +397,7 @@ attachments, contracts and independent connections. The optional positive
 per-scope limit (no larger than the host bound) groups every service in the
 same independently assembled Host incarnation and owner scope. Unscoped
 legacy routes use the host-wide limit only: no implicit owner scope is
-invented. Omission preserves the legacy trusted caller-serialized setup.
+invented. Omission preserves the unbounded existing capacity policy.
 
 An exhausted valid route refuses with
 `ConsumerRefusalReason.LOCAL_SESSION_CAPACITY_REACHED` *before* invoking the
@@ -386,8 +405,8 @@ owner factory or preflight read; malformed, foreign or revoked selectors
 retain their original refusal. This local refusal is never a remote capacity
 disclosure: the existing selected resource pipe/TLS v1 profile maps it to
 the generic owner refusal without diagnostic. An in-progress factory or
-preflight cannot recursively attach another session. This is not permission
-to use the Host concurrently/reentrantly.
+preflight cannot recursively attach another session. The Host-local fence
+also refuses competing operations; it does not authorize parallel owner calls.
 
 Closing a connection/service/session, revoking its selected scope, or
 closing the Host releases capacity as the actual route is retired. Failed
@@ -405,6 +424,45 @@ cleanup, scope revocation and fresh attachment in
 [`test_consumer_scoped_tls.py`](../../tests/runtime/bindings/test_consumer_scoped_tls.py).
 The actual selected pipe test verifies compatibility of its old on-wire
 refusal without another owner invocation.
+
+## Optional bounded local attachment lifetime
+
+Trusted assembly may specify `session_lifetime_seconds` on an
+`EmbeddedReadBinding` (finite positive seconds, at most one day). Its default
+`None` preserves the unbounded lifetime policy. A new exact attachment starts
+its own monotonic deadline before factory/preflight; neither a read, retained
+status query nor the detached access identity extends it. A factory returning
+after expiry is closed without entering the actual preflight read; a late
+preflight return is never published as an attached session. Every route
+operation checks the deadline before entry and after successful completion; a
+successful owner value arriving late is not returned to the consumer. Owner
+work already entered is not interrupted or undone.
+
+Expiry revokes the local reader on next access, or a subsequent valid attach
+reaps expired readers before checking active capacity. It does not revoke the
+prebound scope, expire other live readers, run a background timer, or close the
+World. Immutable selector inventory does not run cleanup. Reaping an already
+expired reader can surface its cleanup failure; no new provider is opened in
+that failed attach. A successfully expired reader remains a closed historic
+route with typed `LOCAL_SESSION_EXPIRED`. A fresh explicit attach uses the same
+selected owner preflight and a new access identity and deadline. No old handle,
+idempotency key or authority is revived.
+
+A retained attempt that crosses the deadline after INVOKING metadata is
+committed cannot enter the actual owner if expiry is already known. If the
+owner really returned, its v1 journal may record READ_RETURNED, even though
+the session refuses late delivery. Neither case establishes a delivery receipt,
+rollback or authoritative outcome. Existing v1 journal/pipe/TLS compatibility
+projects the new busy reason to OWNER_REFUSED and expiry to LOCAL_ACCESS_CLOSED;
+local typed reasons remain explicit, and no private diagnostic is sent over
+the wire. This is an attachment lifetime, not authentication, a transferable
+or persistent owner lease, distributed grant, or real-time scheduling guarantee.
+
+Actual two-scope neutral owners in [scoped Host tests](../../tests/runtime/bindings/test_scoped_consumer_host.py)
+exercise overlap refusal around true owner invocation, connection close retry,
+fresh independent scope access, timed-out factory/preflight and capacity
+reaping. Actual journal transitions before/after owner entry and local late
+delivery are checked in [journal tests](../../tests/runtime/bindings/test_consumer_read_journal.py).
 
 ## Remaining Host and operation obligations
 

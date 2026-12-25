@@ -356,3 +356,60 @@ def test_cancellation_write_failure_never_claims_cancelled_or_executes(owner_ass
         assert history.recovery_access().recover_read_metadata(prepared.reference).state is State.PREPARED
     finally:
         history.close()
+
+
+@pytest.mark.parametrize("owner_entered", [False, True])
+def test_expiry_during_tracked_read_keeps_actual_v1_journal_fact_without_late_delivery(
+    owner_assembly, tmp_path, monkeypatch, owner_entered,
+):
+    from python.simulation import consumer_host
+
+    clock = [10.0]
+    monkeypatch.setattr(consumer_host, "monotonic", lambda: clock[0])
+    journal = _new(tmp_path / "record.db", _RECORD)
+    recovery = journal.recovery_access()
+    host = EmbeddedReadHost(bindings=(
+        replace(_binding(owner_assembly, journal), session_lifetime_seconds=2.0),
+    ))
+    try:
+        reader = _reader(host, _RECORD)
+        provider = owner_assembly["built_record"][0]
+        provider_read = provider.read
+        original_advance = journal._advance
+        calls = []
+
+        def read():
+            result = provider_read()
+            calls.append(True)
+            if owner_entered:
+                clock[0] += 2  # successful actual read returned too late
+            return result
+
+        def advance(previous, current):
+            original_advance(previous, current)
+            if not owner_entered and current.state is State.INVOKING:
+                # The durable intent has just committed but actual owner
+                # entry is not allowed after the local lifetime deadline.
+                clock[0] += 2
+
+        monkeypatch.setattr(provider, "read", read)
+        monkeypatch.setattr(journal, "_advance", advance)
+        prepared = reader.prepare_read("key", correlation="actual attempt")
+        _assert_refuses(ConsumerRefusalReason.LOCAL_SESSION_EXPIRED, lambda: reader.execute_read(prepared.reference))
+        assert reader.closed and provider.closed
+        metadata = recovery.recover_read_metadata(prepared.reference)
+        if owner_entered:
+            assert calls == [True] and metadata.state is State.READ_RETURNED
+        else:
+            assert not calls and metadata.state is State.READ_REFUSED
+            # Existing v1 journal readers understand closed local access,
+            # without requiring the new local-only expiry enum.
+            assert metadata.refusal_reason is ConsumerRefusalReason.LOCAL_ACCESS_CLOSED
+        fresh = _reader(host, _RECORD)
+        _assert_refuses(ConsumerRefusalReason.READ_ATTEMPT_SCOPE_MISMATCH, lambda: fresh.read_status(prepared.reference))
+        newer = fresh.prepare_read("key", correlation="independent new session")
+        assert newer.reference != prepared.reference
+        assert owner_assembly["record"].is_current(owner_assembly["endpoint"].expected)
+    finally:
+        host.close()
+        journal.close()

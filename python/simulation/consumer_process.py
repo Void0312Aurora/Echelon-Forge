@@ -10,7 +10,9 @@ from typing import BinaryIO, Callable, Protocol
 from echelon_forge_sdk.composition.identity import encode_ascii_finite_json_bytes
 
 from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerDeploymentMode
-from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason, SelectedReadService
+from echelon_forge_sdk.contracts.consumer_host import (
+    ConsumerRefusal, ConsumerRefusalReason, SelectedReadService, local_refusal_for_legacy_profile,
+)
 from echelon_forge_sdk.contracts.consumer_process import (
     MAX_SEQUENCE,
     PRESENTATION_RESOURCE_BULK_CODEC,
@@ -50,9 +52,8 @@ class _ExchangeGuard(Protocol):
 
 
 def _wire_refusal(refusal: ConsumerRefusal) -> dict:
-    # Existing resource pipe/TLS v1 peers do not negotiate local Host
-    # capacity diagnostics. Keep the original generic owner-refused reason.
-    reason = refusal.reason
+    # No new local lifecycle reason without version-negotiated wire support.
+    reason = local_refusal_for_legacy_profile(refusal.reason)
     if reason is ConsumerRefusalReason.LOCAL_SESSION_CAPACITY_REACHED:
         reason = ConsumerRefusalReason.OWNER_REFUSED
     return {"reason": reason.value}
@@ -90,8 +91,9 @@ def _serve_selected(incoming, outgoing, offer, selection, reader, expected, *, t
         try:
             reading = reader.read()
         except ConsumerRefusal as refusal:
-            write_frame(outgoing, frame(seq, "refused", _wire_refusal(refusal)), limit)
-            if terminal_closed_refusal and refusal.reason is ConsumerRefusalReason.LOCAL_ACCESS_CLOSED:
+            wire_refusal = _wire_refusal(refusal)
+            write_frame(outgoing, frame(seq, "refused", wire_refusal), limit)
+            if terminal_closed_refusal and wire_refusal["reason"] == ConsumerRefusalReason.LOCAL_ACCESS_CLOSED.value:
                 return
         else:
             if offer.payload_profile == PRESENTATION_RESOURCE_BULK_CODEC:
