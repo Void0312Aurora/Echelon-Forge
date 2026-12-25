@@ -750,6 +750,8 @@ struct CompositionSession::Impl {
                 return fail("kernel.lifecycle.construction_failed", id,
                             "factory returned a null instance");
             }
+            // The check after commit would also catch a factory changed by its own
+            // construct(), but only once effects are public and need compensation.
             auto after = check_factory(entry->declaration, entry->factory, id);
             if (!after) {
                 return after;
@@ -782,10 +784,12 @@ struct CompositionSession::Impl {
                             "selected active or prepared record is absent");
             }
             // Unaffected records may retain a different (equal-identity) factory
-            // object from the replacement catalog. Re-read both objects.
-            auto active = check_factory(entry->declaration, record->entry->factory, id);
-            if (!active) {
-                return active;
+            // object from the replacement catalog. Then read that object as well.
+            if (record->entry->factory != entry->factory) {
+                auto active = check_factory(entry->declaration, record->entry->factory, id);
+                if (!active) {
+                    return active;
+                }
             }
         }
         return Status::success();
@@ -966,6 +970,12 @@ struct CompositionSession::Impl {
         }
         for (const auto &id : next->order) {
             const auto &entry = next->factories.at(id);
+            // Rebuilding a scope from the current plan selects the same snapshot
+            // and factory object that the loop above has just read.
+            const auto current = plan->factories.find(id);
+            if (current != plan->factories.end() && current->second == entry) {
+                continue;
+            }
             auto valid = check_factory(entry->declaration, entry->factory, id);
             if (!valid) {
                 return valid;
