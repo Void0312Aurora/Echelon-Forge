@@ -7,10 +7,21 @@
 
 ## 核心现行文档（2026-12）
 
-1. **[架构总览](architecture/overview.md)** — C++/Python 运行时拓扑、CMake 目标边界、保留的硬性工程门禁与纯状态序列化编解码器说明。
+1. **[架构总览](architecture/overview.md)** — C++/Python 运行时拓扑、CMake 目标边界、现行工程不变量、层级 owner 及[可用性与支持边界](architecture/overview.md#5-availability-and-support-boundaries)。
 2. **[多域成熟度与路线图](domains/status_and_roadmap.md)** — 空战/飞行执行、海军/CSG、陆战/地面、联合任务、可视化与 GPU 的真实成熟度矩阵与后续研发方向。
 3. **[测试与 CI 指南](guides/engineering/testing_and_ci.md)** — 依赖安装、完整 Windows Qualification、局部检查与覆盖率边界。
 4. **[代码导航](reference/architecture/code_navigation.zh.md)** — 从开发问题定位实现 owner 和已有验证。
+5. **[源码评估](../README.zh.md#快速构建与测试)** — 不依赖可选训练栈的有界首次运行入口；[变更说明（英文）](../CHANGELOG.md)与[发布准备](guides/engineering/release_preparation.zh.md)区分候选验证和实际发行。
+6. **[贡献规范](../CONTRIBUTING.md)** — 现有先提交 Issue 再开展贡献的模式，请按情况使用[公共反馈入口](../README.zh.md)或[安全策略](../SECURITY.md)。
+
+## 项目发展方向及 RFC
+
+以下链接提供项目级的跨领域架构与工程工作入口；上述领域能力矩阵仍归相应领域 owner 维护。
+这些方向可以并行推进，并不是发布里程碑、交付时间或实现证据。具体范围、最新处置状态和验收证据以各 Issue 为准，本索引不另行维护 Issue 状态清单。
+
+- **世界与运行时架构：** [World and Dynamics（#545）](https://github.com/Void0312Aurora/Echelon-Forge/issues/545)、[Agency, Command, Communication and Information（#549）](https://github.com/Void0312Aurora/Echelon-Forge/issues/549)、[Asset Architecture（#564）](https://github.com/Void0312Aurora/Echelon-Forge/issues/564)。
+- **组合基础层与开发者访问：** [Kernel 组合（#558）](https://github.com/Void0312Aurora/Echelon-Forge/issues/558)、[Kernel 使用示例（#611）](https://github.com/Void0312Aurora/Echelon-Forge/issues/611)、[通用 Consumer SDK（#636）](https://github.com/Void0312Aurora/Echelon-Forge/issues/636)。SDK 设计不等同于当前文档中的同构建接口。
+- **工程保障：** [CI 变更影响调度（#606）](https://github.com/Void0312Aurora/Echelon-Forge/issues/606)、[外部组件引入（#631）](https://github.com/Void0312Aurora/Echelon-Forge/issues/631)、[社区准备（#647）](https://github.com/Void0312Aurora/Echelon-Forge/issues/647)。这些工程工作不缩减原有架构目标。
 
 ## 按类型组织的通用工程文档
 
@@ -20,7 +31,7 @@
 | Specifications | [发布与依赖](specifications/engineering/release_and_dependency_policy.zh.md)（[English](specifications/engineering/release_and_dependency_policy.md)）、[worktree 与路径策略](specifications/engineering/worktree_and_path_policy.zh.md)（[English](specifications/engineering/worktree_and_path_policy.md)）、[binding 注册顺序](specifications/python/binding_registration_order.zh.md)（[English](specifications/python/binding_registration_order.md)；proposed） |
 | Decisions | [Policy 观测/动作接纳（#238）](decisions/policy_observation_action_contract_adr.zh.md)（[English](decisions/policy_observation_action_contract_adr.md)；accepted） |
 | Reference | [按开发任务定位代码](reference/architecture/code_navigation.zh.md)（[English](reference/architecture/code_navigation.md)）、[组合实现参考](reference/architecture/composition_migration.zh.md)（[English](reference/architecture/composition_migration.md)） |
-| Guides | [测试与 CI](guides/engineering/testing_and_ci.md)、[worktree 创建与修复](guides/engineering/worktree_setup_and_repair.zh.md)（[English](guides/engineering/worktree_setup_and_repair.md)） |
+| Guides | [测试与 CI](guides/engineering/testing_and_ci.md)、[发布准备](guides/engineering/release_preparation.zh.md)（[English](guides/engineering/release_preparation.md)）、[worktree 创建与修复](guides/engineering/worktree_setup_and_repair.zh.md)（[English](guides/engineering/worktree_setup_and_repair.md)） |
 
 第一层是类型，第二层是主题。仅为独立读者任务新增 tutorial/explanation；不创建空分类、
 重复规范或旧路径转发页。目录位置不代表批准 proposed 契约。源码树 README 保留简短职责
