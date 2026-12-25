@@ -13,6 +13,49 @@
 namespace kernel = echelon_forge::kernel;
 
 TEST_SUITE("kernel_integer_identity") {
+    TEST_CASE("integer profile escapes only JSON metacharacters and C0 controls") {
+        const auto canonical = [](const std::string &json) {
+            const auto document = kernel::parse_json(json);
+            REQUIRE(document);
+            const auto encoded = kernel::canonical_json_integer_utf16(document.value().root());
+            REQUIRE(encoded);
+            return encoded.value();
+        };
+        constexpr std::string_view digits = "0123456789abcdef";
+        for (unsigned value = 0; value < 0x20U; ++value) {
+            const auto hex = std::string("\\u00") + digits[value >> 4U] + digits[value & 0xfU];
+            std::string expected = hex;
+            switch (value) {
+            case '\b':
+                expected = "\\b";
+                break;
+            case '\t':
+                expected = "\\t";
+                break;
+            case '\n':
+                expected = "\\n";
+                break;
+            case '\f':
+                expected = "\\f";
+                break;
+            case '\r':
+                expected = "\\r";
+                break;
+            default:
+                break;
+            }
+            CAPTURE(value);
+            // Alone, and between bytes that are copied verbatim, as name and value.
+            CHECK(canonical("\"" + hex + "\"") == "\"" + expected + "\"");
+            CHECK(canonical("{\"a" + hex + "b\":\"" + hex + "c" + hex + "\"}") ==
+                  "{\"a" + expected + "b\":\"" + expected + "c" + expected + "\"}");
+        }
+        CHECK(canonical(R"("\u0022\u005c\u002f\/")") == R"("\"\\//")");
+        // DEL, C1 controls and the JavaScript line separators stay literal UTF-8.
+        CHECK(canonical(R"("\u007f\u0080\u2028\u2029")") ==
+              "\"\x7f\xc2\x80\xe2\x80\xa8\xe2\x80\xa9\"");
+    }
+
     TEST_CASE("UTF16 sort keys preserve scalar boundaries empty text NUL and no normalization") {
         struct ScalarCase {
             std::string_view utf8;

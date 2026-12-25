@@ -3,11 +3,12 @@
 #include "echelon_forge/kernel/json.h"
 #include "echelon_forge/kernel/text.h"
 
-#include <nlohmann/json.hpp>
-
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -16,10 +17,49 @@ namespace {
 
 constexpr std::int64_t max_exact_integer = 9'007'199'254'740'991;
 
-// Reuse the pinned backend's scalar string escaping, not its object container:
-// that container's UTF-8 ordering is a different identity profile.
+// Parsed text is already valid UTF-8, so only the two JSON metacharacters and the
+// C0 controls need escaping. These exact spellings are part of the identity bytes.
 void append_string(std::string &output, std::string_view value) {
-    output += nlohmann::json(std::string(value)).dump();
+    constexpr std::string_view digits = "0123456789abcdef";
+    output.push_back('"');
+    std::size_t copied = 0;
+    for (std::size_t index = 0; index < value.size(); ++index) {
+        const auto byte = static_cast<unsigned char>(value[index]);
+        if (byte >= 0x20U && byte != '"' && byte != '\\') {
+            continue;
+        }
+        output.append(value.substr(copied, index - copied));
+        copied = index + 1;
+        output.push_back('\\');
+        switch (byte) {
+        case '"':
+        case '\\':
+            output.push_back(static_cast<char>(byte));
+            break;
+        case '\b':
+            output.push_back('b');
+            break;
+        case '\f':
+            output.push_back('f');
+            break;
+        case '\n':
+            output.push_back('n');
+            break;
+        case '\r':
+            output.push_back('r');
+            break;
+        case '\t':
+            output.push_back('t');
+            break;
+        default:
+            output.append("u00");
+            output.push_back(digits[byte >> 4U]);
+            output.push_back(digits[byte & 0xfU]);
+            break;
+        }
+    }
+    output.append(value.substr(copied));
+    output.push_back('"');
 }
 
 [[nodiscard]] Status append_value(std::string &output, const JsonCursor &value) {
