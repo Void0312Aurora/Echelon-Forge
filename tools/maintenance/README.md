@@ -15,9 +15,93 @@
   [`python/simulation/composition/`](../../python/simulation/composition/) and
   [`python/runtime_contracts/`](../../python/runtime_contracts/); the CLI owns
   repository reads, output publication and exact freshness checks.
+- [`runtime_identity_artifacts.py`](runtime_identity_artifacts.py) — Maintained P3-B repository-local
+  detached v1 identity pair producer, checker and byte-identical staged
+  republication; not a live runtime identity publisher.
+  See the [local identity handoff](../../python/runtime_contracts/README.md#selected-immutable-detached-handoff).
 - `generate_runtime_authority_vectors.py`, `generate_launch_decision_fixtures.py`
   — Independent test vector / fixture generation, not alternative production
   admission or a second Runtime artifact graph.
+- [`room_temperature_report.py`](room_temperature_report.py) — Read-only
+  inspection of ordinary recorded room temperatures; see the
+  [recording and readout contract](../../python/mechanisms/room_temperature_readout.md).
+- [`room_temperature_recording.py`](room_temperature_recording.py) — Save,
+  recover, copy and compare explicitly pinned ordinary recordings; the
+  report can consume the independently verified saved pair.
+- [`policy_checkpoint_resource.py`](policy_checkpoint_resource.py) — Default read-only
+  inspection and optional staged copy of explicitly pinned metadata and opaque bytes;
+  see the [static handoff contract](../../python/tasking_contracts/policy_checkpoint_resource.md).
+
+## Room-only static definition identity artifacts
+
+The existing reference identity generator has a separate, explicit maintenance
+path for the ordinary room-temperature definition. It does not generate the
+combined native header or execute a graph in this mode.
+
+```sh
+python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir /tmp/room-definition
+python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir /tmp/room-definition --check
+```
+
+The first command compiles the existing repository-owned `room_temperature_graph`
+definition to its existing exact identity JSON, then publishes
+`room-temperature.graph.json` and `room-temperature.graph.receipt.json` together
+using the maintained artifact publisher. The receipt's versioned local format
+(`ef.room-temperature-definition-artifact.v1`) records a fixed definition key,
+owner, graph identity, compatibility, exact product digest/byte count, and the
+explicit authoring/compiler source-file inventory. Source pins are whole raw
+files, not a reserialized graph or a claimed independent source-data format.
+The `--check` reader selects both files and all expected keys/versions itself,
+recompiles the current definition without using the published files as inputs,
+and refuses obsolete source inventory, incompatible metadata, and changed or
+missing product bytes. It never rewrites an artifact during checking.
+
+The checked immutable room product can also be handed directly to the existing
+header maintenance owner. The two further commands are:
+
+```sh
+python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir /tmp/room-definition --check --check-room-header
+python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir /tmp/room-definition --room-header-out /tmp/room-identity.inc
+```
+
+Both independently verify the selected receipt/product first, then consume the
+same returned immutable JSON body, selected identity and digest using the
+existing generated-header literal formatter. No product reread or second graph
+compilation occurs after verification. They compare the exact room constants
+(id, digest, JSON) at the existing checked-in header's generated position,
+rejecting missing, misplaced or duplicated room declarations and nonuniform
+line endings. The first is a read-only room-block check; the second writes only
+that rendered three-constant block to a **new** review-fragment file. Under the
+existing serialized-writer maintenance rule it refuses an existing destination
+then uses the same staged artifact publisher and synchronous-I/O rollback. A successful fragment is byte-identical to the
+current header's room block, including its LF/CRLF convention; the checked-in
+header and all other definitions stay untouched. Neither qualifies the rest of
+the header, emits a new combined header, or establishes native import/admission.
+The original combined header generation and full `--check` remain separate.
+
+For the existing explicitly selected native reference room owner, a caller may
+also pass the detached product into the already-maintained typed spawn plan:
+`read_verified_room_artifact(path).to_native_artifact(ef_py)` constructs the
+optional `MechanismBindingDescriptor.compiled_definition_artifact` DTO. This
+copies the original immutable bytes, exact definition selection, pin and format;
+it does not import `ef_py`, issue a spawn, or confer admission. The existing
+`DefaultUnitFactory::admit_spawn_plan` preflight independently expects the room
+key/version, compiled-definition kind, owner, media/format/profile and the fixed
+native room digest, then checks byte equality and the existing closed native
+package contract against the supplied bytes. Rejected supplied artifacts never
+fall back to the embedded graph. The legacy no-artifact path and its binding
+identity are unchanged. Only a maintained typed setup plan accepts the optional
+DTO; legacy type-name projection and content-face identity mappings explicitly
+refuse it instead of dropping it. Other definitions and the default profile do
+not admit this handoff; it is neither an external distribution format nor an
+interpreter or replacement for a native owner.
+
+The source inventory measures the named repository source files at maintenance
+time; it is not a full dependency/environment lock or an attestation of the
+executing interpreter, signature, native import/admission, or runtime validity.
+Use the commands from a stable checkout with serialized writes. This bounded
+maintenance product does not replace the existing combined-header workflow or
+publish a runtime definition format.
 
 ## Runtime Composition Artifacts
 

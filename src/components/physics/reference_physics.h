@@ -24,6 +24,10 @@ struct ThermalModel {
 struct ThermalState {
     double temperature_k = 285.15;
     std::uint64_t publication_index = 0;
+    // Derived from the actual accepted native publication window, committed
+    // alongside its version and temperature. The initializer is not a
+    // numerical publication and has no previous interval.
+    std::optional<double> last_publication_interval_seconds = std::nullopt;
 };
 
 // Step scratch is entity-local, never the published state. Only the final
@@ -34,6 +38,8 @@ struct ThermalWorkspace {
     double wall_heat_flow_w = 0.0;
     double candidate_temperature_k = 0.0;
     std::uint64_t previous_publication_index = 0;
+    double previous_temperature_k = 0.0;
+    std::optional<double> previous_publication_interval_seconds = std::nullopt;
     bool sample_ready = false;
     bool flow_ready = false;
     bool candidate_ready = false;

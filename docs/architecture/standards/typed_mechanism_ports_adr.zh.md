@@ -225,6 +225,15 @@ JSON encoder；native parse 检查 compact ordered-unique object 及允许的有
 `7.5e+02` 可 lowering 为相同数值，但保留不同 parameter/binding digest；boolean 不算 number。
 这不改变现有 composition-v1 configuration 契约及其 integer-only canonicalization。
 
+既有封闭室温准入还接受同一个 mechanism binding DTO 上**可选的分离 compiled-definition
+artifact**。只有普通室温定义被选中：原生 owner 在 spawn preflight、签发既有 owner token
+之前独立检查精确 key/version、kind、owner、media/format/profile、固定完整 graph pin 和不可变字节，
+对传入字节沿用同一原生 graph-package verification。缺省 artifact 保留原生 embedded 路径；
+显式传入的不兼容 artifact 会被拒绝而非忽略。既有 binding identity 已包含 graph digest，因此精确产物交接
+传递证据但不改变该身份或原生执行。[维护 reader](../../../tools/maintenance/README.zh.md)
+可向此 DTO 交接已验证的分离字节；receipt/source 验证仍属维护职责，不是 runtime 签名或通用外部
+artifact 准入／分发格式。不新增其他定义、profile、执行方式或 snapshot/fork/replacement 支持。
+
 [原生 system](../../../src/systems/physics/reference_physics_systems.cpp) 在 `PostUpdate`
 后实现六个串行 phase node：sample environment、thermal flow、thermal integration、
 motion force、motion integration、publish。`IEnvironmentModel::get_atmosphere_at` 每步

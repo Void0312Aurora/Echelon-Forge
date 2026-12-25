@@ -1,7 +1,4 @@
 #include "runtime/facade/internal/flecs_cpu_backend.h"
-#include "echelon_forge/kernel/hash.h"
-
-#include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <utility>
 
@@ -289,31 +286,84 @@ runtime::backend::Diagnostics FlecsCpuBackend::diagnostics() const {
     return diagnostics;
 }
 
+runtime::mechanisms::reference_physics::RoomTemperatureReadout
+FlecsCpuBackend::read_room_temperature(const WorldEntityRef &ref, const std::string &unit) const {
+    return runtime_.read_room_temperature(ref, unit);
+}
+
+bool FlecsCpuBackend::room_temperature_readout_is_current(
+    const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const {
+    return runtime_.room_temperature_readout_is_current(readout);
+}
+
+std::uint64_t FlecsCpuBackend::native_runtime_world_generation(std::size_t world_index) const {
+    ensure_native_branch_source_healthy();
+    return runtime_.world_raw_quarantine(world_index).native_runtime_world_generation();
+}
+
 RuntimeNativeSnapshotFacts FlecsCpuBackend::native_snapshot_facts(std::size_t world_index) const {
     ensure_native_branch_source_healthy();
     if (world_index >= runtime_.world_count()) {
         throw std::out_of_range("native identity world index out of range");
     }
     auto &world = const_cast<SimulationKernel &>(runtime_.world_raw_quarantine(world_index));
-    const auto facts = [&]() {
-        const std::string world_payload = runtime::contracts::serialize_native_world_state(world);
-        const std::string rng_payload = runtime::contracts::serialize_native_rng_state(world);
-        return RuntimeNativeSnapshotFacts{
-            .step = native_step_sequences_[world_index],
-            .state_digest = echelon_forge::kernel::sha256_hex(world_payload),
-            .event_cursor = native_step_sequences_[world_index],
-            .rng_digest = echelon_forge::kernel::sha256_hex(rng_payload),
-            .terminated = false,
-            .episode_seed = nlohmann::json::parse(world_payload)
-                                .at("identity")
-                                .at("episode_seed")
-                                .get<std::uint64_t>(),
-        };
-    }();
-    if (!facts.well_formed()) {
-        throw std::runtime_error("native identity owner produced malformed snapshot facts");
+    return read_runtime_native_snapshot_facts(world, native_step_sequences_[world_index]);
+}
+
+RuntimeNativeSnapshotExpectation
+FlecsCpuBackend::native_snapshot_expectation(std::size_t world_index) const {
+    ensure_native_branch_source_healthy();
+    if (world_index >= runtime_.world_count()) {
+        throw std::out_of_range("native snapshot expectation world index out of range");
     }
-    return facts;
+    auto &world = const_cast<SimulationKernel &>(runtime_.world_raw_quarantine(world_index));
+    return read_runtime_native_snapshot_expectation(world, native_step_sequences_[world_index]);
+}
+
+RuntimeNativeSnapshotCheckResult FlecsCpuBackend::validate_native_snapshot_expectation(
+    std::size_t world_index, const RuntimeNativeSnapshotExpectation &expected) const {
+    try {
+        ensure_native_branch_source_healthy();
+        if (world_index >= runtime_.world_count()) {
+            return {.status = RuntimeNativeSnapshotCheckStatus::InvalidRequest,
+                    .diagnostic = "native snapshot world index out of range"};
+        }
+        auto &world = const_cast<SimulationKernel &>(runtime_.world_raw_quarantine(world_index));
+        return validate_runtime_native_snapshot_expectation(
+            world, native_step_sequences_[world_index], expected);
+    } catch (const std::exception &error) {
+        return {.status = RuntimeNativeSnapshotCheckStatus::SourceRejected,
+                .diagnostic = error.what()};
+    }
+}
+
+RuntimeNativeBranchForkResult FlecsCpuBackend::fork_native_branch_if_current(
+    std::size_t world_index, const RuntimeNativeSnapshotExpectation &expected,
+    std::string intervention_digest, std::uint64_t horizon) {
+    try {
+        ensure_native_branch_source_healthy();
+        if (world_index >= runtime_.world_count()) {
+            return {.status = RuntimeNativeBranchForkStatus::InvalidRequest,
+                    .diagnostic = "native branch world index out of range"};
+        }
+        auto &world = runtime_.world_raw_quarantine(world_index);
+        auto operation =
+            runtime::contracts::NativeWorldStateCodec::acquire_snapshot_operation(world);
+        if (auto rejection = check_runtime_native_snapshot_expectation(
+                world, native_step_sequences_[world_index], expected, intervention_digest,
+                horizon)) {
+            return std::move(*rejection);
+        }
+        auto branch = fork_native_branch(world_index, std::move(intervention_digest), horizon);
+        if (!branch) {
+            return {.status = RuntimeNativeBranchForkStatus::CloneFailed,
+                    .diagnostic = "native branch checkpoint/restore rejected"};
+        }
+        return {.status = RuntimeNativeBranchForkStatus::Forked, .branch = std::move(branch)};
+    } catch (const std::exception &error) {
+        return {.status = RuntimeNativeBranchForkStatus::SourceRejected,
+                .diagnostic = error.what()};
+    }
 }
 
 std::unique_ptr<RuntimeFacadeNativeBranch>

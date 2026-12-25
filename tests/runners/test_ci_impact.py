@@ -5,6 +5,7 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -13,7 +14,7 @@ from unittest.mock import patch
 
 from tools.runners.ci_impact import (
     CandidateError, candidate_identity, check_kernel_rows, check_prose, check_results,
-    git, main, make_plan, read_current_pr_metadata, require_current_pr, selected_jobs,
+    git, main, make_plan, read_current_pr_metadata, require_current_pr, selected_jobs, verify_plan_candidate,
 )
 
 
@@ -282,16 +283,286 @@ class ImpactTest(unittest.TestCase):
         environment["SMOKE_RESULTS"] = json.dumps(needs)
         self.assertNotEqual(cli("gate")[0], 0)
 
+    def push_event(self, **overrides):
+        return {"before": self.base, "after": self.sha(), "ref": "refs/heads/main",
+                "forced": False, "created": False, "deleted": False, **overrides}
+
+    def test_integrated_prose_merge_and_multicommit_push(self):
+        self.write(PROSE, "# Updated navigation\n\n[target](../code.py)\n")
+        self.commit("first prose edit")
+        self.write(PROSE, "# Second navigation edit\n\n[target](../code.py)\n")
+        self.merge()
+        plan = make_plan(self.repo, "push", self.push_event(), self.sha())
+        self.assertEqual(plan["scope"], "prose")
+        self.assertEqual(plan["candidate"]["base"], self.base)
+        self.assertEqual(plan["prose_paths"], [PROSE])
+        self.assertEqual(check_prose(self.repo, plan), [])
+
+    def test_integrated_push_cli_gate_roundtrip_with_shallow_checkout(self):
+        self.write(PROSE, "# First navigation edit\n\n[target](../code.py)\n")
+        self.commit("first prose edit")
+        intermediate = self.sha()
+        self.write(PROSE, "# Final navigation edit\n\n[target](../code.py)\n")
+        self.merge()
+        event = self.push_event()
+        with TemporaryDirectory() as tmp:
+            scratch = Path(tmp)
+            shallow = scratch / "gate-checkout"
+            git(self.repo, "clone", "--branch", "main", "--depth", "1", self.repo.as_uri(), str(shallow))
+            self.assertEqual(git(shallow, "rev-parse", "--is-shallow-repository").strip(), b"true")
+            event_file = scratch / "event.json"
+            output_file = scratch / "outputs"
+            event_file.write_text(json.dumps(event), encoding="utf-8")
+            environment = dict(os.environ, GITHUB_EVENT_NAME="push", GITHUB_SHA=self.sha(),
+                               GITHUB_EVENT_PATH=str(event_file), GITHUB_OUTPUT=str(output_file),
+                               GITHUB_STEP_SUMMARY=str(scratch / "summary.md"),
+                               PYTHONPATH=str(Path(__file__).resolve().parents[2]),
+                               KERNEL_ROW_EVIDENCE=str(scratch / "no-kernel-evidence"))
+
+            def cli(mode, checkout):
+                return subprocess.run([sys.executable, "-B", "-m", "tools.runners.ci_impact", mode],
+                                      cwd=checkout, env=environment, text=True, capture_output=True)
+
+            result = cli("plan", self.repo)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            serialized = output_file.read_text(encoding="utf-8").removeprefix("plan=").strip()
+            plan = json.loads(serialized)
+            self.assertEqual(plan["selected"], ["prose"])
+            self.assertEqual(plan["candidate"]["base"], self.base)
+            environment["SMOKE_PLAN"] = serialized
+            result = cli("prose", self.repo)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            needs = {job: {"result": "success" if job in {"impact", "prose"} else "skipped"}
+                     for job in selected_jobs("all") + ["impact", "prose"]}
+            needs["impact"]["outputs"] = {"plan": serialized}
+            environment["SMOKE_RESULTS"] = json.dumps(needs)
+            result = cli("gate", shallow)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("not selected / not evaluated", result.stdout)
+
+            # Same HEAD/tree but a different push comparison base is not the
+            # candidate that produced this plan. Reject without reclassifying.
+            event_file.write_text(json.dumps({**event, "before": intermediate}), encoding="utf-8")
+            result = cli("gate", shallow)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("plan identity does not match", result.stdout)
+            event_file.write_text(json.dumps(event), encoding="utf-8")
+
+            # Selected work must succeed: both skipped and absent results fail.
+            needs["prose"]["result"] = "skipped"
+            environment["SMOKE_RESULTS"] = json.dumps(needs)
+            result = cli("gate", shallow)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("prose: expected success, got 'skipped'", result.stdout)
+            del needs["prose"]
+            environment["SMOKE_RESULTS"] = json.dumps(needs)
+            result = cli("gate", shallow)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("result set does not exactly match smoke dependencies", result.stdout)
+            self.assertIn("prose: expected success, got None", result.stdout)
+
+    def test_integrated_push_includes_earlier_nonprose_commit(self):
+        self.write("code.py", "value = 2\n")
+        self.commit("earlier code change")
+        self.write(PROSE, "# Final prose edit\n")
+        self.commit("last commit is prose")
+        self.assertEqual(make_plan(self.repo, "push", self.push_event(), self.sha())["scope"], "all")
+        # A net pure prose update from the intermediate revision can be selected,
+        # but a multi-commit push must compare the original before SHA.
+        intermediate = git(self.repo, "rev-parse", "HEAD^1").decode().strip()
+        self.assertEqual(make_plan(self.repo, "push", self.push_event(before=intermediate), self.sha())["scope"], "prose")
+
+    def test_integrated_push_unknown_or_nonnormal_events_are_full(self):
+        self.write(PROSE, "# Edited navigation\n")
+        self.commit("prose")
+        variants = [{"before": "0" * 40}, {"before": "a" * 40}, {"before": None},
+                    {"forced": True}, {"created": True}, {"deleted": True},
+                    {"forced": None}, {"ref": "refs/heads/topic"}, {"after": None},
+                    {"before": self.sha()}]
+        for override in variants:
+            with self.subTest(override=override):
+                self.assertEqual(make_plan(self.repo, "push", self.push_event(**override), self.sha())["scope"], "all")
+        with self.assertRaises(CandidateError):
+            make_plan(self.repo, "push", self.push_event(after=self.base), self.sha())
+
+    def test_integrated_push_nonancestor_and_shallow_are_full(self):
+        self.write(PROSE, "# New navigation\n")
+        self.commit("prose")
+        head = self.sha()
+        git(self.repo, "checkout", "-b", "other", self.base)
+        self.write(PROSE, "# Other navigation\n")
+        self.commit("unrelated sibling")
+        unrelated = self.sha()
+        git(self.repo, "checkout", "topic")
+        self.assertEqual(make_plan(self.repo, "push", self.push_event(before=unrelated), head)["scope"], "all")
+        with TemporaryDirectory() as tmp:
+            shallow = Path(tmp) / "shallow"
+            git(self.repo, "clone", "--branch", "topic", "--depth", "1", self.repo.as_uri(), str(shallow))
+            self.assertEqual(make_plan(shallow, "push", self.push_event(), head)["scope"], "all")
+
+    def test_integrated_push_rename_delete_mode_and_normative_changes_are_full(self):
+        for changes in ("rename", "delete", "mode", "standard", "binary"):
+            with self.subTest(changes=changes):
+                git(self.repo, "reset", "--hard", self.base)
+                if changes == "rename":
+                    git(self.repo, "mv", PROSE, "docs/README.zh.md")
+                elif changes == "delete":
+                    git(self.repo, "rm", PROSE)
+                elif changes == "mode":
+                    git(self.repo, "update-index", "--chmod=+x", PROSE)
+                    git(self.repo, "commit", "-m", "mode")
+                elif changes == "standard":
+                    self.write(STANDARD, STANDARD_TEXT + "New normative sentence.\n")
+                else:
+                    (self.repo / PROSE).write_bytes(b"binary\x00")
+                if changes != "mode":
+                    self.commit(changes)
+                self.assertEqual(make_plan(self.repo, "push", self.push_event(), self.sha())["scope"], "all")
+
+    def test_coverage_push_cli_reuses_smoke_plan_and_scheduled_full(self):
+        self.write(PROSE, "# New navigation\n")
+        self.commit("prose")
+        event_file = self.repo / "event.json"
+        output_file = self.repo / "output.txt"
+        before = Path.cwd()
+        try:
+            os.chdir(self.repo)
+            for override, required in (({}, "false"), ({"forced": True}, "true")):
+                event = self.push_event(**override)
+                event_file.write_text(json.dumps(event), encoding="utf-8")
+                output_file.write_text("", encoding="utf-8")
+                environment = dict(os.environ, GITHUB_EVENT_NAME="push", GITHUB_SHA=self.sha(),
+                                   GITHUB_EVENT_PATH=str(event_file), GITHUB_OUTPUT=str(output_file),
+                                   GITHUB_STEP_SUMMARY=str(self.repo / "summary.md"))
+                with patch.dict(os.environ, environment, clear=True), patch.object(sys, "argv", ["ci_impact", "coverage-plan"]), redirect_stdout(StringIO()):
+                    self.assertEqual(main(), 0)
+                outputs = dict(line.split("=", 1) for line in output_file.read_text().splitlines())
+                self.assertEqual(outputs["coverage_required"], required)
+                self.assertEqual(json.loads(outputs["plan"]), make_plan(self.repo, "push", event, self.sha()))
+        finally:
+            os.chdir(before)
+        self.assertEqual(make_plan(self.repo, "schedule", {"schedule": "37 4 * * 0"}, self.sha())["scope"], "all")
+
     def test_push_and_existing_manual_scopes(self):
         sha = self.sha()
         self.assertEqual(make_plan(self.repo, "push", {}, sha)["scope"], "all")
-        for scope in ("all", "windows-qualification", "kernel-and-configured-tests"):
+        for scope in ("all", "windows-qualification", "kernel-and-configured-tests", "linux-release"):
             plan = make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": scope}}, sha)
             self.assertEqual(plan["scope"], scope)
             self.assertEqual(plan["selected"], selected_jobs(scope))
             self.assertIn("source-archive", plan["selected"])
+            self.assertIn("source-preflight", plan["selected"])
         with self.assertRaises(CandidateError):
             make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "prose"}}, sha)
+
+    def test_explicit_linux_release_scope_does_not_change_routine_selection(self):
+        self.write("code.py", "value = 2\n")
+        self.merge()
+        manual = make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "linux-release"}}, self.sha())
+        self.assertEqual(manual["selected"], ["build-and-test", "linux-native-release", "linux-wheel-release",
+                                              "source-archive", "source-preflight"])
+        full = ["build-and-test", "fast", "linux-native-release", "linux-wheel-release",
+                "native-kernel", "source-archive", "source-preflight",
+                "windows-native-qualification", "windows-qualification", "windows-wheel-qualification"]
+        self.assertEqual(make_plan(self.repo, "push", self.push_event(), self.sha())["selected"], full)
+        self.assertEqual(make_plan(self.repo, "schedule", {}, self.sha())["selected"], full)
+        self.assertEqual(make_plan(self.repo, "workflow_dispatch", {}, self.sha())["selected"], full)
+
+    def test_manual_cache_experiment_is_scoped_and_bound_to_event(self):
+        sha = self.sha()
+        request = {"inputs": {"scope": "linux-release", "compiler_cache": "true"}}
+        plan = make_plan(self.repo, "workflow_dispatch", request, sha)
+        self.assertTrue(plan["candidate"]["compiler_cache"])
+        verify_plan_candidate(self.repo, plan, "workflow_dispatch", request, sha)
+        for changed in ({"inputs": {"scope": "linux-release", "compiler_cache": "false"}},
+                        {"inputs": {"scope": "all"}}):
+            with self.assertRaisesRegex(CandidateError, "plan identity does not match"):
+                verify_plan_candidate(self.repo, plan, "workflow_dispatch", changed, sha)
+        with self.assertRaisesRegex(CandidateError, "plan scope does not match"):
+            verify_plan_candidate(self.repo, dict(plan, scope="all"), "workflow_dispatch", request, sha)
+        with self.assertRaisesRegex(CandidateError, "requires the explicit linux-release scope"):
+            make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "all", "compiler_cache": "true"}}, sha)
+        for invalid in (1, 0, "yes", None):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(CandidateError, "invalid compiler cache input"):
+                make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "linux-release", "compiler_cache": invalid}}, sha)
+
+    def test_wheel_cache_experiment_is_independent_scoped_and_bound_to_event(self):
+        sha = self.sha()
+        request = {"inputs": {"scope": "linux-release", "wheel_compiler_cache": "true"}}
+        plan = make_plan(self.repo, "workflow_dispatch", request, sha)
+        self.assertTrue(plan["candidate"]["wheel_compiler_cache"])
+        self.assertFalse(plan["candidate"]["compiler_cache"])
+        self.assertEqual(plan["selected"], ["build-and-test", "linux-native-release", "linux-wheel-release",
+                                            "source-archive", "source-preflight"])
+        verify_plan_candidate(self.repo, plan, "workflow_dispatch", request, sha)
+        for changed in ({"inputs": {"scope": "linux-release", "wheel_compiler_cache": "false"}},
+                        {"inputs": {"scope": "linux-release", "compiler_cache": "true"}}):
+            with self.assertRaisesRegex(CandidateError, "plan identity does not match"):
+                verify_plan_candidate(self.repo, plan, "workflow_dispatch", changed, sha)
+        with self.assertRaisesRegex(CandidateError, "requires the explicit linux-release scope"):
+            make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "all", "wheel_compiler_cache": True}}, sha)
+        for invalid in (1, 0, "yes", None):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(CandidateError, "invalid wheel compiler cache input"):
+                make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "linux-release", "wheel_compiler_cache": invalid}}, sha)
+
+
+    def test_windows_build_experiment_is_scoped_and_bound_to_event(self):
+        sha = self.sha()
+        request = {"inputs": {"scope": "windows-qualification",
+                              "windows_build_parallelism": "4",
+                              "windows_build_generator": "ninja",
+                              "windows_compiler_cache": "true"}}
+        plan = make_plan(self.repo, "workflow_dispatch", request, sha)
+        self.assertEqual(plan["selected"], selected_jobs("windows-qualification"))
+        self.assertEqual(plan["candidate"]["windows_build_parallelism"], "4")
+        self.assertEqual(plan["candidate"]["windows_build_generator"], "ninja")
+        self.assertTrue(plan["candidate"]["windows_compiler_cache"])
+        self.assertIn("not Visual Studio qualification", plan["reason"])
+        verify_plan_candidate(self.repo, plan, "workflow_dispatch", request, sha)
+        for change in ({"windows_build_parallelism": "3"},
+                       {"windows_compiler_cache": "false"}):
+            changed = {"inputs": {**request["inputs"], **change}}
+            with self.assertRaisesRegex(CandidateError, "plan identity does not match"):
+                verify_plan_candidate(self.repo, plan, "workflow_dispatch", changed, sha)
+        for change in ({"scope": "all"}, {"windows_build_generator": "visual-studio"},
+                       {"windows_build_parallelism": "10"}, {"windows_build_parallelism": True},
+                       {"windows_build_generator": "other"}, {"windows_compiler_cache": "yes"}):
+            with self.subTest(change=change), self.assertRaises(CandidateError):
+                make_plan(self.repo, "workflow_dispatch", {"inputs": {**request["inputs"], **change}}, sha)
+        default = make_plan(self.repo, "workflow_dispatch", {}, sha)
+        self.assertEqual(default["candidate"]["windows_build_parallelism"], "2")
+        self.assertEqual(default["candidate"]["windows_build_generator"], "visual-studio")
+        self.assertFalse(default["candidate"]["windows_compiler_cache"])
+        self.assertEqual(default["selected"], selected_jobs("all"))
+
+
+    def test_visual_studio_cache_profiles_are_independent_manual_experiments(self):
+        sha = self.sha()
+        native_key = "windows_vs_native_compiler_cache"
+        wheel_key = "windows_vs_wheel_compiler_cache"
+        for opts in ({native_key: True}, {wheel_key: "true"}, {native_key: True, wheel_key: True}, {}):
+            event = {"inputs": {"scope": "windows-qualification", **opts}}
+            plan = make_plan(self.repo, "workflow_dispatch", event, sha)
+            self.assertEqual(plan["selected"], selected_jobs("windows-qualification"))
+            self.assertEqual(plan["candidate"]["windows_build_generator"], "visual-studio")
+            self.assertFalse(plan["candidate"]["windows_compiler_cache"])
+            for key in (native_key, wheel_key):
+                self.assertEqual(plan["candidate"][key], key in opts)
+            verify_plan_candidate(self.repo, plan, "workflow_dispatch", event, sha)
+            changed = {"inputs": {**event["inputs"], native_key: native_key not in opts}}
+            with self.assertRaisesRegex(CandidateError, "plan identity does not match"):
+                verify_plan_candidate(self.repo, plan, "workflow_dispatch", changed, sha)
+        for key in (native_key, wheel_key):
+            for opts in ({"scope": "all"}, {"scope": "linux-release"},
+                         {"windows_build_generator": "ninja"}, {"windows_compiler_cache": "true"},
+                         {key: 1}, {key: 0}, {key: None}, {key: "yes"}):
+                event = {"inputs": {"scope": "windows-qualification", key: True, **opts}}
+                with self.subTest(event=event), self.assertRaises(CandidateError):
+                    make_plan(self.repo, "workflow_dispatch", event, sha)
+        default = make_plan(self.repo, "workflow_dispatch", {}, sha)
+        self.assertFalse(default["candidate"][native_key])
+        self.assertFalse(default["candidate"][wheel_key])
+
 
 
 class MetadataTest(unittest.TestCase):
@@ -331,12 +602,12 @@ class ResultsTest(unittest.TestCase):
         return plan, needs
 
     def test_all_valid_scopes(self):
-        for scope in ("prose", "all", "windows-qualification", "kernel-and-configured-tests"):
+        for scope in ("prose", "all", "windows-qualification", "kernel-and-configured-tests", "linux-release"):
             plan, needs = self.results(scope)
             self.assertEqual(check_results(plan, needs), [])
 
     def test_selected_failure_cancel_skip_absence_never_passes(self):
-        for scope in ("prose", "all", "windows-qualification", "kernel-and-configured-tests"):
+        for scope in ("prose", "all", "windows-qualification", "kernel-and-configured-tests", "linux-release"):
             for job in selected_jobs(scope) + ["impact"]:
                 for result in ("failure", "cancelled", "skipped", None):
                     plan, needs = self.results(scope)
@@ -345,6 +616,36 @@ class ResultsTest(unittest.TestCase):
                     else:
                         needs[job]["result"] = result
                     self.assertTrue(check_results(plan, needs), (scope, job, result))
+
+    def test_every_native_scope_requires_preflight_and_preserves_existing_jobs(self):
+        expected = {
+            "all": {"build-and-test", "fast", "native-kernel", "source-archive",
+                    "windows-native-qualification", "windows-qualification", "windows-wheel-qualification"},
+            "windows-qualification": {"source-archive", "windows-native-qualification",
+                                      "windows-qualification", "windows-wheel-qualification"},
+            "kernel-and-configured-tests": {"build-and-test", "native-kernel", "source-archive"},
+            "linux-release": {"build-and-test", "source-archive"},
+        }
+        for scope, original_jobs in expected.items():
+            with self.subTest(scope=scope):
+                workers = {"linux-native-release", "linux-wheel-release"} if "build-and-test" in original_jobs else set()
+                self.assertEqual(set(selected_jobs(scope)), original_jobs | {"source-preflight"} | workers)
+        self.assertEqual(selected_jobs("prose"), ["prose"])
+
+    def test_failed_preflight_and_blocked_native_jobs_fail_aggregate(self):
+        for scope in ("all", "windows-qualification", "kernel-and-configured-tests", "linux-release"):
+            plan, needs = self.results(scope)
+            needs["source-preflight"]["result"] = "failure"
+            for job in set(plan["selected"]) - {"source-preflight", "source-archive"}:
+                needs[job]["result"] = "failure" if job in {"windows-qualification", "build-and-test"} else "skipped"
+            errors = check_results(plan, needs)
+            self.assertIn("source-preflight: expected success, got 'failure'", errors)
+            self.assertTrue(errors)
+        # A prose plan cannot silently turn source preflight into a passing
+        # (but unselected) code gate.
+        plan, needs = self.results("prose")
+        needs["source-preflight"]["result"] = "success"
+        self.assertTrue(check_results(plan, needs))
 
     def test_unexpected_execution_and_tampered_plan_fail(self):
         plan, needs = self.results("prose")
@@ -368,6 +669,48 @@ class ResultsTest(unittest.TestCase):
             self.assertEqual(check_kernel_rows(plan, root), [])
             path.write_text("c" * 40 + "\n" + "b" * 40 + "\n")
             self.assertEqual(len(check_kernel_rows(plan, root)), 1)
+
+
+class WorkflowTest(unittest.TestCase):
+    def test_source_preflight_blocks_selected_native_workers_but_not_result_gate(self):
+        repo_root = Path(__file__).resolve().parents[2]
+        workflow = (repo_root / ".github/workflows/ci-smoke.yml").read_text(encoding="utf-8")
+
+        def job_source(job: str) -> str:
+            source = workflow.split(f"\n  {job}:\n", 1)[1]
+            # Job-level headers are unquoted and have precisely two spaces.
+            return re.split(r"\n  [a-z][a-z-]*:\n", source, maxsplit=1)[0]
+
+        # The actual workflow must use the selector's prerequisite, not merely
+        # report an early check which compilers are free to run past.
+        for job in ("native-kernel", "fast", "windows-native-qualification",
+                    "windows-wheel-qualification", "linux-native-release", "linux-wheel-release"):
+            source = job_source(job)
+            dependencies = source.split("    needs: [", 1)[1].split("]", 1)[0]
+            self.assertIn("source-preflight", {item.strip() for item in dependencies.split(",")})
+            condition = source.split("    if:", 1)[1].splitlines()[0]
+            self.assertIn("needs.source-preflight.result == 'success'", condition)
+            self.assertIn(f"'{job}'", condition)
+
+        preflight = job_source("source-preflight")
+        self.assertIn("fetch-depth: 0", preflight)
+        self.assertIn("missing-native-build-for-static-checks", preflight)
+        self.assertIn("--ignore=tests/architecture/build_system/test_ctest_lane_labels.py", preflight)
+        self.assertIn("--junitxml=verification-results/static-checks.xml", preflight)
+        self.assertIn("actions/upload-artifact@v4", preflight)
+        self.assertIn("name: source-preflight-results", preflight)
+        self.assertNotIn("cmake --build", preflight)
+
+        linux = job_source("linux-native-release")
+        self.assertIn("tests/architecture/build_system/test_ctest_lane_labels.py", linux)
+        self.assertIn("configured-static-checks.xml", linux)
+        self.assertNotIn("Run source-only static checks", linux)
+        self.assertNotIn("Run lint gates", linux)
+        self.assertIn("checkout.txt", linux)
+
+        validation = job_source("validation")
+        self.assertIn("source-preflight", validation.split("    needs: [", 1)[1].split("]", 1)[0])
+        self.assertIn("always()", validation.split("    if:", 1)[1].splitlines()[0])
 
 
 if __name__ == "__main__":

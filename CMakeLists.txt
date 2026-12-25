@@ -376,11 +376,11 @@ set(EF_CORE_SOURCES
 )
 
 # --- Public Runtime Contracts Foundation ---
-# This target owns same-build, engine-independent value contracts for future
-# host publication. It does not claim a cross-release ABI or wire format, export
-# src/, link the engine/facade/composition graph, or activate a caller cutover.
-# Existing WorldEntityRef/facade surfaces remain transitional until the later
-# dark/shadow qualification and owner cutover.
+# This target owns same-build, engine-independent value contracts consumed
+# by the selected native host/facade owner. It does not claim a cross-release
+# ABI or wire format, export src/, or link the engine/facade/composition graph.
+# Existing WorldEntityRef/facade surfaces remain owner-local compatibility
+# paths; the scoped public owner admission is not a general caller cutover.
 set(EF_RUNTIME_CONTRACTS_SOURCES
     include/echelon_forge/runtime_contracts/runtime_identity.h
     include/echelon_forge/runtime_contracts/detail/runtime_identity_128_fields.inc
@@ -399,6 +399,32 @@ target_include_directories(ef_runtime_contracts PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
 target_compile_features(ef_runtime_contracts PUBLIC cxx_std_20)
+
+# Passive identity file projection: independent, non-installed adapter. The
+# public DTO owner remains dependency-free; only this artifact owner and its
+# isolated maintainer consumer may use the optional JSON writer/reader.
+add_library(ef_runtime_identity_artifacts STATIC
+    src/runtime/contracts/identity_artifacts/runtime_identity_artifact.h
+    src/runtime/contracts/identity_artifacts/runtime_identity_artifact.cpp
+)
+target_include_directories(ef_runtime_identity_artifacts PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_compile_features(ef_runtime_identity_artifacts PUBLIC cxx_std_20)
+target_link_libraries(ef_runtime_identity_artifacts PUBLIC
+    ef_runtime_contracts
+    EchelonForge::kernel
+)
+target_link_libraries(ef_runtime_identity_artifacts PRIVATE
+    EchelonForge::kernel_json
+    nlohmann_json::nlohmann_json
+)
+
+add_executable(ef_runtime_identity_artifact_check
+    src/tools/runtime_identity_artifact_check.cpp
+)
+target_include_directories(ef_runtime_identity_artifact_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(ef_runtime_identity_artifact_check PRIVATE ef_runtime_identity_artifacts)
 
 # Runtime-owned composition values and read-only ingestion/canonical identity.
 # This is distinct from the public identity DTO target above: it keeps the v1
@@ -577,6 +603,7 @@ target_include_directories(ef_facade PRIVATE
 # "ef_facade before ef_core" final-link order from this edge automatically for
 # every downstream consumer.
 target_link_libraries(ef_facade PUBLIC
+    ef_runtime_contracts
     ef_core
     flecs::flecs
     spdlog::spdlog
@@ -600,6 +627,7 @@ target_include_directories(ef_facade_backend PRIVATE
 )
 target_compile_definitions(ef_facade_backend PRIVATE EF_FACADE_BACKEND_BUILD=1)
 target_link_libraries(ef_facade_backend PRIVATE
+    ef_runtime_contracts
     EchelonForge::kernel
     ef_runtime_composition_adapter
     ef_runtime_composition_contracts
@@ -946,6 +974,17 @@ add_executable(ef_runtime_contracts_compile_test
     src/tests/test_runtime_identity_contracts.cpp
 )
 
+add_executable(ef_runtime_identity_artifacts_test
+    src/tests/test_main.cpp
+    src/tests/test_runtime_identity_artifacts.cpp
+)
+target_include_directories(ef_runtime_identity_artifacts_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(ef_runtime_identity_artifacts_test PRIVATE
+    ef_runtime_identity_artifacts
+    doctest::doctest
+)
+add_dependencies(ef_runtime_identity_artifacts_test ef_runtime_identity_artifact_check)
+
 # Retained historical plan vectors use a separately compiled qualification
 # archive. The compile definition is private, and no production target links it.
 add_library(ef_runtime_authority_qualification_contracts STATIC
@@ -1254,6 +1293,7 @@ add_executable(ef_composition_evidence_test
     src/tests/test_composition_evidence.cpp
     src/tests/test_mechanism_reference_composition.cpp
     src/tests/test_reference_physics_facade.cpp
+    src/tests/test_native_snapshot_expectation.cpp
 )
 if (UNIX AND NOT APPLE)
     target_link_libraries(ef_composition_evidence_test PRIVATE
@@ -1361,6 +1401,11 @@ add_test(NAME composition_lifecycle COMMAND ef_composition_lifecycle_test)
 add_test(NAME backend_provider_migration COMMAND ef_backend_provider_migration_test)
 add_test(NAME composition_evidence COMMAND ef_composition_evidence_test)
 add_test(NAME runtime_contracts_compile COMMAND ef_runtime_contracts_compile_test)
+add_test(NAME runtime_identity_artifacts COMMAND ef_runtime_identity_artifacts_test)
+add_test(NAME runtime_identity_artifact_handoff
+    COMMAND "${Python_EXECUTABLE}" -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/runtime_contracts/check_native_identity_artifact.py"
+        "$<TARGET_FILE:ef_runtime_identity_artifact_check>")
 add_test(NAME runtime_authority_contract COMMAND ef_runtime_authority_contract_test)
 add_test(NAME runtime_authority_contract_production COMMAND ef_runtime_authority_production_test)
 add_test(
@@ -1413,6 +1458,8 @@ set_tests_properties(
 )
 set_tests_properties(
     runtime_contracts_compile
+    runtime_identity_artifacts
+    runtime_identity_artifact_handoff
     runtime_authority_contract
     runtime_authority_contract_production
     PROPERTIES LABELS "fast;native"
@@ -1447,6 +1494,9 @@ endif()
 
 set(EF_PROJECT_WARNING_TARGETS
     ef_runtime_contracts
+    ef_runtime_identity_artifacts
+    ef_runtime_identity_artifact_check
+    ef_runtime_identity_artifacts_test
     ef_runtime_authority_contracts
     ef_runtime_composition_contracts
     ef_runtime_composition_adapter
@@ -1506,9 +1556,9 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/examples/config" DESTINATION exam
 )
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/scenarios" DESTINATION .)
 
-# Public-contract consumer boundary. Only the explicit focused native consumer
-# is admitted; production facade/binding consumers remain outside this boundary.
-# Any future caller cutover requires a separately reviewed change. Keeping this at the end
+# Public-contract consumer boundary. The focused compile test, passive artifact
+# adapter, and actual published native owner in maintained facade build routes are admitted.
+# Other production consumers remain excluded; keeping this at the end
 # observes the complete final directory/target graph rather than a hand-picked
 # root-only CMake text region.
 function(ef_collect_directory_targets directory output)
@@ -1543,7 +1593,9 @@ function(ef_assert_runtime_contract_boundary)
         message(FATAL_ERROR "ef_runtime_contracts source ownership drifted")
     endif()
 
-    set(allowed_consumers ef_runtime_contracts_compile_test)
+    set(allowed_consumers ef_runtime_contracts_compile_test ef_runtime_identity_artifacts
+        ef_facade ef_facade_backend)
+    set(allowed_artifact_consumers ef_runtime_identity_artifact_check ef_runtime_identity_artifacts_test)
     ef_collect_directory_targets("${CMAKE_CURRENT_SOURCE_DIR}" all_targets)
     foreach(candidate IN LISTS all_targets)
         if (candidate STREQUAL ef_runtime_contracts)
@@ -1553,9 +1605,16 @@ function(ef_assert_runtime_contract_boundary)
         get_target_property(candidate_interface_links ${candidate} INTERFACE_LINK_LIBRARIES)
         set(candidate_edges "${candidate_links};${candidate_interface_links}")
         string(FIND "${candidate_edges}" "ef_runtime_contracts" contract_edge)
-        if (NOT contract_edge EQUAL -1 AND NOT candidate IN_LIST allowed_consumers)
+        string(FIND "${candidate_edges}" "EchelonForge::runtime_contracts" alias_edge)
+        if ((NOT contract_edge EQUAL -1 OR NOT alias_edge EQUAL -1)
+                AND NOT candidate IN_LIST allowed_consumers)
             message(FATAL_ERROR
                 "target ${candidate} consumes ef_runtime_contracts outside its allowed consumer boundary")
+        endif()
+        string(FIND "${candidate_edges}" "ef_runtime_identity_artifacts" artifact_edge)
+        if (NOT artifact_edge EQUAL -1 AND NOT candidate IN_LIST allowed_artifact_consumers)
+            message(FATAL_ERROR
+                "target ${candidate} consumes the passive identity adapter outside its allowed boundary")
         endif()
     endforeach()
 endfunction()

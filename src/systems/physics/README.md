@@ -25,3 +25,28 @@ If some logic interprets tasking/commands and turns them into physical actions, 
 Air-only systems such as aerodynamic state, aerodynamic effects, flight control,
 and propulsion are owned in `systems/domains/air`; the old `systems/physics/*` air-system
 include paths have been removed.
+
+## Ordinary room publication and timing
+
+For the owner-admitted reference room, the fixed native integration stage
+produces a typed candidate, and `EFReferencePublish` is the sole terminal
+temperature publisher. The existing room/recursive-room admission requires
+one complete binding footprint; no second producer or implicit merge policy is
+admitted. In the realized pipeline, flow and integration reject an already
+produced competing candidate. Each dependent thermal stage checks the sampled
+temperature, publication index, prior interval and actual current window
+against the committed state. The terminal stage validates all candidates
+before assigning the temperature, index and last publication interval together.
+Rejected work does not publish any new facts; the existing package failure
+latch applies. This is not rollback of arbitrary native writes or later work.
+
+`ThermalState::last_publication_interval_seconds` is absent at the initializer
+(index zero), and otherwise the finite positive interval actually used by its
+last successful publication. `per_second` is the pinned numerical rate unit;
+the native owner still advances once per admitted fixed step. Consumers may
+read the last committed state at their own on-demand observation cadence (for
+example, after every second publication), without becoming a second state
+owner. A retained detached reading does not advance with the source. Metadata
+does not enable another scheduler, adaptive stepping, arbitrary writer
+replacement, runtime snapshot transfer, or freshness guarantees across an
+unrelated owner/lifetime.
