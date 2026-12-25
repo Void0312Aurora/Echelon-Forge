@@ -56,8 +56,12 @@ order, scope/reconfiguration/evidence policies, all service bindings and native
 service types stable. Backend selection can change only at application/backend
 scope; unaffected providers and contribution plugin identities stay immutable.
 Both current and replacement barrier allowlists and provider restart policies
-apply before kernel replacement. The adapter retains only immutable domain
-snapshots and their service-type policy evidence, not lifecycle records.
+apply before kernel replacement, for both same-plan and replacement rebuilds.
+Every affected provider in both snapshots must permit `rebuild_scope_generation`;
+a candidate cannot relax a current provider's `process_restart` requirement.
+Unaffected ancestors' restart policies do not reject a suffix rebuild.
+The adapter retains only immutable domain snapshots and their service-type
+policy evidence, not lifecycle records.
 
 The kernel is the sole generation authority. Candidate callbacks observe the
 current Runtime identity; after the kernel publishes a replacement, retired

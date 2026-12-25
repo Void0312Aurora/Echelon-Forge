@@ -42,8 +42,11 @@ Runtime 保留 application/backend/batch/world/episode 五层 scope、v1 ASCII/N
 替换时保持 component/system contribution、registration order、scope/reconfiguration/
 evidence policy、全部 service binding 和原生 service type 稳定。backend 选择只在
 application/backend scope 改变；未受影响 provider 和 contribution plugin identity 保持
-不可变。当前与替换计划的 barrier allowlist、provider restart policy 都先于 kernel replacement
-生效。适配器只保存不可变领域快照及 service-type 策略证据，不持有生命周期 record。
+不可变。同计划及替换计划的 rebuild 都先于 kernel replacement 检查当前与候选快照的
+barrier allowlist、provider restart policy。两个快照内每个受影响 provider 都须允许
+`rebuild_scope_generation`；候选计划不得放宽当前 provider 的 `process_restart` 要求。
+未受影响祖先的 restart policy 不阻止后缀 rebuild。适配器只保存不可变领域快照及
+service-type 策略证据，不持有生命周期 record。
 
 kernel 是 generation 的唯一 owner。candidate callback 看到旧 Runtime identity；kernel
 发布后、retired effect callback 执行期间看到新 identity 和 generation。适配器依据 kernel
