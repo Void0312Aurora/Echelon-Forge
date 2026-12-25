@@ -80,6 +80,89 @@ void check_declarations_and_graph() {
             "compiled byte hashing failed");
 }
 
+// README example: the usage block in native/kernel/README.md repeats this section.
+struct Clock {
+    int ticks = 41;
+};
+
+// A provider owns its service and hands it out as exactly the declared type.
+class ClockInstance final : public kernel::ProviderInstance {
+  public:
+    void *query_service(std::string_view key, const std::type_info &type) noexcept override {
+        return key == "clock" ? kernel::typed_service(clock_, type) : nullptr;
+    }
+
+  private:
+    Clock clock_;
+};
+
+class ClockFactory final : public kernel::ProviderFactory {
+  public:
+    kernel::FactoryDeclaration declaration() const override {
+        return {{"example", "clock-factory", std::nullopt},
+                "clock-factory-v1",
+                {{"clock", &typeid(Clock)}}};
+    }
+    kernel::Result<std::unique_ptr<kernel::ProviderInstance>>
+    construct(kernel::ConstructionContext &) override {
+        return kernel::Result<std::unique_ptr<kernel::ProviderInstance>>::success(
+            std::make_unique<ClockInstance>());
+    }
+};
+
+kernel::Result<int> read_clock_once() {
+    using Reading = kernel::Result<int>;
+
+    // 1. Register every factory, then freeze the catalog.
+    kernel::FactoryCatalog catalog;
+    auto status = catalog.register_factory(std::make_shared<ClockFactory>());
+    if (status) {
+        status = catalog.freeze();
+    }
+    if (!status) {
+        return Reading::failure(status.error());
+    }
+
+    // 2. Describe the composition: one provider, one external consumer, and the
+    //    explicit binding between them. Nothing is constructed yet.
+    const kernel::ConsumerKey display{"application", "display"};
+    kernel::LifecyclePlan plan;
+    plan.scopes.ancestor_first = {"session"};
+    plan.providers.push_back({"wall-clock",
+                              {"example", "clock-factory", std::nullopt},
+                              "clock-factory-v1",
+                              "session",
+                              "",
+                              {"clock"},
+                              {}});
+    plan.external_consumers.push_back({display, {{"clock", &typeid(Clock)}}});
+    plan.bindings.push_back({display, "clock", "wall-clock"});
+    plan.claimed_construction_order = {"wall-clock"};
+    auto prepared = kernel::prepare_lifecycle(std::move(plan), catalog);
+    if (!prepared) {
+        return Reading::failure(prepared.error());
+    }
+
+    // 3. Construct the providers and publish them together, or not at all.
+    auto session = kernel::realize(std::move(prepared).value());
+    if (!session) {
+        return Reading::failure(session.error());
+    }
+
+    // 4. Borrow the service. The borrow owns nothing, so check it at each use.
+    const auto clock = session.value().service_for<Clock>(display, "clock");
+    int reading = 0;
+    if (auto *live = clock.try_get()) {
+        reading = ++live->ticks;
+    }
+
+    // 5. Stop once every user is done. The borrow is invalid from here on.
+    session.value().stop();
+    return clock.valid() ? Reading::failure({"example.live_borrow", {}, {}, {}})
+                         : Reading::success(reading);
+}
+// End of README example.
+
 struct SampleService {
     int value = 42;
 };
@@ -277,6 +360,8 @@ void check_json() {
 int main() {
     try {
         check_declarations_and_graph();
+        const auto reading = read_clock_once();
+        require(reading.ok() && reading.value() == 42, "README example failed");
         check_lifecycle();
 #if defined(EF_KERNEL_CONSUMER_WITH_JSON)
         check_json();
