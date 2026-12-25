@@ -124,6 +124,25 @@ def test_cmake_cache_boolean_values_are_not_tied_to_on_or_cache_type(
 
 
 @pytest.mark.static_check
+def test_passive_identity_artifacts_have_independent_fast_native_selections() -> None:
+  selected = _ctest_inventory(
+    "-L", "fast", "-R", "^runtime_identity_(artifacts|artifact_handoff)$",
+  )
+  rows = {str(row["name"]): row for row in selected}
+  assert set(rows) == {"runtime_identity_artifacts", "runtime_identity_artifact_handoff"}
+  for row in rows.values():
+    assert {"fast", "native"} <= _labels(row)
+    assert "release" not in _labels(row)
+    assert row.get("command"), f"build the passive identity target for {row['name']} first"
+  native = rows["runtime_identity_artifacts"]["command"]
+  handoff = rows["runtime_identity_artifact_handoff"]["command"]
+  assert Path(native[0]).stem == "ef_runtime_identity_artifacts_test"
+  assert Path(handoff[-2]).name == "check_native_identity_artifact.py"
+  assert Path(handoff[-1]).stem == "ef_runtime_identity_artifact_check"
+  assert Path(handoff[-1]).is_file()
+
+
+@pytest.mark.static_check
 def test_reference_physics_qualification_entries_do_not_repeat_release_aggregate() -> None:
   inventory = {str(row["name"]): row for row in _ctest_inventory()}
   aggregate = inventory["ef_test_all"]

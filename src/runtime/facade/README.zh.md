@@ -41,6 +41,106 @@ broadphase provider 注册仍由 backend 持有。生产绑定在编译期省略
 `import ef_py` 应正常工作，无需 bootstrap 调用、build-directory 环境变量或
 调用者添加 DLL 搜索路径。
 
+## Native public owner identity (P4)
+
+既有实际原生 CPU facade 与 native branch 发布 v1 public value 形状；Python
+只读属性返回值副本。`runtime_incarnation_ref()` 表示实际已发布 facade；
+`runtime_world_ref(index)` 及 `runtime_world_ref_is_current(expected)`
+捕获/核验实际选定的存活 world。原生 branch 为本地 slot 0，拥有独立的 published
+incarnation，并提供对应的 world 操作。一条维护中的 native host 实现路径内，
+host/boot identity 稳定且共用一个单调、不重用的 lifecycle generation 分配源。
+static native 和 production shared backend 是两条分离的维护 embedding route；
+同一地址空间混合不同 image、process fork 继承、跨进程 identity service 不在此支持
+范围。host ID 不取自 plan、digest、地址或 seed，不构成认证。
+
+world generation 是已有 W2 readout 与 W5 snapshot expectation 共用的**同一实际
+kernel 生命周期 token**中的数值。reset、destructive restore、销毁及缩减后重建
+会使旧值失效；未 reset/移除的 sibling 维持自己的 generation。move 保持原 owner，
+新 branch/checkpoint 即使内容相同也有不同 incarnation。失败的 batch、已停止
+owner、作用域不匹配均拒绝。身份有效不等于 snapshot freshness 或 transfer
+准入，reference world transfer 仍未准入。
+
+本阶段 public entity ref 仅支持实际 W2 已准入普通房间。`runtime_entity_ref(readout)`
+必须由原 owner 核验当前发布；entity_id 为完整、携带 generation 的 Flecs allocation
+handle，正的 entity_generation 为既有 world 生命周期内已 stamp 的 native stable spawn
+serial。W2 readout 内部同时保存此实际 serial，区别重复使用的本地 handle。
+裸 `WorldEntityRef` 仍只是兼容的本地选择。`runtime_entity_ref_is_current(expected)`
+核验实际存活已准入房间、完整 world 和 spawn serial；身份未变化不表示温度发布值仍
+当前，消费者仍须验证 W2 readout。不据此授权通用实体查找、私有 provider、状态
+迁移、模型执行或写操作。
+
+**P4 有效性范围。** 本次准入仅涵盖上述实际 owner 的进程内、caller-serialized
+发放与当前性查询；返回值而不是通过公开 ref 访问通用存储。facade 检查实际
+存活 backend、完整 world generation 和真实已准入 source/退休状态；kernel 的
+world generation 和 room publication 查询在内部取得既有 composition operation lock。
+消费者在操作边界通过实际 owner 核验适用发布，包括既有选定 Agency 消费者的同步
+source 核验。identity 当前性检查不等于 snapshot freshness 检查。裸 ref、分离产物
+或成功比较均不保持 authority 或存储存活、不解引用 world，也不授权后续操作。
+
+这是 P4 的有界 operation-scoped validity 契约，不是 public active lease、并发读取
+保证或联合事务。原生 raw world access 仍遵守已有 `WorldLease` / `ConstWorldLease`
+纪律；若需要 retained/concurrent reference access runtime truth，实际 owner
+须在准入前核验适用的 active lease。本次不准入该类 public DTO access（即使有
+分离证明）；在当前 owner 操作中返回值无需调用方持有 world lease，不得据此在
+缺少 lease 时授权 raw access。v1 value 不作为 raw memory wire/storage 格式；
+唯一分离产物投影仍是被动 maintainer adapter。
+
+在既有单 world facade 的 step 边界支持一个实际已准入普通房间的 Episode。
+`runtime_episode_ref(readout)` 核验并选定真实当前房间，发行既有公开 episode 值，
+不推进 world。episode ID/generation 源自实际 reset/world 生命周期，而非 seed、
+摘要或调用方构造。重复选定同一房间保持 identity；同一 world epoch 内更换房间、
+跨越未支持的 batch 大小后缩回均拒绝重新选定。reset/recreation 后可重新选定。
+这不是另一套 controller 或通用 experiment/session adapter。
+
+选定后，仅既有 `step_batch()` 执行边界推进操作。在 advance 之前退休上一
+completion；若选定 source 符合资格，则保留不重用的正数 episode-local **内部
+attempt sequence**。此序号不是 publication index；预留序号并不发行公开
+request，也不必然实现 completion。只有实际 Native advance 成功且同一房间实际
+发布下一份当前 readout 后，才一并准入 public request 与其唯一权威 terminal-result
+identity；核验完整 owner、spawn serial、发布序号递增 1 及 W2 当前性。request
+sequence 来自该内部 attempt，而非由结果发布反推。
+
+`runtime_request_ref(readout)` 和 `runtime_result_ref(readout)` 仅针对精确匹配的
+最新完成发布；初始、未选定、过期、跨 owner 或未完成发布均拒绝。
+`runtime_episode_ref_is_current`、`runtime_request_ref_is_current` 和
+`runtime_result_ref_is_current` 依真实选定 owner 及当前发布验证；failed-closed owner
+均拒绝。原 Native exception 仍为失败的权威结果。失败或其它未符合资格的内部
+attempt 不产生已准入 public request/result；获取 provenance 失败也不得将已成功的
+既有 step 转为失败。Python 只读值包含全部嵌套 identity。既有未选定 step/readout
+行为不变。
+
+每个已公开准入 request 仅有一个权威 terminal-result identity 的原义务保持不变。
+本次实际选定 owner 仅支持已完成成功的公开 receipt，不准入 pending request 或通用
+失败 terminal-result owner。若其他 owner 在完成前准入 request，则仍须基于原
+义务解决失败 terminal ownership 及当前性/退休问题，不得沿用此次成功 completion
+资格作为证明。任意 Episode、host-control command、失败/异步/流式/历史结果、通用
+执行准入或 reference-world transfer 仍不受支持。公开 shape 不证明当前性、权限、
+发布、迁移或 release ABI。
+
+## Native snapshot owner 的当前性及恢复闭合
+
+`native_snapshot_expectation(world_index)` 发放与真实 Native owner incarnation
+绑定的进程内只读预期；branch 使用 `snapshot_expectation()`。该对象不是持久
+快照，不持有 world，不可通过 detached facts 构造。C++ 和 Python 的
+`validate_native_snapshot_expectation(world_index, expected)`，以及 branch
+的 `validate_snapshot_expectation(expected)`，复用现有 guarded fork 的实际
+owner 与 codec 检查。不创建子世界，结果为 `Current`、`RetiredExpectation`、
+`WrongOwner`、`StaleState`、`SourceRejected` 或 `InvalidRequest`。
+Current 仅表示该次检查时当前，不赋予持续 lease、转移权或其他 owner
+权限。Python 的 `facts` 返回独立副本，不提供预期对象的公开构造和持久化。
+
+现有 clone/checkpoint 不再仅依赖逐项 restore 的成功返回。未发布的 child
+必须通过原有 codec 重新导出相同的 canonical logical world、RNG、clock
+及 scenario-settings payload，并具有相同的实际 executable graph、domain
+mask、phase policy。scope-local incarnation、generation 和 Flecs id
+独立，未承诺转移任意 provider 状态或 manifest metadata。任何不一致均
+拒绝该 child，而不是发布非完整的 owner。继续拒绝原有不支持的
+MechanismReferenceV1 world transfer 和不可重现的 scenario settings。
+Python 还公开同一现有 guarded fork，返回原生结果的只读 status/diagnostic，
+通过一次性的 `take_branch()` 获取独立 child；拒绝或已取出的结果没有 child。
+不引入新的历史 restore 或调度能力，不扩大原有 profile/resource admission。重新导出有额外验证开销，不构成新的
+性能资格声明。
+
 ## 生成 detail 布局
 
 `detail/` 下生成的 facade X-macro 列表分为 `batch`、`runtime` 与 `window`。

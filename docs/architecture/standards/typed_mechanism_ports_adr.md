@@ -366,6 +366,22 @@ the same numeric value while retaining different parameter/binding digests.
 Booleans are not numbers. This does not change the existing composition-v1
 configuration contract or its integer-only canonicalization.
 
+The existing closed room admission also accepts an **optional detached
+compiled-definition artifact** on the same mechanism binding DTO. Only the
+ordinary room definition is selected: the native owner independently checks its
+exact key/version, kind, owner, media/format/profile, fixed complete graph pin,
+and immutable bytes (including the same native graph-package verification) in
+spawn preflight before minting the existing owner token. Omitted artifacts
+retain the native embedded default; an explicitly supplied incompatible artifact
+is rejected, not ignored. The existing binding identity already includes the
+graph digest, so an exact product handoff conveys evidence without changing that
+identity or native execution. The
+[maintenance reader](../../../tools/maintenance/README.md#room-only-static-definition-identity-artifacts)
+can pass its detached verified bytes to this DTO; receipt/source verification is
+still a maintenance responsibility, not a runtime signature or a general
+external artifact admission/distribution format. No other definition, profile,
+execution method, or snapshot/fork/replacement support is added.
+
 The [native systems](../../../src/systems/physics/reference_physics_systems.cpp)
 realize six serial phase nodes after `PostUpdate`: sample environment, thermal
 flow, thermal integration, motion force, motion integration and publish.

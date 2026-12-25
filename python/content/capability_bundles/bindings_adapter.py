@@ -58,6 +58,11 @@ def _to_capability_bundle(ef_py: Any, bundle: ExpandedCapabilityBundle) -> Any:
 
 
 def _to_mechanism_binding(ef_py: Any, binding: Any) -> Any:
+    # Content-face binding mappings describe graph/parameter identity, not the
+    # optional native artifact DTO. Reject that explicit payload here rather
+    # than silently dropping it and enabling the legacy no-artifact path.
+    if "compiled_definition_artifact" in binding:
+        raise ValueError("compiled definition artifact requires explicit native binding handoff")
     dto = ef_py.MechanismBindingDescriptor()
     dto.binding_id = binding["binding_id"]
     dto.graph_id = binding["graph_id"]

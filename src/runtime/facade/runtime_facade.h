@@ -1,5 +1,7 @@
 #pragma once
 
+#include <echelon_forge/runtime_contracts/runtime_identity.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -8,6 +10,7 @@
 
 #include "runtime/facade/runtime_facade_export.h"
 #include "runtime/facade/runtime_facade_types.h"
+#include "runtime/contracts/mechanisms/room_temperature_readout.h"
 
 class IWorldBatchBackend;
 struct RuntimeFacadeIdentity;
@@ -50,8 +53,58 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     RuntimeBackendAdmission admit_backend_request(const RuntimeBackendRequest &request) const;
     RuntimeFidelityAdmission admit_fidelity_request(const RuntimeFidelityRequest &request) const;
 
+    // One admitted ordinary-room source; derived readout, never transfer.
+    // A bare ref is a legacy owner-local selection, not an epoch-bearing identity.
+    [[nodiscard]] runtime::mechanisms::reference_physics::RoomTemperatureReadout
+    read_room_temperature(const WorldEntityRef &ref, const std::string &unit = "kelvin") const;
+    [[nodiscard]] bool room_temperature_readout_is_current(
+        const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
+
+    // One published native owner; values are neither permissions nor snapshots.
+    // Currentness checks are caller-serialized owner operations, not active
+    // leases or access to retained runtime storage.
+    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeIncarnationRef
+    runtime_incarnation_ref() const;
+    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeWorldRef
+    runtime_world_ref(std::size_t world_index = 0) const;
+    [[nodiscard]] bool runtime_world_ref_is_current(
+        const echelon_forge::runtime_contracts::v1::RuntimeWorldRef &expected) const;
+    // Entity scope is the admitted ordinary room only, not generic entity access.
+    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeEntityRef runtime_entity_ref(
+        const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
+    [[nodiscard]] bool runtime_entity_ref_is_current(
+        const echelon_forge::runtime_contracts::v1::RuntimeEntityRef &expected) const;
+
+    // Selected ordinary-room episode, on one actual single-world facade.
+    // Selection does not advance or grant access to the world. Existing step_batch
+    // tracks internal attempts; it admits the public request/result together only
+    // after successful exact publication. Only the latest completion is current.
+    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef runtime_episode_ref(
+        const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout);
+    [[nodiscard]] bool runtime_episode_ref_is_current(
+        const echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef &expected) const;
+    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeRequestRef runtime_request_ref(
+        const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
+    [[nodiscard]] bool runtime_request_ref_is_current(
+        const echelon_forge::runtime_contracts::v1::RuntimeRequestRef &expected) const;
+    [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeResultRef runtime_result_ref(
+        const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
+    [[nodiscard]] bool runtime_result_ref_is_current(
+        const echelon_forge::runtime_contracts::v1::RuntimeResultRef &expected) const;
+
     [[nodiscard]] RuntimeNativeSnapshotFacts
     native_snapshot_facts(std::size_t world_index = 0) const;
+    // As with the existing native branch API, serialize owner operations.
+    // The expectation is local to the source epoch, not a historical snapshot.
+    [[nodiscard]] RuntimeNativeSnapshotExpectation
+    native_snapshot_expectation(std::size_t world_index = 0) const;
+    [[nodiscard]] RuntimeNativeSnapshotCheckResult
+    validate_native_snapshot_expectation(std::size_t world_index,
+                                         const RuntimeNativeSnapshotExpectation &expected) const;
+    [[nodiscard]] RuntimeNativeBranchForkResult
+    fork_native_branch_if_current(std::size_t world_index,
+                                  const RuntimeNativeSnapshotExpectation &expected,
+                                  std::string intervention_digest, std::uint64_t horizon = 1);
     [[nodiscard]] std::unique_ptr<RuntimeFacadeNativeBranch>
     fork_native_branch(std::size_t world_index, std::string intervention_digest,
                        std::uint64_t horizon = 1);
