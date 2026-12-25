@@ -177,3 +177,35 @@ def test_new_sdk_reads_original_v1_history_bytes_without_migration(tmp_path):
     with pytest.raises(RecordHistoryError):
         reader.recover()
     assert reader.closed
+
+def test_record_delivery_receipt_requires_exact_nonempty_byte_bounded_page():
+    from echelon_forge_sdk.contracts.consumer_record_journal import (
+        NEUTRAL_RECORD_BYTE_JOURNAL_SERVICE,
+        NeutralRecordDelivery,
+        RecordDeliveryReceipt,
+    )
+
+    source = replace(_source(), selection=NEUTRAL_RECORD_BYTE_JOURNAL_SERVICE, max_retained_bytes=4096)
+    zero, one, two = (RecordJournalCursor(source, rev) for rev in range(3))
+    page = NeutralRecordJournalPage(zero, two, 1, (_commit(1),))
+    receipt = RecordDeliveryReceipt(uuid4(), uuid4(), zero, one)
+    delivered = NeutralRecordDelivery(page, receipt)
+    assert delivered.receipt.through == page.next_cursor
+    with pytest.raises(FrozenInstanceError):
+        delivered.receipt.delivery_id = uuid4()
+    with pytest.raises(ValueError):
+        NeutralRecordDelivery(page, None)
+    with pytest.raises(ValueError):
+        NeutralRecordDelivery(page, replace(receipt, through=two))
+    with pytest.raises(ValueError):
+        replace(receipt, through=zero)
+    with pytest.raises(ValueError):
+        replace(receipt, through=replace(one, source=replace(source, generation=uuid4())))
+    legacy = _source()
+    legacy_zero = RecordJournalCursor(legacy, 0)
+    with pytest.raises(ValueError):
+        RecordDeliveryReceipt(uuid4(), uuid4(), legacy_zero, replace(legacy_zero, revision=1))
+    empty = NeutralRecordJournalPage(two, two, 1, ())
+    assert NeutralRecordDelivery(empty, None).receipt is None
+    with pytest.raises(ValueError):
+        NeutralRecordDelivery(empty, receipt)

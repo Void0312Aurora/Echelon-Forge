@@ -33,6 +33,11 @@ NEUTRAL_RECORD_BYTE_JOURNAL_SERVICE = ConsumerServiceSelection(
     "ef.neutral_record.commit_journal",
     "2",
 )
+NEUTRAL_RECORD_DELIVERY_SERVICE = ConsumerServiceSelection(
+    ConsumerCapabilityFamily.SNAPSHOT_EVENTS_STREAMING,
+    "ef.neutral_record.commit_delivery",
+    "1",
+)
 NEUTRAL_RECORD_JOURNAL_CAPACITY = 64
 MAX_RECORD_JOURNAL_BYTES = 16 * 1024 * 1024
 MAX_RECORD_REVISION = (1 << 64) - 1
@@ -350,3 +355,96 @@ class NeutralRecordJournalAccess(ConsumerService, Protocol):
     def close(self) -> None:
         """Release only this selected consumer access."""
         ...
+
+class RecordDeliveryRefusalCode(str, Enum):
+    INVALID_ACK = "invalid_ack"
+    WRONG_SUBSCRIPTION = "wrong_subscription"
+    ACK_NOT_PENDING = "ack_not_pending"
+
+
+class RecordDeliveryRefusal(ValueError):
+    """Local delivery acknowledgment refusal, not an owner commit outcome."""
+
+    def __init__(self, code: RecordDeliveryRefusalCode) -> None:
+        if type(code) is not RecordDeliveryRefusalCode:
+            raise TypeError("expected RecordDeliveryRefusalCode")
+        self.code = code
+        super().__init__(code.value)
+
+
+@dataclass(frozen=True)
+class RecordDeliveryReceipt:
+    """Exact local subscription and delivered commit range to acknowledge.
+
+    This is not an authorization token, proof of consumer processing, durable
+    receipt, or authority to reattach to an owner.
+    """
+
+    subscription_id: UUID
+    delivery_id: UUID
+    after: RecordJournalCursor
+    through: RecordJournalCursor
+
+    def __post_init__(self) -> None:
+        if type(self.subscription_id) is not UUID or type(self.delivery_id) is not UUID:
+            raise TypeError("expected local subscription and delivery identities")
+        if type(self.after) is not RecordJournalCursor or type(self.through) is not RecordJournalCursor:
+            raise TypeError("expected exact delivery cursors")
+        if (
+            self.after.source.selection != NEUTRAL_RECORD_BYTE_JOURNAL_SERVICE
+            or self.through.source != self.after.source
+            or self.through.revision <= self.after.revision
+        ):
+            raise ValueError("expected nonempty exact byte-bounded delivery range")
+
+
+@dataclass(frozen=True)
+class NeutralRecordDelivery:
+    """A detached retained page and its exact ack receipt, if nonempty."""
+
+    page: NeutralRecordJournalPage
+    receipt: RecordDeliveryReceipt | None
+
+    def __post_init__(self) -> None:
+        if type(self.page) is not NeutralRecordJournalPage:
+            raise TypeError("expected exact retained record page")
+        if self.page.after.source.selection != NEUTRAL_RECORD_BYTE_JOURNAL_SERVICE:
+            raise ValueError("delivery requires an exact byte-bounded journal")
+        if not self.page.commits:
+            if self.receipt is not None:
+                raise ValueError("empty delivery must not require acknowledgment")
+        elif (
+            type(self.receipt) is not RecordDeliveryReceipt
+            or self.receipt.after != self.page.after
+            or self.receipt.through != self.page.next_cursor
+        ):
+            raise ValueError("receipt must bind the exact delivered commit range")
+
+
+@runtime_checkable
+class NeutralRecordDeliveryAccess(ConsumerService, Protocol):
+    """Direct local acknowledged delivery of actual retained record commits."""
+
+    @property
+    def contract_ref(self) -> str: ...
+
+    @property
+    def contract_version(self) -> str: ...
+
+    @property
+    def closed(self) -> bool: ...
+
+    @property
+    def acknowledged_cursor(self) -> RecordJournalCursor:
+        """Last local acknowledged position; detached even after close."""
+        ...
+
+    def poll(self) -> NeutralRecordDelivery:
+        """At most one pending page; retry redelivers the identical page."""
+        ...
+
+    def acknowledge(self, receipt: RecordDeliveryReceipt) -> RecordJournalCursor:
+        """Advance only this subscription after exact pending acknowledgment."""
+        ...
+
+    def close(self) -> None: ...

@@ -151,3 +151,4 @@ def test_actual_byte_bounded_record_history_adoption(tmp_path):
 
     result = exercise_byte_bounded_record_history_adoption(fixtures, tmp_path)
     assert result["actual_byte_bounded_record_history"] == "passed"
+    assert result["actual_acknowledged_record_delivery"] == "passed"

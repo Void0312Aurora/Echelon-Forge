@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 import sqlite3
+from uuid import uuid4
 
 import pytest
 
@@ -15,8 +16,13 @@ from echelon_forge_sdk.contracts.consumer_record_history import (  # noqa: E402
     NeutralRecordHistoryReader, RecordHistoryError, RecordHistoryRetirement,
 )
 from echelon_forge_sdk.contracts.consumer_record_journal import (  # noqa: E402
-    NEUTRAL_RECORD_JOURNAL_CAPACITY, RecordCommitKind, RecordJournalRefusal, RecordJournalRefusalCode,
+    NEUTRAL_RECORD_DELIVERY_SERVICE, NEUTRAL_RECORD_JOURNAL_CAPACITY, NeutralRecordCommit,
+    NeutralRecordDeliveryAccess, RecordCommitKind, RecordDeliveryRefusal, RecordDeliveryRefusalCode,
+    RecordJournalRefusal, RecordJournalRefusalCode, record_commit_size,
 )
+from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason  # noqa: E402
+from python.simulation.consumer_record_journal import NeutralRecordDeliveryService  # noqa: E402
+from python.simulation.native_identity_projection import project_native_world_ref  # noqa: E402
 from python.simulation.neutral_record_history import _RecordHistoryWriter  # noqa: E402
 from python.simulation.neutral_record_transfer import (  # noqa: E402
     NeutralRecordTransferError, SelectedNeutralRecordJournal, capture_world_record_checkpoint,
@@ -470,3 +476,199 @@ def test_actual_copy_and_restore_quota_refusals_leave_destination_and_source_unc
     for endpoint in (source, tiny, receiver):
         endpoint.roster.close()
     tiny_reader.close()
+
+def _delivery(endpoint, after, *, limit=2, max_bytes=4096, version="1"):
+    return NeutralRecordDeliveryService(
+        endpoint, contract_ref=NEUTRAL_RECORD_DELIVERY_SERVICE.contract_ref,
+        contract_version=version, after=after, limit=limit, max_bytes=max_bytes,
+    )
+
+
+def test_actual_selected_delivery_independent_ack_retry_and_explicit_live_reattach(tmp_path):
+    path = tmp_path / "history.db"
+    endpoint, owner = _endpoint()
+    world = _selection(ef_py.RuntimeFacade(1))
+    reader = _enable(path, endpoint, max_retained_bytes=4096)
+    zero = reader.recover().snapshot.cursor
+    first, second = _delivery(endpoint, zero), _delivery(endpoint, zero, limit=1)
+    assert isinstance(first, NeutralRecordDeliveryAccess)
+    assert first.contract_ref == NEUTRAL_RECORD_DELIVERY_SERVICE.contract_ref
+    assert first.contract_version == NEUTRAL_RECORD_DELIVERY_SERVICE.contract_version
+    assert first.poll().receipt is None
+    assert first.acknowledged_cursor == zero
+
+    for text in ("same", "same", "last"):
+        endpoint = replace(endpoint, expected=record_world_text(endpoint, world, text))
+    one = first.poll()
+    other = second.poll()
+    assert one.page == reader.recover().read_events(after=zero, limit=2, max_bytes=4096)
+    assert [row.text for row in one.page.commits] == ["same", "same"]
+    assert one.receipt.through.revision == 2 and other.receipt.through.revision == 1
+    assert first.acknowledged_cursor == second.acknowledged_cursor == zero
+    assert first.poll() == one
+    for receipt, refusal in (
+        (other.receipt, RecordDeliveryRefusalCode.WRONG_SUBSCRIPTION),
+        (None, RecordDeliveryRefusalCode.INVALID_ACK),
+        (replace(one.receipt, delivery_id=uuid4()), RecordDeliveryRefusalCode.ACK_NOT_PENDING),
+        (replace(one.receipt, through=other.receipt.through), RecordDeliveryRefusalCode.ACK_NOT_PENDING),
+    ):
+        with pytest.raises(RecordDeliveryRefusal) as error:
+            first.acknowledge(receipt)
+        assert error.value.code is refusal
+    assert first.poll() == one and first.acknowledged_cursor == zero
+    cursor = first.acknowledge(one.receipt)
+    assert cursor == one.page.next_cursor and second.acknowledged_cursor == zero
+    last = first.poll()
+    assert last.page.commits[0].text == "last"
+    assert first.acknowledge(one.receipt) == cursor
+    assert first.poll() == last and first.acknowledged_cursor == cursor
+    first.close()
+    first.close()
+    assert first.closed and not second.closed
+    assert first.acknowledged_cursor == cursor
+    for call in (first.poll, lambda: first.acknowledge(last.receipt)):
+        with pytest.raises(ConsumerRefusal) as error:
+            call()
+        assert error.value.reason is ConsumerRefusalReason.LOCAL_ACCESS_CLOSED
+    # Recover real committed history separately; the durable reader has no
+    # knowledge of local acknowledgment. Reattaching uses the independent
+    # saved cursor and a newly selected actual live endpoint.
+    recovered = reader.recover()
+    assert recovered.snapshot.cursor.revision == 3
+    assert recovered.read_events(after=cursor, limit=2) == last.page
+    resumed = _delivery(endpoint, cursor)
+    retried = resumed.poll()
+    assert retried.page == last.page and retried.receipt != last.receipt
+    with pytest.raises(RecordDeliveryRefusal) as error:
+        resumed.acknowledge(last.receipt)
+    assert error.value.code is RecordDeliveryRefusalCode.WRONG_SUBSCRIPTION
+    assert resumed.acknowledge(retried.receipt) == recovered.snapshot.cursor
+    empty = resumed.poll()
+    assert empty.receipt is None and not empty.page.commits
+    with pytest.raises(RecordDeliveryRefusal) as error:
+        resumed.acknowledge(one.receipt)
+    assert error.value.code is RecordDeliveryRefusalCode.WRONG_SUBSCRIPTION
+    assert owner.is_current(endpoint.expected)
+    assert second.poll() == other
+    second.acknowledge(other.receipt)
+    next_second = second.poll()
+    assert next_second.page.commits[0].revision == 2
+    second.acknowledge(next_second.receipt)
+    with pytest.raises(RecordDeliveryRefusal) as error:
+        second.acknowledge(other.receipt)
+    assert error.value.code is RecordDeliveryRefusalCode.ACK_NOT_PENDING
+    assert second.acknowledged_cursor == next_second.page.next_cursor
+    resumed.close()
+    second.close()
+    endpoint.roster.close()
+    reader.close()
+
+
+def test_actual_slow_delivery_retains_only_pending_page_and_reports_post_ack_gap(tmp_path):
+    endpoint, _ = _endpoint()
+    world = _selection(ef_py.RuntimeFacade(1))
+    identity = project_native_world_ref(world.world_ref)[0]
+    size = record_commit_size(NeutralRecordCommit(1, RecordCommitKind.WRITE, "x", identity, None))
+    reader = _enable(tmp_path / "history.db", endpoint, max_retained_bytes=size * 2)
+    zero = reader.recover().snapshot.cursor
+    slow = _delivery(endpoint, zero, limit=2, max_bytes=size)
+    for _ in range(2):
+        endpoint = replace(endpoint, expected=record_world_text(endpoint, world, "x"))
+    pending = slow.poll()
+    assert len(pending.page.commits) == 1 and pending.page.retained_body_bytes == size
+    assert pending.page.has_more and pending.page.head.revision == 2
+    for _ in range(3):
+        endpoint = replace(endpoint, expected=record_world_text(endpoint, world, "x"))
+    retained = reader.recover()
+    assert [row.revision for row in retained.commits] == [4, 5]
+    assert slow.poll() == pending
+    cursor = slow.acknowledge(pending.receipt)
+    assert cursor.revision == 1
+    for call in (slow.poll, lambda: _delivery(endpoint, cursor, max_bytes=size)):
+        with pytest.raises(RecordJournalRefusal) as error:
+            call()
+        assert error.value.code is RecordJournalRefusalCode.CURSOR_EXPIRED
+    assert slow.acknowledged_cursor == cursor
+    # Explicit fresh starting snapshot reattachment does not recover lost
+    # commits or implicitly move the old subscriber.
+    snapshot = SelectedNeutralRecordJournal(endpoint).snapshot()
+    fresh = _delivery(endpoint, snapshot.cursor, max_bytes=size)
+    assert fresh.poll().receipt is None
+    assert slow.acknowledged_cursor.revision == 1
+    fresh.close()
+    slow.close()
+    endpoint.roster.close()
+    reader.close()
+
+
+@pytest.mark.parametrize("retire", ["reset", "close", "fault"])
+def test_actual_delivery_never_replays_or_acks_pending_after_generation_retired(tmp_path, monkeypatch, retire):
+    endpoint, _ = _endpoint()
+    world = _selection(ef_py.RuntimeFacade(1))
+    reader = _enable(tmp_path / "history.db", endpoint, max_retained_bytes=4096)
+    zero = reader.recover().snapshot.cursor
+    polling, acknowledging = _delivery(endpoint, zero), _delivery(endpoint, zero)
+    endpoint = replace(endpoint, expected=record_world_text(endpoint, world, "current commit"))
+    first, second = polling.poll(), acknowledging.poll()
+    if retire == "reset":
+        endpoint.roster.reset(episode_seed=3)
+        expected = RecordHistoryRetirement.RESET
+    elif retire == "close":
+        endpoint.roster.close()
+        expected = RecordHistoryRetirement.CLOSED
+    else:
+        # Actual durable writer failure, not synthetic adapter refusal.
+        append = _RecordHistoryWriter.append
+        def fail_after_commit(writer, previous, commits, commit):
+            append(writer, previous, commits, commit)
+            raise sqlite3.OperationalError("injected lost publication acknowledgment")
+        with monkeypatch.context() as patch:
+            patch.setattr(_RecordHistoryWriter, "append", fail_after_commit)
+            with pytest.raises(sqlite3.OperationalError):
+                record_world_text(endpoint, world, "durable append before fault")
+        expected = RecordHistoryRetirement.UNKNOWN
+    for access, call in ((polling, polling.poll), (acknowledging, lambda: acknowledging.acknowledge(second.receipt))):
+        with pytest.raises(ConsumerRefusal) as error:
+            call()
+        assert error.value.reason is ConsumerRefusalReason.OWNER_REFUSED
+        assert access.closed and access.acknowledged_cursor == zero
+        with pytest.raises(ConsumerRefusal) as error:
+            access.acknowledge(first.receipt)
+        assert error.value.reason is ConsumerRefusalReason.LOCAL_ACCESS_CLOSED
+    recovered = reader.recover()
+    assert recovered.retirement is expected
+    assert recovered.snapshot.cursor.revision == (2 if retire == "fault" else 1)
+    reader.close()
+
+
+def test_actual_delivery_refuses_invalid_policy_cursor_or_contract_before_acquisition(tmp_path):
+    endpoint, _ = _endpoint()
+    legacy = SelectedNeutralRecordJournal(endpoint).snapshot().cursor
+    with pytest.raises(ConsumerRefusal) as error:
+        _delivery(endpoint, legacy)
+    assert error.value.reason is ConsumerRefusalReason.UNSUPPORTED_CONTRACT
+
+    reader = _enable(tmp_path / "history.db", endpoint, max_retained_bytes=4096)
+    zero = reader.recover().snapshot.cursor
+    with pytest.raises(ConsumerRefusal) as error:
+        _delivery(endpoint, zero, version="2")
+    assert error.value.reason is ConsumerRefusalReason.UNSUPPORTED_CONTRACT
+    for cursor, options, refusal in (
+        (zero, {"limit": True}, RecordJournalRefusalCode.INVALID_LIMIT),
+        (zero, {"limit": 65}, RecordJournalRefusalCode.INVALID_LIMIT),
+        (zero, {"max_bytes": 0}, RecordJournalRefusalCode.INVALID_BYTE_LIMIT),
+        (legacy, {}, RecordJournalRefusalCode.WRONG_SOURCE),
+        (None, {}, RecordJournalRefusalCode.INVALID_CURSOR),
+        (replace(zero, revision=1), {}, RecordJournalRefusalCode.CURSOR_AHEAD),
+    ):
+        with pytest.raises(RecordJournalRefusal) as error:
+            _delivery(endpoint, cursor, **options)
+        assert error.value.code is refusal
+    assert reader.recover().snapshot.cursor == zero
+    world = _selection(ef_py.RuntimeFacade(1))
+    endpoint = replace(endpoint, expected=record_world_text(endpoint, world, "some commit"))
+    with pytest.raises(RecordJournalRefusal) as error:
+        _delivery(endpoint, zero, max_bytes=1)
+    assert error.value.code is RecordJournalRefusalCode.BYTE_LIMIT_TOO_SMALL
+    reader.close()
+    endpoint.roster.close()

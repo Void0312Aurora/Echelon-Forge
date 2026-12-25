@@ -217,9 +217,82 @@ wrong source substitution, pre/post-commit failure quarantine, exact v1
 persisted-byte compatibility, actual v2 byte eviction and bounded continuation,
 and hard process exits before SQLite COMMIT or after acknowledgment.
 
+## Optional acknowledged local delivery
+
+The separately negotiated `ef.neutral_record.commit_delivery` version `1`
+exposes the existing **v2 byte-bounded owner journal** through a direct,
+trusted, caller-serialized subscription. It leaves the two original journal
+contracts, stateless pulls, writer, and durable file format unchanged.
+Trusted assembly must independently select the current actual endpoint,
+the exact starting journal cursor, and fixed positive count (at most 64)
+and canonical body byte limits (at most 16 MiB). Invalid, foreign, ahead,
+expired or currently too-small selections refuse at acquisition. It never
+infers a subscription starting point or chooses a different source.
+
+```python
+from python.simulation.consumer_record_journal import NeutralRecordDeliveryService
+
+# endpoint and previously saved_cursor independently selected by owner
+# assembly; a durable v2 owner is already configured.
+delivery = NeutralRecordDeliveryService(
+    endpoint,
+    contract_ref="ef.neutral_record.commit_delivery",
+    contract_version="1",
+    after=saved_cursor,
+    limit=16,
+    max_bytes=65536,
+)
+try:
+    batch = delivery.poll()
+    if batch.receipt is not None:
+        # Process the actual committed records; acknowledge only on success.
+        consume(batch.page.commits)
+        saved_cursor = delivery.acknowledge(batch.receipt)
+finally:
+    delivery.close()
+```
+
+- Each nonempty poll stages exactly one immutable page and exact local receipt
+  (subscription UUID, delivery UUID, after/through cursors). Empty polls
+  have no receipt and do not create pending state.
+- Until the pending receipt is acknowledged, repeated polls re-deliver the
+  identical page and receipt, after rechecking the selected actual owner
+  currentness. Neither polling nor delivery retries advance the continuation.
+- An exact acknowledgment advances only this local subscription; the most
+  recent accepted receipt may be retried idempotently, even when another
+  page is pending. Invalid, foreign, old or altered nonpending receipts
+  refuse. These are not permissions, proof of processing, execution outcomes
+  or durable acknowledgment records.
+- The one pending page is bounded by the supplied count/byte limits. A slow
+  subscriber does not block owner writes or pin owner retention. Redelivery
+  of a pending page is possible after journal eviction, but after acknowledgment
+  the next poll explicitly refuses an expired cursor if intervening commits
+  have been lost. No silent skip, fabricated gap event or automatic resync.
+- Reset, close, changed member/resource, or faulted actual record generation
+  refuses and retires the local access on the next owner-currentness check,
+  including pending redelivery and acknowledgment. Local close drops the
+  pending page and leaves any previously returned acknowledgment cursor
+  available as detached data, not live access.
+- Recovery requires a new independently selected live endpoint and explicit
+  starting cursor. The SDK-only history reader can recover actual commit
+  records independently; it cannot recover the subscription's acknowledgment
+  state. Persist a last accepted cursor separately if desired, or explicitly
+  select a fresh snapshot baseline; neither implies all earlier records
+  were delivered or processed.
+
+The subscription does not add a second event producer or an admission/transport
+layer. It exposes bounded acknowledged pull under the existing owner contract;
+all calls across the owner and its subscribers remain caller-serialized.
+There is no asynchronous push, owner-blocking backpressure, global subscriber
+count or process-memory bound, persistent acknowledgment, exactly-once processing, public service wire/ABI, general
+World/Information event source, concurrent multi-owner barrier or remote lease.
+The actual history tests also exercise independent subscriptions, delivery
+and acknowledgment retries, eviction, exact recovery cursor reattachment,
+and owner retirement/failure while a page is pending.
+
 **Original #636 gates remain:** no general World/Information snapshot or
 multi-owner concurrent snapshot barrier, reliable Native publication/event
-log, arbitrary event schema, visible tombstone across reset, push/backpressure,
+log, arbitrary event schema, visible tombstone across reset, general push/backpressure,
 transport wire/ABI, remote authorization, generalized crash/durable journal
 recovery beyond this selected local record, or cross-source correlation
 qualification. Additional source owners must

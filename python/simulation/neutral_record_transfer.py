@@ -494,6 +494,10 @@ class SelectedNeutralRecordJournal:
             raise NeutralRecordTransferError("neutral_record.journal_retention_profile_changed")
         return state
 
+    def require_current(self) -> None:
+        """Check the selected actual owner lifetime without sampling or delivery."""
+        self._current()
+
     def snapshot(self) -> NeutralRecordJournalSnapshot:
         state = self._current()
         # One immutable owner-state publication: no separate calls for the

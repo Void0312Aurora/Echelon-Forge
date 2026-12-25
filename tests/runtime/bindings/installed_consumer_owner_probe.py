@@ -982,10 +982,13 @@ def exercise_byte_bounded_record_history_adoption(fixtures, directory: Path) -> 
     from dataclasses import replace
     import ef_py
     from echelon_forge_sdk.contracts.consumer_record_history import NeutralRecordHistoryReader, RecordHistoryRetirement
+    from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
     from echelon_forge_sdk.contracts.consumer_record_journal import (
-        NEUTRAL_RECORD_BYTE_JOURNAL_SERVICE, RecordJournalCursor, RecordJournalRefusal, RecordJournalRefusalCode,
+        NEUTRAL_RECORD_BYTE_JOURNAL_SERVICE, NEUTRAL_RECORD_DELIVERY_SERVICE,
+        RecordDeliveryRefusal, RecordDeliveryRefusalCode, RecordJournalCursor, RecordJournalRefusal,
+        RecordJournalRefusalCode,
     )
-    from python.simulation.consumer_record_journal import NeutralRecordJournalService
+    from python.simulation.consumer_record_journal import NeutralRecordDeliveryService, NeutralRecordJournalService
     from python.simulation.neutral_record_transfer import enable_neutral_record_durable_history, record_world_text
 
     endpoint, _ = fixtures._endpoint()
@@ -997,6 +1000,7 @@ def exercise_byte_bounded_record_history_adoption(fixtures, directory: Path) -> 
     live = NeutralRecordJournalService(endpoint, contract_ref=route.contract_ref, contract_version=route.contract_version)
     offline = NeutralRecordHistoryReader(path, source=source)
     baseline, tail_text = live.snapshot().cursor, ""
+    delivery = other = None
     try:
         for index in range(3):
             tail_text = f"selected neutral record {index}: " + "Ω" * 400
@@ -1016,14 +1020,43 @@ def exercise_byte_bounded_record_history_adoption(fixtures, directory: Path) -> 
             assert error.code is RecordJournalRefusalCode.CURSOR_EXPIRED
         else:
             raise AssertionError("evicted commit reported as retained")
+        delivery_route = NEUTRAL_RECORD_DELIVERY_SERVICE
+        delivery_options = dict(contract_ref=delivery_route.contract_ref,
+                                contract_version=delivery_route.contract_version,
+                                after=after, limit=1, max_bytes=4096)
+        delivery = NeutralRecordDeliveryService(endpoint, **delivery_options)
+        other = NeutralRecordDeliveryService(endpoint, **delivery_options)
+        staged, independent = delivery.poll(), other.poll()
+        assert staged.page == independent.page == page and staged.receipt != independent.receipt
+        assert delivery.poll() == staged and delivery.acknowledged_cursor == after
+        try:
+            delivery.acknowledge(independent.receipt)
+        except RecordDeliveryRefusal as error:
+            assert error.code is RecordDeliveryRefusalCode.WRONG_SUBSCRIPTION
+        else:
+            raise AssertionError("foreign subscription acknowledged")
+        assert delivery.acknowledge(staged.receipt) == page.next_cursor
+        assert delivery.acknowledge(staged.receipt) == page.next_cursor
+        assert not delivery.poll().page.commits and other.acknowledged_cursor == after
         endpoint.roster.reset(episode_seed=4)
+        try:
+            other.acknowledge(independent.receipt)
+        except ConsumerRefusal as error:
+            assert error.reason is ConsumerRefusalReason.OWNER_REFUSED
+            assert other.closed and other.acknowledged_cursor == after
+        else:
+            raise AssertionError("retired owner acknowledged pending page")
         assert offline.recover().retirement is RecordHistoryRetirement.RESET
     finally:
+        for access in (delivery, other):
+            if access is not None:
+                access.close()
         live.close()
         offline.close()
         endpoint.roster.close()
     return {
         "actual_byte_bounded_record_history": "passed",
+        "actual_acknowledged_record_delivery": "passed",
         "byte_record_history_selection": {
             "generation": source.generation.hex, "agent_id": source.agent_id,
             "reset_index": source.reset_index, "max_retained_bytes": source.max_retained_bytes,
