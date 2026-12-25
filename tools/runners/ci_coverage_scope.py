@@ -11,6 +11,7 @@ from tools.io_utils import write_json_output
 from tools.runners.ci_compiler_cache import COVERAGE_COMPILE_FLAGS, COVERAGE_EXPLICIT_C_FLAGS, cmake_values
 
 OPTION = "EF_COVERAGE_OMIT_EXTERNAL_FLECS_COUNTERS"
+OPTIMIZE_OPTION = "EF_COVERAGE_OPTIMIZE_EXTERNAL_FLECS"
 DISABLE = {"-fno-profile-arcs", "-fno-test-coverage"}
 
 
@@ -19,7 +20,7 @@ def require(condition: bool, message: str) -> None:
         raise RuntimeError(message)
 
 
-def actual_commands(build: Path, source: Path, flecs_root: Path) -> tuple[Path, int]:
+def actual_commands(build: Path, source: Path, flecs_root: Path, *, optimize: bool = False) -> tuple[Path, int]:
     rows = json.loads((build / "compile_commands.json").read_text(encoding="utf-8"))
     require(isinstance(rows, list) and bool(rows), "missing configured compile commands")
     external = []
@@ -35,6 +36,11 @@ def actual_commands(build: Path, source: Path, flecs_root: Path) -> tuple[Path, 
                 and all(arg == "-fprofile-update=atomic" for arg in args
                         if arg.startswith("-fprofile-update=")),
                 f"compile command lost atomic coverage: {file}")
+        optimization = [arg for arg in args if arg.startswith("-O")]
+        # Project-owned C/C++ remains Debug -O0 even when external C is optimized.
+        if file.is_relative_to(source / "src") or file.is_relative_to(source / "native"):
+            require(optimization and optimization[-1] == "-O0",
+                    f"project coverage optimization changed: {file}")
         disabled = DISABLE.intersection(args)
         require(not any(arg.startswith(("-fprofile-filter-files", "-fprofile-exclude-files"))
                         for arg in args), f"unexpected profile file selector: {file}")
@@ -45,6 +51,9 @@ def actual_commands(build: Path, source: Path, flecs_root: Path) -> tuple[Path, 
                     and all(args.index(flag) > max(args.index(on) for on in enable)
                             for flag in DISABLE),
                     f"unexpectedly disabled coverage outside external Flecs: {file}")
+            require(optimization == (["-O0", "-O2"] if optimize else ["-O0"])
+                    and not any(arg.startswith(("-DNDEBUG", "-flto", "-ffast-math")) for arg in args),
+                    f"unexpected external Flecs optimization or assertion flags: {file}")
             external.append(obj)
         elif obj.is_file():
             require(obj.with_suffix(".gcno").is_file(), f"built object missing coverage notes: {obj}")
@@ -84,10 +93,12 @@ def verify(build: Path) -> dict:
     # Experiment is limited to the ordinary populated external dependency.
     require(not cache.get("FETCHCONTENT_SOURCE_DIR_FLECS") and flecs_root.is_relative_to(build),
             "external source override is outside the experiment")
-    obj, checked = actual_commands(build, source, flecs_root)
+    optimize = cache.get(OPTIMIZE_OPTION) == "ON"
+    obj, checked = actual_commands(build, source, flecs_root, optimize=optimize)
     inputs = verify_dependencies(build, source, flecs_root, obj)
     return {"external_object": str(obj.relative_to(build)), "instrumented_built_objects": checked,
-            "external_inputs": inputs, "global_compile_flags": expected}
+            "external_inputs": inputs, "global_compile_flags": expected,
+            "external_optimization": "-O2" if optimize else "-O0"}
 
 
 def main() -> int:

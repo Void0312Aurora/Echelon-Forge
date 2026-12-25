@@ -568,6 +568,7 @@ def tool_evidence(build: Path) -> dict:
         "compilers": compilers,
         "compile_flags": compile_flags,
         "omit_external_flecs_counters": omit_external,
+        "optimize_external_flecs": cache.get("EF_COVERAGE_OPTIMIZE_EXTERNAL_FLECS") == "ON",
         "compiler_versions": versions,
         "gcov": gcov_version, "gcov_tool": gcov_tool_version,
         "gcovr": call([*reporting_tool, "--version"]),

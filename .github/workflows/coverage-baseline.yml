@@ -24,6 +24,10 @@ on:
         description: Manual trial of omitting coverage counters only from the out-of-report Flecs C amalgamation.
         type: boolean
         default: false
+      optimize_external_flecs:
+        description: Manual trial of -O2 only for the explicitly omitted external Flecs C amalgamation.
+        type: boolean
+        default: false
       cpp_test_mode:
         description: Native coverage experiment (compare requires original CTest and unpartitioned XML control parity).
         type: choice
@@ -112,6 +116,7 @@ jobs:
       - name: Configure coverage build
         env:
           OMIT_EXTERNAL_FLECS: ${{ github.event_name == 'workflow_dispatch' && inputs.omit_external_flecs_counters }}
+          OPTIMIZE_EXTERNAL_FLECS: ${{ github.event_name == 'workflow_dispatch' && inputs.optimize_external_flecs }}
           CACHE_LAUNCHER: ${{ steps.compiler-cache.outputs.launcher }}
           CCACHE_DIR: ${{ steps.compiler-cache.outputs.cache-dir }}
           CCACHE_CONFIGPATH: ${{ steps.compiler-cache.outputs.config-path }}
@@ -123,6 +128,10 @@ jobs:
           fi
           scope=()
           c_flags="--coverage -O0 -g -fprofile-update=atomic"
+          if [[ "$OPTIMIZE_EXTERNAL_FLECS" == true && "$OMIT_EXTERNAL_FLECS" != true ]]; then
+            echo "External optimization requires the explicit external counter experiment" >&2
+            exit 1
+          fi
           if [[ "$OMIT_EXTERNAL_FLECS" == true ]]; then
             if [[ -n "$CACHE_LAUNCHER" ]]; then
               echo "Measure the external counter experiment without compiler cache" >&2
@@ -130,6 +139,9 @@ jobs:
             fi
             c_flags="-fprofile-arcs -ftest-coverage -O0 -g -fprofile-update=atomic"
             scope=(-DEF_COVERAGE_OMIT_EXTERNAL_FLECS_COUNTERS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON)
+            if [[ "$OPTIMIZE_EXTERNAL_FLECS" == true ]]; then
+              scope+=(-DEF_COVERAGE_OPTIMIZE_EXTERNAL_FLECS=ON)
+            fi
           fi
           # Concurrent native/Python runtime workers share instrumented
           # counters within a process; do not rely on inferred -pthread flags.

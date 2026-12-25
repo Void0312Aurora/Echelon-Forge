@@ -1074,7 +1074,12 @@ The compiler-cache experiment is not combined with this mode. Compare
 all-counter and external-only-excluded runs' complete project identities
 and test outcomes before considering adoption; a missing or changed project
 coverage identity is a failure, not a permitted exclusion.
-
+The follow-up `optimize_external_flecs=true` manual trial requires the
+explicit external counter option. It changes only the omitted external C
+amalgamation to `-O2`, keeping Debug assertions, project `-O0`, atomic counters,
+and all tests/report gates unchanged. Actual compile-command audit rejects
+optimization of project sources or an unrequested external flag; this is not
+a change to the normal build or a waiver of strict parity.
 
 A green `sharded` dispatch alone is **not a parity qualification** even though
 it retains the existing job/check name. Before any default-path change, run

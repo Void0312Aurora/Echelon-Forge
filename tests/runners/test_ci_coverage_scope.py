@@ -44,6 +44,17 @@ def test_compile_command_scope_fails_on_any_other_omission_or_missing_notes(tmp_
     with pytest.raises(RuntimeError, match="missing coverage notes"):
         scope.actual_commands(build, source, flecs)
     notes.touch()
+    rows[0]["command"] += " -O2"
+    write()
+    with pytest.raises(RuntimeError, match="unexpected external Flecs optimization"):
+        scope.actual_commands(build, source, flecs)
+    assert scope.actual_commands(build, source, flecs, optimize=True) == (foreign, 1)
+    rows[1]["command"] += " -O2"
+    write()
+    with pytest.raises(RuntimeError, match="project coverage optimization changed"):
+        scope.actual_commands(build, source, flecs, optimize=True)
+    rows[1]["command"] = rows[1]["command"].removesuffix(" -O2")
+    rows[0]["command"] = rows[0]["command"].removesuffix(" -O2")
     rows[1]["command"] += " -fno-profile-arcs -fno-test-coverage"
     write()
     with pytest.raises(RuntimeError, match="outside external Flecs"):
@@ -62,32 +73,41 @@ def test_external_dependency_evidence_rejects_project_header(tmp_path, monkeypat
 
 @pytest.mark.skipif(sys.platform != "linux" or not all(shutil.which(x) for x in ("cmake", "ninja", "gcc", "g++")),
                     reason="actual GNU/Ninja build probe requires Linux tools")
-def test_actual_gcc_external_only_counter_scope(tmp_path):
+@pytest.mark.parametrize("optimize", [False, True])
+def test_actual_gcc_external_only_counter_scope(tmp_path, optimize):
     root = tmp_path / "source"
     build = root / "build"
     flecs = build / "_deps/flecs-src"
     flecs.mkdir(parents=True)
     (root / "src").mkdir()
-    (flecs / "flecs.c").write_text("int external(void) { return 7; }\n", encoding="utf-8")
+    (flecs / "flecs.c").write_text(
+        "#ifdef NDEBUG\n#error Assertions must remain enabled\n#endif\n"
+        "int external(void) { return 7; }\n", encoding="utf-8")
     (root / "src/main.cpp").write_text(
         'extern "C" int external(void); int main() {return external()!=7;}\n', encoding="utf-8")
     (root / "CMakeLists.txt").write_text("""
 cmake_minimum_required(VERSION 3.20)
 project(probe LANGUAGES C CXX)
 option(EF_COVERAGE_OMIT_EXTERNAL_FLECS_COUNTERS "probe" ON)
+option(EF_COVERAGE_OPTIMIZE_EXTERNAL_FLECS "probe" OFF)
 add_library(ef_flecs STATIC "${CMAKE_BINARY_DIR}/_deps/flecs-src/flecs.c")
 target_compile_options(ef_flecs PRIVATE -fno-profile-arcs -fno-test-coverage)
+if(EF_COVERAGE_OPTIMIZE_EXTERNAL_FLECS)
+  target_compile_options(ef_flecs PRIVATE -O2)
+endif()
 add_executable(probe src/main.cpp)
 target_link_libraries(probe PRIVATE ef_flecs)
 """, encoding="utf-8")
     subprocess.run(["cmake", "-S", str(root), "-B", str(build), "-G", "Ninja",
                     "-DCMAKE_BUILD_TYPE=Debug", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
                     "-DCMAKE_C_COMPILER=gcc", "-DCMAKE_CXX_COMPILER=g++",
+                    f"-DEF_COVERAGE_OPTIMIZE_EXTERNAL_FLECS={'ON' if optimize else 'OFF'}",
                     f"-DCMAKE_C_FLAGS={scope.COVERAGE_EXPLICIT_C_FLAGS}",
                     f"-DCMAKE_CXX_FLAGS={scope.COVERAGE_COMPILE_FLAGS}"], check=True)
     subprocess.run(["cmake", "--build", str(build)], check=True)
     result = scope.verify(build)
     assert result["instrumented_built_objects"] == 1
+    assert result["external_optimization"] == ("-O2" if optimize else "-O0")
     assert result["external_object"].endswith("flecs.c.o")
     subprocess.run([str(build / "probe")], check=True)
     assert len(list(build.rglob("*.gcda"))) == 1
