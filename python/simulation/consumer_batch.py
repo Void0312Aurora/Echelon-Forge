@@ -13,7 +13,7 @@ from echelon_forge_sdk.contracts.consumer_batch import (
 from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerCapabilityFamily, ConsumerDeploymentMode
 from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
 from echelon_forge_sdk.contracts.consumer_publication import ROOM_TEMPERATURE_PUBLICATION_SERVICE
-from python.simulation.consumer_host import EmbeddedReadHost
+from python.simulation.consumer_host import EmbeddedReadBinding, EmbeddedReadHost
 from python.simulation.consumer_publication import RoomTemperatureLatestPublicationAccess
 from python.simulation.room_temperature_observation import RoomTemperatureObservationOwner
 
@@ -110,4 +110,6 @@ def create_room_temperature_batch_read_host(
 
     # Validate the exact assembly at construction, even before connection.
     open_reader().close()
-    return EmbeddedReadHost(selection, open_reader)
+    return EmbeddedReadHost(bindings=(EmbeddedReadBinding(
+        selection, open_reader, owner_read_fences=tuple(dict.fromkeys(owner.embedded_read_fence for owner in owners)),
+    ),))

@@ -3,15 +3,14 @@
 This adapter owns only local access lifetimes. The trusted assembly selects
 actual owners/factories before any consumer attaches. It is not an engine Host,
 provider registry, authorization boundary, authority lease or parallel execution.
-The same Host refuses conflicting calls; unrelated actual owner access remains
-externally serialized.
+The same Host refuses conflicting calls. Actual owners can issue fences shared
+by expressly participating bindings; unrelated access remains externally serialized.
 """
 from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from math import isfinite
-from threading import Lock
 from time import monotonic
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Callable, Generic, Iterable, Mapping, TypeVar, overload
@@ -37,11 +36,33 @@ from echelon_forge_sdk.contracts.consumer_operations import (
     LocalReadAttemptStatus,
     validate_read_attempt_label,
 )
+from python.simulation.local_read_fence import LocalReadFence, LocalReadFenceBusy
+
 if TYPE_CHECKING:
     from python.simulation.consumer_read_journal import LocalReadAttemptJournal
 
 
 _ReadingT = TypeVar("_ReadingT")
+
+
+@contextmanager
+def _enter_read_fences(fences: Iterable[LocalReadFence], diagnostic: str):
+    """All-or-none entry into exact guards before owner work or local mutation."""
+    with ExitStack() as acquired:
+        # Multiple bindings/sessions can share the exact same guard. There
+        # is no UUID, selector or runtime-identity lookup or fallback.
+        for fence in dict.fromkeys(fences):
+            try:
+                acquired.enter_context(fence.enter())
+            except LocalReadFenceBusy as error:
+                # Catch only acquisition failure, not exceptions raised by
+                # an actual provider while the shared guards are held.
+                raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_BUSY, diagnostic) from error
+        yield
+
+
+def _owner_fences(fences: Iterable[LocalReadFence]):
+    return _enter_read_fences(fences, "concurrent or reentrant selected owner access")
 
 
 class _SessionReadAccess(Generic[_ReadingT]):
@@ -224,7 +245,9 @@ class _EmbeddedReadSession(Generic[_ReadingT]):
         retained_read_limit: int,
         attempt_journal: LocalReadAttemptJournal | None,
         deadline: float | None,
+        owner_read_fences: tuple[LocalReadFence, ...],
     ) -> None:
+        self._owner_read_fences = owner_read_fences
         self._host: EmbeddedReadHost[_ReadingT] | None = host
         self._deadline = deadline
         self._retirement_reason = ConsumerRefusalReason.LOCAL_ACCESS_CLOSED
@@ -269,7 +292,7 @@ class _EmbeddedReadSession(Generic[_ReadingT]):
         host = self._host
         if host is None:
             raise ConsumerRefusal(self._retirement_reason)
-        with host._fence():
+        with host._fence(), _owner_fences(self._owner_read_fences):
             self._require_current()
             try:
                 yield
@@ -313,7 +336,7 @@ class _EmbeddedReadSession(Generic[_ReadingT]):
         """Release the local route; refuse overlap with actual owner work."""
         host = self._host
         if host is not None:
-            with host._fence():
+            with host._fence(), _owner_fences(self._owner_read_fences):
                 self._close()
 
     def _close(self, reason: ConsumerRefusalReason = ConsumerRefusalReason.LOCAL_ACCESS_CLOSED) -> None:
@@ -324,6 +347,7 @@ class _EmbeddedReadSession(Generic[_ReadingT]):
         self._retirement_reason = reason
         self._provider = None
         self._host = None
+        self._owner_read_fences = ()
         route, self._route = self._route, None
         if route is not None:
             route._discard_attempts()
@@ -359,6 +383,10 @@ class EmbeddedReadBinding(Generic[_BindingReadingT]):
     # Optional attachment-local deadline, not a credential, remote grant,
     # persistent lease or configurable consumer authority reservation.
     session_lifetime_seconds: float | None = None
+    # Optional guards issued by the exact selected owners. An equal scope
+    # UUID/selector never implies that bindings share one guard. All relevant
+    # actual owners must participate explicitly; no external-call safety.
+    owner_read_fences: tuple[LocalReadFence, ...] = ()
 
     def __post_init__(self) -> None:
         if type(self.selection) is not ConsumerServiceSelection or not callable(self.open_service):
@@ -372,6 +400,11 @@ class EmbeddedReadBinding(Generic[_BindingReadingT]):
             type(lifetime) not in (int, float) or not 0 < lifetime <= 86400 or not isfinite(lifetime)
         ):
             raise ValueError("positive local session lifetime of at most one day required")
+        fences = self.owner_read_fences
+        if type(fences) is not tuple or any(type(fence) is not LocalReadFence for fence in fences):
+            raise TypeError("embedded owner guards require exact local read fence tuple")
+        if len(set(fences)) != len(fences):
+            raise ValueError("duplicate embedded owner read fence")
         if self.attempt_journal is not None:
             # The optional host journal uses SQLite; preserve ordinary
             # embedded reads on Python builds without that stdlib extension.
@@ -411,8 +444,10 @@ class EmbeddedReadHost(Generic[_ReadingT]):
     contract, without giving the Host ownership of the underlying runtime.
     Each attached session still routes to precisely one selected service.
     A Host-local nonblocking fence refuses overlapping/reentrant access.
-    Unrelated owner activity and separate Hosts still require external
-    serialization. No shared-owner parallelism or authority implied.
+    An exact shared owner-issued guard refuses overlap across participating
+    Hosts. Unrelated owner/factory activity and nonparticipating routes
+    still require external serialization. No shared-owner parallelism or
+    authority implied.
     """
 
     @overload
@@ -436,7 +471,7 @@ class EmbeddedReadHost(Generic[_ReadingT]):
         if limits is not None and type(limits) is not LocalReadHostLimits:
             raise TypeError("exact trusted local Host limits required")
         self._limits = limits
-        self._operation_lock = Lock()
+        self._operation_fence = LocalReadFence()
         # Keep the existing single-binding constructor as shorthand. Both
         # construction paths enter the same exact, immutable routing map.
         if bindings is None:
@@ -494,16 +529,15 @@ class EmbeddedReadHost(Generic[_ReadingT]):
     def closed(self) -> bool:
         return self._routes is None
 
-    @contextmanager
     def _fence(self):
-        # Refuse rather than queue or claim concurrent execution. This
-        # protects a single actual Host, not independently assembled owners.
-        if not self._operation_lock.acquire(blocking=False):
-            raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_BUSY, "concurrent or reentrant local Host access")
-        try:
-            yield
-        finally:
-            self._operation_lock.release()
+        # Refuse rather than queue or claim concurrent execution.
+        return _enter_read_fences(
+            (self._operation_fence,), "concurrent or reentrant local Host access",
+        )
+
+    @staticmethod
+    def _session_fences(sessions: Iterable[_EmbeddedReadSession[_ReadingT]]):
+        return (fence for session in sessions for fence in session._owner_read_fences)
 
     def available_selections(self) -> tuple[ConsumerServiceSelection, ...]:
         """Exact trusted local route metadata, not owner discovery or admission."""
@@ -539,12 +573,14 @@ class EmbeddedReadHost(Generic[_ReadingT]):
             # Reap only for an actual exact selected route, not a discovery or
             # malformed request. Cleanup failures remain explicit.
             now = monotonic()
-            self._close_sessions(
-                (session for session in self._sessions if session._expired(now)),
-                reason=ConsumerRefusalReason.LOCAL_SESSION_EXPIRED,
-            )
-            self._require_capacity(selection)
-            return self._open_selected(selection, binding)
+            expired = tuple(session for session in self._sessions if session._expired(now))
+            # All relevant guards are acquired before reaping any expired
+            # session or entering the selected factory. A busy refusal
+            # therefore does not partly retire an otherwise unrelated route.
+            with _owner_fences((*binding.owner_read_fences, *self._session_fences(expired))):
+                self._close_sessions(expired, reason=ConsumerRefusalReason.LOCAL_SESSION_EXPIRED)
+                self._require_capacity(selection)
+                return self._open_selected(selection, binding)
 
     def _require_capacity(self, selection: ConsumerServiceSelection | LocalOwnerServiceSelection) -> None:
         limits = self._limits
@@ -612,6 +648,7 @@ class EmbeddedReadHost(Generic[_ReadingT]):
             session = _EmbeddedReadSession(
                 admitted_selection,
                 provider, self, binding.retained_read_limit, binding.attempt_journal, deadline,
+                binding.owner_read_fences,
             )
             self._sessions[session] = None
         except BaseException as failure:
@@ -647,13 +684,17 @@ class EmbeddedReadHost(Generic[_ReadingT]):
             )
             if not selected:
                 raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
-            self._revoked_scopes.add(scope)
-            excluded = set(selected)
-            self._routes = MappingProxyType({key: binding for key, binding in routes.items() if key not in excluded})
-            self._close_sessions(
+            sessions = tuple(
                 session for session in self._sessions
                 if session.scoped_access is not None and session.scoped_access.selection.scope == scope
             )
+            with _owner_fences(self._session_fences(sessions)):
+                self._revoked_scopes.add(scope)
+                excluded = set(selected)
+                self._routes = MappingProxyType(
+                    {key: binding for key, binding in routes.items() if key not in excluded}
+                )
+                self._close_sessions(sessions)
 
     @staticmethod
     def _close_sessions(
@@ -672,6 +713,8 @@ class EmbeddedReadHost(Generic[_ReadingT]):
         with self._fence():
             if self.closed:
                 return
-            self._routes = None
-            self._revoked_scopes.clear()
-            self._close_sessions(self._sessions)
+            sessions = tuple(self._sessions)
+            with _owner_fences(self._session_fences(sessions)):
+                self._routes = None
+                self._revoked_scopes.clear()
+                self._close_sessions(sessions)

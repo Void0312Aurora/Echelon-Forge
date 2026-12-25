@@ -111,14 +111,58 @@ connection teardown cannot close a session because the Host is busy, it
 disables further attachments and retains the unfinished cleanup for explicit
 `connection.close()` retry; the failed close does not claim the outstanding
 session is revoked. Provider cleanup failures after actual route revocation
-remain errors, not restored access. This is one-Host exclusive access, not
-parallel independent-owner/factory safety, cross-Host synchronization,
-thread migration qualification or safe external owner borrowing. Unrelated
-owner activity, journal access and multiple Hosts must still be externally
-serialized and non-reentrant. These are independent local reader lifetimes in
-a trusted process, not authentication, secure capability handles, concurrent
-owner execution, retained live owner access or transport-level multiplexing.
-No untrusted code isolation is provided by Python attributes or Protocols.
+remain errors, not restored access. Unrelated owner/factory activity, external
+journal access and nonparticipating Hosts must still be externally serialized
+and non-reentrant. These are independent local reader lifetimes in a trusted
+process, not authentication, secure capability handles, concurrent owner
+execution, retained live owner access or transport-level multiplexing. No
+untrusted code isolation is provided by Python attributes or Protocols.
+
+## Explicit owner-issued local read fences
+
+A selected actual owner can issue one process-local `LocalReadFence` to its
+participating bindings. For example, the retained room observation owner
+`RoomTemperatureObservationOwner.embedded_read_fence` is reused by the
+maintained room, time-facts, fixed-completion and multi-room batch Host
+factories. Trusted assembly of additional services against the exact same
+selected owner can opt in via `EmbeddedReadBinding(...,
+owner_read_fences=(owner.embedded_read_fence,))`. A binding with several
+actual selected owners lists their exact distinct guards; the maintained batch
+assembly does so for all its selected members. Existing bindings with an empty
+tuple keep their current caller-serialized behavior.
+
+The Host-local fence and all applicable exact owner guards are acquired
+nonblocking before factory/preflight or route work. Retained attempt metadata,
+owner invocation, late-result processing and teardown are inside the same
+guarded access. Host close, scope revocation and attach-time expiry cleanup
+acquire the guards of every affected active session before retiring *any*
+route. If one is busy, already acquired guards are released, none of those
+sessions or selections are changed, and `LOCAL_ACCESS_BUSY` is returned; the
+caller may explicitly retry. Once entry succeeds, a provider cleanup exception
+still revokes the local route and drains the other affected sessions, as before.
+Scopes without affected sessions only change local routing metadata. The
+guard is not a consumer-serialized value and is never inferred from matching
+scope UUIDs, source references, contract selectors or owner equality.
+
+This admits mutually exclusive work across **participating Hosts sharing an
+exact fence object**, not concurrent execution. It does not synchronize
+independently created selected-owner wrappers (even of the same RuntimeFacade
+or room), raw owner calls, mutation, direct read adapters, foreign journals,
+or other code not covered by the shared guard. Assembly must still externally
+serialize those calls, select the correct guards and honor fresh-reader
+factories; no process-global lock, actual owner lifetime lease, generalized
+authority, cross-process coordination, Native thread migration or shared
+factory safety is claimed. Actual owner currentness checks remain unchanged.
+The SDK-only Host contracts do not allocate fences. Existing refusal vocabulary
+and v1 journal/wire mappings are unchanged.
+
+The actual neutral room/time Host test interleaves attachment preflight and
+read with a second Host's attach, read and teardown, including overlapping
+thread calls that must refuse before any actual Native entry. Further tests
+exercise independent owners, retained-attempt retention, scope revocation,
+multi-guard expiry reaping, retry/cleanup and selected batch bindings. These
+qualify only the stated participating local paths; wider #613/RFC acceptance
+remains held.
 
 
 ## Explicitly prebound owner scopes

@@ -8,12 +8,13 @@ a detached identity can substitute for the live readout.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
 import ef_py
 
+from python.simulation.local_read_fence import LocalReadFence
 from python.tasking_contracts.policy import (
     ActionContract,
     AgentBinding,
@@ -66,6 +67,11 @@ class RoomTemperatureObservationOwner:
     # Optional, independently selected completion scope. A room identity can
     # remain live while a specific result/publication becomes stale.
     expected_result: ef_py.RuntimeResultRef | None = None
+    # One exact local fence for Host bindings assembled against this actual
+    # selected owner instance; not a Native RuntimeFacade-wide reservation.
+    # Independent selected-owner wrappers and direct Native calls still
+    # need caller serialization.
+    embedded_read_fence: LocalReadFence = field(default_factory=LocalReadFence, init=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         if type(self.runtime) is not ef_py.RuntimeFacade:

@@ -16,7 +16,7 @@ from echelon_forge_sdk.contracts.consumer_capabilities import (
 from echelon_forge_sdk.contracts.consumer_host import (
     ConsumerRefusal, ConsumerRefusalReason, ConsumerServiceSelection,
 )
-from python.simulation.consumer_host import EmbeddedReadHost
+from python.simulation.consumer_host import EmbeddedReadBinding, EmbeddedReadHost
 from python.simulation.room_temperature_observation import (
     ROOM_TEMPERATURE_OBSERVATION,
     RoomObservationRefusal,
@@ -112,4 +112,6 @@ def create_room_temperature_read_host(
             owner, contract_ref=selection.contract_ref, contract_version=selection.contract_version,
         )
 
-    return EmbeddedReadHost(selection, open_reader)
+    return EmbeddedReadHost(bindings=(EmbeddedReadBinding(
+        selection, open_reader, owner_read_fences=(owner.embedded_read_fence,),
+    ),))

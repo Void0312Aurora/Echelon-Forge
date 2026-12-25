@@ -101,3 +101,39 @@ def test_trusted_assembly_refuses_duplicate_foreign_or_wrong_contract():
     assert refused.value.reason is ConsumerRefusalReason.UNSUPPORTED_CONTRACT
     connection.close()
     host.close()
+
+
+
+def test_actual_batch_and_single_owner_hosts_share_all_selected_read_fences():
+    from python.simulation.consumer_room import create_room_temperature_read_host
+
+    runtime, _, refs = _worlds(count=2)
+    owners = tuple(_owner(runtime, ref) for ref in refs)
+    batch = create_room_temperature_batch_read_host(owners)
+    selection = ROOM_TEMPERATURE_BATCH_SERVICE
+    session = batch.attach(selection)
+    reader = session.service(
+        selection.family, contract_ref=selection.contract_ref, contract_version=selection.contract_version,
+    )
+    single = create_room_temperature_read_host(owners[0])
+    selected, = single.available_selections()
+    try:
+        with owners[1].embedded_read_fence.enter():
+            for call in (lambda: batch.attach(selection), reader.read, session.close, batch.close):
+                with pytest.raises(ConsumerRefusal) as refusal:
+                    call()
+                assert refusal.value.reason is ConsumerRefusalReason.LOCAL_ACCESS_BUSY
+            assert not session.closed and not batch.closed
+            # Batch failed acquisition must not keep the first guard.
+            independent = single.attach(selected)
+            single_reader = independent.service(
+                selected.family, contract_ref=selected.contract_ref, contract_version=selected.contract_version,
+            )
+            assert single_reader.read().source_facts["entity"] == owners[0].expected_room
+        value = reader.read()
+        assert len(value.members) == len(owners)
+        assert all(member.publication is not None for member in value.members)
+        assert all(runtime.runtime_entity_ref_is_current(owner.expected_room) for owner in owners)
+    finally:
+        batch.close()
+        single.close()

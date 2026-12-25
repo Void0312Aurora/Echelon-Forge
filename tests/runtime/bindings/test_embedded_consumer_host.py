@@ -1,9 +1,12 @@
 """Actual neutral selected owner through a trusted embedded Host/session route."""
 from __future__ import annotations
 
+from copy import copy, deepcopy
 from dataclasses import replace
 import gc
+from threading import Thread, get_ident
 import weakref
+from uuid import uuid4
 
 import pytest
 
@@ -21,11 +24,14 @@ from echelon_forge_sdk.contracts.consumer_host import (  # noqa: E402
     ConsumerServiceSelection,
     SelectedReadService,
 )
-from python.simulation.consumer_host import EmbeddedReadHost  # noqa: E402
+from echelon_forge_sdk.contracts.consumer_operations import LocalReadAttemptState  # noqa: E402
+from echelon_forge_sdk.contracts.consumer_time import ROOM_TIME_FACTS_SERVICE  # noqa: E402
+from python.simulation.consumer_host import EmbeddedReadBinding, EmbeddedReadHost  # noqa: E402
 from python.simulation.consumer_room import (  # noqa: E402
     RoomTemperatureConsumerService,
     create_room_temperature_read_host,
 )
+from python.simulation.consumer_time import RoomTimeFactsService, create_room_time_facts_host  # noqa: E402
 from python.simulation.room_temperature_observation import (  # noqa: E402
     RoomObservationRefusal,
     RoomTemperatureObservationOwner,
@@ -211,7 +217,8 @@ def test_broken_owner_factory_is_not_interpreted_as_capability_admission(monkeyp
     assert not isinstance(exc.value, ConsumerRefusal) and unexpected.closed
 
 
-def test_close_revokes_all_routes_even_if_a_provider_close_fails(monkeypatch):
+@pytest.mark.parametrize('shared_fence', [False, True])
+def test_close_revokes_all_routes_even_if_a_provider_close_fails(monkeypatch, shared_fence):
     runtime, _, (ref,) = _worlds()
     owner = _owner(runtime, ref)
     providers = []
@@ -221,7 +228,8 @@ def test_close_revokes_all_routes_even_if_a_provider_close_fails(monkeypatch):
         providers.append(reader)
         return reader
 
-    host = EmbeddedReadHost(_SELECTION, open_reader)
+    fences = (owner.embedded_read_fence,) if shared_fence else ()
+    host = EmbeddedReadHost(bindings=(EmbeddedReadBinding(_SELECTION, open_reader, owner_read_fences=fences),))
     one, two = host.attach(_SELECTION), host.attach(_SELECTION)
     reader_one, reader_two = _route(one), _route(two)
 
@@ -237,6 +245,14 @@ def test_close_revokes_all_routes_even_if_a_provider_close_fails(monkeypatch):
         _assert_refuses(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED, reader.read)
     assert providers[1].closed
     assert runtime.runtime_entity_ref_is_current(owner.expected_room)
+    if shared_fence:
+        # Route-first revocation must not leave the owner guard acquired,
+        # even when actual provider cleanup unexpectedly fails.
+        peer = create_room_temperature_read_host(owner)
+        try:
+            assert _route(peer.attach(_SELECTION)).read().source_facts["entity"] == owner.expected_room
+        finally:
+            peer.close()
 
 
 def test_closed_session_is_not_retained_by_open_host():
@@ -269,3 +285,187 @@ def test_equal_contract_selections_do_not_merge_distinct_actual_owners():
     assert right.read().source_facts["entity"] == second_owner.expected_room
     assert first_runtime.runtime_entity_ref_is_current(first_owner.expected_room)
     second_host.close()
+
+
+
+def test_actual_shared_owner_cross_host_preflight_and_read_refuse_overlap(monkeypatch):
+    runtime, _, (ref,) = _worlds()
+    owner = _owner(runtime, ref)
+    room_host = create_room_temperature_read_host(owner)
+    time_host = create_room_time_facts_host(owner)
+    time_session = time_host.attach(ROOM_TIME_FACTS_SERVICE)
+    time_reader = _route(time_session, ROOM_TIME_FACTS_SERVICE)
+    other_runtime, _, (other_ref,) = _worlds()
+    other_owner = _owner(other_runtime, other_ref)
+    other_host = create_room_temperature_read_host(other_owner)
+    other_reader = _route(other_host.attach(_SELECTION))
+    main_thread = get_ident()
+
+    # The blocked thread must never enter the actual Native source; Native
+    # thread migration and shared factory safety are not part of this proof.
+    actual_time_init = RoomTimeFactsService.__init__
+    actual_time_read = RoomTimeFactsService.read
+    time_factory_threads = []
+    time_read_threads = []
+
+    def time_init(self, *args, **kwargs):
+        time_factory_threads.append(get_ident())
+        assert get_ident() == main_thread
+        actual_time_init(self, *args, **kwargs)
+
+    def time_read(self):
+        time_read_threads.append(get_ident())
+        assert get_ident() == main_thread
+        return actual_time_read(self)
+
+    monkeypatch.setattr(RoomTimeFactsService, "__init__", time_init)
+    monkeypatch.setattr(RoomTimeFactsService, "read", time_read)
+    actual_read = RoomTemperatureObservationOwner.read_selected
+    exercise = [True]
+    probes = []
+
+    def actual_owner_probe(selected):
+        if selected is owner and exercise[0]:
+            exercise[0] = False
+            calls = (
+                lambda: time_host.attach(ROOM_TIME_FACTS_SERVICE),
+                time_reader.read,
+                time_session.close,
+                time_host.close,
+            )
+            # Reentry and an overlapping thread are each refused before
+            # factory/owner entry or any local teardown.
+            for call in calls:
+                _assert_refuses(ConsumerRefusalReason.LOCAL_ACCESS_BUSY, call)
+            results = []
+
+            def overlapping():
+                for call in calls:
+                    try:
+                        call()
+                    except ConsumerRefusal as refusal:
+                        results.append(refusal.reason)
+                    except BaseException as failure:
+                        results.append(failure)
+                    else:
+                        results.append(None)
+
+            worker = Thread(target=overlapping, daemon=True)
+            worker.start()
+            worker.join(timeout=5)
+            assert not worker.is_alive(), "overlap was queued instead of refused"
+            assert results == [ConsumerRefusalReason.LOCAL_ACCESS_BUSY] * len(calls)
+            assert not time_session.closed and not time_host.closed
+            assert not time_factory_threads and not time_read_threads
+            # Exact same contract across an independent actual owner is not
+            # conflated into a process-global mutex.
+            assert other_reader.read().source_facts["entity"] == other_owner.expected_room
+            probes.append(True)
+        return actual_read(selected)
+
+    monkeypatch.setattr(RoomTemperatureObservationOwner, "read_selected", actual_owner_probe)
+    try:
+        room_session = room_host.attach(_SELECTION)
+        assert probes == [True]
+        exercise[0] = True
+        assert _route(room_session).read().source_facts["entity"] == owner.expected_room
+        assert probes == [True, True]
+        # No queued work ran after the guard released. Explicit future work
+        # reaches the real owner; read/attach/cleanup all remain usable.
+        assert not time_factory_threads and not time_read_threads
+        assert time_reader.read().selection == ROOM_TIME_FACTS_SERVICE
+        next_session = time_host.attach(ROOM_TIME_FACTS_SERVICE)
+        assert not next_session.closed and time_read_threads == [main_thread, main_thread]
+        time_host.close()
+        assert next_session.closed and time_session.closed and not room_session.closed
+        assert _route(room_session).read().source_facts["entity"] == owner.expected_room
+        runtime.resize(0)
+        _assert_refuses(ConsumerRefusalReason.OWNER_REFUSED, _route(room_session).read)
+    finally:
+        room_host.close()
+        time_host.close()
+        other_host.close()
+
+
+def test_multi_owner_guarded_expiry_and_teardown_are_all_or_none_on_busy(monkeypatch):
+    from python.simulation import consumer_host
+
+    first_runtime, _, (ref,) = _worlds()
+    second_runtime, _, (other_ref,) = _worlds()
+    first, second = _owner(first_runtime, ref), _owner(second_runtime, other_ref)
+    clock = [100.0]
+    monkeypatch.setattr(consumer_host, "monotonic", lambda: clock[0])
+    scope = uuid4()
+    first_binding = EmbeddedReadBinding(
+        _SELECTION, lambda: _reader(first), owner_scope_id=scope,
+        retained_read_limit=2, session_lifetime_seconds=5.0, owner_read_fences=(first.embedded_read_fence,),
+    )
+    second_binding = EmbeddedReadBinding(
+        ROOM_TIME_FACTS_SERVICE,
+        lambda: RoomTimeFactsService(
+            second, contract_ref=ROOM_TIME_FACTS_SERVICE.contract_ref,
+            contract_version=ROOM_TIME_FACTS_SERVICE.contract_version,
+        ),
+        owner_scope_id=scope, session_lifetime_seconds=5.0, owner_read_fences=(second.embedded_read_fence,),
+    )
+    host = EmbeddedReadHost(bindings=(first_binding, second_binding))
+    # Same local label in a distinct host is neither authority nor a reason
+    # to lock another owner. Binding one exact owner fence is the opt-in.
+    another_host = EmbeddedReadHost(bindings=(first_binding,))
+    a, b = host.available_scoped_selections()
+    other_a, = another_host.available_scoped_selections()
+    s1, s2 = host.attach(a), host.attach(b)
+    r1, r2 = _route(s1), _route(s2, ROOM_TIME_FACTS_SERVICE)
+    prepared = r1.prepare_read("guarded", correlation="actual")
+    with first.embedded_read_fence.enter():
+        _assert_refuses(ConsumerRefusalReason.LOCAL_ACCESS_BUSY, lambda: r1.execute_read(prepared.reference))
+        _assert_refuses(ConsumerRefusalReason.LOCAL_ACCESS_BUSY, lambda: another_host.attach(other_a))
+    assert r1.read_status(prepared.reference).state is LocalReadAttemptState.PREPARED
+    returned = r1.execute_read(prepared.reference)
+    assert returned.reading.source_facts["entity"] == first.expected_room
+
+    try:
+        with second.embedded_read_fence.enter():
+            _assert_refuses(ConsumerRefusalReason.LOCAL_ACCESS_BUSY, lambda: host.revoke_scope(a.scope))
+            _assert_refuses(ConsumerRefusalReason.LOCAL_ACCESS_BUSY, host.close)
+            _assert_refuses(ConsumerRefusalReason.LOCAL_ACCESS_BUSY, s2.close)
+            assert not host.closed and not s1.closed and not s2.closed
+            assert host.available_scoped_selections() == (a, b)
+            # Partial acquisition of first's fence must have been unwound.
+            assert _route(another_host.attach(other_a)).read().source_facts["entity"] == first.expected_room
+            assert r1.read().source_facts["entity"] == first.expected_room
+            clock[0] += 5
+            # An exact valid attach first tries to reap ALL expired sessions.
+            # It must not retire first's expired route before proving that
+            # second's actual cleanup can start.
+            _assert_refuses(ConsumerRefusalReason.LOCAL_ACCESS_BUSY, lambda: host.attach(a))
+            assert not s1.closed and not s2.closed
+            with first.embedded_read_fence.enter():
+                pass
+        fresh = host.attach(a)
+        assert s1.closed and s2.closed and not fresh.closed
+        _assert_refuses(ConsumerRefusalReason.LOCAL_SESSION_EXPIRED, r1.read)
+        _assert_refuses(ConsumerRefusalReason.LOCAL_SESSION_EXPIRED, r2.read)
+        assert _route(fresh).read().source_facts["entity"] == first.expected_room
+        latest_second = host.attach(b)
+        host.revoke_scope(a.scope)
+        assert fresh.closed and latest_second.closed and not host.closed
+        assert first_runtime.runtime_entity_ref_is_current(first.expected_room)
+        assert second_runtime.runtime_entity_ref_is_current(second.expected_room)
+    finally:
+        host.close()
+        another_host.close()
+
+
+def test_owner_read_fence_is_explicit_exact_and_not_transferable():
+    runtime, _, (ref,) = _worlds()
+    owner = _owner(runtime, ref)
+    fence = owner.embedded_read_fence
+    for clone in (copy, deepcopy):
+        with pytest.raises(TypeError, match="not transferable"):
+            clone(fence)
+    for wrong in (None, [fence], (object(),), (owner.expected_room,)):
+        with pytest.raises(TypeError, match="exact local read fence"):
+            EmbeddedReadBinding(_SELECTION, lambda: _reader(owner), owner_read_fences=wrong)
+    with pytest.raises(ValueError, match="duplicate embedded owner"):
+        EmbeddedReadBinding(_SELECTION, lambda: _reader(owner), owner_read_fences=(fence, fence))

@@ -68,11 +68,34 @@ scope 撤销和 Host close 受独占的非阻塞入口保护。并发或重入�
 不宣称访问已撤销。不可变 selector inventory、closed 及身份元数据可作为时间点快照，
 不是 owner 准入或同步屏障。SDK connection 对自己的 attach／inventory／close 作同样
 的拒绝保护；若 close 遇到 Host busy，会禁止新的 attach，保留未完成关闭的 session，
-要求显式重试 close，而不能宣称该 session 已撤销。独立 Host、独立日志访问及外部
-实际 owner 活动仍由调用方负责串行化且不可重入；不宣称并行 owner／factory 安全、
-线程迁移支持或跨 Host 同步。
-这里仅有同一可信进程中的独立本地 reader 生命周期，不是认证、安全 capability handle、并发 session、
-持久 live access 或传输复用；Python 属性与 Protocol 不隔离不可信代码。
+要求显式重试 close，而不能宣称该 session 已撤销。未参与共享入口的 Host、独立日志访问
+及外部实际 owner／factory 活动仍由调用方负责串行化且不可重入。
+这里仅有同一可信进程中的独立本地 reader 生命周期，不是认证、安全 capability handle、
+并行 owner 执行、持久 live access 或传输复用；Python 属性与 Protocol 不隔离不可信代码。
+
+### 显式 owner 发出的本地读取入口
+
+实际选定的 owner 可为参与组装的 binding 提供同一个进程内 `LocalReadFence`。
+例如普通 room 观察 owner 的 `embedded_read_fence` 被现有 room、time facts、固定
+completion 及多 room batch Host 工厂复用。可信组装方用
+`EmbeddedReadBinding(..., owner_read_fences=(owner.embedded_read_fence,))` 显式
+选择该入口；多个实际 owner 的 binding 选择所有准确且不同的入口。缺省空元组
+保留既有调用方串行化语义。
+
+Host 自身及所有对应入口均在 factory／preflight 和读之前以非阻塞方式获取；留存读取状态、
+实际调用、迟到结果处理以及会话关闭也受保护。Host close、scope revoke 和 attach 时到期清理
+先获取所有受影响 active session 对应的入口；任一入口 busy 则释放已获取的入口，
+不先撤销任何相关会话／路由，返回 `LOCAL_ACCESS_BUSY`，调用方可显式重试。
+取得入口后 provider 清理异常时仍按既有语义撤销本地路由并排空其他受影响会话。
+无活跃会话的 scope 仅修改本地路由元数据。不会从相同 scope UUID、合同、来源引用或
+owner 相等推导入口；入口本身不可复制为可移植值。
+
+这只拒绝显式共享同一入口的多个 Host 重叠操作，不允许并行执行。独立创建的 selected-owner
+wrapper（即使引用同一个 Native runtime／room）、直接 owner 读写、未参与的 journal
+和其他外部活动仍需要调用方串行化。组装方仍须选择准确入口并保证 factory 每次产生
+独立 reader；不声称 #613 的共享 factory 安全性、Native 线程迁移、实际 owner 租约、
+跨进程同步或通用 authority。实际 owner currentness 检查不变，SDK-only 合同不建立入口，
+旧版 journal／wire 拒绝语义不变。
 
 
 ## 显式预绑定 owner scope

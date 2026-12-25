@@ -27,7 +27,7 @@ from echelon_forge_sdk.contracts.consumer_time import (
     TimeControlRefusalCode,
 )
 from python.simulation.consumer_completion import RoomStepStatusService
-from python.simulation.consumer_host import EmbeddedReadHost
+from python.simulation.consumer_host import EmbeddedReadBinding, EmbeddedReadHost
 from python.simulation.consumer_publication import RoomTemperatureLatestPublicationAccess
 from python.simulation.room_temperature_observation import RoomTemperatureObservationOwner
 
@@ -128,7 +128,9 @@ def create_room_time_facts_host(
             contract_version=selection.contract_version,
         )
 
-    return EmbeddedReadHost(selection, open_reader)
+    return EmbeddedReadHost(bindings=(EmbeddedReadBinding(
+        selection, open_reader, owner_read_fences=(owner.embedded_read_fence,),
+    ),))
 
 
 def _retire_and_release_native(runtime: ef_py.RuntimeFacade, request: ef_py.RuntimeRequestRef) -> None:

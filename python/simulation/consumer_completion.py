@@ -21,7 +21,7 @@ from echelon_forge_sdk.contracts.runtime_identity_projection import (
     DIGEST_PROFILE, SCHEMA_VERSION, RuntimeIdentityArtifactSelection, VerifiedRuntimeIdentityArtifact,
     read_verified_runtime_identity,
 )
-from python.simulation.consumer_host import EmbeddedReadHost
+from python.simulation.consumer_host import EmbeddedReadBinding, EmbeddedReadHost
 from python.simulation.native_identity_projection import (
     project_native_entity_ref, project_native_request_ref, project_native_result_ref,
 )
@@ -122,7 +122,9 @@ def create_room_completion_status_host(
             owner, contract_ref=selection.contract_ref, contract_version=selection.contract_version,
         )
 
-    return EmbeddedReadHost(selection, open_reader)
+    return EmbeddedReadHost(bindings=(EmbeddedReadBinding(
+        selection, open_reader, owner_read_fences=(owner.embedded_read_fence,),
+    ),))
 
 
 
