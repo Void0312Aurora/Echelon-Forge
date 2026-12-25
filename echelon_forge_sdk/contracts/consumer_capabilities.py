@@ -685,7 +685,7 @@ _SHARED_LOCAL_OWNER_ENTRY_FENCE = ConsumerCapabilityEvidence(
   scope="Actual participating selected Room, Time, Completion and Batch Host factories share explicit owner-local read entry fences.",
   mode=ConsumerDeploymentMode.EMBEDDED,
   evidence_references=("tests/runtime/bindings/test_scoped_consumer_host.py", "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
-  limitations="Explicit selected-owner local fence only; callers outside cooperating bindings, Native mutation, cross-process, retained leases or general #613 concurrent authority are not covered.",
+  limitations="Trusted caller-serialized owner outside explicit participating local fences; Native mutation, cross-process, retained leases or general #613 concurrent authority are not covered.",
 )
 _DURABLE_RECORD_DELIVERY_CHECKPOINT = ConsumerCapabilityEvidence(
   scope="ef.neutral_record.commit_delivery 2: exact selected subscription and page ACK persists atomically in existing owner v2 history.",
