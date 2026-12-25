@@ -11,6 +11,7 @@ from echelon_forge_sdk.contracts.consumer_publication import ROOM_TEMPERATURE_PU
 from echelon_forge_sdk.contracts.consumer_time import (
     ROOM_STEP_CONTROL_SERVICE,
     ROOM_TIME_FACTS_SERVICE,
+    ROOM_TIME_FACTS_V2_SERVICE,
     SelectedRoomFixedStepGrant,
     SelectedTimeFacts,
 )
@@ -77,6 +78,27 @@ def test_other_time_contract_shape_can_represent_actual_zero_without_ascribing_o
     for bad in (True, -1, 1 << 64):
         with pytest.raises(ValueError):
             replace(alternative, world_step_index=bad)
+
+
+def test_versioned_room_facts_can_express_known_or_unknown_committed_position_without_grant():
+    versioned = replace(_facts(), selection=ROOM_TIME_FACTS_V2_SERVICE, simulation_time_seconds=2.5)
+    assert versioned.world_step_index is None
+    # No constraint equates a room publication index with a World position.
+    known = replace(versioned, world_step_index=7)
+    assert known.world_step_index == 7 and known.publication_cursor.publication_index == 0
+    for invalid in (True, -1, 1 << 64, 1.25):
+        with pytest.raises(ValueError):
+            replace(versioned, world_step_index=invalid)
+    with pytest.raises(ValueError, match="World step index"):
+        replace(known, selection=ROOM_TIME_FACTS_SERVICE)
+    with pytest.raises(ValueError):
+        replace(known, last_publication_interval_seconds=0.25)
+    selected = _selected()
+    with pytest.raises(ValueError, match="selected room time facts"):
+        SelectedRoomFixedStepGrant(
+            ROOM_STEP_CONTROL_SERVICE, known,
+            SelectedRuntimeStep(selected.entity_ref, selected.request_ref, 0),
+        )
 
 
 def test_fixed_step_grant_cross_checks_exact_actual_source_and_prior_index():

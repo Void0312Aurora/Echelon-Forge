@@ -25,6 +25,12 @@ ROOM_TIME_FACTS_SERVICE = ConsumerServiceSelection(
     "ef.runtime.ordinary_room_temperature.time_facts",
     "1",
 )
+# A separate negotiated version, not a change to the legacy v1 response.
+ROOM_TIME_FACTS_V2_SERVICE = ConsumerServiceSelection(
+    ConsumerCapabilityFamily.DYNAMICS_TIME,
+    ROOM_TIME_FACTS_SERVICE.contract_ref,
+    "2",
+)
 ROOM_STEP_CONTROL_SERVICE = ConsumerServiceSelection(
     ConsumerCapabilityFamily.DYNAMICS_TIME,
     "ef.runtime.ordinary_room_temperature.fixed_step_control",
@@ -92,14 +98,14 @@ class SelectedTimeFacts:
         ):
             raise ValueError("expected uint64 actual World step")
 
-        if self.selection == ROOM_TIME_FACTS_SERVICE:
+        if self.selection in (ROOM_TIME_FACTS_SERVICE, ROOM_TIME_FACTS_V2_SERVICE):
             source = self.publication_cursor.source
             if source.selection != ROOM_TEMPERATURE_PUBLICATION_SERVICE or source.identity.kind != "runtime_entity_ref":
                 raise ValueError("expected exact selected room publication source")
             if (self.publication_cursor.publication_index == 0) != (self.last_publication_interval_seconds is None):
                 raise ValueError("room initial publication interval must be unavailable, later interval present")
-            if self.world_step_index is not None:
-                raise ValueError("the selected room time contract does not supply a World step index")
+            if self.selection == ROOM_TIME_FACTS_SERVICE and self.world_step_index is not None:
+                raise ValueError("the selected room time v1 contract does not supply a World step index")
 
 
 @dataclass(frozen=True)

@@ -18,6 +18,7 @@ from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerR
 from echelon_forge_sdk.contracts.consumer_time import (  # noqa: E402
     ROOM_STEP_CONTROL_SERVICE,
     ROOM_TIME_FACTS_SERVICE,
+    ROOM_TIME_FACTS_V2_SERVICE,
     SelectedFixedStepControlAccess,
     SelectedTimeFactsAccess,
     TimeControlRefusal,
@@ -67,6 +68,83 @@ def _owner_refusal(call, diagnostic):
         call()
     assert exc.value.reason is ConsumerRefusalReason.OWNER_REFUSED
     assert diagnostic in exc.value.diagnostic
+
+
+def test_v2_selected_time_facts_negotiates_actual_count_without_changing_v1_control():
+    runtime, ref, owner, episode = _selected()
+    route = ROOM_TIME_FACTS_V2_SERVICE
+    host = create_room_time_facts_host(owner, contract_version=route.contract_version)
+    new = host.attach(route).service(route.family, contract_ref=route.contract_ref,
+                                     contract_version=route.contract_version)
+    old = _reader(owner)
+    v1, v2 = old.read(), new.read()
+    assert v1.world_step_index is None
+    assert v2.world_step_index == 0
+    assert v2 == replace(v1, selection=route, world_step_index=0)
+    with pytest.raises(ConsumerRefusal):
+        host.attach(ROOM_TIME_FACTS_SERVICE)
+    with pytest.raises(ConsumerRefusal) as failure:
+        create_room_time_facts_host(owner, contract_version="3")
+    assert failure.value.reason is ConsumerRefusalReason.UNSUPPORTED_CONTRACT
+    # Existing v1 control cannot acquire authority from v2 detached evidence.
+    with pytest.raises(TimeControlRefusal) as failure:
+        _acquire(owner, episode, v2)
+    assert failure.value.code is TimeControlRefusalCode.WRONG_TIME_SCOPE
+    control = _acquire(owner, episode, v1)
+    assert new.read() == v2
+    assert control.execute().state is RoomStepRecordState.PUBLISHED
+    assert new.read().world_step_index == 1
+    assert new.read().publication_cursor.publication_index == _native_index(runtime, ref) == 1
+    assert old.read().world_step_index is None
+    control.release()
+    new.close()
+    with pytest.raises(ConsumerRefusal) as failure:
+        new.read()
+    assert failure.value.reason is ConsumerRefusalReason.LOCAL_ACCESS_CLOSED
+    old.close()
+    host.close()
+
+
+def test_v2_reads_independent_actual_world_positions_and_unqualified_lineage_stays_unknown():
+    runtime, setup, refs = _worlds(2)
+    route = ROOM_TIME_FACTS_V2_SERVICE
+
+    def service(ref):
+        selected = runtime.runtime_entity_ref(runtime.read_room_temperature(ref))
+        return RoomTimeFactsService(
+            RoomTemperatureObservationOwner(runtime, selected),
+            contract_ref=route.contract_ref, contract_version=route.contract_version,
+        )
+
+    first, second = (service(ref) for ref in refs)
+    assert first.read().world_step_index == 0 == second.read().world_step_index
+    runtime.step_batch()
+    assert first.read().world_step_index == 1 == second.read().world_step_index
+    # The maintained compatibility query uses a raw Flecs const-world lease,
+    # which cannot certify read-only effects. Only this actual World lineage
+    # is retired; an independent selected sibling is unaffected.
+    runtime.get_instrument_states_batch([refs[0]])
+    retired = first.read()
+    assert retired.world_step_index is None
+    assert retired.simulation_time_seconds == 0.25
+    assert retired.publication_cursor.publication_index == 1
+    assert second.read().world_step_index == 1
+    runtime.step_batch()
+    assert first.read().world_step_index is None
+    assert first.read().simulation_time_seconds == 0.5
+    assert second.read().world_step_index == 2
+    results = runtime.apply_world_setup(setup).typed_platform_spawn_results
+    assert all(result.materialized for result in results)
+    _owner_refusal(first.read, "selected_room_not_current")
+    _owner_refusal(second.read, "selected_room_not_current")
+    ref = ef_py.WorldEntityRef()
+    ref.world_index = results[0].world_index
+    ref.entity_id = results[0].entity_id
+    fresh = service(ref)
+    assert fresh.read().world_step_index == 0
+    first.close()
+    second.close()
+    fresh.close()
 
 
 def test_actual_time_facts_and_single_exact_control_readers_coexist():
@@ -284,6 +362,10 @@ def test_native_failure_propagates_and_no_reexecution_after_unknown_effect():
     ref.entity_id = room.entity_id
     runtime, _, owner, episode = _selected(runtime, ref)
     reader = _reader(owner)
+    route = ROOM_TIME_FACTS_V2_SERVICE
+    versioned = RoomTimeFactsService(owner, contract_ref=route.contract_ref,
+                                     contract_version=route.contract_version)
+    assert versioned.read().world_step_index == 0
     controller = _acquire(owner, episode, reader.read())
     with pytest.raises(RuntimeError, match="stability contract"):
         controller.execute()
@@ -293,6 +375,8 @@ def test_native_failure_propagates_and_no_reexecution_after_unknown_effect():
     with pytest.raises(ValueError, match="World"):
         runtime.selected_room_committed_world_step_index(owner.expected_room, 0)
     _owner_refusal(reader.read, "selected_room_not_current")
+    _owner_refusal(versioned.read, "selected_room_not_current")
+    versioned.close()
     unknown = controller.read_status()
     assert unknown.state is RoomStepRecordState.OUTCOME_UNAVAILABLE
     assert unknown.terminal_outcome is None and unknown.terminal_result_ref is not None

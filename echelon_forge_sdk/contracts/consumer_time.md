@@ -6,14 +6,15 @@ The [SDK declarations](consumer_time.py) contain selected time facts,
 an exact fixed-step grant value and typed read/control protocols. They are
 independent of Native bindings, game logic, UI clocks or any scheduling
 implementation. The [actual embedded owner adapter](../../python/simulation/consumer_time.py)
-qualifies two exact neutral room contracts only:
+implements only the following exact neutral room contract versions:
 
 | Family | Contract reference | Version | Supported access |
 | --- | --- | --- | --- |
 | `dynamics_time` | `ef.runtime.ordinary_room_temperature.time_facts` | 1 | Read actual selected configured cadence, elapsed World clock and publication position |
+| `dynamics_time` | `ef.runtime.ordinary_room_temperature.time_facts` | 2 | Separately selected read of v1 facts plus optional actual committed World-step position |
 | `dynamics_time` | `ef.runtime.ordinary_room_temperature.fixed_step_control` | 1 | Trusted acquisition, one actual pre-admitted fixed step, status, cancel before execution, release |
 
-Both are caller-serialized embedded local contracts. A reader is independent
+All are caller-serialized embedded local contracts. A reader is independent
 of a controller and does not grant authority to acquire one. The trusted owner
 assembly selects the actual room-only
 [`RoomTemperatureObservationOwner`](../../python/simulation/room_temperature_observation.py),
@@ -37,7 +38,7 @@ publication before reading the selected backend's actual elapsed clock.
 | `publication_cursor` | Exact actual room source identity and publication index, not World step or event cursor |
 | `last_publication_interval_seconds` | Actual owner-observed last publication interval, distinct from current configured cadence; initial index has unavailable interval (`None`) |
 | `simulation_time_seconds` | Actual elapsed simulation time (seconds) since the current World's clock reset; zero is valid owner evidence |
-| `world_step_index` | Unavailable (`None`) in this exact contract |
+| `world_step_index` | Always unavailable (`None`) in v1; optional actual committed World-step index in v2, never inferred |
 
 Do not multiply publications by configured or measured cadence to derive
 absolute simulation time. A publication index is not a World clock,
@@ -55,12 +56,33 @@ fabricated zero. The elapsed duration is a current World fact, not an
 absolute wall-clock timestamp or a historical publication timestamp.
 
 The detached generic SDK shape may represent missing elapsed time; this
-maintained actual producer supplies it or refuses. The World step index
-remains separately unavailable: no general authoritative step count has
-been established over all setup/reset paths. In particular the existing
-legacy Native sequence is not reset by every setup path. This exact selected
-clock contract does not make other clock/backends or general step evidence
-available.
+maintained actual producer supplies it or refuses. V1 continues to return
+`None` for the World-step index. Consumers seeking the additional owner
+fact must explicitly select time-facts version 2, either through
+`RoomTimeFactsService` or the trusted
+`create_room_time_facts_host(owner, contract_version="2")`.
+
+V2 additionally reads the real
+`selected_room_committed_world_step_index` at the same independently
+selected current World/room/publication, under the same caller-serialized
+boundary. The healthy Native kernel certifies zero at a real reset and
+increments once after a committed complete successful step; the source's
+own publication index may be independent. Unknown lineage (e.g. unqualified
+raw Flecs access or standalone state-shard restore) is `None`, not zero, and
+does not become known again merely by advancing; a genuine reset can
+establish a new position. Stale/foreign/failed owners and unsupported
+backends refuse rather than return a synthesized count. As Flecs const-world
+leases can mutate, existing compatibility reads using raw leases may retire
+this count even if the read itself observes no effect.
+
+The [owner migration design](../../docs/architecture/work/issues/rfc636_authoritative_world_step_design.md)
+remains HELD: the legacy branch/snapshot sequence and clock codec are still
+separate, the reference room profile still refuses Native state transfer,
+and v2 does not certify general state transfer, other providers, scheduling
+barriers, event positions, or a production adoption gate. No compatibility
+claim or general capability is implied by this bounded selected Embedded
+route. V2 remains read-only; the version-1 control contract still checks
+only independently selected v1 expectations.
 
 ## Actual control grant and owner arbitration
 

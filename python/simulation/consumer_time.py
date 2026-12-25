@@ -15,11 +15,12 @@ from echelon_forge_sdk.contracts.consumer_completion import (
     RetainedRoomStepStatus,
     RoomStepRecordState,
 )
-from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
+from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason, ConsumerServiceSelection
 from echelon_forge_sdk.contracts.consumer_publication import ROOM_TEMPERATURE_PUBLICATION_SERVICE
 from echelon_forge_sdk.contracts.consumer_time import (
     ROOM_STEP_CONTROL_SERVICE,
     ROOM_TIME_FACTS_SERVICE,
+    ROOM_TIME_FACTS_V2_SERVICE,
     SelectedRoomFixedStepGrant,
     SelectedTimeFacts,
     TimeControlRefusal,
@@ -31,20 +32,27 @@ from python.simulation.consumer_publication import RoomTemperatureLatestPublicat
 from python.simulation.room_temperature_observation import RoomTemperatureObservationOwner
 
 
+def _require_room_time_selection(contract_ref: str, contract_version: str) -> ConsumerServiceSelection:
+    for selection in (ROOM_TIME_FACTS_SERVICE, ROOM_TIME_FACTS_V2_SERVICE):
+        if selection.matches(
+            ConsumerCapabilityFamily.DYNAMICS_TIME, contract_ref=contract_ref, contract_version=contract_version,
+        ):
+            return selection
+    raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
+
+
 class RoomTimeFactsService:
     """Read actual cadence, World elapsed clock and selected publication.
 
-    The dedicated exact Native elapsed clock read refuses unavailable owner
-    evidence; no Native snapshot-transfer or AgentObservation fallback.
+    V1 retains the prior clock-only response; V2 additionally reads the
+    optional committed-step position from the same exact Native source.
+    No Native snapshot-transfer or AgentObservation fallback.
     """
 
     def __init__(
         self, owner: RoomTemperatureObservationOwner, *, contract_ref: str, contract_version: str,
     ) -> None:
-        if not ROOM_TIME_FACTS_SERVICE.matches(
-            self.family, contract_ref=contract_ref, contract_version=contract_version,
-        ):
-            raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
+        self._selection = _require_room_time_selection(contract_ref, contract_version)
         self._latest = RoomTemperatureLatestPublicationAccess(
             owner, contract_ref=ROOM_TEMPERATURE_PUBLICATION_SERVICE.contract_ref,
             contract_version=ROOM_TEMPERATURE_PUBLICATION_SERVICE.contract_version,
@@ -53,7 +61,7 @@ class RoomTimeFactsService:
 
     @property
     def family(self) -> ConsumerCapabilityFamily:
-        return ROOM_TIME_FACTS_SERVICE.family
+        return self._selection.family
 
     @property
     def deployment_mode(self) -> ConsumerDeploymentMode:
@@ -61,11 +69,11 @@ class RoomTimeFactsService:
 
     @property
     def contract_ref(self) -> str:
-        return ROOM_TIME_FACTS_SERVICE.contract_ref
+        return self._selection.contract_ref
 
     @property
     def contract_version(self) -> str:
-        return ROOM_TIME_FACTS_SERVICE.contract_version
+        return self._selection.contract_version
 
     @property
     def closed(self) -> bool:
@@ -84,11 +92,20 @@ class RoomTimeFactsService:
             elapsed = owner.runtime.selected_room_elapsed_simulation_time_seconds(
                 owner.expected_room, cursor.publication_index,
             )
+            # V1 is immutable in meaning. Only the separately negotiated v2
+            # asks the real committed-step owner. A retired lineage is None,
+            # and no elapsed/cadence inference supplies a count.
+            committed_step = None
+            if self._selection == ROOM_TIME_FACTS_V2_SERVICE:
+                committed_step = owner.runtime.selected_room_committed_world_step_index(
+                    owner.expected_room, cursor.publication_index,
+                )
         except ValueError as error:
             raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, str(error)) from error
         return SelectedTimeFacts(
-            ROOM_TIME_FACTS_SERVICE, cursor, configured,
+            self._selection, cursor, configured,
             published.source_publication_interval_seconds, simulation_time_seconds=elapsed,
+            world_step_index=committed_step,
         )
 
     def close(self) -> None:
@@ -96,18 +113,22 @@ class RoomTimeFactsService:
         self._latest.close()
 
 
-def create_room_time_facts_host(owner: RoomTemperatureObservationOwner) -> EmbeddedReadHost[SelectedTimeFacts]:
-    """Trusted assembly of a separate, non-controlling time read route."""
+def create_room_time_facts_host(
+    owner: RoomTemperatureObservationOwner, *,
+    contract_version: str = ROOM_TIME_FACTS_SERVICE.contract_version,
+) -> EmbeddedReadHost[SelectedTimeFacts]:
+    """Trusted assembly of one exact non-controlling time read route."""
     if type(owner) is not RoomTemperatureObservationOwner:
         raise TypeError("time facts require the actual selected room owner")
+    selection = _require_room_time_selection(ROOM_TIME_FACTS_SERVICE.contract_ref, contract_version)
 
     def open_reader() -> RoomTimeFactsService:
         return RoomTimeFactsService(
-            owner, contract_ref=ROOM_TIME_FACTS_SERVICE.contract_ref,
-            contract_version=ROOM_TIME_FACTS_SERVICE.contract_version,
+            owner, contract_ref=selection.contract_ref,
+            contract_version=selection.contract_version,
         )
 
-    return EmbeddedReadHost(ROOM_TIME_FACTS_SERVICE, open_reader)
+    return EmbeddedReadHost(selection, open_reader)
 
 
 def _retire_and_release_native(runtime: ef_py.RuntimeFacade, request: ef_py.RuntimeRequestRef) -> None:

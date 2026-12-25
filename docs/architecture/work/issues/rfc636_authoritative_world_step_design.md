@@ -5,7 +5,7 @@
 **Status: HELD; owner-step foundation implemented, complete migration and qualification pending.**
 The [selected Dynamics/time contract](../../../../echelon_forge_sdk/contracts/consumer_time.md)
 reads actual ordinary-room elapsed World time but deliberately leaves
-world_step_index unavailable. The full #636 WP2/WP3/WP6/WP7 requirements,
+v1 world_step_index unavailable; its separately negotiated v2 projection reads the optional actual owner count. The full #636 WP2/WP3/WP6/WP7 requirements,
 including general authoritative time, step, barrier and window coordination,
 remain unchanged. This note specifies the Native prerequisite for one gate.
 
@@ -81,7 +81,8 @@ raw lease conservatively retires that episode's count. A retained lease
 prevents certifying a reentrant reset. The batch helper uses the existing
 failure fence; selected ordinary-room Native access requires the same exact
 generation-bearing source/publication guard as elapsed time, not an inferred
-index. The existing SDK v1 time route still reports None.
+index. The existing SDK v1 time route still reports None. The separately negotiated
+v2 read-only route projects only this exact selected Native owner count.
 
 This is a prerequisite, not the unified step migration: legacy snapshot and
 branch counters and clock fields are still separate, and the owner-derived

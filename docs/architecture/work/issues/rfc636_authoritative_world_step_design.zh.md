@@ -4,7 +4,7 @@ English: [Authoritative World step position: owner migration and acceptance](rfc
 
 **状态：HELD；所有者步位置基础已实现，完整迁移及验收尚未完成。**
 现有[选定 Dynamics/时间事实契约](../../../../echelon_forge_sdk/contracts/consumer_time.zh.md)
-能够读取普通房间所属 World 实际已过仿真时间，但明确令 world_step_index 不可用。
+能够读取普通房间所属 World 实际已过仿真时间，但 v1 明确令 world_step_index 不可用；单独商定的 v2 投影读取可选实际所有者计数。
 #636 原始 WP2/WP3/WP6/WP7 全部范围（包括通用权威时间、步位置、barrier 与 Window Coordinator）
 保持不变。本说明专门明确其中 World 步位置门禁的 Native 前置要求。
 
@@ -56,7 +56,7 @@ effect 进行时位置不可用；失败或不确定推进、未经准入 raw/ma
 lease 也并非不可变能力，所以原始 lease 保守地使该 episode 位置失效；仍存续 lease
 使重入 reset 不得认证新位置。Batch helper 沿用故障门禁；普通房间 Native 读取
 沿用 elapsed time 的精确 generation/source/publication 准入，不从发布计数推算。
-既有 SDK v1 time route 仍返回 None。
+既有 SDK v1 time route 仍返回 None；单独商定的只读 v2 路径仅投影此精确实际 Native 计数。
 
 这是所有权迁移的前置基础，而非统一迁移已完成：legacy snapshot/branch 计数和
 clock 字段仍独立；仍须完成真实 owner-derived transfer transaction 与通用时间、

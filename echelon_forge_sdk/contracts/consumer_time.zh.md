@@ -4,14 +4,15 @@ English: [Selected Dynamics/time facts and fixed-step control](consumer_time.md)
 
 [SDK 声明](consumer_time.py) 提供选定时间事实、精确固定步 grant 值及类型化读取/控制协议，
 不依赖 Native bindings、游戏逻辑、UI 时钟或任何调度器。
-[实际嵌入式所有者适配器](../../python/simulation/consumer_time.py) 仅验证两个精确中性房间契约：
+[实际嵌入式所有者适配器](../../python/simulation/consumer_time.py) 仅实现下列精确中性房间契约版本：
 
 | Family | Contract reference | Version | 支持访问 |
 | --- | --- | --- | --- |
 | `dynamics_time` | `ef.runtime.ordinary_room_temperature.time_facts` | 1 | 读取实际选定配置步长、World 已过仿真时间和发布位置 |
+| `dynamics_time` | `ef.runtime.ordinary_room_temperature.time_facts` | 2 | 单独选定 v1 事实及可选实际已提交 World 步位置的读取 |
 | `dynamics_time` | `ef.runtime.ordinary_room_temperature.fixed_step_control` | 1 | 受信任取得控制、一次实际预准入固定步、状态、执行前取消及释放 |
 
-两者均需调用者串行化嵌入式本地访问。读取者独立于控制者，读取权不授予控制取得权。
+所有版本均需调用者串行化嵌入式本地访问。读取者独立于控制者，读取权不授予控制取得权。
 受信任装配端选择实际 room-only
 [`RoomTemperatureObservationOwner`](../../python/simulation/room_temperature_observation.py)，
 控制还需要独立选定的实际 Native 所有者签发 episode（既有普通房间单 World 所有者），并明确
@@ -30,7 +31,7 @@ English: [Selected Dynamics/time facts and fixed-step control](consumer_time.md)
 | `publication_cursor` | 实际房间精确来源及发布索引，不是 World step 或 event cursor |
 | `last_publication_interval_seconds` | 实际所有者上次发布间隔，有别于当前配置步长；初始索引无可用间隔（`None`） |
 | `simulation_time_seconds` | 当前 World 时钟 reset 后实际已过仿真时间（秒）；零是实际有效所有者证据 |
-| `world_step_index` | 当前精确契约不可用（`None`） |
+| `world_step_index` | v1 始终不可用（`None`）；v2 为可选实际已提交 World 步位置，绝不推算 |
 
 不能将发布数量乘以配置/实测步长来推导绝对仿真时间；发布索引不是 World 时钟、调度器提交计数
 或通用事件位置。现有 Native snapshot-facts 公开接口拒绝这个可扩展房间 State Transfer 范围，
@@ -41,9 +42,22 @@ Kernel 使用既有 `ecs_reset_clock` 重置及实际 pipeline 推进，不设 S
 不可用、非法或非健康时钟、未支持 backend 拒绝读取，不会提供伪造零。已过时间是当前 World
 事实，不是绝对墙钟或历史发布 timestamp。
 
-通用 SDK 脱离形状可表示缺失时钟，但当前维护的实际生产者提供时钟或拒绝。World step 索引单独保持
-不可用：尚未确立覆盖所有 setup/reset 路径的通用权威计数，既有 legacy Native sequence 也未在全部
-setup 路径重置。此精确选定时钟契约不代表其他时钟/backend 或通用 step 证据可用。
+通用 SDK 脱离形状可表示缺失时钟，但当前维护的实际生产者提供时钟或拒绝。v1 的 World step
+索引仍为 `None`；需要额外所有者事实的消费者须经 `RoomTimeFactsService` 或受信任的
+`create_room_time_facts_host(owner, contract_version="2")` 明确选定 time-facts v2。
+
+v2 在相同调用者串行化边界及独立选定的精确当前 World/room/publication 上同时读取真实
+`selected_room_committed_world_step_index`。健康 Native Kernel 在真实重置时认证零，
+仅在完整成功步提交后加一；房间自身的发布索引可以不同。未经准入 raw Flecs 访问或独立状态 shard
+恢复等导致 lineage 不可用时返回 `None` 而非零；继续推进不会自动恢复证据，真实 reset 才能建立
+新位置。过期/外部/故障所有者及不支持的 backend 拒绝，不产生推算计数。Flecs const-world
+lease 并非不可变能力，所以经 raw lease 的既有兼容读取即使没有观察到效应，也可能使此计数失效。
+
+[所有者迁移设计](../../docs/architecture/work/issues/rfc636_authoritative_world_step_design.zh.md)
+仍为 HELD：legacy branch/snapshot sequence 及 clock codec 仍独立，reference room profile
+仍拒绝 Native State Transfer，v2 不能认证通用 State Transfer、其他 provider、
+调度 barrier、event position 或生产采用门禁。不由此选定的 Embedded 路径宣称通用能力或兼容性。
+v2 仍仅读取；既有 v1 控制契约只核对独立选定的 v1 预期。
 
 ## 实际控制 grant 及所有者仲裁
 
