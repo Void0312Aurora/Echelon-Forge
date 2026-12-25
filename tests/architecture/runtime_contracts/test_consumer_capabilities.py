@@ -121,6 +121,8 @@ def test_inventory_preserves_every_target_family_and_holds_incomplete_scope() ->
      "tests/runtime/bindings/test_consumer_durable_room_step.py"),
     (ConsumerCapabilityFamily.DYNAMICS_TIME, "ef.runtime.ordinary_room_temperature.time_facts 1",
      "tests/runtime/bindings/test_consumer_selected_time.py"),
+    (ConsumerCapabilityFamily.DYNAMICS_TIME, "ef.runtime.ordinary_room_temperature.time_facts 2",
+     "tests/runtime/bindings/test_consumer_selected_time.py"),
     (ConsumerCapabilityFamily.DYNAMICS_TIME, "ef.runtime.ordinary_room_temperature.fixed_step_control 1",
      "tests/runtime/bindings/test_consumer_selected_time.py"),
     (ConsumerCapabilityFamily.AGENCY_POLICY_TASKING, "ef.agency.selected_member_admission 1",

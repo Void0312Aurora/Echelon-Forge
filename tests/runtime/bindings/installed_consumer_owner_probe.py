@@ -762,7 +762,7 @@ def exercise_round10_operation_adoption(fixtures, plan_path: Path, directory: Pa
     from echelon_forge_sdk.contracts.consumer_durable_steps import DurableRoomStepPhase, RoomStepJournalSelection
     from echelon_forge_sdk.contracts.consumer_durable_step_files import RoomStepRecoveryReader
     from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
-    from echelon_forge_sdk.contracts.consumer_time import ROOM_TIME_FACTS_SERVICE, ROOM_STEP_CONTROL_SERVICE
+    from echelon_forge_sdk.contracts.consumer_time import ROOM_TIME_FACTS_SERVICE, ROOM_TIME_FACTS_V2_SERVICE, ROOM_STEP_CONTROL_SERVICE
     from echelon_forge_sdk.contracts.runtime_identity_projection import (
         DIGEST_PROFILE, SCHEMA_VERSION, RuntimeIdentityArtifactSelection, read_verified_runtime_identity,
     )
@@ -778,6 +778,7 @@ def exercise_round10_operation_adoption(fixtures, plan_path: Path, directory: Pa
     selected_owner = RoomTemperatureObservationOwner(runtime, room)
     route = ROOM_TIME_FACTS_SERVICE
     host = create_room_time_facts_host(selected_owner)
+    host_v2 = create_room_time_facts_host(selected_owner, contract_version="2")
     path = directory / "selected-durable-steps-round10.sqlite"
     data, digest = project_native_entity_ref(room)
     source = read_verified_runtime_identity(data, selection=RuntimeIdentityArtifactSelection(
@@ -796,7 +797,12 @@ def exercise_round10_operation_adoption(fixtures, plan_path: Path, directory: Pa
     try:
         reader = host.attach(route).service(route.family, contract_ref=route.contract_ref,
                                             contract_version=route.contract_version)
+        v2_route = ROOM_TIME_FACTS_V2_SERVICE
+        count_reader = host_v2.attach(v2_route).service(
+            v2_route.family, contract_ref=v2_route.contract_ref, contract_version=v2_route.contract_version,
+        )
         before = reader.read()
+        assert count_reader.read().world_step_index == 0
         assert before.configured_step_seconds == runtime.world_time_step(0)
         assert before.simulation_time_seconds == runtime.selected_room_elapsed_simulation_time_seconds(room, 0) == 0.0
         assert before.world_step_index is None
@@ -824,12 +830,15 @@ def exercise_round10_operation_adoption(fixtures, plan_path: Path, directory: Pa
             next_facts = reader.read()
             assert next_facts.publication_cursor.publication_index == 1
             assert next_facts.simulation_time_seconds == 0.25
+            assert count_reader.read().world_step_index == 1
+            assert next_facts.world_step_index is None
             assert next_facts.last_publication_interval_seconds == runtime.read_room_temperature(local).source_publication_interval_seconds
             control = acquire(next_facts)
             try:
                 assert control.execute().state is RoomStepRecordState.PUBLISHED
                 assert reader.read().publication_cursor.publication_index == 2
                 assert reader.read().simulation_time_seconds == 0.5
+                assert count_reader.read().world_step_index == 2
                 assert control.release().state is RoomStepRecordState.PUBLISHED
             finally:
                 control.close()
@@ -840,6 +849,7 @@ def exercise_round10_operation_adoption(fixtures, plan_path: Path, directory: Pa
     finally:
         durable.close()
         host.close()
+        host_v2.close()
 
     def identity(artifact):
         return [artifact.data.decode("utf-8"), artifact.selection.pin.digest]
@@ -849,6 +859,7 @@ def exercise_round10_operation_adoption(fixtures, plan_path: Path, directory: Pa
     return {
         "actual_durable_admission_terminal_ordering": "passed",
         "actual_time_control_shared_native_reservation": "passed",
+        "actual_selected_world_step_position_v2": "passed",
         "actual_selected_time_facts": "passed",
         "general_world_clock_execution_receipt_or_durable_resume_qualified": False,
         "durable_recovery_selection": {

@@ -568,6 +568,15 @@ _SELECTED_TIME_FACTS = ConsumerCapabilityEvidence(
   limitations=("Trusted caller-serialized selected healthy Flecs elapsed clock; authoritative World step index unavailable, "
                "no generalized time domain/barrier or backend parity."),
 )
+_SELECTED_TIME_FACTS_V2 = ConsumerCapabilityEvidence(
+  scope="ef.runtime.ordinary_room_temperature.time_facts 2: actual Native committed World step position with exact source/currentness.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/runtime/bindings/test_consumer_selected_time.py",
+                       "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
+  limitations=("Trusted caller-serialized qualified ordinary-room provider and actual complete maintained step; unavailable "
+               "after unqualified raw access or state restore; v1 unchanged. No general codec/branch step transfer or barrier."),
+)
+
 _SELECTED_TIME_CONTROL = ConsumerCapabilityEvidence(
   scope="ef.runtime.ordinary_room_temperature.fixed_step_control 1: actual exact pre-effect Native reservation and terminal control.",
   mode=ConsumerDeploymentMode.EMBEDDED,
@@ -714,7 +723,7 @@ _CATALOG = (
      "Authoritative completion, publication and failure facts"),
     "Selected synchronous execution paths do not establish generalized control arbitration, "
     "scheduling, cancellation, partial/unknown commitment or retained operation results.",
-    (_SELECTED_TIME_FACTS, _SELECTED_TIME_CONTROL),
+    (_SELECTED_TIME_FACTS, _SELECTED_TIME_FACTS_V2, _SELECTED_TIME_CONTROL),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.INFORMATION_VIEWS,
