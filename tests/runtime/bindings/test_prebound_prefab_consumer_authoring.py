@@ -420,7 +420,8 @@ def test_selected_static_source_to_actual_fresh_native_worlds(profile, neutral_s
 
 
 @pytest.mark.parametrize("problem", ["wrong_source", "wrong_product", "product_size", "randomized", "unknown_field",
-                                     "legacy_terrain", "unsupported_zone_member", "missing_dt", "closed"])
+                                     "legacy_terrain", "unsupported_zone_member", "missing_dt", "closed",
+                                     "nan_width", "overflow_x", "negative_width", "zero_length", "infinite_heading"])
 def test_static_materialization_checks_selected_product_and_profile_before_native_setup(problem, monkeypatch):
     import ef_py
     from echelon_forge_sdk.contracts.consumer_authoring import StaticScenarioMaterializationSelection
@@ -438,6 +439,16 @@ def test_static_materialization_checks_selected_product_and_profile_before_nativ
         raw["environment"]["zones"][0]["unqualified_resource"] = "external"
     if problem == "missing_dt":
         del raw["environment"]["time_step"]
+    # These values can pass the compiler's existing shape coercion even
+    # though the actual compiled normalized world layout is invalid.
+    invalid_geometry = {
+        "nan_width": ("width", "nan"), "overflow_x": ("x", "1e309"),
+        "negative_width": ("width", -1), "zero_length": ("length", 0),
+        "infinite_heading": ("heading", "-Infinity"),
+    }
+    if problem in invalid_geometry:
+        field, value = invalid_geometry[problem]
+        raw["environment"]["zones"][0][field] = value
     source = _json(raw)
     own = InlineScenarioSelection(_pin(source))
     product = _pin(encode_codepoint_finite_json_bytes(ScenarioCompiler.compile_data(raw).instantiate()))

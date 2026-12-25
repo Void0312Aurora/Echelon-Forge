@@ -120,8 +120,9 @@ compiler semantic-product raw-byte pin and size (not learned from the
 result), and 1–16 exact uint32 per-World seeds.
 
 The supported static profile is flat terrain and the maintained zone layout
-fields, with explicit time step, no entity spawns, no randomization, no
-other authored/runtime settings or external file lookup. It uses the
+fields, with finite normalized geometry and positive zone dimensions,
+explicit time step, no entity spawns, no randomization, no other
+authored/runtime settings or external file lookup. It uses the
 existing trusted source and compiler product budgets. This is a selected
 profile, not a reduction of the ScenarioCompiler's ordinary capabilities
 or an RFC-wide World count maximum. No data, graphics, model providers or

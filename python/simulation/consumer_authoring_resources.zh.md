@@ -78,7 +78,8 @@ SDK 的被动 `StaticScenarioMaterializationSelection` 独立提供同一原始�
 预期编译语义产品的准确 raw-byte pin 和尺寸（不能从结果反推），以及 1–16 个精确 uint32
 逐 World seed。
 
-已支持静态 profile 为平坦地形及既有区域布局字段、显式时间步长、无实体生成、
+已支持静态 profile 为平坦地形及既有区域布局字段（规范化几何量有限、区域尺寸为正）、
+显式时间步长、无实体生成、
 无随机化、无其它 authored/runtime settings 或外部文件查找；复用既有输入和产品字节预算。
 这是一个选定 profile，不限制普通 ScenarioCompiler 能力或 RFC 总体 World 数量。
 不添加数据、图形、模型 provider 或针对消费者的 fallback。

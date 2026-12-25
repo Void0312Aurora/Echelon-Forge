@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Mapping, TYPE_CHECKING
 
 from echelon_forge_sdk.composition.byte_facts import matches_raw_bytes
@@ -291,6 +292,18 @@ def _require_static_world_profile(compiled: CompiledScenario) -> float:
                for zone in environment.get("zones", []))
     ):
         raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, "unsupported selected static landscape profile")
+    # The maintained compiler intentionally coerces some zone scalar inputs
+    # (e.g. numeric strings). Validate the actual normalized layout at this
+    # stricter materialization profile boundary; neither raw JSON pinning nor
+    # the separate Native World payload digest validates zone geometry.
+    if any(
+        not all(math.isfinite(value) for value in (zone.x, zone.y, zone.width, zone.length, zone.heading))
+        or zone.width <= 0 or zone.length <= 0
+        for zone in template.zones
+    ):
+        raise ConsumerRefusal(
+            ConsumerRefusalReason.OWNER_REFUSED, "selected static zone geometry must be finite with positive dimensions",
+        )
     return float(template.time_step_s)
 
 
