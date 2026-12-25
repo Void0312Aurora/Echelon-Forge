@@ -179,6 +179,70 @@ No global lock, installed-SDK/cross-release ABI guarantee or automatic service
 thread-safety is implied. A source consumer that shares factories chooses and
 enforces its own external serialization or factory-local synchronization.
 
+## JSON parsing resource-use contract
+
+`parse_json()` accepts optional `max_bytes` and `max_depth` budgets; both are
+unset by default. A configured byte budget rejects oversized input before any
+parse pass. Depth counts the root value as zero, and the preflight checks both
+container and scalar values, so an empty root object/array fits depth zero while
+its child values do not. The standalone reader chooses no universal size/depth
+ceiling, and no project-wide supported-document maximum or parser latency/memory
+SLA is implied here. The owning Runtime/Authority ingress selects its own bounds.
+
+After a raw-NUL scan, the structural reader runs the pinned backend's SAX parser
+to reject duplicate decoded member names and enforce the optional depth budget;
+on success it runs that backend again to materialize the immutable DOM. This
+avoids a second parser implementation but requires two parser passes over
+accepted input. During preflight, each active object retains an ordered set of
+decoded member-name copies for duplicate detection. The final document owns the
+parsed DOM; it is not a zero-copy/streaming reader. Cursor `members()` and paths
+allocate additional ordered/member/path storage. Duplicate checks use logarithmic set
+comparisons in each object's member count, with string-comparison work depending
+on the key lengths. Preflight retains full paths for active containers and builds
+paths for values even without a depth budget; deeply nested prefixes can
+therefore produce more than linear path-copy/storage work in depth. Input byte
+count alone does not predict that cost. Set ingress byte/depth budgets to bound
+admitted work; neither option is a time or memory quota. No behavior here converts
+allocation or backend exceptions into universal limit diagnostics. Preserve
+duplicate rejection and its first source-path diagnostic when changing internal
+bookkeeping. Existing byte/depth and nested-reader cases are in the
+[JSON tests](<tests/test_json.cpp>).
+
+## JSON integer/UTF-16 canonicalization input contract
+
+`parse_json()` preserves structural signed, unsigned and floating number kinds;
+it does not choose a domain number profile. `canonical_json_integer_utf16()` is
+a narrower, recursive **value** emitter over its cursor: null, Boolean, string,
+arrays and objects, with each integer in `[-9007199254740991,
+9007199254740991]`. It sorts decoded object keys by UTF-16 code units, keeps array
+order and preserves Unicode scalar values without normalization. It is not a
+fractional/binary64 renderer. A structural floating value fails with
+`kernel.identity.noninteger_number`; a signed/unsigned value outside the stated
+range fails with `kernel.identity.number_out_of_range`; diagnostics carry the
+original cursor path and no partial string is returned. Recursive traversal and
+output construction can use stack and allocate; no implicit default depth or
+allocation-failure diagnostic is added to the emitter. Successful parsing alone
+does not establish that arbitrary nesting fits the emitter's call stack. Owners
+must select ingress bounds suitable for both parsing and subsequent traversal;
+the bounded regression cases are not an unlimited-depth guarantee.
+
+Parsing loses source token spelling. In particular, structural parsing can
+accept a leading UTF-8 BOM and `-0` as a numeric zero, and accepts floating
+spellings such as `1.0` and `1e0` as floating values. The owning Authority
+ingress rejects BOM and lexical negative zero before parsing and performs its
+own number checks; a generic cursor cannot recover those original tokens.
+Do not move those owner checks into the domain-neutral parser or claim that a
+parse-then-canonicalize round trip proves they were performed.
+
+`JsonCursor::member()` and `exact_object()` require lookup/required names to be
+well-formed UTF-8 encoding Unicode scalars; empty strings and embedded NUL are
+valid names. Member names produced from parsed JSON satisfy that requirement.
+Malformed byte strings are outside the API precondition, not a promised
+`Result` diagnostic. Their JSON quoting is for paths, not validation. Retain the
+existing UTF-8 structural member order separately from the canonical emitter's
+UTF-16 key order. The exact bytes and failure paths are covered by the
+[identity tests](<tests/test_identity.cpp>) and [JSON tests](<tests/test_json.cpp>).
+
 ## Standalone configuration
 
 Use CMake 3.20 or newer and a C++20 compiler. The standalone
