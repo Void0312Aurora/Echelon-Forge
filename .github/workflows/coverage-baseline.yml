@@ -35,6 +35,7 @@ on:
           - serial
           - sharded
           - compare
+          - flecs-cost-diagnostic
         default: serial
   schedule:
     - cron: "17 2 * * *"
@@ -75,6 +76,7 @@ jobs:
     needs: [impact]
     if: >-
       !cancelled() &&
+      !(github.event_name == 'workflow_dispatch' && inputs.cpp_test_mode == 'flecs-cost-diagnostic') &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && needs.impact.result == 'success' && needs.impact.outputs.required != 'false'))
     runs-on: ubuntu-latest
@@ -256,4 +258,34 @@ jobs:
         with:
           name: coverage-baseline-reports
           path: coverage-reports
+          if-no-files-found: warn
+
+  flecs-cost-diagnostic:
+    name: research / paired Flecs cost diagnostic (not Coverage qualification)
+    if: github.event_name == 'workflow_dispatch' && inputs.cpp_test_mode == 'flecs-cost-diagnostic'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install diagnostic tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build
+          python -m venv .venv
+          ./.venv/bin/python -m pip install --upgrade pip -c requirements/constraints-smoke.txt
+          ./.venv/bin/python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
+          ./.venv/bin/python -m pip install -c requirements/constraints-smoke.txt coverage gcovr
+      - name: Measure selected existing heavy cases with paired build variants
+        run: ./.venv/bin/python -B -m tools.runners.ci_coverage_flecs_probe
+      - name: Retain diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-flecs-cost-diagnostic
+          path: coverage-flecs-probe
           if-no-files-found: warn
