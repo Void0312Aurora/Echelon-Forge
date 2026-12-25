@@ -99,6 +99,26 @@ def exercise_owner_adoption(fixtures, plan_path: Path) -> dict:
         else:
             raise AssertionError("unsupported or stale selected read was accepted")
 
+    # Both actual service factories participate in the same selected owner fence.
+    from python.simulation.consumer_room import create_room_temperature_read_host
+    from python.simulation.consumer_time import create_room_time_facts_host
+    room_host, time_host = create_room_temperature_read_host(room), create_room_time_facts_host(room)
+    try:
+        time_selection, = time_host.available_selections()
+        room_session = room_host.attach(room_selection)
+        time_session = time_host.attach(time_selection)
+        selected_room, selected_time = read(room_session, room_selection), read(time_session, time_selection)
+        with room.embedded_read_fence.enter():
+            for operation in (selected_room.read, selected_time.read, room_host.close, time_host.close,
+                              lambda: time_host.attach(time_selection)):
+                refuse(ConsumerRefusalReason.LOCAL_ACCESS_BUSY, operation)
+            assert not room_session.closed and not time_session.closed
+        assert selected_room.read().source_facts["entity"] == identity
+        assert selected_time.read() is not None
+    finally:
+        room_host.close()
+        time_host.close()
+
     host = EmbeddedReadHost(bindings=(
         EmbeddedReadBinding(room_selection, room_service),
         EmbeddedReadBinding(record_selection, record_service),
@@ -149,6 +169,7 @@ def exercise_owner_adoption(fixtures, plan_path: Path) -> dict:
         assert record_owner.is_current(changed)
         return {
             "actual_selected_room_read": "passed",
+            "actual_cross_host_owner_entry_fence": "passed",
             "actual_selected_record_read": "passed",
             "owner_publication_and_stale_refusal": "passed",
             "independent_connection_and_host_cleanup": "passed",
@@ -1029,11 +1050,14 @@ def exercise_round10_record_history_adoption(fixtures, directory: Path) -> dict:
 def exercise_byte_bounded_record_history_adoption(fixtures, directory: Path) -> dict:
     """Actual opt-in v2 retained owner history and separately selected recovery."""
     from dataclasses import replace
+    from uuid import uuid4
     import ef_py
-    from echelon_forge_sdk.contracts.consumer_record_history import NeutralRecordHistoryReader, RecordHistoryRetirement
+    from echelon_forge_sdk.contracts.consumer_record_history import (
+        NeutralRecordHistoryReader, RecordDeliveryCheckpointSelection, RecordHistoryRetirement,
+    )
     from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
     from echelon_forge_sdk.contracts.consumer_record_journal import (
-        NEUTRAL_RECORD_BYTE_JOURNAL_SERVICE, NEUTRAL_RECORD_DELIVERY_SERVICE,
+        NEUTRAL_RECORD_BYTE_JOURNAL_SERVICE, NEUTRAL_RECORD_DELIVERY_SERVICE, NEUTRAL_RECORD_DURABLE_DELIVERY_SERVICE,
         RecordDeliveryRefusal, RecordDeliveryRefusalCode, RecordJournalCursor, RecordJournalRefusal,
         RecordJournalRefusalCode,
     )
@@ -1049,7 +1073,7 @@ def exercise_byte_bounded_record_history_adoption(fixtures, directory: Path) -> 
     live = NeutralRecordJournalService(endpoint, contract_ref=route.contract_ref, contract_version=route.contract_version)
     offline = NeutralRecordHistoryReader(path, source=source)
     baseline, tail_text = live.snapshot().cursor, ""
-    delivery = other = None
+    delivery = other = durable = None
     try:
         for index in range(3):
             tail_text = f"selected neutral record {index}: " + "Ω" * 400
@@ -1087,6 +1111,17 @@ def exercise_byte_bounded_record_history_adoption(fixtures, directory: Path) -> 
         assert delivery.acknowledge(staged.receipt) == page.next_cursor
         assert delivery.acknowledge(staged.receipt) == page.next_cursor
         assert not delivery.poll().page.commits and other.acknowledged_cursor == after
+        key = RecordDeliveryCheckpointSelection(uuid4(), after, 1, 4096)
+        durable_route = NEUTRAL_RECORD_DURABLE_DELIVERY_SERVICE
+        durable = NeutralRecordDeliveryService(endpoint, contract_ref=durable_route.contract_ref,
+                                               contract_version=durable_route.contract_version,
+                                               after=after, limit=1, max_bytes=4096,
+                                               subscription_id=key.subscription_id)
+        assert offline.recover_delivery_checkpoint(key).checkpoint.receipt is None
+        pending = durable.poll()
+        assert pending.page == page and durable.acknowledge(pending.receipt) == page.next_cursor
+        accepted = offline.recover_delivery_checkpoint(key)
+        assert accepted.checkpoint.receipt == pending.receipt and accepted.checkpoint.acknowledged_cursor == page.next_cursor
         endpoint.roster.reset(episode_seed=4)
         try:
             other.acknowledge(independent.receipt)
@@ -1096,8 +1131,9 @@ def exercise_byte_bounded_record_history_adoption(fixtures, directory: Path) -> 
         else:
             raise AssertionError("retired owner acknowledged pending page")
         assert offline.recover().retirement is RecordHistoryRetirement.RESET
+        assert offline.recover_delivery_checkpoint(key).checkpoint == accepted.checkpoint
     finally:
-        for access in (delivery, other):
+        for access in (delivery, other, durable):
             if access is not None:
                 access.close()
         live.close()
@@ -1106,12 +1142,14 @@ def exercise_byte_bounded_record_history_adoption(fixtures, directory: Path) -> 
     return {
         "actual_byte_bounded_record_history": "passed",
         "actual_acknowledged_record_delivery": "passed",
+        "actual_durable_record_delivery_checkpoint": "passed",
         "byte_record_history_selection": {
             "generation": source.generation.hex, "agent_id": source.agent_id,
             "reset_index": source.reset_index, "max_retained_bytes": source.max_retained_bytes,
             "descriptor": [source.descriptor_pin.profile, source.descriptor_pin.digest],
             "artifact": [source.artifact_pin.profile, source.artifact_pin.digest],
             "tail_text": tail_text,
+            "checkpoint_subscription": key.subscription_id.hex,
         },
     }
 
@@ -1274,6 +1312,11 @@ try:
     assert retained.retirement is RecordHistoryRetirement.RESET
     assert retained.snapshot.cursor.revision == 3 and 0 < retained.retained_body_bytes <= byte_source.max_retained_bytes
     assert tuple(c.revision for c in retained.commits) == (3,)
+    from echelon_forge_sdk.contracts.consumer_record_history import RecordDeliveryCheckpointSelection
+    delivery_key = RecordDeliveryCheckpointSelection(UUID(hex=byte_selected["checkpoint_subscription"]), RecordJournalCursor(byte_source, 2), 1, 4096)
+    delivered = byte_reader.recover_delivery_checkpoint(delivery_key)
+    assert delivered.retirement is RecordHistoryRetirement.RESET
+    assert delivered.checkpoint.acknowledged_cursor.revision == 3 and delivered.checkpoint.receipt is not None
     page = retained.read_events(after=RecordJournalCursor(byte_source, 2), limit=1, max_bytes=4096)
     assert page.commits[0].text == byte_selected["tail_text"] and not page.has_more
     try:
@@ -1318,7 +1361,7 @@ for name, module in sys.modules.items():
         assert member in receipt['exact_sdk_source_members']
         origins[name] = member
 assert 'echelon_forge_sdk.contracts.consumer_checkpoint_artifacts' in origins
-print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'actual_sdk_only_checkpoint_text_state_reopen': 'passed', 'actual_sdk_only_numeric_buffer_reopen': 'passed', 'actual_sdk_only_durable_operation_recovery': 'passed', 'actual_sdk_only_read_attempt_recovery': 'passed', 'actual_sdk_only_record_commit_history': 'passed', 'actual_sdk_only_presentation_resource_reopen': 'passed', 'actual_sdk_only_byte_record_history_reopen': 'passed', 'actual_sdk_only_experiment_evidence_reopen': 'passed', 'origins': origins}))
+print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'actual_sdk_only_checkpoint_text_state_reopen': 'passed', 'actual_sdk_only_numeric_buffer_reopen': 'passed', 'actual_sdk_only_durable_operation_recovery': 'passed', 'actual_sdk_only_read_attempt_recovery': 'passed', 'actual_sdk_only_record_commit_history': 'passed', 'actual_sdk_only_presentation_resource_reopen': 'passed', 'actual_sdk_only_byte_record_history_reopen': 'passed', 'actual_sdk_only_experiment_evidence_reopen': 'passed', 'actual_sdk_only_record_delivery_checkpoint_reopen': 'passed', 'origins': origins}))
 """
     artifact = json.loads(subprocess.run(
         [str(sdk_client_python.absolute()), "-I", "-B", "-c", artifact_worker, str(script),

@@ -674,6 +674,38 @@ _PINNED_CPU_BUFFER = ConsumerCapabilityEvidence(
 # mutable registration, provider discovery, importing of domain owners, or
 # dispatch table. The owner references are source navigation, not callable
 # names. The explicit exact selection below delegates to its actual owner.
+_SELECTED_STATIC_WORLD_FRAME = ConsumerCapabilityEvidence(
+  scope="ef.scenario.selected_static_world_materialization 2: independently selected local-frame anchor and actual exact Native owner readback.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/runtime/bindings/test_prebound_prefab_consumer_authoring.py",
+                       "tests/architecture/runtime_contracts/test_consumer_authoring_resources.py"),
+  limitations="Trusted caller-serialized selected static empty flat scenario, optional NumPy; no generic GIS/transform, full settings, W4/U3-W or state closure.",
+)
+_SHARED_LOCAL_OWNER_ENTRY_FENCE = ConsumerCapabilityEvidence(
+  scope="Actual participating selected Room, Time, Completion and Batch Host factories share explicit owner-local read entry fences.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/runtime/bindings/test_scoped_consumer_host.py", "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
+  limitations="Explicit selected-owner local fence only; callers outside cooperating bindings, Native mutation, cross-process, retained leases or general #613 concurrent authority are not covered.",
+)
+_DURABLE_RECORD_DELIVERY_CHECKPOINT = ConsumerCapabilityEvidence(
+  scope="ef.neutral_record.commit_delivery 2: exact selected subscription and page ACK persists atomically in existing owner v2 history.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/runtime/bindings/test_consumer_record_history.py", "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
+  limitations="Trusted caller-serialized actual record-only selected owner, bounded subscription checkpoints per generation; pending page, general multi-owner stream, Remote and live owner restart not qualified.",
+)
+_SDK_RECORD_DELIVERY_CHECKPOINT = ConsumerCapabilityEvidence(
+  scope="SDK-only independently selected durable record delivery checkpoint reopening, including retired owner and process loss after actual ACK commit.",
+  mode=ConsumerDeploymentMode.OFFLINE,
+  evidence_references=("tests/runtime/bindings/test_consumer_record_history.py", "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
+  limitations="Detached exact checkpoint is not currentness, live access, exactly-once effects, pending delivery reconstruction or a generalized durable subscription service.",
+)
+_INPUT_LOCK_TRANSPORT_CANDIDATE = ConsumerCapabilityEvidence(
+  scope="Actual selected Experiment InputLock v2 artifact pair over shared canonical private-pipe/TLS peer-verified route with independent SDK pins.",
+  mode=None,
+  evidence_references=("tests/runtime/bindings/test_consumer_process_owner.py", "tests/runtime/bindings/installed_consumer_owner_probe.py"),
+  limitations="Prebound fixed source, bounded frames, independent byte verification, no generic Remote, filesystem selection, semantic status, job authority, RunReceipt or principal registry.",
+)
+
 _CATALOG = (
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.PLATFORM_DISCOVERY,
@@ -710,7 +742,7 @@ _CATALOG = (
     "Exact prebound local read sessions qualify only trusted serialized reader lifetimes; "
     "exact same-contract owner scopes do not establish general multi-scope attachment, retained/concurrent "
     "leases, authoritative operation cancellation and recovery.",
-    (_SELECTED_LOCAL_HOST_SESSIONS, _SELECTED_LOCAL_READ_ATTEMPTS, _DURABLE_LOCAL_READ_METADATA, _SCOPED_LOCAL_HOST_ACCESS, _SELECTED_COMPLETION_STATUS, _ADMITTED_ROOM_STEP_STATUS, _DURABLE_ROOM_STEP, _LOCAL_HOST_SESSION_CAPACITY, _LOCAL_HOST_LIFECYCLE_FENCE, _DURABLE_ROOM_STEP_RECOVERY, _SDK_READ_METADATA_RECOVERY),
+    (_SELECTED_LOCAL_HOST_SESSIONS, _SELECTED_LOCAL_READ_ATTEMPTS, _DURABLE_LOCAL_READ_METADATA, _SCOPED_LOCAL_HOST_ACCESS, _SELECTED_COMPLETION_STATUS, _ADMITTED_ROOM_STEP_STATUS, _DURABLE_ROOM_STEP, _LOCAL_HOST_SESSION_CAPACITY, _LOCAL_HOST_LIFECYCLE_FENCE, _SHARED_LOCAL_OWNER_ENTRY_FENCE, _DURABLE_ROOM_STEP_RECOVERY, _SDK_READ_METADATA_RECOVERY),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.WORLD_AUTHORING,
@@ -727,7 +759,7 @@ _CATALOG = (
      "Actual producer-to-adopter and materialized-result qualification"),
     "Existing selected compile and setup paths do not qualify a general generation/materialization "
     "service or the required World/asset consuming-owner handoff.",
-    (_SELECTED_INLINE_AUTHORING, _PREBOUND_PREFAB_AUTHORING, _SELECTED_STATIC_WORLD_MATERIALIZATION),
+    (_SELECTED_INLINE_AUTHORING, _PREBOUND_PREFAB_AUTHORING, _SELECTED_STATIC_WORLD_MATERIALIZATION, _SELECTED_STATIC_WORLD_FRAME),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.WORLD_ENTITY_ACCESS,
@@ -851,7 +883,7 @@ _CATALOG = (
     "A selected owner publication is not a coherent general snapshot/cursor pair, durable event "
     "history, subscriber authority or reconnect/recovery contract.",
     (_SELECTED_LATEST_PUBLICATION, _SAMPLED_PUBLICATION, _RECORD_COMMIT_JOURNAL, _DURABLE_RECORD_COMMITS,
-     _DURABLE_RECORD_HISTORY, _BYTE_BOUNDED_RECORD_COMMITS, _BYTE_BOUNDED_RECORD_HISTORY, _ACKNOWLEDGED_RECORD_DELIVERY),
+     _DURABLE_RECORD_HISTORY, _BYTE_BOUNDED_RECORD_COMMITS, _BYTE_BOUNDED_RECORD_HISTORY, _ACKNOWLEDGED_RECORD_DELIVERY, _DURABLE_RECORD_DELIVERY_CHECKPOINT, _SDK_RECORD_DELIVERY_CHECKPOINT),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.STATE_TRANSFER,
@@ -903,7 +935,7 @@ _CATALOG = (
      "Applicable replay/branch state closure and repeatability qualification"),
     "Scoped Experiment sessions, locks and receipt validators do not establish a durable general "
     "consumer job service, cancellation/result recovery or reproducibility for every profile.",
-    (_SELECTED_INPUT_LOCK, _BOUNDED_INPUT_LOCK),
+    (_SELECTED_INPUT_LOCK, _BOUNDED_INPUT_LOCK, _INPUT_LOCK_TRANSPORT_CANDIDATE),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.BATCH_LEARNING,
