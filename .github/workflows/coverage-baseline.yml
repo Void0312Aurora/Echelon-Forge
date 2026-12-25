@@ -20,6 +20,10 @@ on:
         description: Explicit instrumented Debug/GCC compiler-cache experiment.
         type: boolean
         default: false
+      omit_external_flecs_counters:
+        description: Manual trial of omitting coverage counters only from the out-of-report Flecs C amalgamation.
+        type: boolean
+        default: false
       cpp_test_mode:
         description: Native coverage experiment (compare requires original CTest and unpartitioned XML control parity).
         type: choice
@@ -107,6 +111,7 @@ jobs:
 
       - name: Configure coverage build
         env:
+          OMIT_EXTERNAL_FLECS: ${{ github.event_name == 'workflow_dispatch' && inputs.omit_external_flecs_counters }}
           CACHE_LAUNCHER: ${{ steps.compiler-cache.outputs.launcher }}
           CCACHE_DIR: ${{ steps.compiler-cache.outputs.cache-dir }}
           CCACHE_CONFIGPATH: ${{ steps.compiler-cache.outputs.config-path }}
@@ -116,16 +121,26 @@ jobs:
           if [[ -n "$CACHE_LAUNCHER" ]]; then
             launcher=("-DCMAKE_C_COMPILER_LAUNCHER=$CACHE_LAUNCHER" "-DCMAKE_CXX_COMPILER_LAUNCHER=$CACHE_LAUNCHER")
           fi
+          scope=()
+          c_flags="--coverage -O0 -g -fprofile-update=atomic"
+          if [[ "$OMIT_EXTERNAL_FLECS" == true ]]; then
+            if [[ -n "$CACHE_LAUNCHER" ]]; then
+              echo "Measure the external counter experiment without compiler cache" >&2
+              exit 1
+            fi
+            c_flags="-fprofile-arcs -ftest-coverage -O0 -g -fprofile-update=atomic"
+            scope=(-DEF_COVERAGE_OMIT_EXTERNAL_FLECS_COUNTERS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON)
+          fi
           # Concurrent native/Python runtime workers share instrumented
           # counters within a process; do not rely on inferred -pthread flags.
           cmake -S . -B build-coverage -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug \
             -DBUILD_TESTING=ON -DEF_KERNEL_BUILD_TESTS=ON -DEF_KERNEL_WITH_JSON=ON \
             -DPython_EXECUTABLE="${GITHUB_WORKSPACE}/.venv/bin/python" \
-            -DCMAKE_C_FLAGS="--coverage -O0 -g -fprofile-update=atomic" \
+            -DCMAKE_C_FLAGS="$c_flags" \
             -DCMAKE_CXX_FLAGS="--coverage -O0 -g -fprofile-update=atomic" \
             -DCMAKE_EXE_LINKER_FLAGS="--coverage" \
-            -DCMAKE_SHARED_LINKER_FLAGS="--coverage" "${launcher[@]}"
+            -DCMAKE_SHARED_LINKER_FLAGS="--coverage" "${launcher[@]}" "${scope[@]}"
 
       - name: Build instrumented targets
         env:
@@ -135,6 +150,12 @@ jobs:
           set -euo pipefail
           if [[ -n "$CCACHE_DIR" ]]; then ccache --zero-stats; fi
           cmake --build build-coverage --target ef_core ef_py ef_test ef_kernel_test ef_kernel_json_test -j2
+
+      - name: Verify actual external counter scope
+        if: github.event_name == 'workflow_dispatch' && inputs.omit_external_flecs_counters
+        run: |
+          ./.venv/bin/python -B -m tools.runners.ci_coverage_scope \
+            --build build-coverage --output coverage-reports/external-counter-scope.json
 
       - name: Record actual instrumented compiler-cache use
         if: steps.compiler-cache.outputs.launcher != ''

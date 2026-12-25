@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 
 from tools.runners import ci_coverage_runtime_evidence as runtime_evidence
 from tools.runners import measure_test_coverage as coverage
-from tools.runners.ci_compiler_cache import COVERAGE_COMPILE_FLAGS, cmake_values
+from tools.runners.ci_compiler_cache import COVERAGE_COMPILE_FLAGS, COVERAGE_EXPLICIT_C_FLAGS, cmake_values
 
 SELECTOR = r"^(ef_test_all|kernel_core|kernel_json)$"
 EXPECTED_TESTS = {"ef_test_all", "kernel_core", "kernel_json"}
@@ -544,7 +544,12 @@ def tool_evidence(build: Path) -> dict:
                  if key in cache}
     require(set(compilers) == {"CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER"}, "missing configured compiler")
     compile_flags = {key: cache.get(key) for key in ("CMAKE_C_FLAGS", "CMAKE_CXX_FLAGS")}
-    require(all(value == COVERAGE_COMPILE_FLAGS for value in compile_flags.values()),
+    omit_external = cache.get("EF_COVERAGE_OMIT_EXTERNAL_FLECS_COUNTERS") == "ON"
+    expected_flags = {
+        "CMAKE_C_FLAGS": COVERAGE_EXPLICIT_C_FLAGS if omit_external else COVERAGE_COMPILE_FLAGS,
+        "CMAKE_CXX_FLAGS": COVERAGE_COMPILE_FLAGS,
+    }
+    require(compile_flags == expected_flags,
             f"expected exact atomic GCC Coverage compiler flags: {compile_flags}")
     reporting_tool = coverage._python_module_tool("gcovr")
     require(reporting_tool is not None, "gcovr required for retained native reporting")
@@ -562,6 +567,7 @@ def tool_evidence(build: Path) -> dict:
         "checkout_tracked_status": call(["git", "status", "--porcelain", "--untracked-files=no"]),
         "compilers": compilers,
         "compile_flags": compile_flags,
+        "omit_external_flecs_counters": omit_external,
         "compiler_versions": versions,
         "gcov": gcov_version, "gcov_tool": gcov_tool_version,
         "gcovr": call([*reporting_tool, "--version"]),

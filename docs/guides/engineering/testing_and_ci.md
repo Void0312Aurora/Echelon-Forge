@@ -1061,6 +1061,20 @@ leave only the start record. They are diagnostic evidence, not substitutes
 for any successful completion, report or parity gate. The original commands,
 process environment, timeout owner and exit status are preserved, and
 ordinary push/scheduled runs do not use the measurement wrapper.
+The separate manual `omit_external_flecs_counters` experiment (default false)
+keeps the exact atomic GCC instrumentation for every other translation unit
+and all existing test/report selections. Only the external `ef_flecs` C
+amalgamation, whose files are outside the retained project gcovr selectors,
+receives the two counter-disable flags. The C driver shorthand is spelled
+as its equivalent `-fprofile-arcs -ftest-coverage` so the external override
+actually takes effect; C++ keeps the original flags. The experiment verifies all actual
+compile commands, notes for built objects, the one excluded object and its
+Ninja header dependency graph; project Flecs consumers remain instrumented.
+The compiler-cache experiment is not combined with this mode. Compare
+all-counter and external-only-excluded runs' complete project identities
+and test outcomes before considering adoption; a missing or changed project
+coverage identity is a failure, not a permitted exclusion.
+
 
 A green `sharded` dispatch alone is **not a parity qualification** even though
 it retains the existing job/check name. Before any default-path change, run

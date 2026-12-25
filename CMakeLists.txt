@@ -13,6 +13,7 @@ option(EF_ENABLE_CUDA_EXPERIMENTS "Enable experimental CUDA GPU helper surface (
 option(EF_ENABLE_CUDA_RESIDENT_BACKEND "Enable experimental CUDA-resident world-step backend" OFF)
 option(EF_ENABLE_PROJECT_WARNINGS "Enable warning flags for maintained project targets" ON)
 option(EF_ENABLE_COMPILER_CACHE "Route C/C++ compiles through a compiler cache (sccache/ccache) when one is installed" OFF)
+option(EF_COVERAGE_OMIT_EXTERNAL_FLECS_COUNTERS "Experimental: omit counters only in the external Flecs amalgamation outside project coverage" OFF)
 option(EF_FETCHCONTENT_REVALIDATE_PINS "Re-run the git update/patch steps of the pinned FetchContent dependencies on every configure" ON)
 option(EF_PRODUCTION_FACADE_ONLY "Build the production Python module with facade/contracts only" OFF)
 option(EF_BUILD_DIAGNOSTICS_BINDINGS "Build the explicit opt-in ef_py_diagnostics raw binding module" OFF)
@@ -142,6 +143,20 @@ FetchContent_MakeAvailable(flecs)
 # adding the Flecs project to our install graph.  This keeps Python wheels
 # self-contained without turning them into Flecs development SDKs.
 add_library(ef_flecs STATIC "${flecs_SOURCE_DIR}/flecs.c")
+# Only this external C translation unit is outside the retained project
+# coverage scope. Consumers and inline project code remain instrumented.
+if (EF_COVERAGE_OMIT_EXTERNAL_FLECS_COUNTERS)
+    if (NOT CMAKE_C_COMPILER_ID STREQUAL "GNU"
+        OR NOT CMAKE_GENERATOR STREQUAL "Ninja"
+        OR NOT CMAKE_BUILD_TYPE STREQUAL "Debug"
+        OR NOT CMAKE_C_FLAGS MATCHES "(^| )-fprofile-arcs( |$)"
+        OR NOT CMAKE_C_FLAGS MATCHES "(^| )-ftest-coverage( |$)"
+        OR CMAKE_C_FLAGS MATCHES "(^| )--coverage( |$)"
+        OR NOT CMAKE_C_FLAGS MATCHES "(^| )-fprofile-update=atomic( |$)")
+        message(FATAL_ERROR "External Flecs counter experiment requires the atomic GCC Debug Coverage Ninja build")
+    endif()
+    target_compile_options(ef_flecs PRIVATE -fno-profile-arcs -fno-test-coverage)
+endif()
 target_include_directories(ef_flecs SYSTEM PUBLIC
     "${flecs_SOURCE_DIR}/include"
 )

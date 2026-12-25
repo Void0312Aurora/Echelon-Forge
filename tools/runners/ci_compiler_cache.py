@@ -23,6 +23,9 @@ from tempfile import TemporaryDirectory
 COUNTERS = ("cache_miss", "preprocessed_cache_hit", "direct_cache_hit")
 PROFILES = ("checkout", "wheel", "coverage", "cuda-host")
 COVERAGE_COMPILE_FLAGS = "--coverage -O0 -g -fprofile-update=atomic"
+# GCC's --coverage driver shorthand appends these flags after ordinary
+# options, so only the external C-counter experiment spells them explicitly.
+COVERAGE_EXPLICIT_C_FLAGS = "-fprofile-arcs -ftest-coverage -O0 -g -fprofile-update=atomic"
 STRICT_CONFIG = {
     "compiler_check": "content",
     "direct_mode": "false",
