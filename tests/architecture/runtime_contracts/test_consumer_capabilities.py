@@ -129,6 +129,8 @@ def test_inventory_preserves_every_target_family_and_holds_incomplete_scope() ->
      "tests/runtime/bindings/test_consumer_batch.py"),
     (ConsumerCapabilityFamily.SNAPSHOT_EVENTS_STREAMING, "Actual selected neutral record owner durable commit history",
      "tests/runtime/bindings/test_consumer_record_history.py"),
+    (ConsumerCapabilityFamily.SNAPSHOT_EVENTS_STREAMING, "ef.neutral_record.commit_journal 2",
+     "tests/runtime/bindings/test_consumer_record_history.py"),
   )
   assert len(embedded) == len(expected)
   for family, scope, check in expected:

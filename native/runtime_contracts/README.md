@@ -95,7 +95,9 @@ int main(void) {
 The same-build C candidate is qualified by an independently compiled C11
 consumer for all eight identity kinds, malformed shapes, exact counts,
 full-width integers, equality and version/kind/argument refusal; an independent
-Python ctypes process also loads the exact relocated shared library. Windows
+Python ctypes process also loads the exact relocated shared library and exercises
+all eight kinds, each scalar position, zero-shape versus equality, and unchanged
+output on incompatible generation or word counts. Windows
 consumers arrange access to the installed DLL directory (the verification
 subprocess does this explicitly); no source checkout or private engine symbol
 is needed. No cross-version/cross-compiler ABI or live owner support is claimed.

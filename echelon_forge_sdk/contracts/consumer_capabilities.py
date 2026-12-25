@@ -256,6 +256,14 @@ _SELECTED_PRESENTATION_RESOURCE = ConsumerCapabilityEvidence(
     "cache, streaming, resource publication or general acquisition."
   ),
 )
+_SDK_PRESENTATION_RESOURCE_FILES = ConsumerCapabilityEvidence(
+  scope="Independent SDK-only selected presentation resource descriptor and content files using the Content v1 codec.",
+  mode=ConsumerDeploymentMode.OFFLINE,
+  evidence_references=("tests/content/test_presentation_resource_authoring.py",
+                       "tests/runtime/bindings/installed_consumer_owner_probe.py"),
+  limitations=("Explicit independent raw descriptor/body pins and positive local byte budgets; no locator, trust "
+               "bootstrap, format/rendering validation, rights, cache, publication or general resource acquisition."),
+)
 _SELECTED_INPUT_LOCK = ConsumerCapabilityEvidence(
   scope="echelon_forge.experiment.input_lock_artifacts 1: actual InputLock pair owner validation, "
         "independent projection/native raw pins and detached declared status.",
@@ -482,6 +490,16 @@ _SCOPED_TLS_PRINCIPAL_CANDIDATE = ConsumerCapabilityEvidence(
                "principal policy, dynamic registry, request deadline, arbitrary RPC or cross-release wire qualification."),
 )
 
+_TLS_EXCHANGE_DEADLINE_CANDIDATE = ConsumerCapabilityEvidence(
+  scope="Actual selected TLS request deadline across complete framed resource exchanges, lock wait, and result verification.",
+  mode=None,
+  evidence_references=("tests/runtime/bindings/test_consumer_bulk_tls_owner.py",
+                       "tests/runtime/bindings/test_consumer_scoped_tls.py",
+                       "tests/runtime/bindings/consumer_process_probe.py"),
+  limitations=("Opt-in local monotonic budget for selected read paths; no generalized Remote protocol, wire deadline "
+               "negotiation, owner preemption/cancellation, guaranteed wall-clock completion or automatic retry."),
+)
+
 _DURABLE_RECORD_COMMITS = ConsumerCapabilityEvidence(
   scope="Actual selected neutral record owner durable commit history at the existing WRITE/TRANSFER/RESTORE boundary.",
   mode=ConsumerDeploymentMode.EMBEDDED,
@@ -497,6 +515,23 @@ _DURABLE_RECORD_HISTORY = ConsumerCapabilityEvidence(
                        "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
   limitations=("Exact selected historical source, bounded commit retention, unknown lifetime without marker; no live publication "
                "proof, reset acknowledgment, restored owner, authenticated journal or general Native durable replay."),
+)
+
+_BYTE_BOUNDED_RECORD_COMMITS = ConsumerCapabilityEvidence(
+  scope="ef.neutral_record.commit_journal 2: actual owner revision retention by count and canonical body bytes, bounded page pull.",
+  mode=ConsumerDeploymentMode.EMBEDDED,
+  evidence_references=("tests/runtime/bindings/test_consumer_record_history.py",
+                       "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
+  limitations=("Trusted caller-serialized opt-in selected local owner generation; atomic retention watermark and "
+               "typed gap/refusal, no general World event barrier, push/ack, database disk quota or physical power-loss claim."),
+)
+_BYTE_BOUNDED_RECORD_HISTORY = ConsumerCapabilityEvidence(
+  scope="Independent SDK-only read of exact v2 neutral record history and byte-bounded contiguous pages.",
+  mode=ConsumerDeploymentMode.OFFLINE,
+  evidence_references=("tests/runtime/bindings/test_consumer_record_history.py",
+                       "tests/runtime/bindings/test_installed_consumer_owner_probe.py"),
+  limitations=("Independent historical source and retention bounds only; no live currentness, reconstructed owner, "
+               "authenticated publication, executable replay or general Remote event stream."),
 )
 
 _SDK_READ_METADATA_RECOVERY = ConsumerCapabilityEvidence(
@@ -733,7 +768,7 @@ _CATALOG = (
      "Owner-approved acquisition, access/rights and distribution/availability decisions"),
     "Exact declaration/pin mechanisms and selected resources do not establish an asset registry, "
     "general resource acquisition, rights, distribution or cache lifetime contract.",
-    (_SELECTED_PRESENTATION_RESOURCE,),
+    (_SELECTED_PRESENTATION_RESOURCE, _SDK_PRESENTATION_RESOURCE_FILES),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.SNAPSHOT_EVENTS_STREAMING,
@@ -750,7 +785,8 @@ _CATALOG = (
      "Bounded stream delivery/retention/resume and gap qualification"),
     "A selected owner publication is not a coherent general snapshot/cursor pair, durable event "
     "history, subscriber authority or reconnect/recovery contract.",
-    (_SELECTED_LATEST_PUBLICATION, _SAMPLED_PUBLICATION, _RECORD_COMMIT_JOURNAL, _DURABLE_RECORD_COMMITS, _DURABLE_RECORD_HISTORY),
+    (_SELECTED_LATEST_PUBLICATION, _SAMPLED_PUBLICATION, _RECORD_COMMIT_JOURNAL, _DURABLE_RECORD_COMMITS,
+     _DURABLE_RECORD_HISTORY, _BYTE_BOUNDED_RECORD_COMMITS, _BYTE_BOUNDED_RECORD_HISTORY),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.STATE_TRANSFER,
@@ -853,7 +889,7 @@ _CATALOG = (
      "Access, resource-limit, audit, abuse/isolation and supported deployment qualification"),
     "Detached integrity and package-version refusal grant no authenticity, authorization, quotas, "
     "audit or service administration; real admission/security owners are required.",
-    (_TLS_ADMISSION_CANDIDATE, _SCOPED_TLS_PRINCIPAL_CANDIDATE),
+    (_TLS_ADMISSION_CANDIDATE, _SCOPED_TLS_PRINCIPAL_CANDIDATE, _TLS_EXCHANGE_DEADLINE_CANDIDATE),
   ),
   ConsumerCapabilityFamilyInventory(
     ConsumerCapabilityFamily.EXTENSIBILITY_TOOLING,

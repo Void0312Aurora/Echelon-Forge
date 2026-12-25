@@ -71,6 +71,50 @@ def _exercise_ctypes(library: Path) -> None:
     assert valid(1, 1, first, 1, ctypes.byref(result)) == 4 and result.value == 1
 
 
+    # Independently exercise every v1 call kind, including each scalar
+    # word's significant bits and structural zero rules. The ABI slot order
+    # is deliberately spelled out from the public header rather than read
+    # from the implementation or native object memory.
+    layouts = {
+        1: (2, ((0, 1),), ()),
+        2: (4, ((0, 1), (2, 3)), ()),
+        3: (5, ((0, 1), (2, 3)), (4,)),
+        4: (7, ((0, 1), (2, 3)), (4, 6)),
+        5: (9, ((0, 1), (2, 3)), (4, 6, 7, 8)),
+        6: (10, ((0, 1), (2, 3), (7, 8)), (4, 6, 9)),
+        7: (11, ((0, 1), (2, 3), (7, 8)), (4, 6, 9, 10)),
+        8: (11, ((0, 1), (2, 3), (7, 8)), (4, 6, 9, 10)),
+    }
+    for selected_kind, (word_count, nonzero_pairs, nonzero_scalars) in layouts.items():
+        raw = [(1 << 64) - 1 - index * 1234567 for index in range(word_count)]
+        base = (value * word_count)(*raw)
+        size.value = 99
+        assert words(1, selected_kind, ctypes.byref(size)) == 0 and size.value == word_count
+        assert valid(1, selected_kind, base, word_count, ctypes.byref(result)) == 0 and result.value == 1
+        for index in range(word_count):
+            changed = list(raw)
+            changed[index] = 0
+            candidate = (value * word_count)(*changed)
+            assert valid(1, selected_kind, candidate, word_count, ctypes.byref(result)) == 0
+            assert result.value == (index not in nonzero_scalars)
+            assert equal(1, selected_kind, base, word_count, candidate, word_count, ctypes.byref(result)) == 0
+            assert result.value == 0
+            assert equal(1, selected_kind, candidate, word_count, candidate, word_count, ctypes.byref(result)) == 0
+            assert result.value == 1
+        for left, right in nonzero_pairs:
+            changed = list(raw)
+            changed[left] = changed[right] = 0
+            candidate = (value * word_count)(*changed)
+            assert valid(1, selected_kind, candidate, word_count, ctypes.byref(result)) == 0 and result.value == 0
+        result.value = 99
+        assert valid(1, selected_kind, base, word_count - 1, ctypes.byref(result)) == 4
+        assert result.value == 99
+        assert equal(1, selected_kind, base, word_count, base, word_count - 1, ctypes.byref(result)) == 4
+        assert result.value == 99
+        assert valid(2, selected_kind, base, word_count, ctypes.byref(result)) == 1
+        assert result.value == 99
+
+
 def _qualify_c_api(source: Path, work: Path, consumer: Path,
                    default_members: set[Path], default_source_files: dict[Path, Path]) -> dict[str, object]:
     """Opt-in shared C ABI candidate, independent of default/static product."""
@@ -107,7 +151,8 @@ def _qualify_c_api(source: Path, work: Path, consumer: Path,
             raise AssertionError(f"candidate C package source drift: {relative}")
     return {
         "candidate_installed_c11_consumer": "passed", "candidate_ctypes_consumer": "passed",
-        "candidate_c_contract_generation": 1, "default_package_has_no_c_api": True,
+        "candidate_c_contract_generation": 1, "candidate_ctypes_all_identity_kinds": "passed",
+        "default_package_has_no_c_api": True,
         "candidate_c_api_library": library.relative_to(relocated).as_posix(),
         "candidate_c_toolchain": {"id": compiler, "version": compiler_version},
         "candidate_installed_files": {relative.as_posix(): _file_digest(path) for relative, path in sorted(actual.items())},

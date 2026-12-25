@@ -144,3 +144,10 @@ def test_round10_actual_record_history_adoption(tmp_path):
     assert result["actual_neutral_record_durable_commit_history"] == "passed"
     assert result["actual_record_history_retirement"] == "passed"
     assert result["general_native_durable_event_stream_or_restore_qualified"] is False
+
+
+def test_actual_byte_bounded_record_history_adoption(tmp_path):
+    from tests.runtime.bindings.installed_consumer_owner_probe import exercise_byte_bounded_record_history_adoption
+
+    result = exercise_byte_bounded_record_history_adoption(fixtures, tmp_path)
+    assert result["actual_byte_bounded_record_history"] == "passed"
