@@ -2,6 +2,7 @@
 
 #include "echelon_forge/kernel/result.h"
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <optional>
@@ -16,6 +17,12 @@ struct ValidationResult {
 
 inline constexpr std::string_view kCanonicalization = "echelon_forge.canonical_json.v2";
 inline constexpr std::string_view kEnvelopeVersion = "echelon_forge.authority_envelope.v1";
+
+// Nesting budget for every JSON document admitted here (the root is depth zero).
+// It keeps the maintained 257-level integer vectors and any wrapped depth-64
+// request configuration, while the recursive passes behind admission stay well
+// inside a 1 MiB thread stack. Deeper input is an ordinary input error.
+inline constexpr std::size_t kMaxJsonDepth = 320;
 
 // Raw SHA-256 for durable content-addressed bytes.  This is deliberately
 // exposed beside the authority digest primitive so native storage adapters do

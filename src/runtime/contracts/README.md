@@ -72,6 +72,9 @@ before hashing Authority bytes. The existing native integer-token admission stil
 rejects fractions, exponent tokens and negative zero. Outer closed plans and their
 owner inputs retain the separate sorted-UTF8 v1 identity and direct Runtime v1
 int64/ASCII rules; no implicit profile switch or new authority is selected.
+Every Authority and closed-plan document is parsed with the `kMaxJsonDepth`
+nesting budget, because admission traverses it recursively; deeper input returns
+the ordinary `authority.input_error` or `plan.input_error`.
 Production Authority validation is separate from explicit test qualification.
 Its Python semantic owner is [authority.py](../../../python/runtime_contracts/authority.py);
 qualification adaptations cannot be called by production admission.
