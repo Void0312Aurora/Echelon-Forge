@@ -42,8 +42,8 @@ The concrete public contracts are:
   SCC or minimal-cycle report. Structural names are nonempty UTF-8 without NUL,
   not a universal domain identifier grammar or normalization policy.
 - [hash.h](<include/echelon_forge/kernel/hash.h>): the relocated existing SHA-256
-  implementation hashes exact bytes, including embedded NUL. It buffers its
-  input, retains uint64 bit-length arithmetic and emits exactly 64 lowercase
+  implementation hashes exact bytes, including embedded NUL. It reads its input
+  in place, retains uint64 bit-length arithmetic and emits exactly 64 lowercase
   hexadecimal characters independently of the process locale. Field selection,
   encoding, domain prefixes and admission remain caller-owned; a digest is not authenticity.
 - [file_bytes.h](<include/echelon_forge/kernel/file_bytes.h>): the relocated
