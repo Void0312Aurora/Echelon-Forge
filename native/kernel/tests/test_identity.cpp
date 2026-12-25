@@ -167,4 +167,14 @@ TEST_SUITE("kernel_integer_identity") {
         REQUIRE(negative_zero);
         CHECK(kernel::canonical_json_integer_utf16(negative_zero.value().root()).value() == "0");
     }
+
+    TEST_CASE("structural BOM acceptance does not establish an owner token profile") {
+        const auto document = kernel::parse_json(std::string("\xEF\xBB\xBF") + R"({"n":-0})");
+        REQUIRE(document);
+        const auto canonical = kernel::canonical_json_integer_utf16(document.value().root());
+        REQUIRE(canonical);
+        CHECK(canonical.value() == R"({"n":0})");
+        // The cursor records the value, not whether the owner rejected source BOM/-0.
+        CHECK(kernel::read_int64(document.value().root().member("n").value()).value() == 0);
+    }
 }

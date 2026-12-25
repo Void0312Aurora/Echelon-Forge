@@ -7,9 +7,9 @@
 
 namespace echelon_forge::kernel {
 
-// Compare the exact generic spellings of an already resolved resource root
-// and candidate, as in the original reader. The root is a selected directory
-// spelling (without its trailing separator); neither input is resolved here.
+// Compare the generic spellings of an already resolved resource root and
+// candidate, ignoring trailing separators. Filesystem roots are supported;
+// all other spelling/case distinctions stay exact. Neither input is resolved here.
 // This is strict child containment, not an atomic filesystem open.
 [[nodiscard]] bool is_resolved_resource_child(const std::filesystem::path &root,
                                               const std::filesystem::path &candidate);

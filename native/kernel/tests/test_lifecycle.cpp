@@ -1279,8 +1279,7 @@ TEST_CASE("wrapper destruction exposes an inert wrapper to recursive cleanup") {
     CHECK(std::count(log.begin(), log.end(), "dispose:destruction") == 1);
 }
 
-TEST_CASE("root and bound query callbacks may retire their own record without returning a dangling "
-          "borrow") {
+TEST_CASE("root and bound query callbacks retain instances until the outermost lookup returns") {
     Log log;
     log.reserve(80);
     auto factory = std::make_shared<TestFactory>(log, "factory");
@@ -1301,9 +1300,12 @@ TEST_CASE("root and bound query callbacks may retire their own record without re
     session.emplace(std::move(realized).value());
     auto previous = session->root_service<Number>("a", "number");
     REQUIRE(previous);
+    bool instance_destroyed = false;
+    instance->on_destroy = [&] { instance_destroyed = true; };
     bool bound = false;
     bool destroy = false;
     bool replace = false;
+    bool nested = false;
     SUBCASE("root stop") {
         bound = false;
         destroy = false;
@@ -1328,27 +1330,65 @@ TEST_CASE("root and bound query callbacks may retire their own record without re
         bound = true;
         replace = true;
     }
+    SUBCASE("root nested lookup requests stop") {
+        nested = true;
+    }
+    SUBCASE("bound nested lookup requests stop") {
+        bound = true;
+        nested = true;
+    }
     instance->on_query = [&] {
         if (replace) {
-            REQUIRE(session->replace_suffix("root", snapshot));
+            const auto rejected = session->replace_suffix("root", snapshot);
+            CHECK_FALSE(rejected);
+            if (!rejected) {
+                CHECK(rejected.error().code == "kernel.lifecycle.operation_in_progress");
+            }
+            CHECK(session->generation("root").value() == 1);
         } else if (destroy) {
             auto moved = std::move(*session);
             CHECK(session->stopped());
             session.reset();
+        } else if (nested) {
+            instance->on_query = [&] {
+                session->stop();
+                CHECK_FALSE(instance_destroyed);
+            };
+            const auto inner = bound ? session->root_service<Number>("a", "number")
+                                     : session->service_for<Number>({"view", "reader"}, "number");
+            CHECK(inner.valid());
         } else {
             session->stop();
+        }
+        // Observe lifetime independently before reading a member: the old
+        // implementation destroyed the instance inside the callback.
+        CHECK_FALSE(instance_destroyed);
+        if (!instance_destroyed) {
+            CHECK(instance->number.value == 4);
         }
     };
     auto queried = bound ? session->service_for<Number>({"view", "reader"}, "number")
                          : session->root_service<Number>("a", "number");
-    CHECK_FALSE(queried);
-    CHECK_FALSE(previous);
-    CHECK(std::count(log.begin(), log.end(), "instance-destroy:a") == 1);
-    CHECK(destroy ? !session : replace ? session->frozen() : session->stopped());
     if (replace) {
-        CHECK(session->generation("root").value() == 2);
+        CHECK(queried.valid());
+        CHECK(previous.valid());
+        CHECK_FALSE(instance_destroyed);
+        CHECK(session->frozen());
+        CHECK(session->generation("root").value() == 1);
+        // The same operation succeeds after query_service has unwound.
+        REQUIRE(session->replace_suffix("root", snapshot));
+        CHECK(instance_destroyed);
+        CHECK_FALSE(queried);
+        CHECK_FALSE(previous);
         CHECK(session->root_service<Number>("a", "number"));
+        CHECK(session->generation("root").value() == 2);
+    } else {
+        CHECK_FALSE(queried);
+        CHECK_FALSE(previous);
+        CHECK(instance_destroyed);
+        CHECK(destroy ? !session : session->stopped());
     }
+    CHECK(std::count(log.begin(), log.end(), "instance-destroy:a") == 1);
 }
 
 TEST_CASE(

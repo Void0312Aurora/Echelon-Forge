@@ -531,9 +531,9 @@ struct CompositionSession::Impl {
             if (declared == service_types.end() || !declared->second || *declared->second != type) {
                 return {};
             }
-            // query_service is user code and may retire this very record by
-            // stopping/moving/destroying the public wrapper. Capture everything
-            // beforehand; no record or iterator reads after the virtual call.
+            // Session lookup guards defer stop and reject replacement until
+            // query_service unwinds, including nested queries and wrapper
+            // destruction. Construction queries have transaction protection.
             const auto retained_control = control;
             const auto *retained_type = declared->second;
             auto *owned_instance = instance.get();
@@ -551,6 +551,8 @@ struct CompositionSession::Impl {
     std::vector<std::uint64_t> generations;
     mutable std::recursive_mutex mutex;
     State state = State::constructing;
+    std::size_t active_lookups = 0;
+    bool stop_requested = false;
 
     ~Impl() { stop(); }
 
@@ -593,6 +595,11 @@ struct CompositionSession::Impl {
         if (state == State::stopping || state == State::stopped || state == State::replacing) {
             return;
         }
+        if (active_lookups != 0) {
+            stop_requested = true;
+            return;
+        }
+        stop_requested = false;
         state = State::stopping;
         RecordMap retiring;
         retiring.swap(records);
@@ -601,6 +608,16 @@ struct CompositionSession::Impl {
         }
         state = State::stopped;
     }
+
+    struct LookupGuard {
+        Impl &owner;
+        explicit LookupGuard(Impl &value) noexcept : owner(value) { ++owner.active_lookups; }
+        ~LookupGuard() {
+            if (--owner.active_lookups == 0 && owner.stop_requested) {
+                owner.stop();
+            }
+        }
+    };
 
     [[nodiscard]] const ProviderRecord *find_record(const RecordMap &candidates,
                                                     std::string_view id) const noexcept {
@@ -906,6 +923,10 @@ struct CompositionSession::Impl {
             return fail("kernel.lifecycle.operation_in_progress", std::string(scope),
                         "a lifecycle replacement is already in progress");
         }
+        if (active_lookups != 0) {
+            return fail("kernel.lifecycle.operation_in_progress", std::string(scope),
+                        "a service lookup is already in progress");
+        }
         if (state != State::frozen) {
             return fail("kernel.lifecycle.not_frozen", {}, "composition session is not frozen");
         }
@@ -1070,8 +1091,7 @@ detail::UntypedBorrow CompositionSession::lookup_service_for(const ConsumerKey &
     if (impl->state != Impl::State::frozen) {
         return {};
     }
-    // A query callback may complete a replacement, not just stop. Preserve the
-    // old immutable binding snapshot until lookup has finished using it.
+    Impl::LookupGuard lookup_guard{*impl};
     const auto prepared = impl->plan;
     const Impl::RecordMap no_candidates;
     return impl->lookup(*prepared, no_candidates, consumer, key, type);
@@ -1087,6 +1107,7 @@ detail::UntypedBorrow CompositionSession::lookup_root_service(std::string_view p
     if (impl->state != Impl::State::frozen || !impl->plan->service_type(provider, key)) {
         return {};
     }
+    Impl::LookupGuard lookup_guard{*impl};
     const auto record = impl->records.find(provider);
     return record == impl->records.end() || !record->second ? detail::UntypedBorrow{}
                                                             : record->second->service(key, type);
