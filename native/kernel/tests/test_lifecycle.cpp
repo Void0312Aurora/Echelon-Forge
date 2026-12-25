@@ -302,6 +302,34 @@ TEST_CASE(
     CHECK_FALSE(session.root_service<Number>("a", "number"));
 }
 
+TEST_CASE("catalog lookups stay exact and ordered while registration grows") {
+    Log log;
+    k::FactoryCatalog catalog;
+    std::vector<k::DeclarationKey> expected;
+    const auto check = [&] {
+        CHECK(catalog.keys() == expected);
+        for (const auto &key : expected) {
+            const auto *declaration = catalog.declaration(key);
+            REQUIRE(declaration);
+            CHECK(declaration->key == key);
+            CHECK(declaration->identity_bytes == "identity-" + key.local_id);
+        }
+        CHECK_FALSE(catalog.declaration({"fixtures", "missing", std::nullopt}));
+        CHECK_FALSE(catalog.declaration({"fixtures", "f0", "1"}));
+    };
+    // Descending names: registration order must not become the index's order.
+    for (int index = 20; index-- > 0;) {
+        const auto name = "f" + std::to_string(index);
+        REQUIRE(
+            catalog.register_factory(std::make_shared<TestFactory>(log, name, "identity-" + name)));
+        expected.push_back({"fixtures", name, std::nullopt});
+        CHECK_FALSE(catalog.register_factory(std::make_shared<TestFactory>(log, name, "other")));
+    }
+    check();
+    REQUIRE(catalog.freeze());
+    check();
+}
+
 TEST_CASE("catalog rejects malformed factories without polluting the declaration index") {
     Log log;
     k::FactoryCatalog catalog;

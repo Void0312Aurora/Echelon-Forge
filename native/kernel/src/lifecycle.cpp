@@ -17,6 +17,14 @@ namespace {
 
 using BindingKey = std::tuple<std::string, std::string, std::string>;
 using ServiceKey = std::pair<std::string, std::string>;
+using ServiceKeyView = std::pair<std::string_view, std::string_view>;
+struct ServiceKeyLess {
+    using is_transparent = void;
+    [[nodiscard]] bool operator()(const ServiceKeyView &left,
+                                  const ServiceKeyView &right) const noexcept {
+        return left < right;
+    }
+};
 using TypeMap = std::map<std::string, const std::type_info *, Utf8Less>;
 using BindingMap = std::map<BindingKey, std::string>;
 
@@ -173,7 +181,9 @@ Status FactoryCatalog::register_factory(std::shared_ptr<ProviderFactory> factory
     // provides the atomic duplicate/key admission, rather than a second index.
     auto entry =
         std::make_shared<CatalogEntry>(CatalogEntry{std::move(declaration), std::move(factory)});
-    impl_->entries.reserve(impl_->entries.size() + 1);
+    if (impl_->entries.size() == impl_->entries.capacity()) {
+        impl_->entries.reserve(std::max<std::size_t>(8, impl_->entries.size() * 2));
+    }
     DeclarationRecord record{entry->declaration.key, "factory",
                              entry->declaration.key.namespace_name, std::nullopt,
                              impl_->entries.size()};
@@ -211,10 +221,8 @@ const FactoryDeclaration *FactoryCatalog::declaration(const DeclarationKey &key)
     if (!impl_) {
         return nullptr;
     }
-    const auto found =
-        std::find_if(impl_->entries.begin(), impl_->entries.end(),
-                     [&](const auto &entry) { return entry->declaration.key == key; });
-    return found == impl_->entries.end() ? nullptr : &(*found)->declaration;
+    const auto *record = impl_->declarations.find(key);
+    return record ? &impl_->entries[record->payload_index]->declaration : nullptr;
 }
 std::vector<DeclarationKey> FactoryCatalog::keys() const {
     std::vector<DeclarationKey> result;
@@ -234,7 +242,7 @@ struct PreparedLifecycleData {
     std::map<std::string, std::size_t, Utf8Less> provider_indices;
     std::map<std::string, std::size_t, Utf8Less> scope_indices;
     std::map<std::string, std::shared_ptr<const CatalogEntry>, Utf8Less> factories;
-    std::map<ServiceKey, const std::type_info *> service_types;
+    std::map<ServiceKey, const std::type_info *, ServiceKeyLess> service_types;
     std::map<BindingKey, const std::type_info *> requirements;
     BindingMap bindings;
     std::vector<DependencyEdge> edges;
@@ -246,10 +254,7 @@ struct PreparedLifecycleData {
     }
     [[nodiscard]] const std::type_info *service_type(std::string_view provider_id,
                                                      std::string_view key) const noexcept {
-        const auto found =
-            std::find_if(service_types.begin(), service_types.end(), [&](const auto &entry) {
-                return entry.first.first == provider_id && entry.first.second == key;
-            });
+        const auto found = service_types.find(ServiceKeyView{provider_id, key});
         return found == service_types.end() ? nullptr : found->second;
     }
 };
