@@ -469,3 +469,196 @@ def test_owner_read_fence_is_explicit_exact_and_not_transferable():
             EmbeddedReadBinding(_SELECTION, lambda: _reader(owner), owner_read_fences=wrong)
     with pytest.raises(ValueError, match="duplicate embedded owner"):
         EmbeddedReadBinding(_SELECTION, lambda: _reader(owner), owner_read_fences=(fence, fence))
+
+
+def test_owner_capacity_is_shared_across_actual_room_time_and_independent_hosts(monkeypatch):
+    runtime, _, (ref,) = _worlds()
+    owner = _owner(runtime, ref, embedded_read_session_limit=1)
+    first_host = create_room_temperature_read_host(owner)
+    time_host = create_room_time_facts_host(owner)
+    another_room_host = create_room_temperature_read_host(owner)
+    first = first_host.attach(_SELECTION)
+    assert _route(first).read().source_facts["entity"] == owner.expected_room
+
+    # Exact selected instance, not matching references, shares the quota.
+    separate = _owner(runtime, ref, embedded_read_session_limit=1)
+    separate_host = create_room_temperature_read_host(separate)
+    separate_session = separate_host.attach(_SELECTION)
+    assert _route(separate_session).read().source_facts["entity"] == owner.expected_room
+
+    actual_factory = RoomTimeFactsService.__init__
+    entered = []
+
+    def time_factory(self, *args, **kwargs):
+        entered.append(True)
+        return actual_factory(self, *args, **kwargs)
+
+    monkeypatch.setattr(RoomTimeFactsService, "__init__", time_factory)
+    exhausted = ConsumerRefusalReason.LOCAL_SESSION_CAPACITY_REACHED
+    try:
+        _assert_refuses(exhausted, lambda: time_host.attach(ROOM_TIME_FACTS_SERVICE))
+        _assert_refuses(exhausted, lambda: another_room_host.attach(_SELECTION))
+        results = []
+
+        def compete():
+            try:
+                time_host.attach(ROOM_TIME_FACTS_SERVICE)
+            except ConsumerRefusal as error:
+                results.append(error.reason)
+
+        worker = Thread(target=compete, daemon=True)
+        worker.start()
+        worker.join(timeout=5)
+        assert not worker.is_alive()
+        assert results == [exhausted]
+        assert entered == []  # refused before factory and any actual Native work
+        with owner.embedded_read_fence.enter():
+            _assert_refuses(ConsumerRefusalReason.LOCAL_ACCESS_BUSY, lambda: first.close())
+        _assert_refuses(exhausted, lambda: another_room_host.attach(_SELECTION))
+        first.close()
+        first.close()  # duplicate cleanup cannot return another route's quota
+        time = time_host.attach(ROOM_TIME_FACTS_SERVICE)
+        assert entered == [True]
+        assert _route(time, ROOM_TIME_FACTS_SERVICE).read().selection == ROOM_TIME_FACTS_SERVICE
+        _assert_refuses(exhausted, lambda: another_room_host.attach(_SELECTION))
+        time_host.close()
+        assert time.closed
+        fresh = another_room_host.attach(_SELECTION)
+        assert _route(fresh).read().source_facts["entity"] == owner.expected_room
+    finally:
+        first_host.close()
+        time_host.close()
+        another_room_host.close()
+        separate_host.close()
+
+
+def test_owner_capacity_returns_on_factory_preflight_expiry_and_cleanup_failure(monkeypatch):
+    from python.simulation import consumer_host
+
+    runtime, _, (ref,) = _worlds()
+    owner = _owner(runtime, ref, embedded_read_session_limit=1)
+    time_host = create_room_time_facts_host(owner)
+    clock = [100.0]
+    monkeypatch.setattr(consumer_host, "monotonic", lambda: clock[0])
+
+    fault = ["factory"]
+
+    def open_reader():
+        if fault[0] == "factory":
+            raise RuntimeError("factory failed")
+        return _reader(owner)
+
+    close = RoomTemperatureConsumerService.close
+    read = RoomTemperatureConsumerService.read
+
+    def read_fault(self):
+        if fault[0] == "preflight":
+            raise RuntimeError("actual preflight failed")
+        return read(self)
+
+    def close_fault(self):
+        close(self)
+        if fault[0] == "cleanup":
+            raise RuntimeError("actual cleanup failed")
+
+    monkeypatch.setattr(RoomTemperatureConsumerService, "read", read_fault)
+    monkeypatch.setattr(RoomTemperatureConsumerService, "close", close_fault)
+    host = EmbeddedReadHost(bindings=(EmbeddedReadBinding(
+        _SELECTION, open_reader, owner_scope_id=uuid4(), owner_read_fences=(owner.embedded_read_fence,),
+        session_lifetime_seconds=5.0,
+    ),))
+    scope, = host.available_scoped_selections()
+    exhausted = ConsumerRefusalReason.LOCAL_SESSION_CAPACITY_REACHED
+
+    def prove_capacity_returned():
+        probe = time_host.attach(ROOM_TIME_FACTS_SERVICE)
+        assert _route(probe, ROOM_TIME_FACTS_SERVICE).read().selection == ROOM_TIME_FACTS_SERVICE
+        probe.close()
+
+    try:
+        with pytest.raises(RuntimeError, match="factory failed"):
+            host.attach(scope)
+        prove_capacity_returned()
+        fault[0] = "preflight"
+        with pytest.raises(RuntimeError, match="actual preflight failed"):
+            host.attach(scope)
+        fault[0] = ""
+        prove_capacity_returned()
+
+        first = host.attach(scope)
+        _assert_refuses(exhausted, lambda: time_host.attach(ROOM_TIME_FACTS_SERVICE))
+        clock[0] += 5
+        # No implicit cleanup in another independently assembled Host.
+        _assert_refuses(exhausted, lambda: time_host.attach(ROOM_TIME_FACTS_SERVICE))
+        fresh = host.attach(scope)
+        assert first.closed and not fresh.closed
+        _assert_refuses(exhausted, lambda: time_host.attach(ROOM_TIME_FACTS_SERVICE))
+        _assert_refuses(ConsumerRefusalReason.LOCAL_SESSION_EXPIRED, lambda: _route(first))
+        fault[0] = "cleanup"
+        with pytest.raises(RuntimeError, match="actual cleanup failed"):
+            host.revoke_scope(scope.scope)
+        assert fresh.closed
+        assert host.available_scoped_selections() == ()
+        fault[0] = ""
+        # A revoked local route cannot retain a capacity slot even if provider
+        # cleanup failed. The actual failure is still observable.
+        prove_capacity_returned()
+        assert runtime.runtime_entity_ref_is_current(owner.expected_room)
+    finally:
+        host.close()
+        time_host.close()
+
+
+def test_actual_multi_owner_attachment_capacity_is_all_or_none(monkeypatch):
+    from echelon_forge_sdk.contracts.consumer_batch import ROOM_TEMPERATURE_BATCH_SERVICE
+    from python.simulation.consumer_batch import (
+        RoomTemperatureBatchReadService, create_room_temperature_batch_read_host,
+    )
+
+    runtime, _, refs = _worlds(count=2)
+    first, second = (_owner(runtime, ref, embedded_read_session_limit=1) for ref in refs)
+    batch = create_room_temperature_batch_read_host((first, second))
+    left = create_room_temperature_read_host(first)
+    right = create_room_temperature_read_host(second)
+    right_session = right.attach(_SELECTION)
+    actual_factory = RoomTemperatureBatchReadService.__init__
+    entered = []
+
+    def batch_factory(self, *args, **kwargs):
+        entered.append(True)
+        return actual_factory(self, *args, **kwargs)
+
+    monkeypatch.setattr(RoomTemperatureBatchReadService, "__init__", batch_factory)
+    exhausted = ConsumerRefusalReason.LOCAL_SESSION_CAPACITY_REACHED
+    try:
+        # First owner slot has space, second does not. All reservations must
+        # unwind without invoking the batch factory or preflight.
+        _assert_refuses(exhausted, lambda: batch.attach(ROOM_TEMPERATURE_BATCH_SERVICE))
+        assert entered == []
+        left_session = left.attach(_SELECTION)
+        assert _route(left_session).read().source_facts["entity"] == first.expected_room
+        left_session.close()
+        right_session.close()
+
+        batch_session = batch.attach(ROOM_TEMPERATURE_BATCH_SERVICE)
+        actual = _route(batch_session, ROOM_TEMPERATURE_BATCH_SERVICE).read()
+        assert entered == [True]
+        assert actual.values.shape == (2, 2)
+        assert all(member.publication is not None for member in actual.members)
+        _assert_refuses(exhausted, lambda: left.attach(_SELECTION))
+        _assert_refuses(exhausted, lambda: right.attach(_SELECTION))
+        batch.close()
+        assert batch_session.closed
+        assert _route(left.attach(_SELECTION)).read().source_facts["entity"] == first.expected_room
+        assert _route(right.attach(_SELECTION)).read().source_facts["entity"] == second.expected_room
+    finally:
+        batch.close()
+        left.close()
+        right.close()
+
+
+@pytest.mark.parametrize("limit", [0, -1, True, 1.5, "1"])
+def test_selected_owner_requires_positive_exact_capacity(limit):
+    runtime, _, (ref,) = _worlds()
+    with pytest.raises(ValueError, match="positive selected owner active-session limit"):
+        _owner(runtime, ref, embedded_read_session_limit=limit)

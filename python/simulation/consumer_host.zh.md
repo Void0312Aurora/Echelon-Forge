@@ -323,6 +323,29 @@ factory/preflight 执行途中不能重入并绕过 admission；同一 Host 非�
 配额或通用并发准入。
 
 
+## 可选实际 selected-owner active attachment 上限
+
+实际 selected owner 可在既有 shared fence 上规定正整数 `active_session_limit`。
+Room、Time、Completion 和 Batch 的现有 owner Host factory 通过
+`RoomTemperatureObservationOwner(..., embedded_read_session_limit=...)` 选择此限制，
+同一个实际 selected owner 的 guard 由不同 Host／服务合同共享；默认 `None` 维持原无限额行为。
+
+有效 attach 在获取全部既有 guard、清理该 Host 自身到期 route、检查既有 Host
+capacity 后，在进入任何 factory／实际 preflight 前为每个有上限的参与 owner
+预留一个 active attachment slot；任一个 owner 耗尽时以既有 `LOCAL_SESSION_CAPACITY_REACHED`
+拒绝，并释放本次已取得的所有 slot，不创建 reader，也不改变既有 wire/journal
+拒绝语义。成功后的本地 session 持有这些 slot；factory/preflight 失败、到期、
+close/revoke 或 provider cleanup 抛出异常均按相同 guard 释放 slot。Busy 拒绝不提前
+撤销 route。其他 Host 中到期的 session 须由其自身过期清理或关闭，不进行跨 Host
+自动撤销。可信组装方仍须显式关闭／撤销 route；丢弃活跃引用并触发 GC
+不能替代 owner guard 保护下的清理或释放容量。
+
+仅限制显式共享 exact guard 的本地活跃访问 route，不限制独立构造的 selected-owner
+wrapper、直接 Native 操作、其他未参与的访问或外部 provider 资源。不是 owner lease、
+认证、持久化容量账本、执行权限或通用 #613 并发闭环。实际 owner 及多 owner Batch
+验证见
+[`test_embedded_consumer_host.py`](../../tests/runtime/bindings/test_embedded_consumer_host.py)。
+
 ## 可选的本地 attachment 有界生命周期
 
 可信组装者可在 `EmbeddedReadBinding` 指定 `session_lifetime_seconds`，要求有限、

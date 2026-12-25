@@ -469,6 +469,46 @@ cleanup, scope revocation and fresh attachment in
 The actual selected pipe test verifies compatibility of its old on-wire
 refusal without another owner invocation.
 
+## Optional selected-owner active attachment capacity
+
+The actual selected owner can issue a shared fence with a positive exact
+integer `active_session_limit`. For the maintained Room, Time, Completion and
+Batch host factories, trusted assembly opts in at actual owner construction
+with `RoomTemperatureObservationOwner(..., embedded_read_session_limit=...)`.
+The same owner instance supplies its existing exact fence to all participating
+Hosts, including independent assemblies and different service contracts. Default
+`None` preserves the existing unbounded owner-local policy.
+
+A valid attach obtains the existing Host/owner guards, reaps that Host's
+expired routes, and checks existing Host capacity first. It then reserves one
+active local attachment slot at **every capacity-bounded participating owner**
+before entering any factory or actual preflight. An exhausted owner refuses
+with the existing `LOCAL_SESSION_CAPACITY_REACHED`; any earlier reservations of
+that same attach are unwound without opening a reader. No new wire/journal
+reason is negotiated. An owner used in a multi-owner Batch reader consumes
+one slot for the actual local attachment, not one slot per read or per result.
+
+The successful session retains those exact slots until the route retires.
+Factory/preflight/deadline failure, close/revoke, and same-Host lazy expiry
+cleanup return the slots under the same guards even when provider cleanup
+raises. A busy refusal does not retire a route or return its slots. An
+expired attachment in another Host retains capacity until that Host expires
+or closes it; there is no global reaper or implicit cross-Host revocation.
+Duplicate close does not release another attachment's capacity. Trusted
+assembly must explicitly retire its routes; dropping a live Host/session is
+not an owner-guarded cleanup and does not reclaim this capacity by GC.
+
+This extension bounds only actual participating **local access routes** shared
+through the exact guard. Distinct independently constructed selected-owner
+wrappers (even against the same Native source), nonparticipating calls,
+direct Native operations, or external provider resources are not constrained
+by this limit. It is not a lease, security principal, request/operation
+authority, durable capacity ledger, or general #613 concurrency closure.
+Actual shared-capacity refusal, cross-owner all-or-none reservation, factory
+and preflight failures, expiry and cleanup failure are exercised against the
+real maintained owners in
+[`test_embedded_consumer_host.py`](../../tests/runtime/bindings/test_embedded_consumer_host.py).
+
 ## Optional bounded local attachment lifetime
 
 Trusted assembly may specify `session_lifetime_seconds` on an

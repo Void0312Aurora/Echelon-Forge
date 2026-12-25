@@ -71,9 +71,16 @@ class RoomTemperatureObservationOwner:
     # selected owner instance; not a Native RuntimeFacade-wide reservation.
     # Independent selected-owner wrappers and direct Native calls still
     # need caller serialization.
-    embedded_read_fence: LocalReadFence = field(default_factory=LocalReadFence, init=False, compare=False, repr=False)
+    # Optional owner-wide limit for participating embedded Host attachments.
+    # Each independently selected owner instance—not a Native identity or
+    # caller-supplied scope label—issues its own guard and capacity.
+    embedded_read_session_limit: int | None = field(default=None, kw_only=True, compare=False, repr=False)
+    embedded_read_fence: LocalReadFence = field(init=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "embedded_read_fence", LocalReadFence(
+            active_session_limit=self.embedded_read_session_limit,
+        ))
         if type(self.runtime) is not ef_py.RuntimeFacade:
             raise TypeError("room observation requires the actual RuntimeFacade")
         if type(self.expected_room) is not ef_py.RuntimeEntityRef:

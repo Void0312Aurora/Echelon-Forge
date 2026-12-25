@@ -4,7 +4,8 @@ This adapter owns only local access lifetimes. The trusted assembly selects
 actual owners/factories before any consumer attaches. It is not an engine Host,
 provider registry, authorization boundary, authority lease or parallel execution.
 The same Host refuses conflicting calls. Actual owners can issue fences shared
-by expressly participating bindings; unrelated access remains externally serialized.
+by expressly participating bindings and optionally bound their active attachments;
+unrelated access remains externally serialized.
 """
 from __future__ import annotations
 
@@ -36,7 +37,7 @@ from echelon_forge_sdk.contracts.consumer_operations import (
     LocalReadAttemptStatus,
     validate_read_attempt_label,
 )
-from python.simulation.local_read_fence import LocalReadFence, LocalReadFenceBusy
+from python.simulation.local_read_fence import LocalReadFence, LocalReadFenceBusy, LocalReadFenceCapacityReached
 
 if TYPE_CHECKING:
     from python.simulation.consumer_read_journal import LocalReadAttemptJournal
@@ -248,6 +249,7 @@ class _EmbeddedReadSession(Generic[_ReadingT]):
         owner_read_fences: tuple[LocalReadFence, ...],
     ) -> None:
         self._owner_read_fences = owner_read_fences
+        self._owner_attachments = ExitStack()
         self._host: EmbeddedReadHost[_ReadingT] | None = host
         self._deadline = deadline
         self._retirement_reason = ConsumerRefusalReason.LOCAL_ACCESS_CLOSED
@@ -349,13 +351,16 @@ class _EmbeddedReadSession(Generic[_ReadingT]):
         self._host = None
         self._owner_read_fences = ()
         route, self._route = self._route, None
-        if route is not None:
-            route._discard_attempts()
         try:
+            if route is not None:
+                route._discard_attempts()
             provider.close()
         finally:
-            if host is not None:
-                host._release(self)
+            try:
+                self._owner_attachments.close()
+            finally:
+                if host is not None:
+                    host._release(self)
 
 
 _BindingReadingT = TypeVar("_BindingReadingT", covariant=True)
@@ -386,6 +391,8 @@ class EmbeddedReadBinding(Generic[_BindingReadingT]):
     # Optional guards issued by the exact selected owners. An equal scope
     # UUID/selector never implies that bindings share one guard. All relevant
     # actual owners must participate explicitly; no external-call safety.
+    # If an exact guard is capacity-bounded, every participating attachment
+    # retains one slot from that owner until the actual local route retires.
     owner_read_fences: tuple[LocalReadFence, ...] = ()
 
     def __post_init__(self) -> None:
@@ -446,8 +453,9 @@ class EmbeddedReadHost(Generic[_ReadingT]):
     A Host-local nonblocking fence refuses overlapping/reentrant access.
     An exact shared owner-issued guard refuses overlap across participating
     Hosts. Unrelated owner/factory activity and nonparticipating routes
-    still require external serialization. No shared-owner parallelism or
-    authority implied.
+    still require external serialization. Opt-in owner-local attachment
+    capacity is shared across participating Hosts, not merely per Host or
+    selector. No shared-owner parallelism, lease or authority implied.
     """
 
     @overload
@@ -603,6 +611,26 @@ class EmbeddedReadHost(Generic[_ReadingT]):
         self, selection: ConsumerServiceSelection | LocalOwnerServiceSelection,
         binding: EmbeddedReadBinding[_ReadingT],
     ) -> SelectedReadSession[_ReadingT]:
+        # Every applicable guard is already acquired. Reserve all exact
+        # owner slots before entering any user factory, and unwind a partial
+        # reservation without creating a reader if another owner is full.
+        with ExitStack() as attachments:
+            for fence in binding.owner_read_fences:
+                try:
+                    if fence._reserve_attachment():
+                        attachments.callback(fence._release_attachment)
+                except LocalReadFenceCapacityReached as error:
+                    raise ConsumerRefusal(
+                        ConsumerRefusalReason.LOCAL_SESSION_CAPACITY_REACHED, str(error),
+                    ) from error
+            session = self._open_admitted(selection, binding)
+            session._owner_attachments = attachments.pop_all()
+            return session
+
+    def _open_admitted(
+        self, selection: ConsumerServiceSelection | LocalOwnerServiceSelection,
+        binding: EmbeddedReadBinding[_ReadingT],
+    ) -> _EmbeddedReadSession[_ReadingT]:
         # The caller's key selects the assembly route; session metadata and
         # actual provider checks use that prebound contract, never an offer
         # or an identity supplied by the consumer.
