@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 import re
 
 from echelon_forge_sdk.composition.byte_facts import matches_raw_bytes
+from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
 from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerCapabilityFamily
 from echelon_forge_sdk.contracts.consumer_host import ConsumerServiceSelection
 
@@ -130,3 +131,120 @@ class RecordedTraceReading:
         if type(self.transition_count) is not int or self.transition_count < 0:
             raise ValueError("transition_count must be a nonnegative integer")
         _exact_bytes(self.manifest_bytes, self.selection.manifest_sha256, "manifest_bytes")
+
+
+# Version 2 is a separate exact service contract. No existing varchar/pin
+# selection is silently upgraded into a size-admitted artifact read.
+INPUT_LOCK_EVIDENCE_V2_SERVICE = ConsumerServiceSelection(
+    ConsumerCapabilityFamily.EXPERIMENT_RESEARCH,
+    INPUT_LOCK_EVIDENCE_SERVICE.contract_ref, "2",
+)
+TRACE_MANIFEST_EVIDENCE_V2_SERVICE = ConsumerServiceSelection(
+    ConsumerCapabilityFamily.REPLAY_OFFLINE,
+    TRACE_MANIFEST_EVIDENCE_SERVICE.contract_ref, "2",
+)
+
+
+@dataclass(frozen=True)
+class InputLockEvidenceSelectionV2:
+    """Independently scoped size and raw-pin selection of both artifact roles."""
+    source_ref: str
+    projection: PinnedByteSelection
+    native_input_lock: PinnedByteSelection
+
+    def __post_init__(self) -> None:
+        _text(self.source_ref, "source_ref")
+        if type(self.projection) is not PinnedByteSelection or type(self.native_input_lock) is not PinnedByteSelection:
+            raise TypeError("expected exact projection and native input-lock byte selections")
+        if self.projection.pin.digest == self.native_input_lock.pin.digest:
+            raise ValueError("input-lock artifact roles must have distinct pins")
+
+    @property
+    def identity(self) -> InputLockEvidenceSelection:
+        return InputLockEvidenceSelection(
+            self.source_ref, self.projection.pin.digest, self.native_input_lock.pin.digest,
+        )
+
+
+@dataclass(frozen=True)
+class RecordedTraceSelectionV2:
+    """Size-selected manifest with independently supplied semantic identities."""
+    source_ref: str
+    manifest: PinnedByteSelection
+    manifest_digest: str
+    branch_digest: str
+
+    def __post_init__(self) -> None:
+        _text(self.source_ref, "source_ref")
+        if type(self.manifest) is not PinnedByteSelection:
+            raise TypeError("expected exact manifest byte selection")
+        _sha256(self.manifest_digest, "manifest_digest")
+        _sha256(self.branch_digest, "branch_digest")
+
+    @property
+    def identity(self) -> RecordedTraceSelection:
+        return RecordedTraceSelection(
+            self.source_ref, self.manifest.pin.digest, self.manifest_digest, self.branch_digest,
+        )
+
+
+@dataclass(frozen=True)
+class InputLockArtifactBytes:
+    """Exact independently selected bytes only; not owner-admitted status."""
+    selection: InputLockEvidenceSelectionV2
+    projection: bytes = field(repr=False)
+    native_input_lock: bytes = field(repr=False)
+
+    def __post_init__(self) -> None:
+        if type(self.selection) is not InputLockEvidenceSelectionV2:
+            raise TypeError("expected InputLockEvidenceSelectionV2")
+        if not self.selection.projection.matches(self.projection):
+            raise ValueError("projection artifact bytes do not match selection")
+        if not self.selection.native_input_lock.matches(self.native_input_lock):
+            raise ValueError("native input-lock artifact bytes do not match selection")
+
+
+@dataclass(frozen=True)
+class RecordedTraceArtifactBytes:
+    """Exact selected manifest bytes, without claiming owner-level semantics."""
+    selection: RecordedTraceSelectionV2
+    manifest: bytes = field(repr=False)
+
+    def __post_init__(self) -> None:
+        if type(self.selection) is not RecordedTraceSelectionV2:
+            raise TypeError("expected RecordedTraceSelectionV2")
+        if not self.selection.manifest.matches(self.manifest):
+            raise ValueError("trace artifact bytes do not match selection")
+
+
+@dataclass(frozen=True)
+class InputLockEvidenceReadingV2:
+    """Owner-declared status plus exactly the size-admitted pair."""
+    artifacts: InputLockArtifactBytes
+    declared_status: str
+
+    def __post_init__(self) -> None:
+        if type(self.artifacts) is not InputLockArtifactBytes:
+            raise TypeError("expected InputLockArtifactBytes")
+        _text(self.declared_status, "declared_status")
+
+    @property
+    def selection(self) -> InputLockEvidenceSelectionV2:
+        return self.artifacts.selection
+
+
+@dataclass(frozen=True)
+class RecordedTraceReadingV2:
+    """Exact manifest plus the same actual owner-validated branch facts as v1."""
+    artifacts: RecordedTraceArtifactBytes
+    evidence: RecordedTraceReading
+
+    def __post_init__(self) -> None:
+        if type(self.artifacts) is not RecordedTraceArtifactBytes or type(self.evidence) is not RecordedTraceReading:
+            raise TypeError("expected exact trace artifact and owner evidence")
+        if self.evidence.selection != self.artifacts.selection.identity or self.evidence.manifest_bytes != self.artifacts.manifest:
+            raise ValueError("owner trace evidence does not match the size-selected artifact")
+
+    @property
+    def selection(self) -> RecordedTraceSelectionV2:
+        return self.artifacts.selection

@@ -63,3 +63,17 @@ owner schema/chain 拒绝、只改 projection metadata、路径 alias/缺失/变
 验证后再次读取故障、声明 status 不等于 receipt、非规范/重复字段拒绝、多 service
 Host 预检及仅关闭本地访问。不宣称 actual native 执行、production receipt 或任意
 记录格式得到验收。
+
+## 独立协商的有界证据文件契约（版本 2）
+
+可信 EF 组装端独立选择每一文件的原始字节摘要、准确长度以及正整数
+单文件预算。预算在读取前检查，只读取普通文件，至多读取选定长度加
+一字节。InputLock 文件角色仍须不同；实际 Experiment owner 对捕获
+的同一份不可变字节运行现有规范解码及语义检查。保留版本 1。
+
+SDK-only 的 `consumer_evidence_files.py` 只返回独立选定的原始字节，
+不认定文档状态、分支语义或执行凭据。Owner 仍负责规范文档、
+InputLock 身份、Trace 分支及链完整性验证。读取后文件发生变化不改变
+已返回的 bytes；新读取拒绝变化后的文件。不提供路径发现、跨文件事务、
+签名信任、RunReceipt 签发、通用回放或 Experiment 执行权限。
+原始目标与其余 owner 验收要求保持不变。

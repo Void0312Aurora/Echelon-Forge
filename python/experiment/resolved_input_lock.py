@@ -263,16 +263,20 @@ class ResolvedInputLock:
         return thaw_json_value(self.document)
 
 
-def load_resolved_input_lock_path(path: str | Path) -> ResolvedInputLock:
-    """Load one canonical lock projection without granting it runtime authority."""
+def load_resolved_input_lock_bytes(raw: bytes) -> ResolvedInputLock:
+    """Validate the exact captured canonical unjoined projection bytes.
+
+    The path reader and selected artifact owner use this same semantic decoder.
+    No execution authority or receipt is conferred.
+    """
 
     try:
-        source = Path(path)
+        if type(raw) is not bytes:
+            raise InputLockError("input_lock.document_invalid")
         try:
-            raw = source.read_bytes()
             document = json.loads(raw.decode("utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise InputLockError(f"input_lock.document_unreadable:{source}") from exc
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise InputLockError("input_lock.document_unreadable") from exc
         if not isinstance(document, Mapping):
             raise InputLockError("input_lock.document_invalid")
         if canonical_json_bytes(document) != raw:
@@ -300,6 +304,21 @@ def load_resolved_input_lock_path(path: str | Path) -> ResolvedInputLock:
         # canonicalization and malformed-value failures.
         raise InputLockError(str(exc)) from exc
     return ResolvedInputLock(document, digest)
+
+
+def load_resolved_input_lock_path(path: str | Path) -> ResolvedInputLock:
+    """Load one canonical lock projection without granting runtime authority."""
+    try:
+        source = Path(path)
+        try:
+            raw = source.read_bytes()
+        except OSError as exc:
+            raise InputLockError(f"input_lock.document_unreadable:{source}") from exc
+        return load_resolved_input_lock_bytes(raw)
+    except InputLockError:
+        raise
+    except (TypeError, ValueError) as exc:
+        raise InputLockError(str(exc)) from exc
 
 
 def build_resolved_input_lock(

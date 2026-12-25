@@ -85,3 +85,21 @@ reopen-after-validation fault injection, declared status without receipt,
 canonical/duplicate-field refusal, exact multi-service Host preflight and
 closing only the selected connection. It qualifies no native execution or
 production receipt and no arbitrary recording format.
+
+## Separately negotiated bounded evidence-file contract (version 2)
+
+The same service references additionally accept exact version `2` through
+the V2 owner services. Trusted assembly supplies independent raw byte pins
+and sizes for each artifact role plus positive per-file byte budgets. All
+budgets are checked before reads; candidate files must be regular and at most
+the selected size plus one byte is consumed. InputLock roles remain distinct.
+The owner applies the existing canonical decoders to those same captured
+bytes, not an independently reopened version. Contract `1` is retained.
+
+The SDK-only `consumer_evidence_files.py` returns exact independently selected
+artifact bytes, not semantic status or branch evidence. The actual Experiment
+owner still validates canonical representation, InputLock identity, trace
+branch and chain. Exact returned bytes survive path changes; a fresh read of
+a changed candidate refuses. No path discovery, multi-file transaction,
+signer, receipt, general replay or production execution authority is introduced.
+All remaining owner gates above are unchanged.

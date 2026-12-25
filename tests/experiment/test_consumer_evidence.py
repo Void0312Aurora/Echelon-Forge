@@ -274,3 +274,183 @@ def test_input_lock_malformed_deep_selected_object_refuses(tmp_path):
     projection.write_bytes(raw)
     service = _lock_service(replace(selection, projection_sha256=raw_sha256(raw)), projection, native)
     _refused(service)
+
+
+def _byte_pin(raw):
+    from echelon_forge_sdk.composition.declarations import ContentPin
+    from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
+    return PinnedByteSelection(ContentPin("raw-file-sha256.v1", raw_sha256(raw)), len(raw))
+
+
+def _bounded_pair(tmp_path):
+    from echelon_forge_sdk.contracts.consumer_evidence import InputLockEvidenceSelectionV2
+    lock, selection, projection, native = _lock_pair(tmp_path)
+    exact = InputLockEvidenceSelectionV2(
+        selection.source_ref, _byte_pin(projection.read_bytes()), _byte_pin(native.read_bytes()),
+    )
+    assert exact.identity == selection
+    return lock, exact, projection, native
+
+
+def _bounded_trace(tmp_path):
+    from echelon_forge_sdk.contracts.consumer_evidence import RecordedTraceSelectionV2
+    _, manifest, child, selection, path = _trace(tmp_path)
+    exact = RecordedTraceSelectionV2(
+        selection.source_ref, _byte_pin(path.read_bytes()), selection.manifest_digest, selection.branch_digest,
+    )
+    assert exact.identity == selection
+    return manifest, child, exact, path
+
+
+def _v2_pair_service(selection, projection, native, **limits):
+    from echelon_forge_sdk.contracts.consumer_evidence import INPUT_LOCK_EVIDENCE_V2_SERVICE
+    from python.experiment.consumer_evidence import InputLockEvidenceConsumerServiceV2
+    return InputLockEvidenceConsumerServiceV2(
+        selection, projection_path=projection, native_input_lock_path=native,
+        max_projection_bytes=limits.get("max_projection_bytes", selection.projection.size_bytes),
+        max_native_bytes=limits.get("max_native_bytes", selection.native_input_lock.size_bytes),
+        contract=INPUT_LOCK_EVIDENCE_V2_SERVICE,
+    )
+
+
+def _v2_trace_service(selection, path, **limits):
+    from echelon_forge_sdk.contracts.consumer_evidence import TRACE_MANIFEST_EVIDENCE_V2_SERVICE
+    from python.experiment.consumer_evidence import RecordedTraceEvidenceConsumerServiceV2
+    return RecordedTraceEvidenceConsumerServiceV2(
+        selection, manifest_path=path, max_manifest_bytes=limits.get("max_manifest_bytes", selection.manifest.size_bytes),
+        contract=TRACE_MANIFEST_EVIDENCE_V2_SERVICE,
+    )
+
+
+def test_v2_exact_actual_owner_evidence_and_sdk_only_file_reader(tmp_path):
+    from echelon_forge_sdk.contracts.consumer_evidence import (
+        INPUT_LOCK_EVIDENCE_V2_SERVICE, TRACE_MANIFEST_EVIDENCE_V2_SERVICE,
+    )
+    from echelon_forge_sdk.contracts.consumer_evidence_files import (
+        read_input_lock_artifact_bytes, read_recorded_trace_artifact_bytes,
+    )
+    lock, selection, projection, native = _bounded_pair(tmp_path)
+    _, child, trace_selection, trace_path = _bounded_trace(tmp_path)
+    host = EmbeddedReadHost(bindings=(
+        EmbeddedReadBinding(INPUT_LOCK_EVIDENCE_V2_SERVICE, lambda: _v2_pair_service(selection, projection, native)),
+        EmbeddedReadBinding(TRACE_MANIFEST_EVIDENCE_V2_SERVICE, lambda: _v2_trace_service(trace_selection, trace_path)),
+    ))
+    connection = EmbeddedConsumerTransport().connect(host)
+    try:
+        assert connection.available_selections() == (INPUT_LOCK_EVIDENCE_V2_SERVICE, TRACE_MANIFEST_EVIDENCE_V2_SERVICE)
+        actuals = []
+        for route in (INPUT_LOCK_EVIDENCE_V2_SERVICE, TRACE_MANIFEST_EVIDENCE_V2_SERVICE):
+            attached = connection.host.attach(route)
+            actuals.append(attached.service(route.family, contract_ref=route.contract_ref, contract_version=route.contract_version).read())
+        actual, trace = actuals
+        exact = read_input_lock_artifact_bytes(
+            selection, projection_path=projection, native_input_lock_path=native,
+            max_projection_bytes=selection.projection.size_bytes, max_native_bytes=selection.native_input_lock.size_bytes,
+        )
+        assert actual.artifacts == exact and actual.declared_status == lock.status
+        assert not hasattr(exact, "declared_status")
+        raw_trace = read_recorded_trace_artifact_bytes(
+            trace_selection, manifest_path=trace_path, max_manifest_bytes=trace_selection.manifest.size_bytes,
+        )
+        assert trace.artifacts == raw_trace
+        assert trace.evidence == _trace_service(trace_selection.identity, trace_path).read()
+        assert not hasattr(raw_trace, "evidence_label")
+        assert _v2_trace_service(replace(trace_selection, branch_digest=child.digest), trace_path).read().evidence.transition_count == 0
+    finally:
+        connection.close()
+        host.close()
+
+
+@pytest.mark.parametrize("kind", ["projection", "native", "trace"])
+def test_v2_budgets_refuse_before_opening_paths(tmp_path, monkeypatch, kind):
+    from echelon_forge_sdk.contracts import consumer_evidence_files
+    _, selection, projection, native = _bounded_pair(tmp_path)
+    _, _, trace_selection, trace_path = _bounded_trace(tmp_path)
+
+    def unexpected_read(*args, **kwargs):
+        pytest.fail("exceeded budget must refuse before candidate read")
+
+    monkeypatch.setattr(consumer_evidence_files, "read_regular_file_candidate", unexpected_read)
+    if kind == "trace":
+        service = _v2_trace_service(trace_selection, trace_path, max_manifest_bytes=1)
+    else:
+        option = "max_projection_bytes" if kind == "projection" else "max_native_bytes"
+        service = _v2_pair_service(selection, projection, native, **{option: 1})
+    assert "byte budget" in _refused(service)
+
+
+@pytest.mark.parametrize("damage", ["different_same_size", "larger", "missing", "directory", "alias", "fifo", "owner_schema", "owner_native"])
+def test_v2_pair_refuses_wrong_bytes_or_invalid_owner_even_with_exact_raw_pins(tmp_path, damage):
+    import os
+    _, selection, projection, native = _bounded_pair(tmp_path)
+    if damage == "different_same_size":
+        projection.write_bytes(b"x" * selection.projection.size_bytes)
+    elif damage == "larger":
+        with projection.open("ab") as stream:
+            stream.write(b"x")
+    elif damage == "missing":
+        projection.unlink()
+    elif damage == "directory":
+        projection.unlink()
+        projection.mkdir()
+    elif damage == "alias":
+        native.unlink()
+        native.hardlink_to(projection)
+    elif damage == "fifo":
+        if not hasattr(os, "mkfifo"):
+            pytest.skip("FIFO not available on platform")
+        projection.unlink()
+        os.mkfifo(projection)
+    elif damage == "owner_schema":
+        invalid = json.loads(projection.read_bytes())
+        invalid["schema_version"] = "unknown"
+        raw = canonical_json_bytes(invalid)
+        projection.write_bytes(raw)
+        selection = replace(selection, projection=_byte_pin(raw))
+    elif damage == "owner_native":
+        native.write_bytes(b"{}")
+        selection = replace(selection, native_input_lock=_byte_pin(b"{}"))
+    _refused(_v2_pair_service(selection, projection, native))
+
+
+@pytest.mark.parametrize("damage", ["raw", "size", "manifest", "branch", "malformed", "noncanonical"])
+def test_v2_trace_refuses_raw_size_or_actual_owner_semantics(tmp_path, damage):
+    _, _, selection, path = _bounded_trace(tmp_path)
+    if damage == "raw":
+        path.write_bytes(b"x" * selection.manifest.size_bytes)
+    elif damage == "size":
+        selection = replace(selection, manifest=replace(selection.manifest, size_bytes=selection.manifest.size_bytes + 1))
+    elif damage == "manifest":
+        selection = replace(selection, manifest_digest="0" * 64)
+    elif damage == "branch":
+        selection = replace(selection, branch_digest="0" * 64)
+    else:
+        bad = b"{" if damage == "malformed" else path.read_bytes() + b"\n"
+        path.write_bytes(bad)
+        selection = replace(selection, manifest=_byte_pin(bad))
+    _refused(_v2_trace_service(selection, path))
+
+
+def test_v2_owner_decodes_the_same_captured_pair_and_never_reopens_post_validation(tmp_path, monkeypatch):
+    _, selection, projection, native = _bounded_pair(tmp_path)
+    expected = projection.read_bytes()
+    service = _v2_pair_service(selection, projection, native)
+    real = consumer_evidence.validate_resolved_input_lock_artifact_bytes
+
+    def changed_after_capture(projection_bytes, native_bytes):
+        assert projection_bytes == expected
+        candidate = real(projection_bytes, native_bytes)
+        projection.write_bytes(b"changed")
+        return candidate
+
+    monkeypatch.setattr(consumer_evidence, "validate_resolved_input_lock_artifact_bytes", changed_after_capture)
+    assert service.read().artifacts.projection == expected
+    _refused(service)
+
+
+def test_exact_artifact_read_does_not_eagerly_allocate_unrealistic_selected_length(tmp_path):
+    from echelon_forge_sdk.contracts.consumer_bytes import read_regular_file_candidate
+    import sys
+    path = tmp_path / "small"
+    path.write_bytes(b"small")
+    assert read_regular_file_candidate(path, size_bytes=sys.maxsize + 1, error=ValueError("not regular")) == b"small"

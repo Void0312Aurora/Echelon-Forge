@@ -15,6 +15,7 @@ from python.experiment.resolved_input_lock import (
     InputLockError,
     ResolvedInputLock,
     canonical_json_bytes,
+    load_resolved_input_lock_bytes,
     load_resolved_input_lock_path,
 )
 
@@ -80,6 +81,18 @@ def load_resolved_input_lock_artifacts(
         raw = native_input_lock.read_bytes()
     except OSError as exc:
         raise InputLockError(f"input_lock.native_artifact_unreadable:{native_input_lock}") from exc
-    if not matches_raw_bytes(raw, sha256=candidate.digest):
+    return _verify_native_artifact(candidate, raw)
+
+
+def validate_resolved_input_lock_artifact_bytes(
+    projection_bytes: bytes, native_input_lock_bytes: bytes,
+) -> ResolvedInputLock:
+    """Use the actual owner decoder on captured bytes, not a reopened path."""
+    candidate = load_resolved_input_lock_bytes(projection_bytes)
+    return _verify_native_artifact(candidate, native_input_lock_bytes)
+
+
+def _verify_native_artifact(candidate: ResolvedInputLock, raw: bytes) -> ResolvedInputLock:
+    if type(raw) is not bytes or not matches_raw_bytes(raw, sha256=candidate.digest):
         raise InputLockError("input_lock.native_artifact_digest_mismatch")
     return candidate

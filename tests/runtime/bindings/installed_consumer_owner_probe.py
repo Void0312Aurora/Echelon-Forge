@@ -235,7 +235,50 @@ def exercise_extended_owner_adoption(fixtures, directory: Path) -> dict:
     finally:
         connection.close()
         host.close()
+    from echelon_forge_sdk.contracts.consumer_evidence import (
+        INPUT_LOCK_EVIDENCE_V2_SERVICE, TRACE_MANIFEST_EVIDENCE_V2_SERVICE,
+        InputLockEvidenceSelectionV2, RecordedTraceSelectionV2,
+    )
+    from python.experiment.consumer_evidence import (
+        InputLockEvidenceConsumerServiceV2, RecordedTraceEvidenceConsumerServiceV2,
+    )
+    bounded = InputLockEvidenceSelectionV2(
+        lock_selection.source_ref, fixtures._pin(projection.read_bytes()), fixtures._pin(native.read_bytes()),
+    )
+    bounded_trace = RecordedTraceSelectionV2(
+        trace_selection.source_ref, fixtures._pin(trace_path.read_bytes()),
+        trace_selection.manifest_digest, trace_selection.branch_digest,
+    )
+    lock_owner = InputLockEvidenceConsumerServiceV2(
+        bounded, projection_path=projection, native_input_lock_path=native,
+        max_projection_bytes=bounded.projection.size_bytes,
+        max_native_bytes=bounded.native_input_lock.size_bytes, contract=INPUT_LOCK_EVIDENCE_V2_SERVICE,
+    )
+    trace_owner = RecordedTraceEvidenceConsumerServiceV2(
+        bounded_trace, manifest_path=trace_path, max_manifest_bytes=bounded_trace.manifest.size_bytes,
+        contract=TRACE_MANIFEST_EVIDENCE_V2_SERVICE,
+    )
+    try:
+        lock_evidence, trace_evidence = lock_owner.read(), trace_owner.read()
+        assert lock_evidence.declared_status == lock.status
+        assert trace_evidence.evidence.transition_count == 2
+        (directory / "selected-input-lock-projection.json").write_bytes(lock_evidence.artifacts.projection)
+        (directory / "selected-input-lock-native.json").write_bytes(lock_evidence.artifacts.native_input_lock)
+        (directory / "selected-trace-manifest.json").write_bytes(trace_evidence.artifacts.manifest)
+    finally:
+        lock_owner.close()
+        trace_owner.close()
+
+    def facts(selection):
+        return [selection.pin.digest, selection.size_bytes]
     return {
+        "actual_bounded_experiment_evidence": "passed",
+        "bounded_experiment_evidence_selection": {
+            "lock_source": bounded.source_ref, "projection": facts(bounded.projection),
+            "native": facts(bounded.native_input_lock), "trace_source": bounded_trace.source_ref,
+            "manifest": facts(bounded_trace.manifest), "manifest_digest": bounded_trace.manifest_digest,
+            "branch_digest": bounded_trace.branch_digest,
+        },
         "exact_prebound_selection_inventory": "passed", "retained_local_read_attempts": "passed",
         "actual_inline_scenario_inspection": "passed", "actual_selected_presentation_resource": "passed",
         "actual_input_lock_artifact_read": "passed", "actual_recorded_trace_manifest_read": "passed",
@@ -997,7 +1040,7 @@ def exercise_process_installation(
     checkpoint_text_state_pin: str, checkpoint_text_state_size: int,
     batch_buffer_pin: str, batch_buffer_size: int, durable_recovery_selection: dict,
     read_metadata_recovery_selection: dict, record_history_selection: dict, presentation_selection: dict,
-    byte_record_history_selection: dict,
+    byte_record_history_selection: dict, bounded_experiment_evidence_selection: dict,
 ) -> dict:
     # Prefer the previously verified SDK-only interpreter. A direct standalone
     # invocation can provision an exact SDK-only environment, never a paired
@@ -1152,6 +1195,33 @@ try:
         raise AssertionError("historical gap concealment")
 finally:
     byte_reader.close()
+from echelon_forge_sdk.contracts.consumer_evidence import InputLockEvidenceSelectionV2, RecordedTraceSelectionV2
+from echelon_forge_sdk.contracts.consumer_evidence_files import read_input_lock_artifact_bytes, read_recorded_trace_artifact_bytes
+bounded_selected = json.loads(sys.argv[24])
+bounded_pair = InputLockEvidenceSelectionV2(
+    bounded_selected["lock_source"], resource_pin(bounded_selected["projection"]), resource_pin(bounded_selected["native"]))
+bounded_trace = RecordedTraceSelectionV2(
+    bounded_selected["trace_source"], resource_pin(bounded_selected["manifest"]),
+    bounded_selected["manifest_digest"], bounded_selected["branch_digest"])
+artifact_dir = pathlib.Path(sys.argv[4]).parent
+lock_bytes = read_input_lock_artifact_bytes(
+    bounded_pair, projection_path=artifact_dir / "selected-input-lock-projection.json",
+    native_input_lock_path=artifact_dir / "selected-input-lock-native.json",
+    max_projection_bytes=bounded_pair.projection.size_bytes, max_native_bytes=bounded_pair.native_input_lock.size_bytes)
+trace_file = artifact_dir / "selected-trace-manifest.json"
+trace_options = dict(selection=bounded_trace, manifest_path=trace_file, max_manifest_bytes=bounded_trace.manifest.size_bytes)
+trace_bytes = read_recorded_trace_artifact_bytes(**trace_options)
+assert lock_bytes.selection == bounded_pair and trace_bytes.selection == bounded_trace
+assert not hasattr(lock_bytes, "declared_status") and not hasattr(trace_bytes, "evidence_label")
+trace_file.write_bytes(trace_bytes.manifest + b" ")
+try:
+    read_recorded_trace_artifact_bytes(**trace_options)
+except ValueError:
+    pass
+else:
+    raise AssertionError("changed evidence artifact accepted")
+finally:
+    trace_file.write_bytes(trace_bytes.manifest)
 origins = {}
 for name, module in sys.modules.items():
     if name.partition('.')[0] == 'echelon_forge_sdk':
@@ -1159,7 +1229,7 @@ for name, module in sys.modules.items():
         assert member in receipt['exact_sdk_source_members']
         origins[name] = member
 assert 'echelon_forge_sdk.contracts.consumer_checkpoint_artifacts' in origins
-print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'actual_sdk_only_checkpoint_text_state_reopen': 'passed', 'actual_sdk_only_numeric_buffer_reopen': 'passed', 'actual_sdk_only_durable_operation_recovery': 'passed', 'actual_sdk_only_read_attempt_recovery': 'passed', 'actual_sdk_only_record_commit_history': 'passed', 'actual_sdk_only_presentation_resource_reopen': 'passed', 'actual_sdk_only_byte_record_history_reopen': 'passed', 'origins': origins}))
+print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'actual_sdk_only_checkpoint_text_state_reopen': 'passed', 'actual_sdk_only_numeric_buffer_reopen': 'passed', 'actual_sdk_only_durable_operation_recovery': 'passed', 'actual_sdk_only_read_attempt_recovery': 'passed', 'actual_sdk_only_record_commit_history': 'passed', 'actual_sdk_only_presentation_resource_reopen': 'passed', 'actual_sdk_only_byte_record_history_reopen': 'passed', 'actual_sdk_only_experiment_evidence_reopen': 'passed', 'origins': origins}))
 """
     artifact = json.loads(subprocess.run(
         [str(sdk_client_python.absolute()), "-I", "-B", "-c", artifact_worker, str(script),
@@ -1172,7 +1242,7 @@ print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'actua
          json.dumps(record_history_selection), json.dumps(presentation_selection),
          str(directory / "selected-presentation-descriptor.json"),
          str(directory / "selected-presentation-body.bin"), json.dumps(byte_record_history_selection),
-         str(directory / "selected-byte-record-history.sqlite")], cwd=directory, check=True, capture_output=True, text=True, timeout=90,
+         str(directory / "selected-byte-record-history.sqlite"), json.dumps(bounded_experiment_evidence_selection)], cwd=directory, check=True, capture_output=True, text=True, timeout=90,
     ).stdout)
     tls_probe = _load_test_helper("_installed_tls_resource_probe", script)
     tls = tls_probe.exercise_tls()
@@ -1233,6 +1303,7 @@ def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
             record_history_selection=result["record_history_selection"],
             presentation_selection=result["presentation_selection"],
             byte_record_history_selection=result["byte_record_history_selection"],
+            bounded_experiment_evidence_selection=result["bounded_experiment_evidence_selection"],
         ))
     if tuple(sys.path) != initial_path:
         raise AssertionError("installed consumer changed its isolated import path")

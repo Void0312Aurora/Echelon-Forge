@@ -55,7 +55,17 @@ def read_regular_file_candidate(
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise error
-        with os.fdopen(fd, "rb", closefd=False) as stream:
-            return stream.read(size_bytes + 1)
+        # Chunked reads avoid allocating the caller-declared length eagerly
+        # (large but finite trusted budgets are legal). The extra byte detects
+        # a changed file rather than silently accepting a pinned prefix.
+        data = bytearray()
+        remaining = size_bytes + 1
+        while remaining:
+            chunk = os.read(fd, min(remaining, 64 * 1024))
+            if not chunk:
+                break
+            data.extend(chunk)
+            remaining -= len(chunk)
+        return bytes(data)
     finally:
         os.close(fd)
