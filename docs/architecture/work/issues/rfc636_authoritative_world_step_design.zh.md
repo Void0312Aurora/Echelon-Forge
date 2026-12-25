@@ -52,7 +52,7 @@ English: [Authoritative World step position: owner migration and acceptance](rfc
 Kernel 现在在既有 composition operation 内保有可选的权威 World 已提交步位置。
 没有存续 raw Flecs lease 的完整 reset 建立合法零；完整正常步仅对有效 lineage 加一。
 effect 进行时位置不可用；失败或不确定推进、未经准入 raw/manual stage 访问、
-独立 replay-time 修改、实际 legacy World/clock 恢复均使位置失效。Flecs const-world
+独立 replay-time 修改、实际 legacy World/clock/RNG/settings 恢复均使位置失效。Flecs const-world
 lease 也并非不可变能力，所以原始 lease 保守地使该 episode 位置失效；仍存续 lease
 使重入 reset 不得认证新位置。Batch helper 沿用故障门禁；普通房间 Native 读取
 沿用 elapsed time 的精确 generation/source/publication 准入，不从发布计数推算。

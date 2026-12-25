@@ -2643,6 +2643,8 @@ bool NativeWorldStateCodec::restore_rng(SimulationKernel &kernel,
     if (!decode_rng_state(text(payload), &restored)) {
         return false;
     }
+    // Standalone state-shard replacement is not a coherent owner-lineage transfer.
+    kernel.committed_world_step_index_.reset();
     kernel.rng.restore(restored.engine, restored.draw_position);
     kernel.world_state_mutated_ = true;
     return true;

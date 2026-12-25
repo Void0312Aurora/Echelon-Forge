@@ -454,6 +454,9 @@ bool NativeWorldStateCodec::restore_scenario_settings(SimulationKernel &kernel,
     } catch (const std::exception &) {
         return false;
     }
+    // Tuning has been replaced. Even a compensating restore cannot certify
+    // the previous coherent step lineage without an admitted transfer.
+    kernel.committed_world_step_index_.reset();
     if (!environment->restore_settings(settings)) {
         kernel.missile_tuning_ = tuning_before;
         (void)environment->restore_settings(before);

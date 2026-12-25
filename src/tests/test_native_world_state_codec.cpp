@@ -201,8 +201,16 @@ TEST_SUITE("native_world_state_codec") {
         CHECK_FALSE(target.committed_world_step_index().has_value());
         target.reset(42);
         CHECK(target.committed_world_step_index() == 0);
+        const auto rng = runtime::contracts::serialize_native_rng_state(source);
+        REQUIRE(runtime::contracts::restore_native_rng_state(target, to_bytes(rng)));
+        CHECK_FALSE(target.committed_world_step_index().has_value());
+        target.reset(42);
+        const auto settings = runtime::contracts::serialize_native_scenario_settings(source);
+        REQUIRE(runtime::contracts::restore_native_scenario_settings(target, to_bytes(settings)));
+        CHECK_FALSE(target.committed_world_step_index().has_value());
+        target.reset(42);
+        CHECK(target.committed_world_step_index() == 0);
     }
-
 
     TEST_CASE("world, RNG, clock, and scenario settings round-trip cleanly") {
         SimulationKernel source;

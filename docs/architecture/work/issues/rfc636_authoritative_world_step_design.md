@@ -75,7 +75,7 @@ existing composition operation. A complete reset with no outstanding raw
 Flecs lease establishes zero; a normal complete successful full step advances
 a valid lineage once. The previous index is unavailable during an effect and
 is retired on failed/uncertain progress, unqualified raw or manual-stage
-access, standalone replay-time change and actual legacy World/clock restore.
+access, standalone replay-time change and actual legacy World/clock/RNG/settings restore.
 Flecs const-world leases are not inherently mutation-proof, so any public
 raw lease conservatively retires that episode's count. A retained lease
 prevents certifying a reentrant reset. The batch helper uses the existing
