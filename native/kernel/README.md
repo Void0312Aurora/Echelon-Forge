@@ -58,7 +58,9 @@ The concrete public contracts are:
   candidate-before-commit lifecycle. Failure releases effects before their
   instances in reverse order; stop is idempotent. Successful suffix replacement
   invalidates retired borrows and advances affected scope generations. External
-  publication overlap requires explicit effect handover support.
+  publication overlap requires explicit effect handover support. A provider's
+  `query_service()` returns an untyped pointer that must point to exactly the
+  requested type; `typed_service()` performs that conversion.
 - [json.h](<include/echelon_forge/kernel/json.h>): immutable owning documents and
   synchronous non-owning cursors. Duplicate decoded object names are rejected,
   including literal/escaped equivalents. Signed, unsigned and lexical floating

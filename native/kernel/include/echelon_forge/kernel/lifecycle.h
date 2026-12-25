@@ -94,9 +94,19 @@ class LifecycleEffect {
 class ProviderInstance {
   public:
     virtual ~ProviderInstance() = default;
+    // A non-null result must point to exactly the requested type: the borrow casts
+    // it back without conversion. Returning `this` for a service that is only a
+    // base class yields a wrong pointer; typed_service() converts it first.
     [[nodiscard]] virtual void *query_service(std::string_view key,
                                               const std::type_info &native_type) noexcept = 0;
 };
+
+// Answers query_service() with `service` as a T, or null if another type was
+// requested. Name T explicitly to offer a base class of the object passed in.
+template <typename T>
+[[nodiscard]] void *typed_service(T &service, const std::type_info &native_type) noexcept {
+    return native_type == typeid(T) ? static_cast<void *>(std::addressof(service)) : nullptr;
+}
 
 class ConstructionContext {
   public:

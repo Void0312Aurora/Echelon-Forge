@@ -1543,6 +1543,65 @@ TEST_CASE(
     CHECK(session.generation("root").value() == 3);
 }
 
+struct Label {
+    virtual ~Label() = default;
+    virtual int label() const = 0;
+};
+struct Weight {
+    virtual ~Weight() = default;
+    virtual int weight() const = 0;
+};
+// Neither service base shares the ProviderInstance address.
+struct SelfServingInstance final : k::ProviderInstance, Label, Weight {
+    int label() const override { return 11; }
+    int weight() const override { return 22; }
+    void *query_service(std::string_view key, const std::type_info &type) noexcept override {
+        if (key == "label") {
+            return k::typed_service<Label>(*this, type);
+        }
+        if (key == "weight") {
+            return k::typed_service<Weight>(*this, type);
+        }
+        // The declared type is Label, but T is deduced as the concrete class.
+        return key == "deduced" ? k::typed_service(*this, type) : nullptr;
+    }
+};
+
+TEST_CASE("typed service results convert to the exact base and refuse every other type") {
+    Log log;
+    auto factory = std::make_shared<TestFactory>(log, "self-serving");
+    factory->build = [](k::ConstructionContext &) {
+        return InstanceResult::success(std::make_unique<SelfServingInstance>());
+    };
+    factory->metadata.offers = {
+        {"label", &typeid(Label)}, {"weight", &typeid(Weight)}, {"deduced", &typeid(Label)}};
+    k::FactoryCatalog catalog;
+    REQUIRE(catalog.register_factory(factory));
+    REQUIRE(catalog.freeze());
+    k::LifecyclePlan plan;
+    plan.scopes.ancestor_first = {"root"};
+    plan.providers = {provider(factory, "a")};
+    plan.claimed_construction_order = {"a"};
+    SUBCASE("converted bases are callable") {
+        plan.providers[0].offered_services = {"label", "weight"};
+        auto realized = k::realize(prepared(catalog, plan));
+        REQUIRE(realized);
+        const auto label = realized.value().root_service<Label>("a", "label");
+        const auto weight = realized.value().root_service<Weight>("a", "weight");
+        REQUIRE(label);
+        REQUIRE(weight);
+        CHECK(label.try_get()->label() == 11);
+        CHECK(weight.try_get()->weight() == 22);
+    }
+    SUBCASE("a type other than the declared one fails realization instead of a call") {
+        plan.providers[0].offered_services = {"deduced"};
+        auto realized = k::realize(prepared(catalog, plan));
+        REQUIRE_FALSE(realized);
+        CHECK(realized.error().code == "kernel.lifecycle.service_unavailable");
+        CHECK(realized.error().detail == "deduced");
+    }
+}
+
 TEST_CASE("replacement generation staging checks the full uint64 suffix before any increment") {
     const auto maximum = std::numeric_limits<std::uint64_t>::max();
     std::vector<std::uint64_t> staged{maximum, 1, maximum - 1};

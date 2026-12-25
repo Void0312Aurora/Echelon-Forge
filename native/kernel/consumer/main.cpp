@@ -107,7 +107,7 @@ class SampleInstance final : public kernel::ProviderInstance {
     }
 
     void *query_service(std::string_view key, const std::type_info &type) noexcept override {
-        return key == "sample" && type == typeid(SampleService) ? &service_ : nullptr;
+        return key == "sample" ? kernel::typed_service(service_, type) : nullptr;
     }
 
     SampleService service_;
