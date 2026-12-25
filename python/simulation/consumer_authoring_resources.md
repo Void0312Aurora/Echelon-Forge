@@ -117,12 +117,21 @@ This is a separate local owner operation, not a mutating SDK Host service.
 The SDK's passive `StaticScenarioMaterializationSelection` independently
 specifies the same selected raw source/prefab pins, an exact **expected**
 compiler semantic-product raw-byte pin and size (not learned from the
-result), and 1–16 exact uint32 per-World seeds.
+result), and 1–16 exact uint32 per-World seeds. The default contract
+`ef.scenario.selected_static_world_materialization 1` preserves its existing
+admission profile. Explicit version 2
+(`STATIC_SCENARIO_MATERIALIZATION_V2`) additionally requires an independently
+selected `StaticScenarioFrameAnchor(latitude_deg, longitude_deg, height_m)`,
+which is verified against the actual compiler's resolved local-frame anchor
+before any Native owner creation. Both explicit and inherited anchor values
+can be independently selected under v2.
 
 The supported static profile is flat terrain and the maintained zone layout
 fields, with finite normalized geometry and positive zone dimensions,
 explicit time step, no entity spawns, no randomization, no other
-authored/runtime settings or external file lookup. It uses the
+authored/runtime settings or external file lookup. Version 2 permits that
+one additional existing compiler input, `environment.geodetic_anchor`;
+version 1 continues to refuse it. It uses the
 existing trusted source and compiler product budgets. This is a selected
 profile, not a reduction of the ScenarioCompiler's ordinary capabilities
 or an RFC-wide World count maximum. No data, graphics, model providers or
@@ -148,7 +157,11 @@ incomplete owner operations and unsupported rectangle representations
 refuse. Geometry retains actual provider order (which may differ from
 authored order due to surface priority). It records flat-terrain state
 and exact rectangular name, local-frame center X/Y, width/length, heading
-and numeric surface code. The materializer checks the exact multiset of
+and numeric surface code. The same settings export now includes an actual
+detached local-frame anchor (latitude and longitude in degrees, datum
+height in metres; exact finite owner values, not a coordinate transform).
+It is checked against the compiler's resolved frame for both v1 and v2.
+The materializer checks the exact multiset of
 these normalized values, including duplicate occurrences, against the
 independently pinned compiler layout before publishing evidence. The EF-only result is `(native_owner, detached_evidence)`;
 trusted assembly retains the owner for required lifetime. Consumers may receive
@@ -164,9 +177,14 @@ it is exposed as `native_world_payload_sha256`, never a complete materialized
 layout or portable closure digest. The separate optional
 `StaticScenarioWorldEvidence.native_geometry` projection records the
 verified actual static geometry; old detached evidence constructed without
-it retains explicit unknown geometry. Neither the zone projection nor the
+it retains explicit unknown geometry. Its optional `frame_anchor` similarly
+preserves explicit unknown in old detached evidence. New v2 value validation
+requires every World to carry precisely the independently selected anchor;
+missing or different values refuse without importing Native or the compiler.
+Neither the geometry projection nor the
 World-payload digest establishes all environment settings, loaded GIS
-layers, terrain response, ordering/overlap semantics, general spatial query
+layers, terrain response, coordinate-transform parity, ordering/overlap
+semantics, general spatial query
 or arbitrary shape parity.
 The owner operation is caller-serialized; broader
 reference/provider admission, typed durable Host operations, general

@@ -76,11 +76,15 @@ instance/resource/runtime 的兼容性与实际准入 materialization（W4/U3-W�
 这是独立的本地所有者操作，不是 SDK Host 上的变更服务。
 SDK 的被动 `StaticScenarioMaterializationSelection` 独立提供同一原始来源/prefab pins、
 预期编译语义产品的准确 raw-byte pin 和尺寸（不能从结果反推），以及 1–16 个精确 uint32
-逐 World seed。
+逐 World seed。默认 `ef.scenario.selected_static_world_materialization 1` 保留原准入
+profile；显式版本 2（`STATIC_SCENARIO_MATERIALIZATION_V2`）还要求独立选择
+`StaticScenarioFrameAnchor(latitude_deg, longitude_deg, height_m)`。Native owner
+创建前先与实际编译器解析出的局部坐标系基准核对；v2 可独立选择显式声明或继承的基准值。
 
 已支持静态 profile 为平坦地形及既有区域布局字段（规范化几何量有限、区域尺寸为正）、
 显式时间步长、无实体生成、
-无随机化、无其它 authored/runtime settings 或外部文件查找；复用既有输入和产品字节预算。
+无随机化、无其它 authored/runtime settings 或外部文件查找；v2 只额外允许既有
+编译器输入 `environment.geodetic_anchor`，v1 继续拒绝它。复用既有输入和产品字节预算。
 这是一个选定 profile，不限制普通 ScenarioCompiler 能力或 RFC 总体 World 数量。
 不添加数据、图形、模型 provider 或针对消费者的 fallback。
 
@@ -96,6 +100,8 @@ slot 和 generation；既有 batch owner 在实际 composition operation 内核�
 不解码更大的状态迁移 payload。拒绝不支持回读的 provider、未完成的 owner operation、
 无法表达的矩形区域。回读保留 provider 实际顺序（可能因 surface 优先级与 authored 顺序不同），
 包含平坦地形标志及矩形区域名称、局部坐标中心 X/Y、宽长、heading 和数值 surface code。
+同一 settings export 还回读实际局部坐标系基准（纬度、经度为度，高度基准为米；
+精确有限的 owner 值，不代表坐标变换），v1/v2 均与编译器实际解析值核对。
 物化操作对独立 pinned 编译布局核对这些规范化值的精确多重集合（包含重复项）后才发布证据。
 EF-only 返回值为 `(native_owner, detached_evidence)`，受信装配端保留实际所有者生命期。
 消费者可获取不可变证据而非 Native 访问权；它不是活句柄、lease、执行收据或跨所有者操作结果。
@@ -105,8 +111,11 @@ EF-only 返回值为 `(native_owner, detached_evidence)`，受信装配端保留
 setup owner 比较成功后的事实。旧 Native `state_digest` **不包含 scenario settings/区域几何或时钟**，
 以 `native_world_payload_sha256` 命名，不代表完整 materialized layout 或可移植闭包摘要。
 独立可选 `StaticScenarioWorldEvidence.native_geometry` 记录已核对的实际静态区域几何；
-不包含此字段的既有 detached evidence 保留明确 unknown 状态。该投影和 World payload
-摘要均不证明全部环境设置、外部 GIS layers、地形响应、顺序/重叠语义、通用权威空间查询或任意形状的一致性。
+不包含此字段的既有 detached evidence 保留明确 unknown 状态；其中新增的可选
+`frame_anchor` 同样保留旧证据的 unknown。v2 必须每个 World 均提供与独立选择一致的
+基准回读，缺失或不同则在纯 SDK 值验证中拒绝，不导入 Native/编译器。该投影和 World payload
+摘要均不证明全部环境设置、外部 GIS layers、地形响应、坐标变换、顺序/重叠语义、
+通用权威空间查询或任意形状的一致性。
 仍需调用方串行化。更广泛 reference/provider 准入、typed 持久 Host 操作、资源/build/
 runtime metadata lock、超出静态布局的实体/prefab materialization、W4/U3-W 和独立生产消费者
 原始验收均继续保留。

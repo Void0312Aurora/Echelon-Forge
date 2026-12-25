@@ -11,10 +11,12 @@ from echelon_forge_sdk.composition.identity import encode_codepoint_finite_json_
 from echelon_forge_sdk.contracts.consumer_authoring import (
     INLINE_SCENARIO_INSPECTION,
     PREBOUND_PREFAB_SCENARIO_INSPECTION,
+    STATIC_SCENARIO_MATERIALIZATION_V2,
     InlineScenarioInspection,
     InlineScenarioSelection,
     PreboundPrefabScenarioInspection,
     PreboundPrefabScenarioSelection,
+    StaticScenarioFrameAnchor,
     StaticScenarioGeometryEvidence,
     StaticScenarioMaterializationEvidence,
     StaticScenarioMaterializationSelection,
@@ -272,7 +274,9 @@ class PreboundPrefabScenarioInspectionService:
 
 
 
-def _require_static_world_profile(compiled: CompiledScenario) -> float:
+def _require_static_world_profile(
+    compiled: CompiledScenario, *, selection: StaticScenarioMaterializationSelection,
+) -> float:
     """Admission for this explicit static landscape slice, not a second compiler.
 
     Other authored settings are not implicitly materialized or certified by
@@ -283,9 +287,12 @@ def _require_static_world_profile(compiled: CompiledScenario) -> float:
     product = compiled.instantiate()
     template = compiled.runtime_metadata.layout_template
     environment = product.get("environment", {})
+    allowed_environment = {"time_step", "terrain_type", "zones"}
+    if selection.contract_version == STATIC_SCENARIO_MATERIALIZATION_V2.contract_version:
+        allowed_environment.add("geodetic_anchor")
     if (
         set(product) - {"scenario_name", "environment", "entities"}
-        or set(environment) - {"time_step", "terrain_type", "zones"}
+        or set(environment) - allowed_environment
         or product.get("entities", []) != []
         or template.spawns
         or template.env_randomization
@@ -331,7 +338,12 @@ def materialize_selected_static_scenario(
     compiled, inspection = authoring._compile()
     if inspection.selection != selection.authoring or not selection.expected_product.matches(inspection.compiled_bytes):
         raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, "independent authoring or compiler product pin mismatch")
-    expected_time_step = _require_static_world_profile(compiled)
+    expected_time_step = _require_static_world_profile(compiled, selection=selection)
+    expected_anchor = StaticScenarioFrameAnchor(*compiled.runtime_metadata.layout_template.geodetic_anchor)
+    if selection.expected_anchor is not None and selection.expected_anchor != expected_anchor:
+        raise ConsumerRefusal(
+            ConsumerRefusalReason.OWNER_REFUSED, "independent local-frame anchor selection mismatch",
+        )
     # Compare the independently pinned compiler's normalized authored geometry
     # against the actual provider, not the forwarded setup request or the
     # legacy World-payload digest (which excludes scenario settings).
@@ -375,12 +387,15 @@ def materialize_selected_static_scenario(
         readout = native.read_world_geometry(current)
         native_zones = readout.zones
         zones = tuple(zone_evidence(zone) for zone in native_zones)
+        frame_anchor = StaticScenarioFrameAnchor(*readout.frame_anchor)
         if (not readout.flat_terrain or any(zone.world_index != index for zone in native_zones)
                 or Counter(zones) != expected_zones):
             raise RuntimeError("actual materialized World geometry does not match selected compiler product")
+        if frame_anchor != expected_anchor:
+            raise RuntimeError("actual materialized World local-frame anchor does not match selected compiler product")
         identity, _ = project_native_world_ref(current)
         facts.append(StaticScenarioWorldEvidence(
             identity, snapshot.episode_seed, configured, snapshot.state_digest,
-            StaticScenarioGeometryEvidence(readout.flat_terrain, zones),
+            StaticScenarioGeometryEvidence(readout.flat_terrain, zones, frame_anchor),
         ))
     return native, StaticScenarioMaterializationEvidence(selection, inspection, tuple(facts))

@@ -1007,7 +1007,12 @@ WorldGeometryReadout WorldBatchRuntime::read_world_geometry(
     if (environment == nullptr || !environment->export_settings(&settings)) {
         throw std::logic_error("world geometry requires admitted environment settings export");
     }
-    WorldGeometryReadout result{.flat_terrain = settings.flat_terrain, .zones = {}};
+    if (!geodesy::is_valid_anchor(settings.geodetic_anchor)) {
+        throw std::logic_error("world geometry provider returned invalid local-frame anchor");
+    }
+    WorldGeometryReadout result{.flat_terrain = settings.flat_terrain,
+                                .zones = {},
+                                .frame_anchor = settings.geodetic_anchor};
     result.zones.reserve(settings.zones.size());
     for (const auto &zone : settings.zones) {
         // Do not silently erase a nonrectangular shape or a vertical offset

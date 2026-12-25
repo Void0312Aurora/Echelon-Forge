@@ -69,7 +69,11 @@ void bind_runtime_platform_world(nb::module_ &m) {
 
     nb::class_<WorldGeometryReadout>(m, "WorldGeometryReadout")
         .def_ro("flat_terrain", &WorldGeometryReadout::flat_terrain)
-        .def_ro("zones", &WorldGeometryReadout::zones);
+        .def_ro("zones", &WorldGeometryReadout::zones)
+        .def_prop_ro("frame_anchor", [](const WorldGeometryReadout &value) {
+            return nb::make_tuple(value.frame_anchor.latitude_deg,
+                                  value.frame_anchor.longitude_deg, value.frame_anchor.height_m);
+        });
 
     nb::class_<WorldSpawnRequest> world_spawn_request_class(m, "WorldSpawnRequest");
     world_spawn_request_class.def(nb::init<>());

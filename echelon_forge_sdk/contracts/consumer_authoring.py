@@ -124,7 +124,32 @@ STATIC_SCENARIO_MATERIALIZATION = ConsumerServiceSelection(
     ConsumerCapabilityFamily.WORLD_AUTHORING,
     "ef.scenario.selected_static_world_materialization", "1",
 )
+STATIC_SCENARIO_MATERIALIZATION_V2 = ConsumerServiceSelection(
+    STATIC_SCENARIO_MATERIALIZATION.family,
+    STATIC_SCENARIO_MATERIALIZATION.contract_ref, "2",
+)
 MAX_SELECTED_STATIC_WORLDS = 16
+
+
+@dataclass(frozen=True)
+class StaticScenarioFrameAnchor:
+    """Exact local-frame datum in degrees and metres, not a spatial query.
+
+    Longitude is a finite authored value, without normalizing its value
+    modulo 360: the maintained owner stores that exact value.
+    """
+
+    latitude_deg: float
+    longitude_deg: float
+    height_m: float
+
+    def __post_init__(self) -> None:
+        if (
+            any(type(value) is not float or not math.isfinite(value)
+                for value in (self.latitude_deg, self.longitude_deg, self.height_m))
+            or not -90.0 < self.latitude_deg < 90.0
+        ):
+            raise ValueError("expected finite local-frame anchor with latitude inside (-90, 90)")
 
 
 @dataclass(frozen=True)
@@ -133,11 +158,15 @@ class StaticScenarioMaterializationSelection:
 
     This authoring choice is not authorization to execute, source relocation,
     complete runtime resource closure or a general Host operation admission.
+    Version 2 strengthens the detached evidence with a separately selected
+    exact frame anchor; the default version 1 remains its original profile.
     """
 
     authoring: InlineScenarioSelection | PreboundPrefabScenarioSelection
     expected_product: PinnedByteSelection
     seeds: tuple[int, ...]
+    contract_version: str = STATIC_SCENARIO_MATERIALIZATION.contract_version
+    expected_anchor: StaticScenarioFrameAnchor | None = None
 
     def __post_init__(self) -> None:
         if type(self.authoring) not in (InlineScenarioSelection, PreboundPrefabScenarioSelection):
@@ -149,6 +178,16 @@ class StaticScenarioMaterializationSelection:
             or any(type(seed) is not int or not 0 <= seed < 2**32 for seed in self.seeds)
         ):
             raise ValueError("expected bounded exact uint32 per-World seeds")
+        if type(self.contract_version) is not str or self.contract_version not in (
+            STATIC_SCENARIO_MATERIALIZATION.contract_version,
+            STATIC_SCENARIO_MATERIALIZATION_V2.contract_version,
+        ):
+            raise ValueError("unsupported selected static materialization contract version")
+        if self.contract_version == STATIC_SCENARIO_MATERIALIZATION_V2.contract_version:
+            if type(self.expected_anchor) is not StaticScenarioFrameAnchor:
+                raise TypeError("v2 requires independently selected local-frame anchor")
+        elif self.expected_anchor is not None:
+            raise ValueError("explicit local-frame selection requires v2 materialization")
 
 
 @dataclass(frozen=True)
@@ -187,12 +226,15 @@ class StaticScenarioGeometryEvidence:
 
     flat_terrain: bool
     zones: tuple[StaticScenarioZoneEvidence, ...]
+    frame_anchor: StaticScenarioFrameAnchor | None = None
 
     def __post_init__(self) -> None:
         if type(self.flat_terrain) is not bool:
             raise TypeError("expected actual flat terrain setting")
         if type(self.zones) is not tuple or any(type(zone) is not StaticScenarioZoneEvidence for zone in self.zones):
             raise TypeError("expected immutable actual zones in provider order")
+        if self.frame_anchor is not None and type(self.frame_anchor) is not StaticScenarioFrameAnchor:
+            raise TypeError("expected optional detached actual local-frame anchor")
 
 
 @dataclass(frozen=True)
@@ -260,6 +302,10 @@ class StaticScenarioMaterializationEvidence:
         ):
             raise ValueError("actual selected World observations do not match expected seeds")
         geometry = tuple(world.native_geometry for world in self.worlds)
+        if self.selection.contract_version == STATIC_SCENARIO_MATERIALIZATION_V2.contract_version and any(
+            value is None or value.frame_anchor != self.selection.expected_anchor for value in geometry
+        ):
+            raise ValueError("actual local-frame anchor readback must match independent v2 selection")
         if any(value is not None for value in geometry):
             if any(
                 value is None or not value.flat_terrain or len(value.zones) != self.inspection.zone_count
@@ -269,6 +315,9 @@ class StaticScenarioMaterializationEvidence:
             selected_geometries = tuple(Counter(value.zones) for value in geometry if value is not None)
             if any(selected != selected_geometries[0] for selected in selected_geometries):
                 raise ValueError("actual static World geometries must agree")
+            anchors = tuple(value.frame_anchor for value in geometry if value is not None)
+            if any(anchor != anchors[0] for anchor in anchors):
+                raise ValueError("actual static World local-frame anchors must agree")
         identities = [read_runtime_identity(world.world_identity, expected_kind="runtime_world_ref",
                                            expected_sha256=raw_sha256(world.world_identity))
                       for world in self.worlds]

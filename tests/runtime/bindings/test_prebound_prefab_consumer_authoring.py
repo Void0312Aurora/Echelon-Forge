@@ -341,18 +341,39 @@ def test_prebound_assembly_rejects_contract_substitution_and_mutable_input(neutr
 
 
 @pytest.mark.parametrize("profile", ["inline", "prefab"])
-def test_selected_static_source_to_actual_fresh_native_worlds(profile, neutral_sources, monkeypatch):
+@pytest.mark.parametrize("contract_version,explicit_anchor", [("1", False), ("2", False), ("2", True)])
+def test_selected_static_source_to_actual_fresh_native_worlds(
+    profile, contract_version, explicit_anchor, neutral_sources, monkeypatch,
+):
     import ef_py
     from echelon_forge_sdk.contracts.consumer_authoring import (
-        StaticScenarioMaterializationSelection, StaticScenarioZoneEvidence,
+        StaticScenarioFrameAnchor, StaticScenarioMaterializationSelection, StaticScenarioZoneEvidence,
     )
     from python.scenario.runtime import load_compiled_scenario_for_setup_target
+    from python.scenario.compiler.common import DEFAULT_GEODETIC_ANCHOR
     from python.simulation.consumer_authoring import materialize_selected_static_scenario
     from python.simulation.native_identity_projection import project_native_world_ref
     from tests.runtime.bindings.consumer_passive_owner_fixtures import selected_inline_source
 
+    expected_anchor = None
+    if contract_version == "2":
+        expected_anchor = StaticScenarioFrameAnchor(
+            *((12.5, 123.0, 6.0) if explicit_anchor else DEFAULT_GEODETIC_ANCHOR),
+        )
+
+    def selected_source_with_anchor(source):
+        if not explicit_anchor:
+            return source
+        raw = json.loads(source)
+        raw["environment"]["geodetic_anchor"] = {
+            "latitude_deg": expected_anchor.latitude_deg,
+            "longitude_deg": expected_anchor.longitude_deg,
+            "height_m": expected_anchor.height_m,
+        }
+        return _json(raw)
+
     if profile == "inline":
-        source = selected_inline_source()
+        source = selected_source_with_anchor(selected_inline_source())
         selected = InlineScenarioSelection(_pin(source))
         authoring = InlineScenarioInspectionService(
             selected, source, contract_ref=INLINE_SCENARIO_INSPECTION.contract_ref,
@@ -362,7 +383,9 @@ def test_selected_static_source_to_actual_fresh_native_worlds(profile, neutral_s
         expected_compiled = ScenarioCompiler.compile_data(json.loads(source))
     else:
         selected, source, prefabs = neutral_sources
-        authoring = _reader(neutral_sources)
+        source = selected_source_with_anchor(source)
+        selected = replace(selected, source=_pin(source))
+        authoring = _reader((selected, source, prefabs))
         expected_compiled = ScenarioCompiler.compile_prebound_sources(
             source, source_selection=selected.source,
             prefabs={item.file_ref: (item.content, prefabs[item.file_ref]) for item in selected.prefabs},
@@ -371,7 +394,9 @@ def test_selected_static_source_to_actual_fresh_native_worlds(profile, neutral_s
     product_bytes = encode_codepoint_finite_json_bytes(expected_compiled.instantiate())
     # Independent assembly compiles its expected product via the maintained
     # owner in a separate call, not by trusting the materializer output.
-    selection = StaticScenarioMaterializationSelection(selected, _pin(product_bytes), (123, 456))
+    selection = StaticScenarioMaterializationSelection(
+        selected, _pin(product_bytes), (123, 456), contract_version, expected_anchor,
+    )
     comparison = ef_py.RuntimeFacade(2)
     load_compiled_scenario_for_setup_target(comparison, expected_compiled, seeds=selection.seeds)
     # Observe, then call the actual Native setup owner with exactly the
@@ -408,6 +433,9 @@ def test_selected_static_source_to_actual_fresh_native_worlds(profile, neutral_s
         separate = comparison.read_world_geometry(comparison.runtime_world_ref(slot))
         assert own.flat_terrain and separate.flat_terrain and row.native_geometry is not None
         assert row.native_geometry.flat_terrain
+        expected_frame = expected_compiled.runtime_metadata.layout_template.geodetic_anchor
+        assert own.frame_anchor == separate.frame_anchor == expected_frame
+        assert row.native_geometry.frame_anchor == StaticScenarioFrameAnchor(*expected_frame)
         def zone_value(zone):
             return StaticScenarioZoneEvidence(
                 zone.name, zone.x, zone.y, zone.width, zone.length, zone.heading, zone.surface_type,
@@ -448,10 +476,12 @@ def test_selected_static_source_to_actual_fresh_native_worlds(profile, neutral_s
     comparison.resize(0)
 
 
-@pytest.mark.parametrize("corruption", ["width", "drop_duplicate", "extra", "terrain"])
+@pytest.mark.parametrize("corruption", ["width", "drop_duplicate", "extra", "terrain", "anchor"])
 def test_static_geometry_parity_refuses_changed_actual_setup(monkeypatch, corruption):
     import ef_py
-    from echelon_forge_sdk.contracts.consumer_authoring import StaticScenarioMaterializationSelection
+    from echelon_forge_sdk.contracts.consumer_authoring import (
+        StaticScenarioFrameAnchor, StaticScenarioMaterializationSelection,
+    )
     from python.simulation.consumer_authoring import materialize_selected_static_scenario
     from tests.runtime.bindings.consumer_passive_owner_fixtures import selected_inline_source
 
@@ -464,6 +494,12 @@ def test_static_geometry_parity_refuses_changed_actual_setup(monkeypatch, corrup
         {**original, "name": "path", "surface": "Concrete", "heading": 17.0},
         dict(original),
     ]
+    expected_anchor = None
+    if corruption == "anchor":
+        expected_anchor = StaticScenarioFrameAnchor(12.5, 123.0, 6.0)
+        authored["environment"]["geodetic_anchor"] = {
+            "latitude_deg": 12.5, "longitude_deg": 123.0, "height_m": 6.0,
+        }
     source = _json(authored)
     selection = InlineScenarioSelection(_pin(source))
     reader = InlineScenarioInspectionService(
@@ -474,6 +510,7 @@ def test_static_geometry_parity_refuses_changed_actual_setup(monkeypatch, corrup
     compiled = ScenarioCompiler.compile_data(authored)
     request = StaticScenarioMaterializationSelection(
         selection, _pin(encode_codepoint_finite_json_bytes(compiled.instantiate())), (37,),
+        "2" if expected_anchor is not None else "1", expected_anchor,
     )
     owner, evidence = materialize_selected_static_scenario(reader, selection=request)
     assert evidence.worlds[0].native_geometry.flat_terrain
@@ -495,22 +532,31 @@ def test_static_geometry_parity_refuses_changed_actual_setup(monkeypatch, corrup
             assignments = setup.terrain_assignments
             assignments[0].terrain_type = "hill"
             setup.terrain_assignments = assignments
+        elif corruption == "anchor":
+            assignments = setup.geodetic_anchor_assignments
+            assert len(assignments) == 1
+            assignments[0].height_m += 1.0
+            setup.geodetic_anchor_assignments = assignments
         setup.zones = zones
         # The genuine owner commits the changed geometry successfully. The
         # returned layout still describes the selected compiler input.
         return actual_apply(target, setup)
 
     monkeypatch.setattr(ef_py.RuntimeFacade, "apply_world_setup", apply_changed)
-    with pytest.raises(RuntimeError, match="geometry does not match"):
+    mismatch = "local-frame anchor does not match" if corruption == "anchor" else "geometry does not match"
+    with pytest.raises(RuntimeError, match=mismatch):
         materialize_selected_static_scenario(reader, selection=request)
 
 
 @pytest.mark.parametrize("problem", ["wrong_source", "wrong_product", "product_size", "randomized", "unknown_field",
+                                     "v1_explicit_anchor", "v2_wrong_anchor",
                                      "legacy_terrain", "unsupported_zone_member", "missing_dt", "closed",
                                      "nan_width", "overflow_x", "negative_width", "zero_length", "infinite_heading"])
 def test_static_materialization_checks_selected_product_and_profile_before_native_setup(problem, monkeypatch):
     import ef_py
-    from echelon_forge_sdk.contracts.consumer_authoring import StaticScenarioMaterializationSelection
+    from echelon_forge_sdk.contracts.consumer_authoring import (
+        StaticScenarioFrameAnchor, StaticScenarioMaterializationSelection,
+    )
     from python.simulation.consumer_authoring import materialize_selected_static_scenario
     from tests.runtime.bindings.consumer_passive_owner_fixtures import selected_inline_source
 
@@ -525,6 +571,10 @@ def test_static_materialization_checks_selected_product_and_profile_before_nativ
         raw["environment"]["zones"][0]["unqualified_resource"] = "external"
     if problem == "missing_dt":
         del raw["environment"]["time_step"]
+    if problem in ("v1_explicit_anchor", "v2_wrong_anchor"):
+        raw["environment"]["geodetic_anchor"] = {
+            "latitude_deg": 12.5, "longitude_deg": 123.0, "height_m": 6.0,
+        }
     # These values can pass the compiler's existing shape coercion even
     # though the actual compiled normalized world layout is invalid.
     invalid_geometry = {
@@ -550,6 +600,8 @@ def test_static_materialization_checks_selected_product_and_profile_before_nativ
         contract_version=INLINE_SCENARIO_INSPECTION.contract_version, max_source_bytes=4096, max_product_bytes=4096,
     )
     selection = StaticScenarioMaterializationSelection(selected, product, (17,))
+    if problem == "v2_wrong_anchor":
+        selection = replace(selection, contract_version="2", expected_anchor=StaticScenarioFrameAnchor(12.5, 123.0, 7.0))
     if problem == "closed":
         reader.close()
     def forbidden(*args, **kwargs):

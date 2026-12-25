@@ -78,7 +78,7 @@ def test_selected_authoring_and_resource_contracts_are_distinct_and_exact():
 def test_static_materialization_passive_selection_and_actual_fact_shape():
     from echelon_forge_sdk.contracts.consumer_authoring import (
         MAX_SELECTED_STATIC_WORLDS, InlineScenarioInspection, StaticScenarioMaterializationSelection,
-        StaticScenarioGeometryEvidence, StaticScenarioMaterializationEvidence,
+        StaticScenarioFrameAnchor, StaticScenarioGeometryEvidence, StaticScenarioMaterializationEvidence,
         StaticScenarioWorldEvidence, StaticScenarioZoneEvidence,
     )
     from echelon_forge_sdk.contracts.runtime_identity_projection import project_runtime_identity, read_runtime_identity
@@ -104,6 +104,30 @@ def test_static_materialization_passive_selection_and_actual_fact_shape():
     empty = StaticScenarioGeometryEvidence(True, ())
     new_worlds = tuple(replace(world, native_geometry=empty) for world in worlds)
     assert replace(evidence, worlds=new_worlds).worlds == new_worlds
+    anchor = StaticScenarioFrameAnchor(12.5, 123.0, 6.0)
+    alternate = replace(anchor, height_m=7.0)
+    anchored = replace(empty, frame_anchor=anchor)
+    exact_worlds = tuple(replace(world, native_geometry=anchored) for world in worlds)
+    framed = replace(selected, contract_version="2", expected_anchor=anchor)
+    assert replace(evidence, selection=framed, worlds=exact_worlds).worlds == exact_worlds
+    for value in ({"latitude_deg": 90.0}, {"longitude_deg": float("nan")},
+                  {"height_m": float("inf")}, {"height_m": True}):
+        with pytest.raises(ValueError):
+            replace(anchor, **value)
+    with pytest.raises(TypeError, match="independently selected"):
+        replace(selected, contract_version="2")
+    with pytest.raises(ValueError, match="requires v2"):
+        replace(selected, expected_anchor=anchor)
+    with pytest.raises(ValueError, match="unsupported"):
+        replace(selected, contract_version="3")
+    for candidate_worlds in (
+        worlds, new_worlds,
+        (exact_worlds[0], replace(worlds[1], native_geometry=replace(anchored, frame_anchor=alternate))),
+    ):
+        with pytest.raises(ValueError, match="anchor readback"):
+            replace(evidence, selection=framed, worlds=candidate_worlds)
+    with pytest.raises(ValueError, match="anchors must agree"):
+        replace(evidence, worlds=(exact_worlds[0], new_worlds[1]))
     for geometry in (
         StaticScenarioGeometryEvidence(False, ()),
         StaticScenarioGeometryEvidence(True, (

@@ -100,12 +100,16 @@ TEST_SUITE("world_batch_runtime") {
         auto &source = runtime.world_raw_quarantine(0);
         const auto generation = source.native_runtime_world_generation();
         source.set_terrain_type("flat");
+        source.set_geodetic_anchor(12.5, 123.0, 6.0);
         source.clear_zones();
         source.add_zone("garden", 3.0, -2.0, 6.0, 7.0, 31.0, 3);
         source.add_zone("path", 4.0, 1.0, 2.0, 3.0, 12.0, 0);
         const auto prior_step = runtime.committed_world_step_index(0);
         const auto read = runtime.read_world_geometry(0, generation);
         CHECK(read.flat_terrain);
+        CHECK(read.frame_anchor.latitude_deg == 12.5);
+        CHECK(read.frame_anchor.longitude_deg == 123.0);
+        CHECK(read.frame_anchor.height_m == 6.0);
         REQUIRE(read.zones.size() == 2);
         // The maintained provider keeps higher-priority surfaces first, not
         // necessarily authored insertion order.
@@ -119,8 +123,14 @@ TEST_SUITE("world_batch_runtime") {
         CHECK(read.zones[1].heading == 31.0);
         CHECK(read.zones[1].surface_type == 3);
         CHECK(runtime.committed_world_step_index(0) == prior_step);
-        CHECK(runtime.read_world_geometry(
-            1, runtime.world_raw_quarantine(1).native_runtime_world_generation()).zones.empty());
+        const auto sibling = runtime.read_world_geometry(
+            1, runtime.world_raw_quarantine(1).native_runtime_world_generation());
+        CHECK(sibling.zones.empty());
+        CHECK(sibling.frame_anchor.latitude_deg == geodesy::kDefaultGeodeticAnchor.latitude_deg);
+        CHECK(sibling.frame_anchor.longitude_deg == geodesy::kDefaultGeodeticAnchor.longitude_deg);
+        source.set_geodetic_anchor(13.5, -27.0, 8.0);
+        CHECK(runtime.read_world_geometry(0, generation).frame_anchor.latitude_deg == 13.5);
+        CHECK(read.frame_anchor.latitude_deg == 12.5); // detached previous observation
         {
             auto lease = source.acquire_world_lease();
             CHECK_THROWS_AS(runtime.read_world_geometry(0, generation), std::logic_error);
