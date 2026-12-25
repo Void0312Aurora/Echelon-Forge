@@ -314,7 +314,12 @@ def load_resolved_input_lock_path(path: str | Path) -> ResolvedInputLock:
             raw = source.read_bytes()
         except OSError as exc:
             raise InputLockError(f"input_lock.document_unreadable:{source}") from exc
-        return load_resolved_input_lock_bytes(raw)
+        try:
+            return load_resolved_input_lock_bytes(raw)
+        except InputLockError as exc:
+            if str(exc) == "input_lock.document_unreadable":
+                raise InputLockError(f"input_lock.document_unreadable:{source}") from exc
+            raise
     except InputLockError:
         raise
     except (TypeError, ValueError) as exc:

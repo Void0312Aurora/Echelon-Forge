@@ -41,8 +41,8 @@ def read_input_lock_artifact_bytes(
         raise TypeError("expected InputLockEvidenceSelectionV2")
     _check_budget(selection.projection, max_projection_bytes)
     _check_budget(selection.native_input_lock, max_native_bytes)
-    # Distinct roles must have distinct selected digests; one inode cannot
-    # supply both roles. Refuse aliases even if a concurrent writer changes it.
+    # Refuse observed path aliases; independent pins identify the captured
+    # bytes. This is not a guarantee against concurrent path replacement.
     if Path(projection_path).samefile(native_input_lock_path):
         raise ValueError("input-lock artifact paths must differ")
     return InputLockArtifactBytes(
