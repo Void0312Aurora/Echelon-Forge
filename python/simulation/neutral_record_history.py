@@ -5,11 +5,14 @@ from pathlib import Path
 
 from echelon_forge_sdk.composition.byte_facts import raw_sha256
 from echelon_forge_sdk.contracts.consumer_record_history import (
+    DurableNeutralRecordHistory, MAX_RECORD_DELIVERY_CHECKPOINTS, RecordDeliveryCheckpoint,
     RecordHistoryError, RecordHistoryRetirement, history_commit_bytes, history_source_bytes,
-    read_record_history, revision_bytes,
+    read_record_delivery_checkpoint, read_record_history, record_delivery_checkpoint_bytes,
+    record_delivery_checkpoint_ids, revision_bytes,
 )
 from echelon_forge_sdk.contracts.consumer_record_journal import (
-    NeutralRecordCommit, RecordJournalSource, record_commit_size, retain_record_commits,
+    NeutralRecordCommit, RecordDeliveryRefusal, RecordDeliveryRefusalCode,
+    RecordJournalSource, record_commit_size, retain_record_commits,
 )
 from echelon_forge_sdk.contracts.local_sqlite import connect_existing_local_journal
 
@@ -50,11 +53,12 @@ class _RecordHistoryWriter:
     def _require_state(
         self, revision: int, commits: tuple[NeutralRecordCommit, ...],
         retirement: RecordHistoryRetirement = RecordHistoryRetirement.UNKNOWN,
-    ) -> None:
+    ) -> DurableNeutralRecordHistory:
         observed = read_record_history(self._db, self._source)
         if (observed.snapshot.cursor.revision != revision or observed.commits != commits
                 or observed.retirement is not retirement):
             raise RecordHistoryError("selected durable record history diverged")
+        return observed
 
     def append(self, previous: int, commits: tuple[NeutralRecordCommit, ...], commit: NeutralRecordCommit) -> None:
         if commit.revision != previous + 1:
@@ -85,6 +89,60 @@ class _RecordHistoryWriter:
             self._require_state(revision, commits)
             self._db.execute("UPDATE head SET retirement=?", (reason.value,))
             self._require_state(revision, commits, reason)
+
+    def register_delivery_checkpoint(
+        self, revision: int, commits: tuple[NeutralRecordCommit, ...], checkpoint: RecordDeliveryCheckpoint,
+    ) -> None:
+        """Reserve one immutable subscription identity within this owner file."""
+        if checkpoint.receipt is not None or checkpoint.selection.initial_cursor.source != self.source:
+            raise RecordHistoryError("exact baseline delivery checkpoint required")
+        key = checkpoint.selection.subscription_id.bytes
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            self._require_state(revision, commits)
+            self._db.execute("CREATE TABLE IF NOT EXISTS delivery_checkpoints ("
+                             "subscription BLOB PRIMARY KEY NOT NULL, body BLOB NOT NULL, digest TEXT NOT NULL)")
+            ids = record_delivery_checkpoint_ids(self._db)
+            if key in ids:
+                raise RecordDeliveryRefusal(RecordDeliveryRefusalCode.CHECKPOINT_ALREADY_EXISTS)
+            if len(ids) >= MAX_RECORD_DELIVERY_CHECKPOINTS:
+                raise RecordDeliveryRefusal(RecordDeliveryRefusalCode.CHECKPOINT_CAPACITY_EXHAUSTED)
+            body = record_delivery_checkpoint_bytes(checkpoint)
+            self._db.execute("INSERT INTO delivery_checkpoints VALUES (?, ?, ?)", (key, body, raw_sha256(body)))
+            self._require_delivery_checkpoint(checkpoint, self._require_state(revision, commits))
+
+    def _require_delivery_checkpoint(
+        self, checkpoint: RecordDeliveryCheckpoint, history: DurableNeutralRecordHistory,
+    ) -> None:
+        if read_record_delivery_checkpoint(self._db, checkpoint.selection, history).checkpoint != checkpoint:
+            raise RecordHistoryError("selected durable delivery checkpoint diverged")
+
+    def require_delivery_checkpoint(
+        self, revision: int, commits: tuple[NeutralRecordCommit, ...], checkpoint: RecordDeliveryCheckpoint,
+    ) -> None:
+        with self._db:
+            self._db.execute("BEGIN")
+            history = self._require_state(revision, commits)
+            self._require_delivery_checkpoint(checkpoint, history)
+
+    def acknowledge_delivery_checkpoint(
+        self, revision: int, commits: tuple[NeutralRecordCommit, ...], previous: RecordDeliveryCheckpoint,
+        next_checkpoint: RecordDeliveryCheckpoint,
+    ) -> None:
+        if (next_checkpoint.selection != previous.selection or next_checkpoint.receipt is None
+                or next_checkpoint.receipt.after != previous.acknowledged_cursor):
+            raise RecordHistoryError("noncontiguous delivery acknowledgment")
+        key = previous.selection.subscription_id.bytes
+        body = record_delivery_checkpoint_bytes(next_checkpoint)
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            history = self._require_state(revision, commits)
+            self._require_delivery_checkpoint(previous, history)
+            self._db.execute("UPDATE delivery_checkpoints SET body=?, digest=? WHERE subscription=?",
+                             (body, raw_sha256(body), key))
+            self._require_delivery_checkpoint(next_checkpoint, self._require_state(revision, commits))
+        # Only successful SQLite acknowledgment allows the selected live
+        # subscription to advance. The actual record state is unchanged.
 
     def close(self) -> None:
         self._db.close()

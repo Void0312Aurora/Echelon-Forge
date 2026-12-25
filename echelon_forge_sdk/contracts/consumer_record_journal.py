@@ -38,6 +38,11 @@ NEUTRAL_RECORD_DELIVERY_SERVICE = ConsumerServiceSelection(
     "ef.neutral_record.commit_delivery",
     "1",
 )
+NEUTRAL_RECORD_DURABLE_DELIVERY_SERVICE = ConsumerServiceSelection(
+    ConsumerCapabilityFamily.SNAPSHOT_EVENTS_STREAMING,
+    "ef.neutral_record.commit_delivery",
+    "2",
+)
 NEUTRAL_RECORD_JOURNAL_CAPACITY = 64
 MAX_RECORD_JOURNAL_BYTES = 16 * 1024 * 1024
 MAX_RECORD_REVISION = (1 << 64) - 1
@@ -360,6 +365,8 @@ class RecordDeliveryRefusalCode(str, Enum):
     INVALID_ACK = "invalid_ack"
     WRONG_SUBSCRIPTION = "wrong_subscription"
     ACK_NOT_PENDING = "ack_not_pending"
+    CHECKPOINT_ALREADY_EXISTS = "checkpoint_already_exists"
+    CHECKPOINT_CAPACITY_EXHAUSTED = "checkpoint_capacity_exhausted"
 
 
 class RecordDeliveryRefusal(ValueError):
@@ -376,8 +383,8 @@ class RecordDeliveryRefusal(ValueError):
 class RecordDeliveryReceipt:
     """Exact local subscription and delivered commit range to acknowledge.
 
-    This is not an authorization token, proof of consumer processing, durable
-    receipt, or authority to reattach to an owner.
+    This value alone is not an authorization token, proof of consumer
+    processing, durable acknowledgment, or authority to reattach to an owner.
     """
 
     subscription_id: UUID

@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerCapabilityFamily, ConsumerDeploymentMode
 from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
+from echelon_forge_sdk.contracts.consumer_record_history import RecordDeliveryCheckpoint, RecordDeliveryCheckpointSelection
 from echelon_forge_sdk.contracts.consumer_record_journal import (
     NEUTRAL_RECORD_BYTE_JOURNAL_SERVICE,
     NEUTRAL_RECORD_DELIVERY_SERVICE,
+    NEUTRAL_RECORD_DURABLE_DELIVERY_SERVICE,
     NEUTRAL_RECORD_JOURNAL_CAPACITY,
     NEUTRAL_RECORD_JOURNAL_SERVICE,
     NeutralRecordDelivery,
@@ -113,11 +115,16 @@ class NeutralRecordDeliveryService:
     def __init__(
         self, endpoint: NeutralRecordEndpoint, *, contract_ref: str, contract_version: str,
         after: RecordJournalCursor, limit: int, max_bytes: int,
+        subscription_id: UUID | None = None,
     ) -> None:
-        if not NEUTRAL_RECORD_DELIVERY_SERVICE.matches(
-            self.family, contract_ref=contract_ref, contract_version=contract_version,
-        ):
+        route = next((route for route in (
+            NEUTRAL_RECORD_DELIVERY_SERVICE, NEUTRAL_RECORD_DURABLE_DELIVERY_SERVICE,
+        ) if route.matches(self.family, contract_ref=contract_ref, contract_version=contract_version)), None)
+        if route is None:
             raise ConsumerRefusal(ConsumerRefusalReason.UNSUPPORTED_CONTRACT)
+        durable = route == NEUTRAL_RECORD_DURABLE_DELIVERY_SERVICE
+        if (durable and type(subscription_id) is not UUID) or (not durable and subscription_id is not None):
+            raise ValueError("only durable delivery accepts an independently selected subscription UUID")
         if type(limit) is not int or not 0 < limit <= NEUTRAL_RECORD_JOURNAL_CAPACITY:
             raise RecordJournalRefusal(RecordJournalRefusalCode.INVALID_LIMIT)
         if not valid_record_byte_limit(max_bytes):
@@ -130,10 +137,16 @@ class NeutralRecordDeliveryService:
             # this exact current retained range. Preflight neither stages a
             # delivery nor advances the selected owner.
             selected.read_events(after=after, limit=1, max_bytes=max_bytes)
+            checkpoint = None
+            if durable:
+                checkpoint = RecordDeliveryCheckpoint(RecordDeliveryCheckpointSelection(subscription_id, after, limit, max_bytes))
+                selected._register_delivery_checkpoint(checkpoint)
         except NeutralRecordTransferError as error:
             raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, str(error)) from error
         self._selected: SelectedNeutralRecordJournal | None = selected
-        self._subscription_id = uuid4()
+        self._route = route
+        self._checkpoint = checkpoint
+        self._subscription_id = subscription_id if durable else uuid4()
         self._acknowledged = after
         self._limit = limit
         self._max_bytes = max_bytes
@@ -154,7 +167,7 @@ class NeutralRecordDeliveryService:
 
     @property
     def contract_version(self) -> str:
-        return NEUTRAL_RECORD_DELIVERY_SERVICE.contract_version
+        return self._route.contract_version
 
     @property
     def closed(self) -> bool:
@@ -172,6 +185,14 @@ class NeutralRecordDeliveryService:
     def poll(self) -> NeutralRecordDelivery:
         selected = self._access()
         try:
+            if self._checkpoint is not None:
+                # Keep durable access tied to the exact owner file/checkpoint,
+                # even if a prior pending page has left the retained range.
+                try:
+                    selected._require_delivery_checkpoint(self._checkpoint)
+                except BaseException:
+                    self.close()
+                    raise
             if self._pending is not None:
                 # A retry is a delivery of the previously selected page,
                 # even after owner retention eviction; never read a newer
@@ -202,11 +223,33 @@ class NeutralRecordDeliveryService:
         if receipt.subscription_id != self._subscription_id:
             raise RecordDeliveryRefusal(RecordDeliveryRefusalCode.WRONG_SUBSCRIPTION)
         if receipt == self._last_ack:
+            if self._checkpoint is not None:
+                try:
+                    selected._require_delivery_checkpoint(self._checkpoint)
+                except NeutralRecordTransferError as error:
+                    self.close()
+                    raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, str(error)) from error
+                except BaseException:
+                    self.close()
+                    raise
             # Only the most recent exact ack is retained as an idempotent
             # retry; it must leave any newer pending delivery untouched.
             return self._acknowledged
         if self._pending is None or self._pending.receipt != receipt:
             raise RecordDeliveryRefusal(RecordDeliveryRefusalCode.ACK_NOT_PENDING)
+        if self._checkpoint is not None:
+            try:
+                next_checkpoint = self._checkpoint.project_next(self._pending)
+                selected._acknowledge_delivery_checkpoint(self._checkpoint, next_checkpoint)
+            except NeutralRecordTransferError as error:
+                self.close()
+                raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, str(error)) from error
+            except BaseException:
+                # An acknowledged SQLite transaction can have succeeded despite
+                # loss of its response. Never retry or advance this local access.
+                self.close()
+                raise
+            self._checkpoint = next_checkpoint
         self._acknowledged = receipt.through
         self._last_ack = receipt
         self._pending = None

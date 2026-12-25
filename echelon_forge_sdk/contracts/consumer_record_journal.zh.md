@@ -177,12 +177,50 @@ reset 产生新 generation 时恢复为 v1 策略，直至受信装配端再次�
   reader 独立恢复实际提交，不恢复订阅确认状态。调用方可独立保留最近成功确认的
   游标或明确选择新的快照起点，两者均不证明之前的数据均已交付或处理。
 
-该订阅复用实际日志所有者、不建立平行事件生产者或接入/传输层。所有者和所有订阅
+该 version 1 订阅复用实际日志所有者、不建立平行事件生产者或接入/传输层。所有者和所有订阅
 调用仍由调用方串行化；不提供异步 push、阻塞所有者的背压、全局订阅数或进程内存上限、持久确认、exactly-once
 处理、公共服务 wire/ABI、通用 World/Information 发布源、多所有者并发屏障或远程租约。
 [实际持久历史测试](../../tests/runtime/bindings/test_consumer_record_history.py) 同时覆盖
 独立订阅、交付与确认重试、真实历史淘汰、精确恢复游标重新接入、在待确认页存在时的
 实际所有者退役及故障。
+
+## 可选的持久确认检查点
+
+独立协商的 `ef.neutral_record.commit_delivery` version `2` 复用实际 v2 字节有界
+记录日志及现有私有 SQLite 历史 writer，在同一文件内可选增加 `delivery_checkpoints`
+表，不引入平行事件生产者。原有 v1/v2 历史读取、提交及来源编码、v1 带确认交付语义不变。
+受信装配端须独立选择实际当前 endpoint、精确起始游标、数量/字节上限以及新的订阅 UUID。
+通过 `RecordDeliveryCheckpointSelection` 保留该独立选择，构造 `NeutralRecordDeliveryService`
+时选择 version `2` 并传入 `subscription_id`。纯 SDK 的 `NeutralRecordHistoryReader`
+基于独立来源执行 `recover_delivery_checkpoint(selection)`，获得同一事务内的确认
+检查点、实际历史 head 与 retirement。
+
+- 注册仅保留起始行，不等同于确认。无效/过期起点、来源不匹配、重复订阅 UUID、
+  未启用实际当前 v2 历史或容量不足均拒绝。每个实际 generation 最多保留 64 行，
+  每行规范 body 至多 1024 字节，不代表全局数据库文件、进程内存或多租户配额。
+  关闭后的行不复用、不淘汰。
+- poll 仍最多保留一页有界不可变待确认页，不推进确认。持久订阅注册、poll/重试和
+  ACK 均复核实际选定所有者/成员/代际以及选定历史和检查点。只有精确待确认 receipt
+  被原有 `EXTRA` SQLite 事务确认后才推进本地游标；记录起止位置、页 body 字节数及
+  规范有序提交体摘要。最近一次精确幂等确认复核持久行、不重复写入；只保留该订阅
+  最后一次确认，不构建无限长的确认日志。
+- 存储失败或确认响应丢失将关闭此交付，不重试、不推进本地游标；独立读取可能恢复
+  前一位置或实际已提交的新位置，不据此虚构记录执行结果或退役健康的记录所有者。
+  真实当前性失败仍明确拒绝并关闭。
+- ACK 不固定历史保留；当完整已确认页尚在历史保留中，读取端复核记录页规范摘要；
+  已淘汰的 body 不会从检查点重建。确认游标仍可能过期，重新接入时须拒绝实际缺口；
+  摘要是受信本地模型下的数据检查，不是身份认证或处理完成证明。
+- 独立读取精确匹配来源、订阅、起点、限额、规范行及 receipt，并在同一事务读取实际
+  head/retirement，支持进程强制退出及退役后的脱离证据。不能据此重启 writer、恢复
+  历史 live owner 或旧订阅 UUID；续读须使用新的独立选择实际 endpoint、显式游标
+  及新的 UUID，起始行不意味着此前数据已确认。待确认页、live identity、exactly-once
+  处理均不可从文件重建。
+
+[实际持久历史测试](../../tests/runtime/bindings/test_consumer_record_history.py)
+覆盖独立持久订阅、重复/外来/退役拒绝、存储确认前后故障、实际淘汰缺口、容量、摘要
+篡改、确认前后强制退出及不导入 EF runtime/Native 的独立 SDK-only 恢复过程。
+仍要求调用方串行化及受信本地文件系统，不提供通用一致性发布、并发/Remote 订阅、
+物理断电耐久性验收或公共传输/ABI。
 
 **#636 原始门禁继续保留：**通用 World/Information 快照、多所有者并发快照屏障、
 可靠 Native 发布/事件日志、任意事件 schema、跨 reset 可见 tombstone、通用推送/背压、

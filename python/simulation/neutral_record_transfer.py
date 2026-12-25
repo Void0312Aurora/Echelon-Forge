@@ -47,7 +47,7 @@ from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import (
     NeutralRecordCheckpointTextState,
     read_checkpoint_text_state_bytes,
 )
-from echelon_forge_sdk.contracts.consumer_record_history import RecordHistoryRetirement
+from echelon_forge_sdk.contracts.consumer_record_history import RecordDeliveryCheckpoint, RecordHistoryRetirement
 from python.simulation.neutral_record_history import _RecordHistoryWriter
 from python.simulation.native_identity_projection import project_native_world_ref
 from python.tasking_contracts.common.decision_runtime import (
@@ -497,6 +497,36 @@ class SelectedNeutralRecordJournal:
     def require_current(self) -> None:
         """Check the selected actual owner lifetime without sampling or delivery."""
         self._current()
+
+    def _delivery_history(self) -> tuple[_RecordPublicationState, _RecordHistoryWriter]:
+        state = self._current()
+        owner = self._selected._owner
+        writer = owner._history
+        if (writer is None or writer.source != self._source or self._source.max_retained_bytes is None
+                or owner._history_member is None):
+            raise NeutralRecordTransferError("neutral_record.durable_delivery_history_unavailable")
+        # Current reader/member and original actual writer membership are
+        # independently resolved; detached matching source labels are not admission.
+        _, _, original_owner = _resolve_record_member(
+            self._selected._roster, owner._history_member, self._source.descriptor_pin, self._source.artifact_pin,
+        )
+        if original_owner is not owner:
+            raise NeutralRecordTransferError("neutral_record.durable_history_source_mismatch")
+        return state, writer
+
+    def _register_delivery_checkpoint(self, checkpoint: RecordDeliveryCheckpoint) -> None:
+        state, writer = self._delivery_history()
+        writer.register_delivery_checkpoint(state.revision, state.commits, checkpoint)
+
+    def _require_delivery_checkpoint(self, checkpoint: RecordDeliveryCheckpoint) -> None:
+        state, writer = self._delivery_history()
+        writer.require_delivery_checkpoint(state.revision, state.commits, checkpoint)
+
+    def _acknowledge_delivery_checkpoint(
+        self, previous: RecordDeliveryCheckpoint, next_checkpoint: RecordDeliveryCheckpoint,
+    ) -> None:
+        state, writer = self._delivery_history()
+        writer.acknowledge_delivery_checkpoint(state.revision, state.commits, previous, next_checkpoint)
 
     def snapshot(self) -> NeutralRecordJournalSnapshot:
         state = self._current()

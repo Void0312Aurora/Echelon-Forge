@@ -280,7 +280,7 @@ finally:
   select a fresh snapshot baseline; neither implies all earlier records
   were delivered or processed.
 
-The subscription does not add a second event producer or an admission/transport
+This version 1 subscription does not add a second event producer or an admission/transport
 layer. It exposes bounded acknowledged pull under the existing owner contract;
 all calls across the owner and its subscribers remain caller-serialized.
 There is no asynchronous push, owner-blocking backpressure, global subscriber
@@ -289,6 +289,95 @@ World/Information event source, concurrent multi-owner barrier or remote lease.
 The actual history tests also exercise independent subscriptions, delivery
 and acknowledgment retries, eviction, exact recovery cursor reattachment,
 and owner retirement/failure while a page is pending.
+
+## Optional durable acknowledgment checkpoint
+
+The separately negotiated `ef.neutral_record.commit_delivery` version `2`
+uses the same actual byte-bounded owner journal and its existing private
+SQLite history writer, with an optional `delivery_checkpoints` table in the
+same file. It is not a new journal/event producer. Existing v1 stateless and
+v1 acknowledged delivery, and v1/v2 history reads, retain their behavior and
+original commit/source encoding. Trusted owner assembly must still select
+an exact current live endpoint, an independently selected starting cursor,
+count and byte bounds, **and** a new independent subscription UUID.
+
+```python
+from uuid import uuid4
+from echelon_forge_sdk.contracts.consumer_record_history import (
+    NeutralRecordHistoryReader, RecordDeliveryCheckpointSelection,
+)
+from python.simulation.consumer_record_journal import NeutralRecordDeliveryService
+
+# endpoint, selected_history_path and starting_cursor were independently
+# selected by trusted assembly; the actual v2 history writer is already live.
+selection = RecordDeliveryCheckpointSelection(uuid4(), starting_cursor, 16, 65536)
+access = NeutralRecordDeliveryService(
+    endpoint, contract_ref="ef.neutral_record.commit_delivery", contract_version="2",
+    after=selection.initial_cursor, limit=selection.limit,
+    max_bytes=selection.max_bytes, subscription_id=selection.subscription_id,
+)
+try:
+    page = access.poll()
+    if page.receipt is not None:
+        consume(page.page.commits)
+        continuation = access.acknowledge(page.receipt)
+finally:
+    access.close()
+
+# Independently selected source and subscription facts retained by assembly;
+# this stdlib-only recovery never creates or reopens an owner for mutation.
+reader = NeutralRecordHistoryReader(selected_history_path, source=starting_cursor.source)
+try:
+    observed = reader.recover_delivery_checkpoint(selection)
+    saved_cursor = observed.checkpoint.acknowledged_cursor
+finally:
+    reader.close()
+```
+
+- Admission reserves one baseline row, not an acknowledgment. Invalid or
+  expired initial position, mismatched source, duplicate subscription UUID,
+  absent current byte-bounded history, or capacity exhaustion refuse. Per
+  actual generation at most 64 fixed-size rows are retained, each at most
+  1024 canonical body bytes; these are not a global database-file, process
+  memory or multi-tenant capacity guarantee. No closed row is reused or evicted.
+- Poll remains one bounded immutable pending page and never acknowledges.
+  Durable attach, poll/retry and ACK revalidate the exact actual selected
+  owner/member generation and the selected owner's history/checkpoint.
+  The exact accepted receipt, after/through positions, page body size and
+  canonical ordered body digest persist in the owner's existing `EXTRA`
+  SQLite commit boundary before local cursor advancement. A repeated latest
+  exact ACK rechecks the durable row without another write or new advancement.
+  Previous rows' latest receipt is replaced, not retained as an unbounded audit log.
+- SQLite or acknowledgment-boundary failure closes this delivery access
+  without retry or local progression. A detached read may find the previous
+  position or an actually committed newer position. This does not, by itself,
+  quarantine an otherwise healthy record generation or establish a record
+  execution outcome. Currentness failures refuse and close as in v1.
+- Acknowledgment does not pin owner commit retention. When the full acknowledged
+  page remains retained, the independent reader verifies its canonical digest
+  against the actual history rows; after eviction, the persisted checkpoint
+  retains the historical receipt but cannot reconstruct evicted bodies.
+  The continuation may itself be expired; live reattachment must explicitly
+  refuse the gap. Stored digests are structural/corruption checks under the
+  existing trusted-local file model, not authentication or proof of processing.
+- `recover_delivery_checkpoint` checks exact independent source, subscription,
+  initial position, limits, canonical row bounds and receipt, together with
+  actual head and retirement in one read transaction. It supports hard process
+  loss and retired history as detached evidence. Neither recovered evidence nor
+  an old UUID authorizes reopening a writer or reattaching a historical owner.
+  A continuation requires a *new* independently selected live endpoint,
+  explicit cursor and new UUID. A fresh baseline does not assert acknowledgment
+  of all earlier revisions. Pending pages, live identity, cumulative processing,
+  and exactly-once processing are not reconstructed.
+
+The actual history tests exercise independently admitted deliveries, duplicate,
+foreign and retired refusal, durable ACK loss before/after commit,
+retention-gap handling, bounded checkpoint capacity, digest mismatch,
+hard process exit with and without ACK, and a separate SDK-only recovery
+process without importing EF runtime or Native bindings. Caller serialization,
+trusted local filesystem and prior dedicated source owner boundaries remain;
+there is no general coherent publication, concurrent/Remote subscription,
+qualified physical power-loss durability or public transport/ABI change.
 
 **Original #636 gates remain:** no general World/Information snapshot or
 multi-owner concurrent snapshot barrier, reliable Native publication/event
