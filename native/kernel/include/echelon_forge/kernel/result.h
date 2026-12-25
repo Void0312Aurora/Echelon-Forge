@@ -18,6 +18,10 @@ struct Diagnostic {
 
 // One explicit alternative; no default-constructed "neither value nor error".
 // Extracted from the existing move-capable Runtime composition result contract.
+// A Result return type is not a no-throw guarantee: payload/Diagnostic creation
+// and copying can throw. value() requires success; error() requires failure.
+// Selecting the inactive alternative throws std::bad_variant_access rather than
+// producing a Diagnostic. Check ok() or the explicit Boolean conversion first.
 template <typename T> class Result {
     static_assert(std::is_nothrow_move_constructible_v<Diagnostic>);
 

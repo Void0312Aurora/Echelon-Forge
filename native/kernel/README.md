@@ -48,6 +48,8 @@ The concrete public contracts are:
   encoding, domain prefixes and admission remain caller-owned; a digest is not authenticity.
 - [file_bytes.h](<include/echelon_forge/kernel/file_bytes.h>): the relocated
   existing size-checked regular-file byte read and exact resolved-child check.
+  Containment ignores trailing separators and supports filesystem roots while
+  retaining other exact spelling distinctions. File-kind/size errors fail the read.
   Path choice/resolution, pin comparison, diagnostics and admission stay
   caller-owned. It does not guarantee
   atomic filesystem selection or authenticate a payload.
@@ -98,6 +100,148 @@ whole-world transaction or guaranteed out-of-memory diagnostic.
 Runtime retains serialized DTOs, schema/profile identity, admission, its exact
 scope/service vocabulary, provider thunks, native publication and simulation
 truth. The foundation does not discover or include those owners.
+
+## Results, exceptions and API preconditions
+
+`Result<T>` and `Status` represent an operation's documented validation or
+lifecycle failure, not a universal exception boundary. A successful result owns
+its value; a failed result owns its `Diagnostic`. Inspect `ok()` or the explicit
+Boolean conversion before accessing that alternative. Calling `value()` on a
+failure or `error()` on a success throws `std::bad_variant_access`; it does not
+return a second diagnostic. A moved-from payload has its own type's moved-from
+state even when the result still selects success. The existing
+[Result tests](<tests/test_result.cpp>) exercise checked access, move-only values
+and failure-preserving assignment.
+
+| Boundary | Existing failure behavior |
+| --- | --- |
+| Declarations, references, ordering, structural JSON and integer identity | Return the documented validation diagnostics. A `Result` return does not translate every allocation, standard-library or backend exception. The file reader instead uses a Boolean for its documented read failures. |
+| Factory declaration during registration or lifecycle checking | Callback exceptions are translated to the relevant catalog/lifecycle diagnostic. Metadata validation and diagnostic construction can themselves allocate. |
+| Provider construction and effect commit | Callback exceptions are translated to construction/commit failures. The existing guards compensate staged effects and candidates before an unsuccessful realization or replacement exits. |
+| `realize()` and `replace_suffix()` | Catch exceptions inside their transaction boundaries and attempt to return a construction-failure diagnostic. Setup outside a catch and creating that diagnostic can still throw. This is not guaranteed recovery from allocation failure. |
+| `noexcept` operations and callbacks | Exceptions must not escape. In particular `query_service()`, effect rollback/dispose and destructors must honor their no-throw contracts; an escaping exception terminates rather than becoming a `Result`. |
+
+Only the final prepared publication swap is allocation-free/no-throw; these
+contracts do not make preparation, lookup, staging or diagnostic formatting
+allocation-free. The exception policy does not widen the rollback guarantee to
+irreversible external effects or create a whole-world transaction. A factory
+must still transfer compensatable effects through the construction context and
+meet the handover contract before overlapping publication.
+
+Access preconditions remain distinct from input validation. A `JsonCursor` is a
+borrow: its document storage must remain alive and unchanged, and a moved-from
+document may only be destroyed or assigned another document. A
+`BorrowedService<T>` is also non-owning: check it before access and quiesce users
+before lifecycle changes. Violating a lifetime precondition is not a supported
+path to a diagnostic. See the [JSON header](<include/echelon_forge/kernel/json.h>)
+and [lifecycle header](<include/echelon_forge/kernel/lifecycle.h>) for the specific
+borrow and callback boundaries.
+
+## Factory, plan and session concurrency
+
+Synchronization follows the existing ownership boundaries; shared ownership is
+not shared synchronization:
+
+- **Catalog:** The owner serializes registration, freeze, moves and destruction
+  against readers. After freeze, copied declaration metadata is immutable.
+  Freezing does not freeze the actual `ProviderFactory` object: its live
+  declaration is checked against the retained snapshot when preparing and
+  executing a plan. The factory declaration must remain stable, including all
+  offered service types.
+- **Prepared plan:** Copies share immutable plan data and retain the selected
+  factory objects independently of the catalog's lifetime. Distinct copies may
+  be used to create independent sessions; moving or assigning one handle still
+  requires ordinary caller synchronization against access to that handle. The
+  plan is not a factory clone, a worker pool or a cross-session lock.
+- **Shared factory:** Multiple plans, sessions or catalogs may refer to the same
+  factory. The caller/factory owner must externally serialize those uses, or the
+  factory must support overlapping `declaration()` and `construct()` calls and
+  synchronize its own mutable state. A `const declaration()` method alone is not
+  such a guarantee. Metadata mutation checks detect contract drift; they are
+  not race detection or permission for concurrent writes. Shared external state
+  touched by construction, effects or services needs its own owner coordination.
+- **Session:** The session's recursive mutex serializes its own control and
+  synchronous service-query operations, including callbacks. Other sessions
+  have different mutexes; `realize()` has no existing session to lock. Same-session
+  control serialization therefore provides no cross-session factory guarantee.
+  The [lifecycle tests](<tests/test_lifecycle.cpp>) exercise callback reentrancy,
+  wrapper lifetime and same-session control serialization, not arbitrary
+  factory thread safety.
+- **Wrappers and borrows:** Keep wrappers and borrowed storage alive for every
+  operation. In-flight same-thread callbacks may move/destroy their public
+  session wrapper under the documented lifetime protection; this does not allow
+  unsynchronized moves/destruction from another thread. A returned service
+  pointer has no reader lease. Finish service use at the owner barrier before
+  replacement/stop; a validity check is not protection against concurrent
+  retirement or a promise that the service implementation is thread-safe.
+
+No global lock, installed-SDK/cross-release ABI guarantee or automatic service
+thread-safety is implied. A source consumer that shares factories chooses and
+enforces its own external serialization or factory-local synchronization.
+
+## JSON parsing resource-use contract
+
+`parse_json()` accepts optional `max_bytes` and `max_depth` budgets; both are
+unset by default. A configured byte budget rejects oversized input before any
+parse pass. Depth counts the root value as zero, and the preflight checks both
+container and scalar values, so an empty root object/array fits depth zero while
+its child values do not. The standalone reader chooses no universal size/depth
+ceiling, and no project-wide supported-document maximum or parser latency/memory
+SLA is implied here. The owning Runtime/Authority ingress selects its own bounds.
+
+After a raw-NUL scan, the structural reader runs the pinned backend's SAX parser
+to reject duplicate decoded member names and enforce the optional depth budget;
+on success it runs that backend again to materialize the immutable DOM. This
+avoids a second parser implementation but requires two parser passes over
+accepted input. During preflight, each active object retains an ordered set of
+decoded member-name copies for duplicate detection. The final document owns the
+parsed DOM; it is not a zero-copy/streaming reader. Cursor `members()` and paths
+allocate additional ordered/member/path storage. Duplicate checks use logarithmic set
+comparisons in each object's member count, with string-comparison work depending
+on the key lengths. Preflight retains full paths for active containers and builds
+paths for values even without a depth budget; deeply nested prefixes can
+therefore produce more than linear path-copy/storage work in depth. Input byte
+count alone does not predict that cost. Set ingress byte/depth budgets to bound
+admitted work; neither option is a time or memory quota. No behavior here converts
+allocation or backend exceptions into universal limit diagnostics. Preserve
+duplicate rejection and its first source-path diagnostic when changing internal
+bookkeeping. Existing byte/depth and nested-reader cases are in the
+[JSON tests](<tests/test_json.cpp>).
+
+## JSON integer/UTF-16 canonicalization input contract
+
+`parse_json()` preserves structural signed, unsigned and floating number kinds;
+it does not choose a domain number profile. `canonical_json_integer_utf16()` is
+a narrower, recursive **value** emitter over its cursor: null, Boolean, string,
+arrays and objects, with each integer in `[-9007199254740991,
+9007199254740991]`. It sorts decoded object keys by UTF-16 code units, keeps array
+order and preserves Unicode scalar values without normalization. It is not a
+fractional/binary64 renderer. A structural floating value fails with
+`kernel.identity.noninteger_number`; a signed/unsigned value outside the stated
+range fails with `kernel.identity.number_out_of_range`; diagnostics carry the
+original cursor path and no partial string is returned. Recursive traversal and
+output construction can use stack and allocate; no implicit default depth or
+allocation-failure diagnostic is added to the emitter. Successful parsing alone
+does not establish that arbitrary nesting fits the emitter's call stack. Owners
+must select ingress bounds suitable for both parsing and subsequent traversal;
+the bounded regression cases are not an unlimited-depth guarantee.
+
+Parsing loses source token spelling. In particular, structural parsing can
+accept a leading UTF-8 BOM and `-0` as a numeric zero, and accepts floating
+spellings such as `1.0` and `1e0` as floating values. The owning Authority
+ingress rejects BOM and lexical negative zero before parsing and performs its
+own number checks; a generic cursor cannot recover those original tokens.
+Do not move those owner checks into the domain-neutral parser or claim that a
+parse-then-canonicalize round trip proves they were performed.
+
+`JsonCursor::member()` and `exact_object()` require lookup/required names to be
+well-formed UTF-8 encoding Unicode scalars; empty strings and embedded NUL are
+valid names. Member names produced from parsed JSON satisfy that requirement.
+Malformed byte strings are outside the API precondition, not a promised
+`Result` diagnostic. Their JSON quoting is for paths, not validation. Retain the
+existing UTF-8 structural member order separately from the canonical emitter's
+UTF-16 key order. The exact bytes and failure paths are covered by the
+[identity tests](<tests/test_identity.cpp>) and [JSON tests](<tests/test_json.cpp>).
 
 ## Standalone configuration
 
