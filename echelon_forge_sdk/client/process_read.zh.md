@@ -6,7 +6,7 @@
 
 若协商帧预算能容纳握手但无法容纳实际读取应答，服务端在发送该结果任何字节前明确失败，并关闭对应 reader；调用方应选择足够预算。
 
-当前选定展示资源 profile 以规范 base64 传输实际 Content Owner 验证的不可变描述符/正文，SDK 在返回之前重新校验两组 pin 和字节长度。SDK 不复刻 Content schema；source/license 是可信对端的声明元数据，并非 SDK 独立认证其真实性、版权或准入。Owner 侧以已有选定读取服务装配，仅关闭对应 reader，不关闭底层 Host/World。实际 Owner 拒绝只传类型，不泄露诊断；协议错误/EOF 使客户端失效，不自动重执行，也不作为权威操作状态。
+当前选定展示资源 profile 以规范 base64 传输实际 Content Owner 验证的不可变描述符/正文，SDK 在返回前重验两组 pin、字节长度和共享规范 Content descriptor 合同。SDK 不复刻 Content schema；两种编码均拒绝 wire 冗余 source/license 与精确 pinned descriptor 不一致的结果。source/license 仍属于该 descriptor 的声明元数据，并非 SDK 独立认证其真实性、版权或准入。Owner 侧以已有选定读取服务装配，仅关闭对应 reader，不关闭底层 Host/World。实际 Owner 拒绝只传类型，不泄露诊断；协议错误/EOF 使客户端失效，不自动重执行，也不作为权威操作状态。
 
 参见[英文接口及示例](process_read.md)。实际中性资源的独立进程采用测试调用方启动，并在 SDK-only 与 CMO+SDK 两套隔离环境中验证。生产接口本身没有外部程序运行功能。完整 Remote Host 仍须完成 Owner 准入、作用域及 principal 安全、传输认证/TLS、限额及时限、可恢复操作、其他编码与异步流、多平台和跨版本验收，均未被本候选实现替代。
 
@@ -17,7 +17,7 @@
 选择 `ef.consumer.presentation_resource_read.binary_chunks.v1`。
 描述符和内容合计最多 64 MiB，独立于单帧 512..8 MiB 上限；
 先传相关 JSON 元数据，再按描述符、内容的顺序传输已知长度的原始分块。
-只有两份独立 pin 都通过才返回结果；不支持自动降级、公开增量流、
+只有两份独立 pin、规范 descriptor 合同及 wire 冗余元数据精确一致均通过才返回结果；不支持自动降级、公开增量流、
 随机访问、压缩或断点续传。
 
 `SelectedResourceTLSClient` 与

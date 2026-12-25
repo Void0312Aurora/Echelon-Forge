@@ -21,6 +21,7 @@ from echelon_forge_sdk.contracts.consumer_resources import (
     PRESENTATION_RESOURCE_READ,
     PresentationResourceReading,
     PresentationResourceSelection,
+    read_selected_presentation_resource,
 )
 
 PIPE_PROTOCOL = "ef.consumer.selected_read.pipe.v1"
@@ -160,17 +161,36 @@ def _valid_peer_text(value: object) -> bool:
     return True
 
 
-def _resource_reading_matches(reading: PresentationResourceReading, selection: PresentationResourceSelection) -> bool:
-    return (
-        type(reading) is PresentationResourceReading and reading.selection == selection
-        and selection.descriptor.matches(reading.descriptor_bytes) and selection.content.matches(reading.data)
-        and _valid_peer_text(reading.declared_source_ref) and _valid_peer_text(reading.declared_license)
-    )
+def _verified_wire_reading(
+    reading: PresentationResourceReading, selection: PresentationResourceSelection,
+) -> PresentationResourceReading:
+    if (
+        type(reading) is not PresentationResourceReading
+        or type(selection) is not PresentationResourceSelection
+        or reading.selection != selection
+    ):
+        raise PipeProtocolError("resource result differs from independent selection")
+    try:
+        verified = read_selected_presentation_resource(
+            selection, reading.descriptor_bytes, reading.data,
+            max_descriptor_bytes=selection.descriptor.size_bytes,
+            max_content_bytes=selection.content.size_bytes,
+        )
+    except (TypeError, ValueError) as error:
+        raise PipeProtocolError("resource bytes differ from independently selected Content contract") from error
+    # The duplicate wire metadata is retained for compatibility, but it may
+    # neither override nor contradict the actual pinned Content descriptor.
+    if (
+        type(reading.declared_source_ref) is not str or type(reading.declared_license) is not str
+        or reading.declared_source_ref != verified.declared_source_ref
+        or reading.declared_license != verified.declared_license
+    ):
+        raise PipeProtocolError("resource metadata differs from verified descriptor")
+    return verified
 
 
 def encode_resource_reading(reading: PresentationResourceReading, selection: PresentationResourceSelection) -> dict:
-    if not _resource_reading_matches(reading, selection):
-        raise PipeProtocolError("owner result differs from independent resource selection")
+    reading = _verified_wire_reading(reading, selection)
     return {
         "descriptor_b64": base64.b64encode(reading.descriptor_bytes).decode("ascii"),
         "content_b64": base64.b64encode(reading.data).decode("ascii"),
@@ -200,9 +220,7 @@ def decode_resource_reading(body: dict, selection: PresentationResourceSelection
         decode(body["content_b64"], selection.content.size_bytes),
         body["declared_source_ref"], body["declared_license"],
     )
-    if not _resource_reading_matches(reading, selection):
-        raise PipeProtocolError("received resource bytes differ from independent pins")
-    return reading
+    return _verified_wire_reading(reading, selection)
 
 
 def frame(sequence: int, kind: str, body: dict) -> dict:
@@ -304,8 +322,7 @@ def write_bulk_resource_reading(
     resource_handshake(offer, selection)
     if offer.payload_profile != PRESENTATION_RESOURCE_BULK_CODEC:
         raise ValueError("binary resource offer required")
-    if not _resource_reading_matches(reading, selection):
-        raise PipeProtocolError("owner result differs from independent resource selection")
+    reading = _verified_wire_reading(reading, selection)
     limit = offer.max_frame_bytes
     # The correlated control message contains only metadata. Both byte counts
     # are drawn from the previously agreed independent selection, not the peer.
@@ -338,6 +355,4 @@ def read_bulk_resource_reading(
         raise PipeProtocolError("invalid binary transfer") from error
     reading = PresentationResourceReading(selection, descriptor, data,
                                           body["declared_source_ref"], body["declared_license"])
-    if not _resource_reading_matches(reading, selection):
-        raise PipeProtocolError("received resource bytes differ from independent pins")
-    return reading
+    return _verified_wire_reading(reading, selection)

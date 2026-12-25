@@ -72,19 +72,27 @@ def test_exact_bulk_roundtrip_beyond_control_budget():
         resource_handshake(resource_bulk_pipe_offer(2048, len(data)), selection)
 
 
-@pytest.mark.parametrize("damage", ["truncated", "wrong_chunk_size", "wrong_digest"])
+@pytest.mark.parametrize("damage", ["truncated", "wrong_chunk_size", "wrong_digest", "source_mismatch", "license_mismatch"])
 def test_damaged_bulk_never_returns_partial_result(damage):
     selection, descriptor, data, service = _resource()
     offer = resource_bulk_pipe_offer(2048, len(descriptor) + len(data))
     raw = _exchange(selection, offer, service)
     stream = BytesIO(raw)
     assert read_frame(stream, 2048)["kind"] == "selected"
-    assert read_frame(stream, 2048)["kind"] == "reading_binary"
+    control_offset = stream.tell()
+    control = read_frame(stream, 2048)
+    assert control["kind"] == "reading_binary"
     offset = stream.tell()
     if damage == "truncated":
         raw = raw[:offset + 8]
     elif damage == "wrong_chunk_size":
         raw = raw[:offset] + struct.pack(">I", 4096) + raw[offset+4:]
+    elif damage in ("source_mismatch", "license_mismatch"):
+        field = "declared_source_ref" if damage == "source_mismatch" else "declared_license"
+        control["body"][field] = "syntactically-valid-but-not-descriptor"
+        modified = BytesIO()
+        write_frame(modified, control, 2048)
+        raw = raw[:control_offset] + modified.getvalue() + raw[offset:]
     else:
         raw = raw[:offset+4] + bytes([raw[offset+4] ^ 1]) + raw[offset+5:]
     client = SelectedResourcePipeClient(BytesIO(raw), BytesIO(), offer=offer, selection=selection)
@@ -265,3 +273,68 @@ def test_deadline_budget_resets_per_completed_exchange(profile, monkeypatch):
         client.close()
         future.result(timeout=3)
     assert client.closed and service.closed
+
+
+@pytest.mark.parametrize("profile", ["base64", "binary"])
+def test_verified_tls_peer_cannot_override_metadata_from_exact_pinned_descriptor(profile, monkeypatch):
+    """Authenticated transport does not license contradictory resource metadata."""
+    import echelon_forge_sdk.contracts.consumer_process as wire
+    import python.simulation.consumer_process as server_module
+    from echelon_forge_sdk.contracts.consumer_process import resource_pipe_offer
+
+    selection, descriptor, data, service = _resource()
+    offer = (
+        resource_bulk_pipe_offer(2048, len(descriptor) + len(data))
+        if profile == "binary" else resource_pipe_offer(65536)
+    )
+
+    if profile == "binary":
+        original_write = wire.write_frame
+
+        def alter_metadata(stream, value, limit):
+            if value["kind"] == "reading_binary":
+                value = {**value, "body": {**value["body"], "declared_source_ref": "different-valid-source"}}
+            return original_write(stream, value, limit)
+
+        monkeypatch.setattr(wire, "write_frame", alter_metadata)
+    else:
+        original_encode = server_module.encode_resource_reading
+
+        def alter_metadata(reading, expected):
+            return {**original_encode(reading, expected), "declared_license": "different-valid-license"}
+
+        monkeypatch.setattr(server_module, "encode_resource_reading", alter_metadata)
+
+    a, b = socket.socketpair()
+    with a, b, ThreadPoolExecutor(max_workers=1) as pool:
+        a.settimeout(3); b.settimeout(3)
+        future = pool.submit(
+            serve_selected_resource_tls, a, context=_context("server"), peer=_pin("client"),
+            offer=offer, selection=selection, open_reader=lambda: service,
+        )
+        client = SelectedResourceTLSClient(
+            b, context=_context("client"), server_hostname="localhost", peer=_pin("server"),
+            offer=offer, selection=selection, request_timeout_seconds=2,
+        )
+        with pytest.raises(PipeProtocolError, match="metadata differs"):
+            client.read()
+        assert client.closed
+        with pytest.raises((OSError, PipeProtocolError)):
+            future.result(timeout=3)
+    assert service.closed
+
+
+def test_binary_writer_refuses_inconsistent_owner_metadata_before_any_reading_bytes():
+    from echelon_forge_sdk.contracts.consumer_process import write_bulk_resource_reading
+
+    selection, descriptor, data, service = _resource()
+    try:
+        reading = replace(service.read(), declared_license="different-valid-license")
+        output = BytesIO()
+        with pytest.raises(PipeProtocolError, match="metadata differs"):
+            write_bulk_resource_reading(
+                output, 1, reading, selection, resource_bulk_pipe_offer(2048, len(descriptor) + len(data)),
+            )
+        assert output.getvalue() == b""
+    finally:
+        service.close()

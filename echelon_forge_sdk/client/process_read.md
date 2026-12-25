@@ -27,9 +27,11 @@ part of that result. Select a sufficient budget for the intended metadata.
 
 The selected presentation-resource profile transfers detached owner-verified
 descriptor/body as canonical base64, bounded by the selected frame and exact
-expected byte counts. The SDK verifies both raw pins before returning. The
-Content owner schema is not reimplemented in the SDK; the reported license
-and source are **declared metadata from the trusted peer**, not independently
+expected byte counts. The SDK verifies both raw pins and the shared canonical
+Content descriptor contract before returning.
+The SDK does not reimplement the Content schema. Both wire profiles refuse
+a duplicate reported source/license that disagrees with the exact pinned
+descriptor; these are still **declared metadata from that descriptor**, not
 validated authentication/rights, a signature or authorization. Server assembly
 passes an actual selected local Content read access; it closes only that
 reader, not the Host/World. Properly correlated owner refusals return only
@@ -73,7 +75,8 @@ aggregate descriptor/body budget is at most 64 MiB, independent of the
 512..8 MiB per-frame ceiling. Exactly correlated JSON metadata is followed
 by raw length-prefixed chunks with independently known lengths, in
 descriptor-then-content order. The SDK exposes neither bytes nor a result
-until both exact independent pins verify. There is no automatic downgrade,
+until both exact independent pins, canonical descriptor semantics and
+the duplicated wire metadata's exact descriptor agreement verify. There is no automatic downgrade,
 incremental public stream, random access, compression or resumable transfer.
 
 `SelectedResourceTLSClient` and

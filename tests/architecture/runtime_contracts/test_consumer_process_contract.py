@@ -7,7 +7,7 @@ import pytest
 
 from echelon_forge_sdk.client.process_read import SelectedResourcePipeClient
 from echelon_forge_sdk.composition.byte_facts import raw_sha256
-from echelon_forge_sdk.composition.declarations import ContentPin, DeclarationKey
+from echelon_forge_sdk.composition.declarations import ContentPin, Declaration, DeclarationKey
 from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
 from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
 from echelon_forge_sdk.contracts.consumer_process import (
@@ -15,13 +15,23 @@ from echelon_forge_sdk.contracts.consumer_process import (
     read_frame, resource_handshake, resource_pipe_offer, write_frame,
 )
 from echelon_forge_sdk.contracts.consumer_resources import PresentationResourceReading, PresentationResourceSelection
+from echelon_forge_sdk.contracts.presentation_resource import PresentationResource, encode_presentation_resource
 
 
-def _selection():
-    def pin(raw):
-        return PinnedByteSelection(ContentPin("raw-file-sha256.v1", raw_sha256(raw)), len(raw))
-    return PresentationResourceSelection(DeclarationKey("test.namespace", "value", "1"), "owner", "text/plain", "1",
-                                         pin(b"exact descriptor"), pin(b"exact value"))
+def _pin(raw):
+    return PinnedByteSelection(ContentPin("raw-file-sha256.v1", raw_sha256(raw)), len(raw))
+
+
+def _reading():
+    data = b"exact value"
+    key = DeclarationKey("test.namespace", "value", "1")
+    resource = PresentationResource(
+        Declaration(key, "presentation.visual_asset", "owner", 0, _pin(data).pin),
+        len(data), "text/plain", "1", "source", "license",
+    )
+    descriptor = encode_presentation_resource(resource)
+    selection = PresentationResourceSelection(key, "owner", "text/plain", "1", _pin(descriptor), _pin(data))
+    return PresentationResourceReading(selection, descriptor, data, "source", "license")
 
 
 def _frame_bytes(*frames, limit=4096):
@@ -82,8 +92,8 @@ def test_partial_binary_reads_and_writes():
 
 
 def test_pinned_payload_roundtrip_and_strict_resource_byte_checks():
-    selection = _selection()
-    reading = PresentationResourceReading(selection, b"exact descriptor", b"exact value", "source", "license")
+    reading = _reading()
+    selection = reading.selection
     payload = encode_resource_reading(reading, selection)
     assert decode_resource_reading(payload, selection) == reading
     for changes in (
@@ -92,19 +102,23 @@ def test_pinned_payload_roundtrip_and_strict_resource_byte_checks():
         {"descriptor_b64": "bad"},
         {"declared_source_ref": "\ud800"},
         {"declared_license": ""},
+        {"declared_source_ref": "different-but-valid"},
+        {"declared_license": "different-but-valid"},
         {"extra": "bad"},
     ):
         with pytest.raises(PipeProtocolError):
             decode_resource_reading({**payload, **changes}, selection)
     with pytest.raises(PipeProtocolError):
         encode_resource_reading(replace(reading, data=b"bad"), selection)
+    with pytest.raises(PipeProtocolError, match="metadata"):
+        encode_resource_reading(replace(reading, declared_license="different-but-valid"), selection)
 
 
 def test_client_correlated_read_refusal_and_close_without_retry():
-    selection = _selection()
+    reading = _reading()
+    selection = reading.selection
     offer = resource_pipe_offer(4096)
     expected = resource_handshake(offer, selection)
-    reading = PresentationResourceReading(selection, b"exact descriptor", b"exact value", "source", "license")
     incoming = _frame_bytes(frame(0, "selected", expected),
                             frame(1, "refused", {"reason": ConsumerRefusalReason.OWNER_REFUSED.value}),
                             frame(2, "reading", encode_resource_reading(reading, selection)), frame(3, "closed", {}))
@@ -123,9 +137,9 @@ def test_client_correlated_read_refusal_and_close_without_retry():
 
 @pytest.mark.parametrize("bad", ["sequence", "kind", "pin", "refusal", "eof"])
 def test_client_fault_closes_and_does_not_resubmit(bad):
-    selection = _selection()
+    reading = _reading()
+    selection = reading.selection
     offer = resource_pipe_offer(4096)
-    reading = PresentationResourceReading(selection, b"exact descriptor", b"exact value", "source", "license")
     payload = encode_resource_reading(reading, selection)
     response = {
         "sequence": frame(2, "reading", payload),
@@ -148,3 +162,28 @@ def test_client_fault_closes_and_does_not_resubmit(bad):
     outgoing.seek(0)
     assert [read_frame(outgoing, 4096)["kind"] for _ in range(2)] == ["select", "read"]
     assert outgoing.read() == b""
+
+
+@pytest.mark.parametrize("damage", ["malformed_descriptor", "different_owner", "different_content_pin"])
+def test_independent_pins_alone_do_not_certify_incompatible_content_contract(damage):
+    import base64
+    import json
+
+    reading = _reading()
+    # The peer supplies the exact independently selected bytes, but those
+    # bytes do not satisfy the independent semantic selection. No owner
+    # interpretation or rights may be silently inferred from a matching pin.
+    document = json.loads(reading.descriptor_bytes)
+    if damage == "malformed_descriptor":
+        descriptor = b"malformed-but-exact"
+    else:
+        if damage == "different_owner":
+            document["owner_ref"] = "different"
+        else:
+            document["content"]["digest"] = "0" * 64
+        descriptor = json.dumps(document).encode("utf-8")
+    selection = replace(reading.selection, descriptor=_pin(descriptor))
+    payload = encode_resource_reading(reading, reading.selection)
+    payload["descriptor_b64"] = base64.b64encode(descriptor).decode("ascii")
+    with pytest.raises(PipeProtocolError, match="Content contract"):
+        decode_resource_reading(payload, selection)
