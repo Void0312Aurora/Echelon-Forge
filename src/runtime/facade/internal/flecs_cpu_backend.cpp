@@ -301,6 +301,11 @@ std::uint64_t FlecsCpuBackend::native_runtime_world_generation(std::size_t world
     return runtime_.world_raw_quarantine(world_index).native_runtime_world_generation();
 }
 
+WorldGeometryReadout FlecsCpuBackend::read_world_geometry(
+    std::size_t world_index, std::uint64_t expected_generation) const {
+    return runtime_.read_world_geometry(world_index, expected_generation);
+}
+
 double FlecsCpuBackend::world_elapsed_simulation_time_seconds(std::size_t world_index) const {
     // Batch-owned helper retains the actual failure fence and does not
     // acquire a raw/quarantine world lease.

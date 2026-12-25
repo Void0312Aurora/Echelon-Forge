@@ -78,7 +78,8 @@ def test_selected_authoring_and_resource_contracts_are_distinct_and_exact():
 def test_static_materialization_passive_selection_and_actual_fact_shape():
     from echelon_forge_sdk.contracts.consumer_authoring import (
         MAX_SELECTED_STATIC_WORLDS, InlineScenarioInspection, StaticScenarioMaterializationSelection,
-        StaticScenarioMaterializationEvidence, StaticScenarioWorldEvidence,
+        StaticScenarioGeometryEvidence, StaticScenarioMaterializationEvidence,
+        StaticScenarioWorldEvidence, StaticScenarioZoneEvidence,
     )
     from echelon_forge_sdk.contracts.runtime_identity_projection import project_runtime_identity, read_runtime_identity
     from tests.architecture.runtime_contracts.test_consumer_checkpoint_contract import _metadata
@@ -100,6 +101,31 @@ def test_static_materialization_passive_selection_and_actual_fact_shape():
               StaticScenarioWorldEvidence(second, 2, 0.05, "b" * 64))
     evidence = StaticScenarioMaterializationEvidence(selected, inspection, worlds)
     assert evidence.worlds == worlds
+    empty = StaticScenarioGeometryEvidence(True, ())
+    new_worlds = tuple(replace(world, native_geometry=empty) for world in worlds)
+    assert replace(evidence, worlds=new_worlds).worlds == new_worlds
+    for geometry in (
+        StaticScenarioGeometryEvidence(False, ()),
+        StaticScenarioGeometryEvidence(True, (
+            StaticScenarioZoneEvidence("park", 0.0, 0.0, 1.0, 2.0, 0.0, 3),
+        )),
+    ):
+        with pytest.raises(ValueError, match="geometry readback"):
+            replace(evidence, worlds=tuple(replace(world, native_geometry=geometry) for world in worlds))
+    with pytest.raises(ValueError, match="geometry readback"):
+        replace(evidence, worlds=(new_worlds[0], worlds[1]))
+    zone = StaticScenarioZoneEvidence("park", 0.0, 0.0, 1.0, 2.0, 0.0, 3)
+    one_zone = StaticScenarioGeometryEvidence(True, (zone,))
+    inconsistent = StaticScenarioGeometryEvidence(True, (replace(zone, width=2.0),))
+    with pytest.raises(ValueError, match="geometries must agree"):
+        replace(evidence, inspection=replace(inspection, zone_count=1), worlds=(
+            replace(worlds[0], native_geometry=one_zone),
+            replace(worlds[1], native_geometry=inconsistent),
+        ))
+    for changes in ({"x": float("nan")}, {"width": 0.0}, {"heading": float("inf")},
+                    {"surface_type": True}, {"surface_type": -1}):
+        with pytest.raises(ValueError):
+            replace(zone, **changes)
     for changes in (
         {"selection": replace(selected, expected_product=replace(product, size_bytes=30))},
         {"selection": replace(selected, seeds=(2, 1))},

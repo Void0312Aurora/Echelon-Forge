@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 import math
 from typing import Mapping, TYPE_CHECKING
 
@@ -14,9 +15,11 @@ from echelon_forge_sdk.contracts.consumer_authoring import (
     InlineScenarioSelection,
     PreboundPrefabScenarioInspection,
     PreboundPrefabScenarioSelection,
+    StaticScenarioGeometryEvidence,
     StaticScenarioMaterializationEvidence,
     StaticScenarioMaterializationSelection,
     StaticScenarioWorldEvidence,
+    StaticScenarioZoneEvidence,
 )
 from echelon_forge_sdk.contracts.consumer_capabilities import ConsumerCapabilityFamily, ConsumerDeploymentMode
 from echelon_forge_sdk.contracts.consumer_host import ConsumerRefusal, ConsumerRefusalReason
@@ -329,6 +332,15 @@ def materialize_selected_static_scenario(
     if inspection.selection != selection.authoring or not selection.expected_product.matches(inspection.compiled_bytes):
         raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, "independent authoring or compiler product pin mismatch")
     expected_time_step = _require_static_world_profile(compiled)
+    # Compare the independently pinned compiler's normalized authored geometry
+    # against the actual provider, not the forwarded setup request or the
+    # legacy World-payload digest (which excludes scenario settings).
+    def zone_evidence(zone) -> StaticScenarioZoneEvidence:
+        return StaticScenarioZoneEvidence(
+            zone.name, zone.x, zone.y, zone.width, zone.length, zone.heading, zone.surface_type,
+        )
+
+    expected_zones = Counter(zone_evidence(zone) for zone in compiled.runtime_metadata.layout_template.zones)
 
     # Optional existing Native and NumPy materialization path; inspection itself
     # remains usable without them. Never materialize from consumer-reserialized
@@ -360,6 +372,15 @@ def materialize_selected_static_scenario(
             or not native.batch_failure_status().healthy
         ):
             raise RuntimeError("actual materialized World identity, seed or cadence mismatch")
+        readout = native.read_world_geometry(current)
+        native_zones = readout.zones
+        zones = tuple(zone_evidence(zone) for zone in native_zones)
+        if (not readout.flat_terrain or any(zone.world_index != index for zone in native_zones)
+                or Counter(zones) != expected_zones):
+            raise RuntimeError("actual materialized World geometry does not match selected compiler product")
         identity, _ = project_native_world_ref(current)
-        facts.append(StaticScenarioWorldEvidence(identity, snapshot.episode_seed, configured, snapshot.state_digest))
+        facts.append(StaticScenarioWorldEvidence(
+            identity, snapshot.episode_seed, configured, snapshot.state_digest,
+            StaticScenarioGeometryEvidence(readout.flat_terrain, zones),
+        ))
     return native, StaticScenarioMaterializationEvidence(selection, inspection, tuple(facts))

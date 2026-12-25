@@ -95,6 +95,41 @@ TEST_SUITE("world_batch_runtime") {
         CHECK(runtime.committed_world_step_index(1) == 0);
     }
 
+    TEST_CASE("geometry reads actual selected owner without acquiring raw World lease") {
+        WorldBatchRuntime runtime(2);
+        auto &source = runtime.world_raw_quarantine(0);
+        const auto generation = source.native_runtime_world_generation();
+        source.set_terrain_type("flat");
+        source.clear_zones();
+        source.add_zone("garden", 3.0, -2.0, 6.0, 7.0, 31.0, 3);
+        source.add_zone("path", 4.0, 1.0, 2.0, 3.0, 12.0, 0);
+        const auto prior_step = runtime.committed_world_step_index(0);
+        const auto read = runtime.read_world_geometry(0, generation);
+        CHECK(read.flat_terrain);
+        REQUIRE(read.zones.size() == 2);
+        // The maintained provider keeps higher-priority surfaces first, not
+        // necessarily authored insertion order.
+        CHECK(read.zones[0].name == "path");
+        CHECK(read.zones[1].name == "garden");
+        CHECK(read.zones[1].world_index == 0);
+        CHECK(read.zones[1].x == 3.0);
+        CHECK(read.zones[1].y == -2.0);
+        CHECK(read.zones[1].width == 6.0);
+        CHECK(read.zones[1].length == 7.0);
+        CHECK(read.zones[1].heading == 31.0);
+        CHECK(read.zones[1].surface_type == 3);
+        CHECK(runtime.committed_world_step_index(0) == prior_step);
+        CHECK(runtime.read_world_geometry(
+            1, runtime.world_raw_quarantine(1).native_runtime_world_generation()).zones.empty());
+        {
+            auto lease = source.acquire_world_lease();
+            CHECK_THROWS_AS(runtime.read_world_geometry(0, generation), std::logic_error);
+        }
+        runtime.reset_world(0, 73);
+        CHECK_THROWS_AS(runtime.read_world_geometry(0, generation), std::invalid_argument);
+        CHECK(read.zones[1].name == "garden"); // detached, not a live handle
+    }
+
     TEST_CASE("raw World access invalidates committed step evidence until a fresh reset") {
         SimulationKernel kernel;
         CHECK(kernel.committed_world_step_index() == 0);

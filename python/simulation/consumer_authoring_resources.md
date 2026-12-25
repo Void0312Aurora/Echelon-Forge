@@ -138,7 +138,19 @@ runs with the selected seeds, and preexisting fresh-constructor World refs
 are retired. The operation observes healthy exact replacements, checks
 actual Native World currentness, configured cadence and owner snapshot
 episode seed, and records Native-issued identity bytes and the actual
-World-payload digest. The EF-only result is `(native_owner, detached_evidence)`;
+World-payload digest. Independently, the trusted facade's
+`read_world_geometry(expected_world_ref)` selects the exact current
+incarnation, slot and generation; the batch owner checks generation under
+its existing composition operation and reads the admitted provider's
+settings export. It does not retain setup input, acquire a raw ECS lease,
+or deserialize the broader state-transfer payload. Unavailable providers,
+incomplete owner operations and unsupported rectangle representations
+refuse. Geometry retains actual provider order (which may differ from
+authored order due to surface priority). It records flat-terrain state
+and exact rectangular name, local-frame center X/Y, width/length, heading
+and numeric surface code. The materializer checks the exact multiset of
+these normalized values, including duplicate occurrences, against the
+independently pinned compiler layout before publishing evidence. The EF-only result is `(native_owner, detached_evidence)`;
 trusted assembly retains the owner for required lifetime. Consumers may receive
 the immutable evidence without Native access; it is not a live handle,
 lease, execution receipt or cross-owner operation outcome. On failure no
@@ -149,9 +161,14 @@ compiled zone fields) and compare successful setup observations against
 separate direct maintained setup owners. The legacy detached Native
 `state_digest` **does not include scenario settings/zone geometry or clock**:
 it is exposed as `native_world_payload_sha256`, never a complete materialized
-layout or portable closure digest. Zone shape is not independently read back
-by this route, so general authoritative spatial query and full post-setup
-zone parity remain held. The owner operation is caller-serialized; broader
+layout or portable closure digest. The separate optional
+`StaticScenarioWorldEvidence.native_geometry` projection records the
+verified actual static geometry; old detached evidence constructed without
+it retains explicit unknown geometry. Neither the zone projection nor the
+World-payload digest establishes all environment settings, loaded GIS
+layers, terrain response, ordering/overlap semantics, general spatial query
+or arbitrary shape parity.
+The owner operation is caller-serialized; broader
 reference/provider admission, typed durable Host operations, general
 resource/build/runtime metadata lock, entity/prefab materialization beyond
 this isolated static layout, W4/U3-W and distinct production adopter

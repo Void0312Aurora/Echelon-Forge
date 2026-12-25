@@ -987,6 +987,47 @@ double WorldBatchRuntime::world_time_step(std::size_t world_index) const {
     return checked_world(world_index).get_time_step();
 }
 
+WorldGeometryReadout WorldBatchRuntime::read_world_geometry(
+    std::size_t world_index, std::uint64_t expected_generation) const {
+    ensure_batch_healthy();
+    const auto &world = checked_world(world_index);
+    auto operation = world.acquire_composition_operation();
+    if (world.native_runtime_world_generation() != expected_generation) {
+        throw std::invalid_argument("world geometry requires exact current World generation");
+    }
+    if (world.has_unfinished_native_pipeline() || world.exact_stage_trace_frame_active_ ||
+        world.world_step_commit_in_progress_ || world.active_raw_world_leases_ != 0) {
+        throw std::logic_error("world geometry requires a completed owner operation boundary");
+    }
+    // The existing environment provider is the settings authority. Reuse its
+    // exact export seam rather than retaining setup input or decoding the
+    // larger state-transfer payload (which has unrelated settings).
+    const auto *environment = world.environment_model();
+    IEnvironmentModel::Settings settings;
+    if (environment == nullptr || !environment->export_settings(&settings)) {
+        throw std::logic_error("world geometry requires admitted environment settings export");
+    }
+    WorldGeometryReadout result{.flat_terrain = settings.flat_terrain, .zones = {}};
+    result.zones.reserve(settings.zones.size());
+    for (const auto &zone : settings.zones) {
+        // Do not silently erase a nonrectangular shape or a vertical offset
+        // that the maintained WorldZoneDefinition cannot represent.
+        if (zone.type != 0 || zone.center_z != 0.0 ||
+            !std::isfinite(zone.center_x) || !std::isfinite(zone.center_y) ||
+            !std::isfinite(zone.width) || !std::isfinite(zone.length) ||
+            !std::isfinite(zone.heading_deg) || zone.width <= 0 || zone.length <= 0) {
+            throw std::logic_error("world geometry provider returned unsupported rectangular zone");
+        }
+        result.zones.push_back({.world_index = static_cast<std::uint64_t>(world_index),
+                                .name = zone.name,
+                                .x = zone.center_x, .y = zone.center_y,
+                                .width = zone.width, .length = zone.length,
+                                .heading = zone.heading_deg,
+                                .surface_type = static_cast<int>(zone.surface)});
+    }
+    return result;
+}
+
 double WorldBatchRuntime::world_elapsed_simulation_time_seconds(std::size_t world_index) const {
     ensure_batch_healthy();
     return checked_world(world_index).elapsed_simulation_time_seconds();

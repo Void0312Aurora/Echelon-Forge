@@ -62,6 +62,14 @@ struct WorldZoneDefinition {
 #include "runtime/contracts/detail/platform/world_zone_definition.inc"
 };
 
+// Detached projection of the actual provider's rectangular zone geometry.
+// Stored provider order is retained. This is not a writable layout, a terrain
+// query, a complete scenario settings payload or a portable state closure.
+struct WorldGeometryReadout {
+    bool flat_terrain = false;
+    std::vector<WorldZoneDefinition> zones;
+};
+
 struct WorldSpawnRequest {
 #define EF_WORLD_SPAWN_REQUEST_FIELD(type, name, default_value) type name = default_value;
 #include "runtime/contracts/detail/platform/world_spawn_request.inc"

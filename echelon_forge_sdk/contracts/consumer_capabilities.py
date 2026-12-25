@@ -244,13 +244,14 @@ _SELECTED_INLINE_AUTHORING = ConsumerCapabilityEvidence(
   ),
 )
 _SELECTED_STATIC_WORLD_MATERIALIZATION = ConsumerCapabilityEvidence(
-  scope="ef.scenario.selected_static_world_materialization 1: actual pinned compiler-to-fresh Native World static setup.",
+  scope="ef.scenario.selected_static_world_materialization 1: actual pinned compiler-to-fresh Native World static "
+        "setup with independently verified selected rectangular geometry readback.",
   mode=ConsumerDeploymentMode.EMBEDDED,
   evidence_references=("tests/runtime/bindings/test_prebound_prefab_consumer_authoring.py",
                        "tests/architecture/runtime_contracts/test_consumer_authoring_resources.py"),
   limitations=("Trusted caller-serialized EF assembly, optional maintained NumPy materializer, exact inline/prefab pins "
-               "and independent product pin; static empty flat landscape only, no external assets, independent actual "
-               "zone readback, generic W4/U3-W closure, arbitrary Host operation or complete portable state."),
+               "and independent product pin; static empty flat landscape only, no external assets, general spatial query, "
+               "full settings/layer closure, generic W4/U3-W closure, arbitrary Host operation or portable state."),
 )
 _SELECTED_PRESENTATION_RESOURCE = ConsumerCapabilityEvidence(
   scope="ef.presentation-resource.v1.selected_read 1: exact descriptor and payload pins, actual "

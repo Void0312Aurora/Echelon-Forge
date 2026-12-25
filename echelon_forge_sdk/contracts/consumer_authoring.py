@@ -7,6 +7,7 @@ underlying world identity, or authorization to execute any compiled product.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 import math
 
@@ -151,6 +152,50 @@ class StaticScenarioMaterializationSelection:
 
 
 @dataclass(frozen=True)
+class StaticScenarioZoneEvidence:
+    """Actual provider's normalized rectangular zone geometry.
+
+    Coordinates are in the selected World's local frame; heading and surface
+    code use the maintained owner's zone definition convention. This does not
+    claim environment response, arbitrary shapes, elevation or layer queries.
+    """
+
+    name: str
+    x: float
+    y: float
+    width: float
+    length: float
+    heading: float
+    surface_type: int
+
+    def __post_init__(self) -> None:
+        if type(self.name) is not str:
+            raise TypeError("expected actual zone name")
+        if (
+            any(type(value) is not float or not math.isfinite(value)
+                for value in (self.x, self.y, self.width, self.length, self.heading))
+            or self.width <= 0 or self.length <= 0
+        ):
+            raise ValueError("expected finite rectangular zone with positive dimensions")
+        if type(self.surface_type) is not int or not 0 <= self.surface_type < 2**8:
+            raise ValueError("expected exact Native provider surface code")
+
+
+@dataclass(frozen=True)
+class StaticScenarioGeometryEvidence:
+    """Detached supported projection of actual provider geometry, not a grant."""
+
+    flat_terrain: bool
+    zones: tuple[StaticScenarioZoneEvidence, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.flat_terrain) is not bool:
+            raise TypeError("expected actual flat terrain setting")
+        if type(self.zones) is not tuple or any(type(zone) is not StaticScenarioZoneEvidence for zone in self.zones):
+            raise TypeError("expected immutable actual zones in provider order")
+
+
+@dataclass(frozen=True)
 class StaticScenarioWorldEvidence:
     """Detached Native observation immediately following actual setup.
 
@@ -158,13 +203,16 @@ class StaticScenarioWorldEvidence:
     snapshot payload; clock and scenario settings (including zones) are
     separate codec payloads. It does not establish full layout parity or
     state closure, cross-release reproducibility, or an owner access handle.
-    Configured cadence and seed are read from that owner.
+    Configured cadence and seed are read from that owner. Geometry, when
+    present, is independently read back from the actual selected provider;
+    None retains compatibility with older detached evidence without readback.
     """
 
     world_identity: bytes = field(repr=False)
     episode_seed: int
     configured_time_step_s: float
     native_world_payload_sha256: str
+    native_geometry: StaticScenarioGeometryEvidence | None = None
 
     def __post_init__(self) -> None:
         if type(self.world_identity) is not bytes:
@@ -178,6 +226,8 @@ class StaticScenarioWorldEvidence:
             raise ValueError("expected finite positive configured cadence")
         if not is_runtime_identity_sha256(self.native_world_payload_sha256):
             raise ValueError("expected actual Native World payload digest")
+        if self.native_geometry is not None and type(self.native_geometry) is not StaticScenarioGeometryEvidence:
+            raise TypeError("expected optional detached actual provider geometry")
 
 
 @dataclass(frozen=True)
@@ -209,6 +259,16 @@ class StaticScenarioMaterializationEvidence:
             or tuple(world.episode_seed for world in self.worlds) != self.selection.seeds
         ):
             raise ValueError("actual selected World observations do not match expected seeds")
+        geometry = tuple(world.native_geometry for world in self.worlds)
+        if any(value is not None for value in geometry):
+            if any(
+                value is None or not value.flat_terrain or len(value.zones) != self.inspection.zone_count
+                for value in geometry
+            ):
+                raise ValueError("actual static geometry readback must cover the exact flat World set")
+            selected_geometries = tuple(Counter(value.zones) for value in geometry if value is not None)
+            if any(selected != selected_geometries[0] for selected in selected_geometries):
+                raise ValueError("actual static World geometries must agree")
         identities = [read_runtime_identity(world.world_identity, expected_kind="runtime_world_ref",
                                            expected_sha256=raw_sha256(world.world_identity))
                       for world in self.worlds]

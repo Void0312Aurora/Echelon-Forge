@@ -277,6 +277,12 @@ class IWorldBatchBackend {
         throw std::logic_error("selected backend does not expose native runtime world identity");
     }
 
+    // Narrow actual provider geometry projection under exact owner generation.
+    // Unsupported backends fail closed; never echo the setup request.
+    virtual WorldGeometryReadout read_world_geometry(std::size_t, std::uint64_t) const {
+        throw std::logic_error("selected backend does not expose World geometry readback");
+    }
+
     // Optional actual time owner; never substitute a zero timestamp or an
     // observation projection on a backend without this clock boundary.
     virtual double world_elapsed_simulation_time_seconds(std::size_t) const {

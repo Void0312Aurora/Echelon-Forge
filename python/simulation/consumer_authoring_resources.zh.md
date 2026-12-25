@@ -90,14 +90,23 @@ EF owner 复用同一实际 pinned 编译路径，独立核对产品后才创建
 不接受调用方提供的 raw owner、callback 或数据库定位器。既有 Native setup
 使用选定 seed，退役构造时的旧 World refs，观察健康准确的新 World、实际 Native
 currentness、配置步长、所有者快照 episode seed，并记录实际 Native 身份字节和 World payload
-摘要。EF-only 返回值为 `(native_owner, detached_evidence)`，受信装配端保留实际所有者生命期。
+摘要。受信 facade 可通过 `read_world_geometry(expected_world_ref)` 精确选定当前 incarnation、
+slot 和 generation；既有 batch owner 在实际 composition operation 内核对 generation，
+从已准入环境 provider 的 settings export 独立回读，不保留 setup 入参、不取得 raw ECS lease、
+不解码更大的状态迁移 payload。拒绝不支持回读的 provider、未完成的 owner operation、
+无法表达的矩形区域。回读保留 provider 实际顺序（可能因 surface 优先级与 authored 顺序不同），
+包含平坦地形标志及矩形区域名称、局部坐标中心 X/Y、宽长、heading 和数值 surface code。
+物化操作对独立 pinned 编译布局核对这些规范化值的精确多重集合（包含重复项）后才发布证据。
+EF-only 返回值为 `(native_owner, detached_evidence)`，受信装配端保留实际所有者生命期。
 消费者可获取不可变证据而非 Native 访问权；它不是活句柄、lease、执行收据或跨所有者操作结果。
 发生失败不返回部分初始化所有者，不改动此前已存在的活所有者。
 
 测试观察并转发真实 Native setup 请求（包括精确编译区域字段），与另外独立运行的既有
 setup owner 比较成功后的事实。旧 Native `state_digest` **不包含 scenario settings/区域几何或时钟**，
 以 `native_world_payload_sha256` 命名，不代表完整 materialized layout 或可移植闭包摘要。
-此接口不独立回读区域形状，通用权威空间查询和 setup 后区域完整验证继续 held。
+独立可选 `StaticScenarioWorldEvidence.native_geometry` 记录已核对的实际静态区域几何；
+不包含此字段的既有 detached evidence 保留明确 unknown 状态。该投影和 World payload
+摘要均不证明全部环境设置、外部 GIS layers、地形响应、顺序/重叠语义、通用权威空间查询或任意形状的一致性。
 仍需调用方串行化。更广泛 reference/provider 准入、typed 持久 Host 操作、资源/build/
 runtime metadata lock、超出静态布局的实体/prefab materialization、W4/U3-W 和独立生产消费者
 原始验收均继续保留。

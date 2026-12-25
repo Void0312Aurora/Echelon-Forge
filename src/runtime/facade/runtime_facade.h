@@ -86,6 +86,11 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     runtime_incarnation_ref() const;
     [[nodiscard]] echelon_forge::runtime_contracts::v1::RuntimeWorldRef
     runtime_world_ref(std::size_t world_index = 0) const;
+    // Selected actual rectangular environment geometry under exact World
+    // identity. Caller-serialized like other facade lifecycle operations.
+    // Refusal on unsupported providers; returned facts are historical copies.
+    [[nodiscard]] WorldGeometryReadout read_world_geometry(
+        const echelon_forge::runtime_contracts::v1::RuntimeWorldRef &expected) const;
     [[nodiscard]] bool runtime_world_ref_is_current(
         const echelon_forge::runtime_contracts::v1::RuntimeWorldRef &expected) const;
     // Entity scope is the admitted ordinary room only, not generic entity access.

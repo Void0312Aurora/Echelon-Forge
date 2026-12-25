@@ -210,6 +210,16 @@ RuntimeFacade::runtime_world_ref(std::size_t world_index) const {
             runtime_->native_runtime_world_generation(world_index)};
 }
 
+WorldGeometryReadout RuntimeFacade::read_world_geometry(
+    const echelon_forge::runtime_contracts::v1::RuntimeWorldRef &expected) const {
+    if (!expected.well_formed() || expected.world_slot > std::numeric_limits<std::size_t>::max() ||
+        expected.incarnation != runtime_incarnation_ref()) {
+        throw std::invalid_argument("world geometry requires exact selected owner World");
+    }
+    return runtime_->read_world_geometry(static_cast<std::size_t>(expected.world_slot),
+                                         expected.world_generation);
+}
+
 bool RuntimeFacade::runtime_world_ref_is_current(
     const echelon_forge::runtime_contracts::v1::RuntimeWorldRef &expected) const {
     if (!expected.well_formed() || expected.world_slot > std::numeric_limits<std::size_t>::max()) {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import FrozenInstanceError, replace
 import json
 
@@ -342,7 +343,9 @@ def test_prebound_assembly_rejects_contract_substitution_and_mutable_input(neutr
 @pytest.mark.parametrize("profile", ["inline", "prefab"])
 def test_selected_static_source_to_actual_fresh_native_worlds(profile, neutral_sources, monkeypatch):
     import ef_py
-    from echelon_forge_sdk.contracts.consumer_authoring import StaticScenarioMaterializationSelection
+    from echelon_forge_sdk.contracts.consumer_authoring import (
+        StaticScenarioMaterializationSelection, StaticScenarioZoneEvidence,
+    )
     from python.scenario.runtime import load_compiled_scenario_for_setup_target
     from python.simulation.consumer_authoring import materialize_selected_static_scenario
     from python.simulation.native_identity_projection import project_native_world_ref
@@ -401,22 +404,105 @@ def test_selected_static_source_to_actual_fresh_native_worlds(profile, neutral_s
         assert row.configured_time_step_s == native.world_time_step(slot) == 0.05
         assert row.native_world_payload_sha256 == native.native_snapshot_facts(slot).state_digest
         assert row.native_world_payload_sha256 == comparison.native_snapshot_facts(slot).state_digest
+        own = native.read_world_geometry(actual_ref)
+        separate = comparison.read_world_geometry(comparison.runtime_world_ref(slot))
+        assert own.flat_terrain and separate.flat_terrain and row.native_geometry is not None
+        assert row.native_geometry.flat_terrain
+        def zone_value(zone):
+            return StaticScenarioZoneEvidence(
+                zone.name, zone.x, zone.y, zone.width, zone.length, zone.heading, zone.surface_type,
+            )
+        assert row.native_geometry.zones == tuple(zone_value(zone) for zone in own.zones)
+        assert row.native_geometry.zones == tuple(zone_value(zone) for zone in separate.zones)
+        assert Counter(row.native_geometry.zones) == Counter(
+            zone_value(zone) for zone in expected_compiled.runtime_metadata.layout_template.zones
+        )
+        with pytest.raises(ValueError, match="exact selected owner"):
+            comparison.read_world_geometry(actual_ref)
     # The legacy detached World-payload digest excludes separately serialized
     # scenario settings. Exercise a distinct actual layout without using its
     # digest to certify zone or complete closure.
     changed = expected_compiled.instantiate()
     changed["environment"]["zones"][0]["width"] += 5
+    old_comparison_ref = comparison.runtime_world_ref(0)
+    old_geometry = result.worlds[0].native_geometry
     load_compiled_scenario_for_setup_target(
         comparison, ScenarioCompiler.compile_data(changed), seeds=selection.seeds,
     )
     assert _pin(encode_codepoint_finite_json_bytes(changed)) != selection.expected_product
+    with pytest.raises(ValueError, match="exact current World generation"):
+        comparison.read_world_geometry(old_comparison_ref)
+    changed_geometry = comparison.read_world_geometry(comparison.runtime_world_ref(0))
+    assert Counter(old_geometry.zones) != Counter(zone_value(zone) for zone in changed_geometry.zones)
+    # Reconfiguration changed only separately owned geometry, not the legacy
+    # payload; this is why the actual provider readback is essential.
+    assert comparison.native_snapshot_facts(0).state_digest == result.worlds[0].native_world_payload_sha256
     old_refs = tuple(native.runtime_world_ref(i) for i in range(2))
     native.resize(0)
     assert all(not native.runtime_world_ref_is_current(ref) for ref in old_refs)
+    with pytest.raises((ValueError, IndexError, RuntimeError)):
+        native.read_world_geometry(old_refs[0])
     # Evidence remains historical and carries no owner/reference authority.
     assert result.worlds[0].world_identity == project_native_world_ref(old_refs[0])[0]
     authoring.close()
     comparison.resize(0)
+
+
+@pytest.mark.parametrize("corruption", ["width", "drop_duplicate", "extra", "terrain"])
+def test_static_geometry_parity_refuses_changed_actual_setup(monkeypatch, corruption):
+    import ef_py
+    from echelon_forge_sdk.contracts.consumer_authoring import StaticScenarioMaterializationSelection
+    from python.simulation.consumer_authoring import materialize_selected_static_scenario
+    from tests.runtime.bindings.consumer_passive_owner_fixtures import selected_inline_source
+
+    authored = json.loads(selected_inline_source())
+    # Equal geometry occurrences are separate facts; terrain/zone provider
+    # priority may reorder distinct surfaces. Compare exact multiplicity.
+    original = authored["environment"]["zones"][0]
+    authored["environment"]["zones"] = [
+        dict(original),
+        {**original, "name": "path", "surface": "Concrete", "heading": 17.0},
+        dict(original),
+    ]
+    source = _json(authored)
+    selection = InlineScenarioSelection(_pin(source))
+    reader = InlineScenarioInspectionService(
+        selection, source, contract_ref=INLINE_SCENARIO_INSPECTION.contract_ref,
+        contract_version=INLINE_SCENARIO_INSPECTION.contract_version,
+        max_source_bytes=4096, max_product_bytes=4096,
+    )
+    compiled = ScenarioCompiler.compile_data(authored)
+    request = StaticScenarioMaterializationSelection(
+        selection, _pin(encode_codepoint_finite_json_bytes(compiled.instantiate())), (37,),
+    )
+    owner, evidence = materialize_selected_static_scenario(reader, selection=request)
+    assert evidence.worlds[0].native_geometry.flat_terrain
+    assert [zone.name for zone in evidence.worlds[0].native_geometry.zones] == [
+        "path", original["name"], original["name"],
+    ]
+    owner.resize(0)
+    actual_apply = ef_py.RuntimeFacade.apply_world_setup
+
+    def apply_changed(target, setup):
+        zones = setup.zones
+        if corruption == "width":
+            zones[0].width += 1.0
+        elif corruption == "drop_duplicate":
+            zones.pop()
+        elif corruption == "extra":
+            zones.append(zones[-1])
+        elif corruption == "terrain":
+            assignments = setup.terrain_assignments
+            assignments[0].terrain_type = "hill"
+            setup.terrain_assignments = assignments
+        setup.zones = zones
+        # The genuine owner commits the changed geometry successfully. The
+        # returned layout still describes the selected compiler input.
+        return actual_apply(target, setup)
+
+    monkeypatch.setattr(ef_py.RuntimeFacade, "apply_world_setup", apply_changed)
+    with pytest.raises(RuntimeError, match="geometry does not match"):
+        materialize_selected_static_scenario(reader, selection=request)
 
 
 @pytest.mark.parametrize("problem", ["wrong_source", "wrong_product", "product_size", "randomized", "unknown_field",

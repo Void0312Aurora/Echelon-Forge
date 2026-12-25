@@ -67,6 +67,10 @@ void bind_runtime_platform_world(nb::module_ &m) {
     world_zone_definition_class.def_rw(#name, &WorldZoneDefinition::name);
 #include "runtime/contracts/detail/platform/world_zone_definition.inc"
 
+    nb::class_<WorldGeometryReadout>(m, "WorldGeometryReadout")
+        .def_ro("flat_terrain", &WorldGeometryReadout::flat_terrain)
+        .def_ro("zones", &WorldGeometryReadout::zones);
+
     nb::class_<WorldSpawnRequest> world_spawn_request_class(m, "WorldSpawnRequest");
     world_spawn_request_class.def(nb::init<>());
 #define EF_WORLD_SPAWN_REQUEST_FIELD(type, name, default_value)                                    \
