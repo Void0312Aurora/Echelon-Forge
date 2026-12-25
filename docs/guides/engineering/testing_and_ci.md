@@ -64,7 +64,7 @@ check display names remain compatible:
 | --- | --- | --- | --- | --- | --- |
 | `fast` | `.github/workflows/ci-smoke.yml` / `fast` | `fast / native labels and runner metadata` | `ubuntu-latest` | `-L fast` | Fast native C++ tests; an empty CTest selection fails. |
 | `qualification` | `.github/workflows/ci-smoke.yml` / `windows-native-qualification`, `windows-wheel-qualification`, `windows-qualification` | `qualification / Windows native and contracts`, `qualification / Windows production wheel`, `qualification / Windows native` (aggregate) | Two `windows-latest` workers; `ubuntu-latest` aggregate | `-L qualification` | Windows native build (MSVC, Visual Studio x64 generator), qualification CTest suite, Authority/producer/fault tests, combined binding lifecycle and registry checks, and an independent production-wheel install/direct-import, owned-branch and capability/lifecycle check. Both workers must succeed for the existing aggregate check to pass. |
-| `release` | `.github/workflows/ci-smoke.yml` / `build-and-test` | `release / Linux facade and wheel` | `ubuntu-latest` | `-L release` | Full Linux native build (`ef_core`, `ef_facade`, `ef_py`, `ef_test`), `ef_test_all`, `ci_smoke_suite.json`, `ci_contract_suite.json`, combined binding lifecycle and registry checks, and facade wheel packaging with installed capability/lifecycle probes. |
+| `release` | `.github/workflows/ci-smoke.yml` / `linux-native-release`, `linux-wheel-release`, `build-and-test` (aggregate) | `release / Linux native and contracts`, `release / Linux production wheel`, `release / Linux facade and wheel` (required aggregate) | Two `ubuntu-latest` workers; `ubuntu-latest` aggregate | `-L release` | Full Linux native build (`ef_core`, `ef_facade`, `ef_py`, `ef_test`), `ef_test_all`, `ci_smoke_suite.json`, `ci_contract_suite.json`, combined binding lifecycle and registry checks, and facade wheel packaging with installed capability/lifecycle probes. |
 | `nightly` | `.github/workflows/coverage-baseline.yml` / `coverage-baseline` | `nightly / coverage baseline` | `ubuntu-latest` | `-L nightly` plus the aggregate/core/JSON selection below | Instrumented Python + C++ coverage baseline via `tools/runners/measure_test_coverage.py`. |
 | `research` | `.github/workflows/ci-cuda-compile.yml` / `cuda-compile` | `research / CUDA compile` | `ubuntu-latest` | (`research`, compile-only) | CUDA device-surface compile & link (`-DEF_ENABLE_CUDA_EXPERIMENTS=ON`). Runtime CUDA tests run on GPU hosts. |
 
@@ -169,9 +169,34 @@ selected preflight fails aggregate validation, including when its dependent
 workers cannot start; it is not a reduced successful scope. Prose-only
 selection still runs only the focused documentation checks and aggregate.
 The preflight uploads `source-preflight-results` with exact checkout/tree
-identity and `static-checks.xml` when available; the Linux release worker
-retains its own identity, configured static and behavioral JUnit reports and
-independent archive/install evidence in `release-verification-results`.
+identity and `static-checks.xml` when available.
+
+The two Linux release workers qualify the same exact candidate concurrently
+after successful preflight and canonical archive production. The native
+worker builds the checkout and runs all configured native, static, behavioral
+and contract gates. The wheel worker stages the verified canonical source
+archive, runs the source-only/standalone consumer probes, generates the
+maintained authoring manifests from the same checkout, builds a fresh wheel
+from the archive, installs it in its own environment and runs all installed
+consumers. Neither worker receives a build tree, compiled library or wheel
+from the other. The existing required `release / Linux facade and wheel`
+(`build-and-test`) check requires both workers to succeed, verifies their
+checkout and completion receipts against the selected candidate, and
+reassembles their complete report inventory under the original
+`release-verification-results` artifact and relative paths. A failed, cancelled,
+skipped or missing worker/report cannot qualify Linux release. For failed
+or incomplete runs, inspect the available `linux-native-release-results`
+and `linux-wheel-release-results` artifacts directly: the workers upload
+partial diagnostics when possible, retaining the existing report filenames,
+without a combined release artifact implying successful qualification. Any
+external diagnostic downloads previously relying on the legacy artifact after
+a failed run must use the two worker artifact names instead. Artifact
+availability alone never establishes successful qualification. When a job is
+retried within the same workflow run, it replaces only its own named evidence
+artifact; the aggregate still requires both successful results and exact
+candidate receipts.
+The completion receipt is written only after each worker's required checks
+finish.
 
 `smoke / selected validation` requires all selected jobs and their existing
 prerequisites to succeed, and records unselected jobs as not evaluated. The
@@ -311,9 +336,9 @@ supported Visual Studio builds.
 
 For an affected Linux release-only follow-up or compiler performance
 experiment, use a manual `scope=linux-release`. This selects the existing
-canonical source archive, source preflight and Linux release worker plus the impact
-and result checks; the standalone Kernel matrix, Fast and Windows lanes are not
-evaluated. It is **not** full qualification or a way to narrow an ordinary
+canonical source archive, source preflight, both Linux release workers and
+their release aggregate plus the impact and result checks; the standalone
+Kernel matrix, Fast and Windows lanes are not evaluated. It is **not** full qualification or a way to narrow an ordinary
 PR/main push. Other manual scopes retain their previous native validation
 obligations, and default `scope=all` still requires full qualification.
 
@@ -354,9 +379,11 @@ prefix, whose compatible earlier snapshots may seed a new revision. Ordinary
 PRs use the normal `pull_request` cache scope: they may restore trusted
 base/default-branch snapshots but their saved entries are scoped to the PR
 merge ref and are not a seed for the main branch or other PRs. Main pushes and
-scheduled runs can seed the main scope. Save only after successful build and
-verification. A failed ordinary restore is logged and its directory discarded
-before compiling; a manual cache experiment cannot treat a cache-service
+scheduled runs can seed the main scope. Each independent Linux worker
+saves only its own compiler entries after its successful build and
+verification; this may occur even if the other worker fails, and does not
+establish release qualification. A failed ordinary restore is logged and its
+directory discarded before compiling; a manual cache experiment cannot treat a cache-service
 error as a successful trial.
 
 After independently accepting hosted evidence for each profile, maintainers
@@ -374,10 +401,12 @@ revision changing a localized implementation and at a subsequent revision
 changing a shared header; use the same configuration prefix and check the
 restored key, actual hit/miss counts and unchanged build configuration.
 First confirm the non-cache comparison used the same compiler driver pair,
-toolchain, ABI and build configuration. Compare compile duration, total Linux
-job duration (including probe, restore/save), retained test outcomes, wheel
-identity receipts and the installed-consumer behavior. Do not infer qualification or speedup from
-fixture results or a same-revision warm hit alone. The checkout and wheel
+toolchain, ABI and build configuration. Compare compile duration, each Linux
+worker's job duration (including probe, restore/save), aggregate completion latency,
+runner-minute cost, retained test outcomes, wheel identity receipts and the
+installed-consumer behavior. A shorter critical path is not necessarily lower
+overall resource usage; evaluate the concurrent path on hosted runs. Do not
+infer qualification or speedup from fixture results or a same-revision warm hit alone. The checkout and wheel
 `*-probe.json`, `*-restore.json`, `*-stats.tsv` and `*-build.json` files
 are retained with Linux verification artifacts. Wheel counters include
 configure-time calls, so the wheel build receipt also measures product
