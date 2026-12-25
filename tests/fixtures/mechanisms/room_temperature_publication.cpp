@@ -3,12 +3,17 @@
 // Build from tests/fixtures/mechanisms:
 //   c++ -std=c++17 room_temperature_publication.cpp -o /tmp/room-temperature
 // Execute: /tmp/room-temperature
+// Select only the additional representation/publication observations:
+//   /tmp/room-temperature --readout-contracts
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 
 namespace {
 
@@ -162,18 +167,94 @@ void verify_rejection_before_publication() {
             "retry started from partial state");
 }
 
+// A local building display is a view, not a second temperature state owner.
+// Instance names and minute are fixture-local source labels, not runtime IDs.
+struct RoomDisplay {
+    std::string source;
+    int minute;
+    Temperatures room_c;
+    double mean_c;
+};
+
+std::optional<RoomDisplay> read_room_display(std::string_view source, const RoomSnapshot &rooms) {
+    if (source.empty() || rooms.minute < 0 || !std::isfinite(rooms.temperature_c[0]) ||
+        !std::isfinite(rooms.temperature_c[1])) {
+        return std::nullopt;
+    }
+    return RoomDisplay{std::string(source), rooms.minute, rooms.temperature_c,
+                       rooms.temperature_c[0] / 2.0 + rooms.temperature_c[1] / 2.0};
+}
+
+void verify_room_readout_representation() {
+    const RoomSnapshot first{0, {12.0, 28.0}};
+    const RoomSnapshot other{0, {16.0, 24.0}};
+    const auto first_display = read_room_display("building-a", first);
+    const auto other_display = read_room_display("building-b", other);
+    require(first_display && other_display, "valid source snapshot not represented");
+    require(first_display->source == "building-a" && first_display->minute == first.minute &&
+                first_display->room_c == first.temperature_c,
+            "readout lost the source scope, revision, or room correspondence");
+    require(other_display->source == "building-b" && other_display->room_c == other.temperature_c,
+            "equal mean conflated distinct source readings");
+    // The lossy mean is a derived value, not an invertible authoritative state:
+    // two different input states produce the same scalar.
+    require(first_display->mean_c == 20.0 && other_display->mean_c == first_display->mean_c &&
+                first_display->room_c != other_display->room_c,
+            "mean was treated as per-room state");
+    require(!read_room_display("", first), "unlabelled source accepted");
+    require(!read_room_display("building-a", {-1, {12.0, 28.0}}),
+            "invalid source revision accepted");
+    require(!read_room_display("building-a", {0, {12.0, std::numeric_limits<double>::quiet_NaN()}}),
+            "invalid state projected as a valid display");
+    require(first.temperature_c == Temperatures{12.0, 28.0} && first.minute == 0,
+            "reading affected source state");
+}
+
+void verify_readout_cadence_and_publication() {
+    RoomSnapshot rooms{0, {12.0, 28.0}};
+    const auto retained = read_room_display("building-a", rooms);
+    require(retained.has_value(), "initial display unavailable");
+    // Explicit display observations at minutes 0 and 2; fixed source step
+    // remains one minute. There is no implicit scheduler or shared write path.
+    require(advance_one_minute(rooms, {20.0, 20.0}, kRoomProperties),
+            "first source publication rejected");
+    require(rooms.minute == 1 && rooms.temperature_c == Temperatures{14.0, 24.0} &&
+                retained->minute == 0 && retained->mean_c == 20.0,
+            "published state and retained readout confused");
+    require(!advance_one_minute(rooms, {20.0, 20.0}, kRoomProperties, {0.0, -1.0}),
+            "invalid candidate accepted at readout boundary");
+    require(rooms.minute == 1 && rooms.temperature_c == Temperatures{14.0, 24.0},
+            "invalid candidate changed published source");
+    require(advance_one_minute(rooms, {20.0, 20.0}, kRoomProperties),
+            "second source publication rejected");
+    const auto refreshed = read_room_display("building-a", rooms);
+    require(refreshed && refreshed->source == retained->source && refreshed->minute == 2 &&
+                refreshed->room_c == Temperatures{15.5, 22.0} && refreshed->mean_c == 18.75 &&
+                retained->minute == 0 && retained->room_c == Temperatures{12.0, 28.0},
+            "readout freshness or retained observation isolation lost");
+}
+
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
     try {
-        verify_temperature_sequence();
-        verify_room_isolation();
-        verify_parameter_sets_and_snapshot_isolation();
-        verify_heat_balance_with_heater();
-        verify_rejection_before_publication();
+        const bool readout_only = argc == 2 && std::string_view(argv[1]) == "--readout-contracts";
+        if (argc != 1 && !readout_only) {
+            throw std::runtime_error("usage: room-temperature [--readout-contracts]");
+        }
+        if (!readout_only) {
+            verify_temperature_sequence();
+            verify_room_isolation();
+            verify_parameter_sets_and_snapshot_isolation();
+            verify_heat_balance_with_heater();
+            verify_rejection_before_publication();
+        }
+        verify_room_readout_representation();
+        verify_readout_cadence_and_publication();
+        std::cout << kEquationRevision
+                  << (readout_only ? ": 2 readout contract cases passed\n" : ": 7 cases passed\n");
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return 1;
     }
-    std::cout << kEquationRevision << ": 5 cases passed\n";
 }

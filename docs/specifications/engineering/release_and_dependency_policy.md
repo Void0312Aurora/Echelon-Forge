@@ -8,7 +8,8 @@ Canonical: `docs/specifications/engineering/release_and_dependency_policy.md`
 Owner: `engineering/release`
 Last verified: `2026-08-07`
 
-Status: verified baseline for dependency and release governance.
+Status: verified baseline for dependency and release governance. The date above
+records the historical baseline, not qualification of a later candidate.
 
 This policy defines the minimum release governance surface for Echelon Forge.
 Release engineering owns the cross-repository gate; individual content owners
@@ -94,10 +95,33 @@ A release candidate must not be published until the release owner records:
 - asset provenance review for redistributed files, including generated,
   downloaded, converted, or extracted assets.
 
-The repository currently lacks a canonical CHANGELOG and a dedicated release
-checklist document. That is a release-governance gap, not a reason to publish
-without release notes. Until those files exist, the release owner must create an
-equivalent release-note and checklist packet before tagging.
+Use the maintained [release preparation checklist](../../guides/engineering/release_preparation.md)
+and the canonical [CHANGELOG](../../../CHANGELOG.md) to prepare candidate-specific
+notes, verification receipts and the owner decision before tagging. Keep the
+existing full applicable qualification of the exact revision and actual artifact
+bytes defined by the [Testing and CI Guide](../../guides/engineering/testing_and_ci.md);
+an unavailable, missing, or failed required check holds publication.
+
+## Delivery Channels
+
+The main branch remains the active development integration path, with the
+concrete compatibility obligations defined in
+[CONTRIBUTING](../../../CONTRIBUTING.md#compatibility-lifecycle). Ordinary
+internal migrations and integration do not require release candidate approval.
+
+An owner-selected development snapshot or preview may be prepared with an
+explicit source/artifact, platform, support and compatibility scope under the
+same release gate. Source-only delivery is allowed but does not remove full
+candidate qualification or asset/license obligations. No general stable
+API/ABI guarantee, routine snapshot cadence, production support, or long-term
+support follows from a snapshot, preview, version declaration, or passing CI.
+A stable release or support policy requires a separate maintainer decision.
+
+Historical review evidence retains its original classification and provenance,
+not software-release or distribution status. A dry run or unqualified artifact
+does not become a public snapshot merely because it exists. Every public
+software snapshot/release requires explicit owner approval after the applicable
+gates pass; merging code or creating a tag is not automatic authorization.
 
 ## Third-Party And Asset Gate
 

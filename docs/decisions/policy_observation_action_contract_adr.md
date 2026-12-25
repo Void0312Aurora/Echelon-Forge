@@ -110,6 +110,17 @@ reconstructing an admission from serialized evidence cannot restore admission.
 | External checkpoint bytes | Bytes cannot supply a receipt or grants. Binding gates run before either checkpoint loader seam or owner loader; SHA-256 is checked on an immutable byte copy before owner loading. Digest identity does not prove publisher trust or make executable deserialization safe; the trusted owner controls metadata provenance, loader selection and model protocol. |
 | Same-process Python code | Trusted and outside the isolation threat model. Such code can import the private token type, construct a matching receipt, mutate frozen objects deliberately or replace validators. Neither an underscore nor a frozen dataclass prevents this. Hostile executable policies require a separate process/isolation design, which this pilot does not provide. |
 
+`PolicyCheckpoint.from_dict()` reads the closed static metadata shape exported
+by `as_dict()`, including the explicit schema version. It reuses the descriptor's
+field validation; neither reconstruction nor modification of these metadata
+establishes source provenance, a receipt, or replacement authority.
+`PolicyCheckpoint.verified_artifact_bytes()` independently checks declared
+content identity and returns immutable bytes without an owner callback. The
+existing byte ingress uses the same static check; metadata reading and byte
+identity remain distinct from owner admission. The canonical static checkpoint
+metadata and resource verifier share `policy_checkpoint_resource.py`; the
+existing `policy.py` public checkpoint types and schema version are unchanged.
+
 The common `validate_policy_admission` helper checks receipt consistency. It
 does not repeat owner catalogue negotiation or contact a revocation service.
 Owners must re-admit when static descriptors, catalogues or grants change;
@@ -128,11 +139,278 @@ Validation has three distinct responsibilities:
    the external digest and returned model protocol once. There is no second
    unchanged-input gate after the trusted owner callback and no second
    catalogue negotiation. The source object never dispatches lifecycle calls.
+   `from_checkpoint_resource()` uses this same constructor and loader. Its
+   independently selected descriptor pin and complete `AgentBinding` are
+   required inputs from the owner; the resource itself cannot choose these
+   expectations or restore an admission receipt. After receipt/role/grant and
+   binding-parameter validation, the existing static verifier re-derives the
+   exact checkpoint descriptor and declaration from the raw descriptor bytes,
+   checks the pin and artifact digest against the admitted checkpoint, and
+   rejects a malformed or inconsistent resource value before invoking even
+   the checkpoint loader seam. The admitted checkpoint's identity, owner,
+   policy version, observation and action compatibility remain authoritative.
+   Successful loading retains the selected pin as read-only binding metadata.
+   The loader still performs its ordinary digest and returned-model protocol
+   checks, including when entered via the resource path. Legacy direct-model
+   and raw-byte entry points are preserved; there is no implicit loader or
+   second admission engine.
 3. Every `decide` checks observation values/provenance and produced action
    dimension/bounds/timing, then invokes the configured owner action authorizer
    for current mask, authority and expiry before projection. A receipt never
    caches dynamic authorization. Held-output validity stays with the existing
    action-hold/endpoint owner.
+
+The existing binding owns the lifecycle of one admitted model reference.
+Its public policy, admission, model, resource pin (if any) and closed status
+are read-only. Reset remains owner-controlled and may repeat while open;
+the binding does not introduce a reset-before-use prerequisite or roll back
+owner-side failures. Close is terminal and delegates once, including when
+the owner callback raises: the exception propagates, but partly disposed
+resources are not implicitly retried. Subsequent closes are no-ops and
+closed bindings reject reset, decide, and role/scope validation before
+owner callbacks. A binding cannot be copied or serialized as a state
+transfer. Replacing the owner model requires constructing a new binding
+with valid admission; changed descriptors or owner bindings require fresh
+admission. Resource-value restoration is not state transfer. This is an in-process
+consistency/lifetime contract, not an isolation boundary, exclusive lease,
+revocation service, general callback-reentrancy or concurrent synchronization
+mechanism, or live owner
+replacement/state-migration protocol. The scheduling envelope and endpoint
+validity remain in their existing owners.
+
+The maintained `DecisionRuntimeAgent` reflects this specific binding's
+terminal close contract in its own scheduling state. An agent-initiated
+close marks the agent closed and clears its held-output cache before
+delegating, so even a failing owner close leaves no scheduler-owned
+output to return. If the binding is closed directly, the agent observes
+that state on the next public status query or reset, step (including a
+held poll), terminate or close entry; this is not a callback subscription
+or concurrent revocation.
+If a reset/decision callback closes the binding synchronously, the
+agent does not restore running status or cache/publish the returned
+output. The original callback exception, if any, propagates. These
+terminal checks do not support general reentrant execution, recover
+partly completed owner operations, or retract outputs already returned
+to independent holders. The existing evaluation cadence, hold validity
+and endpoint authority remain unchanged, and non-binding models retain
+their original close/failure semantics.
+
+### Admitted scheduler lifecycle and persistent-state boundary
+
+For a scheduler originally constructed with a `PolicyRuntimeBinding`, the
+same completed owner reset epoch used by the live member lookup also fences
+the scheduler's own output cache. Reset retires its previous assignment and
+makes the scheduler ready (not running) before calling the model. A failed
+reset cannot certify the prior assignment. After an independent binding reset
+(successful or failed), the next synchronous scheduler status or operation
+observes the retired epoch, discards the held output and requires another
+completed reset through that scheduler before stepping. This applies even to
+a held poll which would not otherwise call the model. The public status
+assignment to running remains accepted as a compatibility no-op; only a
+successful scheduler reset can establish running for this admitted assignment.
+Terminal binding close still takes precedence.
+
+A step captures its own completed epoch at entry and checks it before owner
+invocation and before output publication. If synchronous request conversions
+or an owner callback change that epoch, the old step cannot publish into a
+different assignment, even if a new scheduler reset has completed. The
+existing admitted binding's maintained decision path also checks that same
+scheduler assignment between observation projection, underlying model,
+action extraction/validation, owner authorization and output projection.
+A change before a later callback prevents entering it with the old request.
+An explicit public binding method override remains an opaque owner call,
+with the enclosing scheduler entry/return checks rather than claims about
+the override's internals. The original callback failure, if any, remains
+observable. This does not support general callback reentrancy, concurrent
+synchronization, rollback of model side effects or recall of values previously
+returned. The standalone binding does not acquire a reset-before-use
+requirement, and legacy non-binding schedulers retain their behavior.
+
+The existing owner classes distinguish state as follows:
+
+| State | Owner and disposition |
+| --- | --- |
+| Roster specification and Policy descriptor | Static declarations. `DecisionRuntimeRoster.snapshot()` returns the immutable member specification data, not a snapshot of live runtime or an admission receipt. |
+| Selected checkpoint resource and admission | Resource content identity and owner-issued binding admission support admitted construction; reloading the resource is not restoration of a live model. |
+| Episode seed, reset index and report identity | Scheduler provenance/accounting, not a transferable owner-issued runtime identity. |
+| Clock/cadence fields, decision index and held output | Private scheduler state affecting future behavior; reset reinitializes these fields. The held cache is transient; invalidation discards it, never restores or transfers it. |
+| Opaque model-private state | Remains the Policy owner's responsibility. Whether declared stateful or not, no model state codec or snapshot/restore/fork contract is implied. |
+
+The existing live admitted scheduler and a roster containing one explicitly
+reject shallow copy, deep copy and serialization as state transfer. Copying
+an admitted scheduling envelope must not duplicate live reset evidence or
+share a model implicitly under a new envelope. Static specification data
+remain copyable/serializable; the legacy non-binding runtime is unchanged.
+Constructing another admitted binding/agent and resetting it is the supported
+fresh lifecycle path, not transfer of the source's model, held outputs,
+scheduler state, resource ownership, or validity references. Any actual
+cross-owner state transfer requires independently approved closure of the
+applicable World/Policy/Asset owners; this contract does not supply it.
+
+### Current roster member identity and validity (A1-05 / P4 bounded owner)
+
+A roster's existing `agent(id)` remains the legacy member lookup. The
+same owner may issue a `DecisionRuntimeMemberRef` through
+`capture_member(id)` and consume it through `agent(reference)`. This
+scope is restricted to an active, running member constructed with an
+admitted `PolicyRuntimeBinding`, an explicit matching Policy ID,
+role and authority scope, and a completed reset through that agent.
+The roster compares its own weak identity and exact installed agent,
+then requires the actual Policy binding's reset epoch to be identical
+to the epoch observed by the agent at its completed reset. The reference
+does not retain either owner or grant permission. It is not serializable.
+
+For a resource-aware lookup the same `agent(reference)` accepts both
+`expected_checkpoint_descriptor_pin` and
+`expected_checkpoint_artifact_pin`, independently selected `ContentPin`
+values. Both expectations are required together; string lookup cannot
+request this check. After current roster/assignment validation the actual
+open binding's retained descriptor pin and admitted checkpoint body digest
+are matched exactly (profile and digest). Only a binding constructed from
+the verified resource supports this query; a raw-artifact or direct-model
+binding does not prove descriptor selection. A mismatch rejects the lookup
+without loading, reading files, changing the member or invoking owner
+callbacks. This verifies the consumed static resource at the point of the
+live member lookup, not the current availability of external files,
+publisher trust, the mutable model state, or World-to-Policy state transfer.
+
+The binding retires the inert reset epoch before calling its real owner
+model, including a direct reset, and publishes a new epoch only after a
+successful open reset at a stable boundary; synchronous nested resets of the
+same binding are rejected. The agent retires its expectation before its own
+reset or transition away from running; no reference is issued during a
+reset, after failure, or after direct binding reset until the scheduler
+completes its own reset. Close (including failure) retires it as well.
+Existing admitted binding assignment spec/model replacement is explicitly
+unsupported; it requires constructing and admitting another agent. The
+legacy non-binding model setters and string lookup retain their original
+behavior but cannot manufacture this scoped reference. The comparison is
+at a synchronous externally serialized owner lookup, not a reader lease,
+revocation of previously returned values, generic thread safety or a
+new authority/assignment registry. The same agent installed in another
+roster does not make a reference from the first roster valid there.
+
+This is one actual supported Agency-owner validity contract. It does not
+select the Native host/boot/episode/request/result authority or claim all public
+reference scopes and supported lifecycle transfers have been qualified.
+
+### Explicit roster maintenance: retirement and fresh replacement
+
+For the concrete maintained `DecisionRuntimeRoster`, `DecisionRuntimeAgent`
+and `PolicyRuntimeBinding` only, the roster owner may explicitly call
+`retire_member(expected)` or `replace_member(expected, replacement)` with a
+current issued `DecisionRuntimeMemberRef`. No string, detached stale or
+foreign reference can select this transition. The source must be live and
+idle outside roster/agent/binding dispatch, with no other known roster
+membership or scheduler wrapper sharing its binding. Known same-roster raw
+model aliases and actual model aliases among currently retained Policy binding
+wrappers also refuse, including distinct wrappers in other rosters. A private
+weak wrapper census is only a refusal check, not an identity, admission or
+lease registry or an assurance that trusted callers never alias a model through
+an external path. Existing lookup,
+construction and legacy setters retain their behavior. Direct replacement of
+an admitted agent's `spec` or `model` remains unsupported.
+
+Replacement accepts a caller-selected, independently admitted concrete
+scheduler with an unused open binding, no prior scheduler reset or current known roster
+membership, and a different binding and underlying model. Attempted binding
+reset or decision (even a failed attempt) rules out this fresh route. The
+routing spec must match except for Policy ID; the selected ID must match the
+replacement's actual admitted descriptor. The exact observation and action
+contracts, bounds, timing and AgentBinding grants must agree. A policy version,
+identity or artifact may differ, provided the new binding has been independently
+constructed/admitted by its owner; there is no receipt or resource adoption from
+the old binding. The resource-aware lookup and resource constructor remain the
+owners of exact independently selected pin validation.
+
+Before entering old-owner close, the roster removes the actual member and its
+membership and delegates to the existing terminal scheduler/binding close
+path, which invalidates its reset epoch and held output. Previously issued
+member references fail immediately even in close callbacks. Nested roster
+mutation or dispatch during the transition refuses. The replacement is not
+installed until close succeeded and its fresh selection has been rechecked.
+A close exception propagates, or a changed target is refused, leaving a
+vacant slot and a terminal old owner; there is no implicit retry, rollback
+or half-installed replacement. The caller may use ordinary `add` for a new
+independent assignment. Sibling members are unaffected by the transition.
+
+The newly installed member is READY and needs a completed explicit reset;
+it uses its own zero-based initial clock/cadence state, fresh report/decision
+indices and no held output. It cannot use the old owner's runtime reference,
+cache, clock or model-private state. This is a lifecycle closure for the
+supported fresh admitted assignment, not a continuation or state-transfer
+mechanism and not a World or Native episode retirement. Replacement of an
+already non-live owner with a stale reference, general private state migration,
+unsupported custom wrappers, shared/opaque owner state and concurrent or
+reentrant transactions remain outside this supported path.
+
+
+### Selected live ordinary-room observation (W2 to Policy)
+
+An observation contract may explicitly set `requires_owner_input=True`.
+The legacy default remains a field mapping. For the selected owner view,
+the existing `admit_policy` requires both an explicit view owner validator
+and its actual input projection callback. The admission receipt binds the
+exact callback and the supplied AgentBinding as well as static field/view
+compatibility. Detached admission evidence marks this requirement only
+when true; it never restores the callback or the live admission. Legacy
+mapping views cannot install a live input callback accidentally.
+
+The concrete maintained consumer is
+`python.simulation.room_temperature_observation`. Its only supported view
+is one required `temperature_kelvin` field (scalar float64, Kelvin,
+`world_truth`). Its input owner selects an actual public room entity
+reference and the corresponding native facade. The explicit existing
+AgentBinding must already grant `world_truth` and the inert record output
+contract (dimension zero); this adapter supplies neither grants nor a
+native output endpoint. It does not relabel live source data as
+`agent_observation`. The existing Policy field admission/projection
+remains authoritative for field semantics and order.
+
+At consumption, the selected owner accepts only the actual native room
+readout, verifies the exact current publication through the same native
+issuer and compares its actual entity identity with the independently
+selected reference. A scalar, caller mapping, detached report, other
+owner/room, stale publication or recreated entity cannot satisfy the
+admission. The selected owner provides the original Kelvin observation
+and source facts (public entity identity, binding, graph, parameter and
+identity digests, publication index and actual interval); the binding adds
+these as `observation_owner_source` alongside ordinary field provenance.
+These source facts and the field projection are not a persistent snapshot.
+
+The live view also supports the existing resource-bound Policy construction.
+The caller explicitly supplies independently selected checkpoint metadata to
+the same admission; a declared checkpoint is not selected implicitly. The
+existing checkpoint resource loader still verifies the independently selected
+descriptor and artifact pins, exact bytes, and admission before loading the
+record owner. An actual current roster member can then be checked against
+both pins. No additional resource loader or admission receipt is introduced.
+
+For an independently selected completed ordinary-room operation, the view
+owner may also pin its public `RuntimeResultRef`. The native owner must
+confirm the exact readout belongs to that current completed result; enclosing
+Episode/Request/Result identities join the source provenance. A still-current
+room or episode at a later publication does not satisfy the earlier result.
+The unpinned view retains its existing publication-only semantics, including
+the initial readout. The result-bound receipt must be newly admitted after
+selecting a different result. Replacing/retiring a resource-bound roster
+member is a separate owner lifecycle operation; it does not retire a native
+episode or transfer the prior member's admission, record or scheduler state.
+
+While an admitted record decision consumes this input, the existing
+binding checks source currentness before and after projection and later
+owner callbacks, preserving the existing assignment-epoch fences for
+scheduled bindings. Unsupported overriding of the selected binding's
+`decide` route is rejected rather than bypassing the source check. This
+is synchronous source validation, not a lease, new authorization or
+callback rollback; already entered callbacks are not undone. Operations
+are serialized with the native owner's existing operations. The selected
+adapter/receipt retains the facade for the query lifetime; a readout or
+public identity value by itself does not retain this owner. A new
+publication of the same selected room may be consumed only by providing
+its current owner-issued readout. Replacement/reset requires explicit
+selection and a new admission. No reference-native state transfer,
+model-state codec or other Policy source is implicitly supported.
 
 ## Historical v1 compatibility bridge (retired implementation; qualification history) (#295)
 

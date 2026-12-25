@@ -1094,3 +1094,121 @@ def test_field_and_observation_contract_snapshot_mutable_sequences() -> None:
     required.clear()
     assert policy.observation.required[0].shape == (3,)
     assert policy.metadata["labels"] == ("custom",)
+
+
+def _ordinary_owner_observation_contract(requires_owner_input=True):
+    """Inert receipt/owner callback boundary test, no runtime/field authority."""
+    field = FieldSpec("record_value", "float64", unit="kelvin", source_layer="world_truth")
+    policy = PolicyDescriptor(
+        "ordinary-owner-record", "1",
+        ObservationContract(
+            "ordinary-owner-record-view", 1, 0,
+            required=(field,), requires_owner_input=requires_owner_input,
+        ),
+        ActionContract("ordinary-record-output", 1, 0, 0, "record"),
+    )
+    grant = AgentBinding(
+        "record-reader", frozenset({"world_truth"}),
+        frozenset({"ordinary-record-output"}), frozenset({"record"}),
+    )
+
+    class View:
+        view_id = policy.observation.view_ref
+        schema_version = "1.0"
+
+    return policy, grant, dict(
+        field_catalogue={field.name: field}, observation_version=(1, 0),
+        observation_view=View(), observation_view_admitter=lambda view: view,
+        action_versions={policy.action.interface_ref: (1, 0)},
+        action_dimensions={policy.action.interface_ref: 0},
+    )
+
+
+def test_selected_owner_input_requirement_retained_by_receipt_and_detached_evidence():
+    policy, grant, kwargs = _ordinary_owner_observation_contract()
+    missing = admit_policy(policy, grant, **kwargs)
+    assert not missing.admitted
+    assert "policy.observation_owner_input_missing" in missing.diagnostics
+    selected = object()
+
+    def owner_project(value):
+        if value is not selected:
+            raise ValueError("wrong source")
+        return policy_contract.OwnerObservationProjection(
+            {"record_value": 285.15}, {"revision": 0}, lambda: None,
+        )
+
+    admitted = admit_policy(
+        policy, grant, **kwargs, observation_input_admitter=owner_project,
+    )
+    assert admitted.admitted
+    assert admitted.as_dict()["observation_owner_input_required"] is True
+    assert project_policy_observation(
+        policy, admitted, selected, optional_defaults={},
+    ) == ((285.15,), ("world_truth:record_value",))
+    with pytest.raises(ValueError, match="wrong source"):
+        project_policy_observation(policy, admitted, {"record_value": 285.15}, optional_defaults={})
+    with pytest.raises(ValueError, match="admission_not_owner_validated"):
+        validate_policy_admission(
+            policy, replace(admitted, _observation_input_admitter=lambda value: value),
+        )
+    with pytest.raises(ValueError, match="admission_not_owner_validated"):
+        validate_policy_admission(policy, replace(admitted, observation_owner_input_required=False))
+    with pytest.raises(ValueError, match="admission_not_owner_validated"):
+        validate_policy_admission(policy, PolicyAdmission(**admitted.as_dict()))
+
+    legacy, legacy_grant, legacy_kwargs = _ordinary_owner_observation_contract(False)
+    unexpected = admit_policy(
+        legacy, legacy_grant, **legacy_kwargs, observation_input_admitter=owner_project,
+    )
+    assert not unexpected.admitted
+    assert "policy.observation_owner_input_unexpected" in unexpected.diagnostics
+    legacy_admitted = admit_policy(legacy, legacy_grant, **legacy_kwargs)
+    assert legacy_admitted.admitted
+    assert "observation_owner_input_required" not in legacy_admitted.as_dict()
+    assert project_policy_observation(
+        legacy, legacy_admitted, {"record_value": 285.15}, optional_defaults={},
+    ) == ((285.15,), ("world_truth:record_value",))
+
+
+@pytest.mark.parametrize("phase", ["input-admitter", "input-freshness"])
+def test_selected_owner_input_callbacks_observe_actual_scheduler_assignment_fence(phase):
+    policy, grant, kwargs = _ordinary_owner_observation_contract()
+    events = []
+    agents = {}
+
+    def fresh():
+        events.append("fresh")
+        if phase == "input-freshness":
+            agents["agent"].reset(episode_seed=2)
+
+    def admit_input(_):
+        events.append("admit-input")
+        if phase == "input-admitter":
+            agents["agent"].reset(episode_seed=2)
+        return policy_contract.OwnerObservationProjection(
+            {"record_value": 285.15}, {"revision": 0}, fresh,
+        )
+
+    admitted = admit_policy(policy, grant, **kwargs, observation_input_admitter=admit_input)
+    assert admitted.admitted
+    model = _BoundModel(action=())
+    binding = PolicyRuntimeBinding(
+        policy, admitted, model, bounds=(), timing="window",
+        observation_projector=lambda values, sources: events.append("project") or values,
+    )
+    agent = DecisionRuntimeAgent(
+        DecisionRuntimeAgentSpec(
+            "ordinary-record", policy.policy_id, "laboratory", grant.role_id,
+            authority_scope=policy.action.authority_scope,
+        ),
+        binding,
+    )
+    agents["agent"] = agent
+    agent.reset(episode_seed=1)
+    with pytest.raises(RuntimeError, match="assignment_changed"):
+        agent.step(observation=object(), clock_s=0.0)
+    assert events == (
+        ["admit-input"] if phase == "input-admitter" else ["admit-input", "fresh"]
+    )
+    assert model.observations == []

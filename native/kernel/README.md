@@ -63,6 +63,9 @@ The concrete public contracts are:
   synchronous non-owning cursors. Duplicate decoded object names are rejected,
   including literal/escaped equivalents. Signed, unsigned and lexical floating
   numbers stay distinct; integer reads never coerce `1.0`, `1e0` or `-0.0`.
+  `read_uint64` admits the full nonnegative integer range (including integer
+  `-0` as zero); negative integers and non-integer kinds are refused. This
+  typed read does not extend the narrower canonical JSON identity number range.
   Byte/depth limits are optional and unset by default. Exact-object diagnostics
   report extras before missing fields; an explicit missing-field order preserves
   an owner's declared ordering when needed. No mutable writer or schema is introduced.

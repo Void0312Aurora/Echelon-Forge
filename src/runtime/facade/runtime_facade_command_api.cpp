@@ -1,5 +1,6 @@
 #include "runtime/facade/runtime_facade_internal.h"
 
+#include <limits>
 #include <vector>
 
 void RuntimeFacade::set_pilot_actions_batch(
@@ -39,7 +40,58 @@ void RuntimeFacade::set_pilot_reports_maintained_batch(
 }
 
 void RuntimeFacade::step_batch() {
+    namespace rtc = echelon_forge::runtime_contracts::v1;
+    using Readout = runtime::mechanisms::reference_physics::RoomTemperatureReadout;
+    struct RoomStepAttempt {
+        rtc::RuntimeEpisodeRef episode;
+        std::uint64_t sequence;
+    };
+    std::optional<Readout> before;
+    std::optional<RoomStepAttempt> attempt;
+    // The existing runtime operation remains the sole execution boundary. A
+    // selected owner observes actual pre/post publication; ordinary facade
+    // callers do not take a new admission or execution path.
+    if (identity_ && identity_->selected_room_episode) {
+        auto &selection = *identity_->selected_room_episode;
+        selection.completion.reset(); // Any attempt retires the prior result.
+        if (runtime_episode_ref_is_current(selection.episode) &&
+            selection.attempt_sequence != std::numeric_limits<std::uint64_t>::max()) {
+            try {
+                before = read_room_temperature(
+                    WorldEntityRef{.world_index = selection.source.world.world_slot,
+                                   .entity_id = selection.source.entity_id});
+                if (runtime_entity_ref(*before) == selection.source &&
+                    before->publication_index() != std::numeric_limits<std::uint64_t>::max()) {
+                    // Reserve a non-reused internal attempt sequence, not a
+                    // publicly admitted request. Failed/unqualified attempts
+                    // cannot issue a RuntimeRequestRef or RuntimeResultRef.
+                    attempt = RoomStepAttempt{selection.episode, ++selection.attempt_sequence};
+                }
+            } catch (const std::exception &) {
+                // Refused source projection must not alter legacy step semantics.
+                before.reset();
+            }
+        }
+    }
+    // On exception the existing native failure remains authoritative; an
+    // unsuccessful attempt never leaves a fabricated or stale live result.
     (void)runtime_->advance(runtime::backend::AdvanceRequest{});
+    if (attempt) {
+        auto &selection = *identity_->selected_room_episode;
+        try {
+            auto after = read_room_temperature(before->ref());
+            if (runtime_entity_ref(after) == selection.source &&
+                after.publication_index() == before->publication_index() + 1 &&
+                runtime_episode_ref_is_current(attempt->episode)) {
+                // The public request and its single terminal result are
+                // admitted together, with the actual successful publication.
+                selection.completion = RuntimeSelectedRoomEpisode::Completion{
+                    .result = {{attempt->episode, attempt->sequence}}, .readout = std::move(after)};
+            }
+        } catch (const std::exception &) {
+            // No exact new published source means no supported public result.
+        }
+    }
 }
 
 std::vector<MissionCommandMaintainedBatchContract>

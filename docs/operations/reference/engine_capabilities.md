@@ -1,18 +1,24 @@
 # Current Engine Capabilities
 
-Status: `2026-06-01` multi-domain maintenance note.
+Status: source reviewed on
+[main@94dd716](https://github.com/Void0312Aurora/Echelon-Forge/tree/94dd7161944e4fb8db97bee4327f31d643148d95)
+(2026-12-24); supersedes the 2026-06-01 summary. This is an implementation
+description with owner and evidence pointers, not a new execution receipt or
+release claim.
 
-Echelon Forge has a simulation kernel based on **ECS (flecs)**. The air/execution
-path remains the most mature runtime and training surface, while naval has
-maintained pre-fire tasking/contact evidence plus bounded weapon-release and
-engagement-event hooks. Ground has static command/tasking owners plus bounded native single-infantry movement, explicit Arnis terrain sampling, tracked-hostile rifle-fire and shared damage probes. The description below
-is based on the current repository implementation; it is not a release claim
-for complete naval or ground combat runtime.
+Echelon Forge has a simulation kernel based on **ECS (flecs)**. Air/execution
+is the most mature domain; other domains have bounded implementation slices.
+The [domain maturity matrix](../../domains/status_and_roadmap.md) owns their
+current implementation scope and future goals. Use the
+[architecture availability and support boundaries](../../architecture/overview.md#5-availability-and-support-boundaries)
+for platform, artifact and interface claims.
 
 ## 1) Core Capabilities (What It Can Do Now)
 
 ### A. Fixed-Step Simulation Loop + Reproducibility
-- Advances the world with a fixed `dt` (default 60Hz), supports reset seed for reproducible experiments.
+- Advances the world with a fixed `dt` (default 60Hz), supports explicit reset seed for reproducible experiments. See the
+  [native kernel](../../../src/core/engine/simulation_kernel.h) and
+  [seed contract checks](../../../tests/scenario/test_batch_seed_contract.py).
 - The system pipeline has a clear order: command chain / action mapping / lag / control / motion integration / sensors / damage / EW / logistics, etc.
 
 ### B. Unit Assembly (Database -> Components)
@@ -39,28 +45,50 @@ for complete naval or ground combat runtime.
 
 ### D. Environment (Basic Version)
 - Atmosphere: temperature / pressure / density / wind (simplified ISA)
-- Terrain / surface: SurfaceType such as runway / taxiway / soft earth / water, providing friction and runway heading information
+- Terrain / surface: SurfaceType such as runway / taxiway / soft earth / water, providing friction and runway heading information.
+- The [terrain interface](../../../src/core/interfaces/environment_model.h)
+  also has a bounded measured-terrain query documented in the
+  [bare-earth LOS owner package](../../systems/environment/work/active/terrain_line_of_sight_v1/README.md).
+  Retained terrain fixture evidence does not imply an operational general-purpose terrain importer or wider consumer coverage.
 
 ### E. Perception / Engagement (Basic Version)
 - Sensor system: scanning and track memory, accesses `SensorModel`
 - Weapons / guidance / damage / EW / data link: basic systems, components, and
   engagement evidence exports exist, suitable for bounded expansion of tactical
   layer training.
-- Naval support is currently pre-fire/tasking/contact oriented with bounded
-  weapon-release and engagement-event evidence hooks; do not infer complete
-  naval weapon-outcome authority from these entries.
-- Ground has C++ command/tasking components, bounded `GroundInfantryMovement`, terrain-cost samples, rifle-fire and shared damage probes. It does not yet provide production Ground `WorldBatch`, general sensing, routes, suppression, logistics or full land combat.
+- Naval includes bounded runtime and vertical slices beyond the earlier
+  pre-fire/tasking/contact hooks. See the [domain maturity matrix](../../domains/status_and_roadmap.md)
+  for scope; it does not establish general maritime runtime closure.
+- Ground also admits the bounded bare-earth query noted above; the current
+  Ground implementation is a limited foundation, not a production Ground
+  `WorldBatch`, general sensing, route or complete domain runtime.
 
-## 2) Key Limitations (The Most Sensitive Part for "Training Going Astray")
+## 2) Key Limitations
 
-- **Flight dynamics are still a simplified point-mass/envelope model**: no full 6DoF, lift/angle of attack/stability derivatives, etc.; some paths are "kinematically written as speed," requiring constraints like energy conservation / thrust-drag ratio to reduce the exploration space.
-- **Logistics and throttle consistency still need to be strengthened**: fuel consumption currently approximates "throttle" via actions, and is not fully consistent with the autopilot's target speed control.
-- **Environment/terrain is still procedurally simplified**: suitable for early RL training, but still far from real airports/terrain.
+The simulation uses model- and configuration-dependent fidelity. The
+[air runtime owner](../../../src/systems/domains/air/README.md) has aerodynamic
+state, force/moment and propulsion systems; shared translational and
+[rotational integration](../../../src/systems/physics/rotational_system.h)
+are separate. The earlier claim that no explicit aerodynamic state exists
+is obsolete. Presence of these systems and specific behavior checks does
+not establish a calibrated or generally validated flight model.
 
-## 3) Interface with RL (Ready-Made)
+The active [logistics owner](../../../src/systems/systems/logistics_system.h)
+consumes propulsion readouts for fuel use and maintains mass state;
+[owner tests](../../../src/tests/test_propulsion_logistics.cpp) cover a
+bounded set of cases. This is not a general logistics realism guarantee.
+Default environment simplifications and bounded retained measured terrain
+also do not establish full real-world environment fidelity.
 
-- `ef_py.SimulationKernel.set_action(...)`: normalized autopilot actions (turn/accel/climb)
-- `ef_py.SimulationKernel.set_stick_command(...)`: direct stick commands (roll/pitch/throttle/gear)
+## 3) Maintained consumer route and raw-source interface
 
-For a more detailed physics-engine inventory, see
+The maintained no-RL and RL consumers use typed
+[RuntimeFacade](../../../src/runtime/facade/README.md) operations. The
+[Python binding build modes](../../../src/interfaces/python/README.md)
+distinguish raw source/diagnostics from the production wheel. Direct
+`ef_py.SimulationKernel.set_action(...)` and
+`ef_py.SimulationKernel.set_stick_command(...)` belong to the raw source
+binding, not the production wheel or a stable cross-release public API.
+
+For the physical component and runtime implementation inventory, see
 [Physics Engine Inventory](physics_engine_inventory.md).

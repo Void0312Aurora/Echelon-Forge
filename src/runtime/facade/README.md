@@ -45,6 +45,188 @@ the backend in `lib/` and resolve it through the extension's `$ORIGIN/lib` RPATH
 Direct `import ef_py` must work outside the source tree without bootstrap calls,
 build-directory environment variables, or caller-added DLL search paths.
 
+## Native public owner identity (P4)
+
+The actual maintained C++ CPU facade and native branch publish the existing v1
+public value shapes (Python bindings expose read-only value copies).
+`RuntimeFacade::runtime_incarnation_ref()` identifies an actual published
+facade; `runtime_world_ref(index)` and `runtime_world_ref_is_current(expected)`
+capture/check a selected live world. A native branch has one local slot 0 and
+its own published incarnation; it provides the equivalent world operations.
+A single native owner implementation image has one stable process-local host
+and boot identity and a monotonic non-reused generation allocator shared by
+facade incarnation creation and native kernel lifetimes. The static native
+and production shared backend are separate maintained embedding routes; mixed
+images in one address space, process-fork inheritance and any cross-process
+identity service are outside the supported host contract. The host IDs are not
+derived from a plan, content digest, address, or seed, and are not authentication.
+
+World generation is the numeric value in the *same* actual kernel lifetime token
+that W2 readout and W5 snapshot expectations already use. Reset, destructive
+restore, destruction and shrink/regrow invalidate old world values; a sibling
+not reset or removed keeps its own generation. Moving a facade/branch retains
+its owner; a newly created branch/checkpoint has a different incarnation even
+when its copied contents compare equal. Failed batches, stopped owners and
+nonmatching scopes are refused. Identity currentness alone does not establish
+snapshot freshness or transfer admission (reference-world transfer remains
+unadmitted).
+
+Only the actual W2 admitted ordinary room is supported for public entity
+references in this step. `runtime_entity_ref(readout)` requires the existing
+owner-checked **current** publication; its native entity ID is the full
+generation-bearing Flecs allocation handle and its positive entity generation
+is the existing stable native spawn serial within the enclosing world lifetime.
+The same serial is captured internally by the W2 readout, distinguishing even
+reused native handles under the current owner. Legacy bare `WorldEntityRef`
+remains a local selector, not authority. `runtime_entity_ref_is_current(expected)`
+verifies the actual live admitted room and the exact enclosing world and spawn
+serial. An unchanged room identity is not proof that old temperature values
+remain current; consumers must validate the W2 readout separately. No generic
+entity lookup, private provider access, state transfer, authorization, model
+execution or mutation is granted by a detached value or successful check.
+
+**P4 validity scope.** Only these actual-owner operations are admitted:
+in-process, caller-serialized issuance and currentness queries returning
+values, not general access through public refs. The facade checks the live
+backend, enclosing world generations and actual admitted source/retirement;
+the kernel world-generation and room-publication queries already acquire the
+composition operation lock internally. Consumers use the actual owner to
+validate the applicable publication at the operation boundary, including the
+existing synchronous source checks for the selected Agency consumer. An
+identity check is not a snapshot-freshness check. No naked ref, detached
+artifact, or successful comparison keeps the authority or storage alive,
+dereferences a world, or grants permission for a later operation.
+
+This is the P4 operation-scoped validity contract, not a public active lease,
+concurrent read guarantee or shared transaction. The existing native
+`WorldLease` / `ConstWorldLease` discipline still applies to raw world access;
+the owner must validate any required active lease before admitting retained
+or concurrent reference access to runtime truth. Public DTO-based access of
+that kind is not admitted here (with or without a detached proof). Returning
+a value under the current owner operation requires no caller-held world
+lease; the absent-lease case does not authorize raw access. These v1 values
+are never raw memory wire/storage encodings; the sole detached artifact
+projection remains the passive maintainer adapter.
+
+One actual selected ordinary-room episode is supported at the existing
+single-world facade step boundary. `runtime_episode_ref(readout)` selects
+one live admitted room and issues the existing public episode value; it does
+not advance the world. The selected episode's ID and generation come from
+its actual enclosing reset/world lifetime, not a seed, digest or caller
+constructor. Reissuing the same selected room is stable. Reassigning to a
+different room or crossing an unsupported batch size within that world epoch
+is refused (even after shrinking back); reset/recreation permits a new
+selection. This is a selected native episode, not a parallel episode
+controller or the generic experiment/session adapter.
+
+Existing `step_batch()` is the sole execution boundary. Before advance the
+owner retires the prior completion and, for a qualifying selected source,
+reserves a non-reused positive episode-local **internal attempt sequence**.
+The sequence is not the publication index; a reserved sequence does not issue
+a public request and need not yield a completion. The request and its one
+authoritative terminal-result identity are admitted together only after
+successful native advance and an actual new publication of the same selected
+room (exact next publication index, same owner/serial, W2 currentness).
+The request's sequence is taken from that attempt, not reconstructed from
+the result publication.
+
+`runtime_request_ref(readout)` and `runtime_result_ref(readout)` return the
+latest completed request/result for that exact current publication, and
+reject initial, unselected, stale, foreign, or not-completed input.
+`runtime_episode_ref_is_current`, `runtime_request_ref_is_current` and
+`runtime_result_ref_is_current` consult the actual owner selection and current
+publication; failed-closed owners reject all. The existing native exception
+remains authoritative for failed steps. Failed or otherwise unqualified
+attempts have no publicly admitted request or result; unsuccessful provenance
+capture also must not turn a successful legacy step into a failure. Read-only
+Python value copies expose all nested identities. Legacy unselected
+step/readout behavior is unchanged.
+
+The original one-terminal-identity obligation for every publicly admitted
+request is unchanged. This selected owner supports completed successful
+public receipts only; it does not admit pending requests or a general failed
+terminal-result owner. Any future owner admitting requests before completion
+must account for failed terminal ownership and currentness/retirement under
+that obligation, not reuse this successful-completion qualification. Arbitrary
+episodes, host-control commands, unsuccessful/async/streaming/historical
+results, general execution admission and reference-world transfer remain
+unsupported. A public shape alone does not prove currentness, authority,
+publication, transfer or a release ABI.
+
+## Native snapshot expectations (#545 W1/W5)
+
+The maintained native C++/Python CPU facade and its native branches expose an optional
+owner-checked path for **existing** branch creation. Read
+`native_snapshot_expectation(world_index)` (or
+`RuntimeFacadeNativeBranch::snapshot_expectation()`) and pass that expectation
+back to `fork_native_branch_if_current`. The expectation is an immutable,
+ephemeral precondition, not a restorable payload, persistent handle, new
+transfer capability, or cross-owner identity. Its detached `facts()` keep
+the existing world/RNG digest and step/event-cursor semantics and can still
+compare equal across owners. The expectation additionally binds the native
+clock and scenario-settings codec payloads and admitted composition identity
+to the live kernel incarnation; it never retains the kernel.
+
+- Construction establishes the incarnation via the constructor's reset. Native
+  reset (including batch, isolated-world, batch setup and world layout reset),
+  destructive world restore, shutdown and world destruction retire prior
+  expectations. An identical seed or byte-identical restored world is not an
+  exception; shrink/regrow cannot revive an old expectation. Surviving sibling
+  worlds and independent branches retain their own owners.
+- A rejected read-only request or invalid restore preflight does not retire an
+  otherwise unchanged owner. Once destructive world restore starts, even a
+  failed or rolled-back transfer retires the old incarnation. Other mutations
+  are checked against the actual transferable state; a state-identical mutation
+  is not itself a new epoch. Legacy facade logical step/event-cursor semantics
+  remain unchanged (the actual native clock is checked separately).
+- A consumer that needs only live source currentness can use
+  `validate_native_snapshot_expectation(world_index, expected)` (branch:
+  `validate_snapshot_expectation(expected)`). The real owner uses the same
+  check as the guarded fork and returns `Current`, `RetiredExpectation`,
+  `WrongOwner`, `StaleState`, `SourceRejected` or `InvalidRequest`. It
+  neither creates a branch nor grants an ongoing lease, transfer right or
+  authorization to a different owner. The Python facade and native branch
+  expose these read-only expectation/currentness methods as well. The Python
+  expectation has no caller construction or persistence surface; its
+  detached `facts` property returns a copy.
+- A checked fork returns `Forked` with an independent child, or no child with
+  a specific status and diagnostic: `RetiredExpectation`, `WrongOwner`,
+  `StaleState`, `SourceRejected`, `InvalidRequest`, or `CloneFailed`.
+  Capture can throw for an unadmitted or unavailable source. Batch failure
+  fencing and the existing unsupported world-profile check take precedence;
+  wrong/retired owner checks run before full serialization, and matching
+  owners must also pass the actual settings codec admission. A legitimate
+  expectation can be reused only while its supported state and owner
+  incarnation remain current. Python exposes the same guarded operation,
+  returning the native result's read-only status/diagnostic and a one-time
+  `take_branch()` for the independently owned child; a refusal or already
+  consumed result has no child.
+- The exact native capture and compare-to-clone operation share the kernel's
+  existing recursive composition lifecycle lock. Facade/branch calls must
+  still be externally serialized and must not re-enter an active operation
+  from a callback; this is **not** a general thread-safe facade or transaction
+  API. The old immediate fork/checkpoint remains
+  compatible and uses the same serialized native transfer boundary.
+- A clone/checkpoint is not published solely on successful restore return
+  values. Its private restored child must re-export the same canonical
+  logical world, RNG, clock and scenario-settings payloads through the
+  existing codecs, with the same admitted executable graph, domain mask
+  and phase policy. Scope-local incarnations, generation counters and
+  Flecs ids remain independent; this does not transfer arbitrary provider
+  state or manifest metadata. A mismatch rejects the child, leaving the
+  source owner intact. The additional export is part of this verification;
+  no new cost qualification is claimed.
+- Capture uses the same codecs as the maintained clone, so unsupported
+  dependencies (in particular MechanismReferenceV1 world transfer, including
+  an empty world, and non-reproducible scenario settings) remain rejected.
+  No additional reference admission, historical restore API or new backend
+  is introduced. The guarded path may serialize the source
+  again during the existing clone; no new performance qualification is claimed.
+
+Focused ordinary-empty-world tests are included in
+`ef_composition_evidence_test` (`NativeSnapshotExpectation` suite); the
+existing reference-transfer refusal is unchanged.
+
 ## Generated detail layout
 
 Generated facade X-macro lists under `detail/` are grouped into `batch`,

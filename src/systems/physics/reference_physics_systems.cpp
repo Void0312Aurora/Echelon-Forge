@@ -97,6 +97,12 @@ void validate_time_and_index(double dt, std::uint64_t index) {
 
 void validate_thermal(const ThermalModel &model, const ThermalState &state, double dt) {
     validate_time_and_index(dt, state.publication_index);
+    require(state.publication_index == 0
+                ? !state.last_publication_interval_seconds.has_value()
+                : state.last_publication_interval_seconds.has_value() &&
+                      std::isfinite(*state.last_publication_interval_seconds) &&
+                      *state.last_publication_interval_seconds > 0.0,
+            "thermal published interval is inconsistent with its version");
     require(std::isfinite(model.conductance_w_per_k) && model.conductance_w_per_k >= 0.0,
             "thermal conductance must be finite and nonnegative");
     require(std::isfinite(model.thermal_capacity_j_per_k) && model.thermal_capacity_j_per_k > 0.0,
@@ -110,6 +116,21 @@ void validate_thermal(const ThermalModel &model, const ThermalState &state, doub
     const double coefficient = dt * model.conductance_w_per_k / model.thermal_capacity_j_per_k;
     require(std::isfinite(coefficient) && coefficient <= 1.0,
             "thermal explicit-Euler step exceeds the bounded passive stability contract");
+}
+
+// The temperature owner publishes a single candidate for the actual current
+// fixed-step window. The source is the committed scalar state, not scratch or
+// a competing writer's value under the same publication index. Re-check
+// both the window and source at every dependent stage, including publication.
+void validate_thermal_source(const ThermalState &state, const ThermalWorkspace &pending,
+                             double current_dt_seconds) {
+    require(pending.sample_ready && pending.dt_seconds == current_dt_seconds,
+            "thermal candidate interval does not match this publication window");
+    require(pending.previous_publication_index == state.publication_index &&
+                pending.previous_temperature_k == state.temperature_k &&
+                pending.previous_publication_interval_seconds ==
+                    state.last_publication_interval_seconds,
+            "thermal committed state changed after sampling");
 }
 
 void validate_motion(const MotionModel &model, const MotionState &state, double dt) {
@@ -126,7 +147,7 @@ void validate_motion(const MotionModel &model, const MotionState &state, double 
             "linear drag step exceeds the bounded nonoscillating stability contract");
 }
 
-void validate_thermal_candidate(flecs::entity entity) {
+void validate_thermal_candidate(flecs::entity entity, double current_dt_seconds) {
     const auto *model = entity.get<ThermalModel>();
     const auto *state = entity.get<ThermalState>();
     const auto *pending = entity.get<ThermalWorkspace>();
@@ -134,9 +155,8 @@ void validate_thermal_candidate(flecs::entity entity) {
             "thermal entity is missing its owned state/workspace");
     require(pending->sample_ready && pending->flow_ready && pending->candidate_ready,
             "thermal candidate is not ready for publication");
-    validate_thermal(*model, *state, pending->dt_seconds);
-    require(pending->previous_publication_index == state->publication_index,
-            "thermal committed state changed after sampling");
+    validate_thermal(*model, *state, current_dt_seconds);
+    validate_thermal_source(*state, *pending, current_dt_seconds);
     require(std::isfinite(pending->candidate_temperature_k) &&
                 pending->candidate_temperature_k >= 0.0,
             "thermal candidate must be finite Kelvin");
@@ -186,15 +206,18 @@ void register_sample_environment(flecs::world &ecs) {
                             "entity has ambiguous thermal/motion ownership");
                     *pending = {};
                     validate_thermal(model, *state, dt);
+                    pending->dt_seconds = dt;
+                    pending->previous_publication_index = state->publication_index;
+                    pending->previous_temperature_k = state->temperature_k;
+                    pending->previous_publication_interval_seconds =
+                        state->last_publication_interval_seconds;
                     require(finite({placement->x, placement->y, placement->z}),
                             "thermal environment sampling position must be finite local ENU");
                     const auto atmosphere = environment(world).get_atmosphere_at(
                         placement->x, placement->y, placement->z);
                     require(std::isfinite(atmosphere.temperature) && atmosphere.temperature >= 0.0,
                             "ambient temperature must be fresh finite Kelvin");
-                    pending->dt_seconds = dt;
                     pending->ambient_temperature_k = atmosphere.temperature;
-                    pending->previous_publication_index = state->publication_index;
                     pending->sample_ready = true;
                 });
             });
@@ -239,6 +262,9 @@ void register_thermal_flow(flecs::world &ecs) {
                     const auto *state = entity.get<ThermalState>();
                     require(pending != nullptr && state != nullptr && pending->sample_ready,
                             "thermal flow requires this step's sample");
+                    validate_thermal_source(*state, *pending, it.delta_time());
+                    require(!pending->flow_ready && !pending->candidate_ready,
+                            "thermal flow has a competing candidate in this window");
                     pending->wall_heat_flow_w =
                         model.conductance_w_per_k *
                         (pending->ambient_temperature_k - state->temperature_k);
@@ -264,6 +290,9 @@ void register_thermal_integrate(flecs::world &ecs) {
                     const auto *state = entity.get<ThermalState>();
                     require(pending != nullptr && state != nullptr && pending->flow_ready,
                             "thermal integration requires this step's flow");
+                    validate_thermal_source(*state, *pending, it.delta_time());
+                    require(!pending->candidate_ready,
+                            "thermal integration has a competing candidate in this window");
                     pending->candidate_temperature_k =
                         state->temperature_k +
                         pending->dt_seconds * (pending->wall_heat_flow_w + model.heater_power_w) /
@@ -370,7 +399,7 @@ void register_publish(flecs::world &ecs) {
             std::vector<MotionCommit> motion_commits;
             world.each([&](flecs::entity entity, const ThermalModel &) {
                 entity_stage(failure, entity, "publish_temperature", [&] {
-                    validate_thermal_candidate(entity);
+                    validate_thermal_candidate(entity, it.delta_time());
                     thermal_commits.push_back(
                         {entity.get_mut<ThermalState>(), entity.get<ThermalWorkspace>()});
                 });
@@ -392,6 +421,7 @@ void register_publish(flecs::world &ecs) {
             for (const auto &commit : thermal_commits) {
                 commit.state->temperature_k = commit.pending->candidate_temperature_k;
                 ++commit.state->publication_index;
+                commit.state->last_publication_interval_seconds = commit.pending->dt_seconds;
             }
             for (const auto &commit : motion_commits) {
                 commit.state->position = commit.pending->candidate_position;
