@@ -250,7 +250,7 @@ bool RuntimeFacade::runtime_entity_ref_is_current(
     }
 }
 
-double RuntimeFacade::selected_room_elapsed_simulation_time_seconds(
+std::size_t RuntimeFacade::require_selected_room_publication_world(
     const echelon_forge::runtime_contracts::v1::RuntimeEntityRef &source,
     std::uint64_t expected_publication_index) const {
     // A world slot, detached counter, or room identity alone cannot select
@@ -266,8 +266,23 @@ double RuntimeFacade::selected_room_elapsed_simulation_time_seconds(
         readout.publication_index() != expected_publication_index) {
         throw std::invalid_argument("elapsed clock requires exact current selected room publication");
     }
-    return runtime_->world_elapsed_simulation_time_seconds(
-        static_cast<std::size_t>(source.world.world_slot));
+    return static_cast<std::size_t>(source.world.world_slot);
+}
+
+double RuntimeFacade::selected_room_elapsed_simulation_time_seconds(
+    const echelon_forge::runtime_contracts::v1::RuntimeEntityRef &source,
+    std::uint64_t expected_publication_index) const {
+    const auto world_index = require_selected_room_publication_world(
+        source, expected_publication_index);
+    return runtime_->world_elapsed_simulation_time_seconds(world_index);
+}
+
+std::optional<std::uint64_t> RuntimeFacade::selected_room_committed_world_step_index(
+    const echelon_forge::runtime_contracts::v1::RuntimeEntityRef &source,
+    std::uint64_t expected_publication_index) const {
+    const auto world_index = require_selected_room_publication_world(
+        source, expected_publication_index);
+    return runtime_->committed_world_step_index(world_index);
 }
 
 echelon_forge::runtime_contracts::v1::RuntimeEpisodeRef RuntimeFacade::runtime_episode_ref(

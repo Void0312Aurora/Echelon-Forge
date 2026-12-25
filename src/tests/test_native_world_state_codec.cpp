@@ -182,6 +182,28 @@ void install_missile(SimulationKernel &kernel, Missile missile) {
 
 TEST_SUITE("native_world_state_codec") {
 
+    TEST_CASE("standalone legacy state restore does not certify a committed step lineage") {
+        SimulationKernel source;
+        source.step();
+        REQUIRE(source.committed_world_step_index() == 1);
+        const auto world = runtime::contracts::serialize_native_world_state(source);
+        // The legacy step field is supplied by the caller and cannot grant
+        // authority to a new actual owner, even for a valid payload.
+        const auto legacy_clock = runtime::contracts::serialize_native_clock_state(source, 99, 100);
+
+        SimulationKernel target;
+        CHECK(target.committed_world_step_index() == 0);
+        REQUIRE(runtime::contracts::restore_native_clock_state(target, to_bytes(legacy_clock)));
+        CHECK_FALSE(target.committed_world_step_index().has_value());
+        target.reset(42);
+        CHECK(target.committed_world_step_index() == 0);
+        REQUIRE(runtime::contracts::restore_native_world_state(target, to_bytes(world)));
+        CHECK_FALSE(target.committed_world_step_index().has_value());
+        target.reset(42);
+        CHECK(target.committed_world_step_index() == 0);
+    }
+
+
     TEST_CASE("world, RNG, clock, and scenario settings round-trip cleanly") {
         SimulationKernel source;
         SimulationKernel target;

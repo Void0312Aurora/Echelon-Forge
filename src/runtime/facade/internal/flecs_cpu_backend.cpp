@@ -307,6 +307,11 @@ double FlecsCpuBackend::world_elapsed_simulation_time_seconds(std::size_t world_
     return runtime_.world_elapsed_simulation_time_seconds(world_index);
 }
 
+std::optional<std::uint64_t>
+FlecsCpuBackend::committed_world_step_index(std::size_t world_index) const {
+    return runtime_.committed_world_step_index(world_index);
+}
+
 RuntimeNativeSnapshotFacts FlecsCpuBackend::native_snapshot_facts(std::size_t world_index) const {
     ensure_native_branch_source_healthy();
     if (world_index >= runtime_.world_count()) {

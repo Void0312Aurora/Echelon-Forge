@@ -155,6 +155,7 @@ void SimulationKernel::shutdown() {
         return;
     }
     shutdown_complete_ = true;
+    committed_world_step_index_.reset();
     native_snapshot_incarnation_.reset();
 
     if (exact_stage_trace_frame_active_) {
@@ -233,6 +234,7 @@ void SimulationKernel::reset(unsigned int seed) {
             "SimulationKernel::reset cannot recover an unfinished native pipeline; "
             "recreate the host process");
     }
+    committed_world_step_index_.reset();
     // Retire prior expectations at the episode mutation boundary, after
     // native preflight. This also covers world setup/layout resets.
     native_snapshot_incarnation_ =
@@ -262,11 +264,20 @@ void SimulationKernel::reset(unsigned int seed) {
     world_state_mutated_ = true;
 
     spdlog::info("Simulation Reset with seed {}", seed);
+    // Do not certify a zero while unqualified mutable Flecs capability or an
+    // unfinished manual trace can still change the newly reset episode.
+    if (!exact_stage_trace_frame_active_ && !world_step_commit_in_progress_ &&
+        active_raw_world_leases_ == 0) {
+        committed_world_step_index_ = 0;
+    }
 }
 
 void SimulationKernel::step() {
     auto composition_lock = acquire_composition_operation();
     ensure_active("step");
+    if (world_step_commit_in_progress_) {
+        throw std::logic_error("SimulationKernel::step cannot reenter a World step");
+    }
     if (exact_stage_trace_frame_active_) {
         throw std::logic_error(
             "SimulationKernel::step() cannot run while an exact-stage trace frame is active");
@@ -302,11 +313,31 @@ void SimulationKernel::step() {
     if (ecs.get<StableIdentityState>() == nullptr) {
         throw std::logic_error("SimulationKernel step requires StableIdentityState");
     }
+    if (committed_world_step_index_ &&
+        *committed_world_step_index_ == std::numeric_limits<std::uint64_t>::max()) {
+        throw std::overflow_error("SimulationKernel committed World step exhausted");
+    }
+    // Fence evidence before effects, keeping the previous value only as a
+    // possible commit candidate. Unqualified callbacks/raw access can retire
+    // it while progress is running; never restore such a retired candidate.
+    world_step_commit_in_progress_ = true;
     world_state_mutated_ = true;
-    // Flecs uses ecs_ftime_t (float); set_time_step already validates this
-    // representation, including finite range and positive nonzero magnitude.
-    ecs.progress(static_cast<ecs_ftime_t>(time_step));
-    require_reference_healthy();
+    try {
+        // Flecs uses ecs_ftime_t (float); set_time_step already validates this
+        // representation, including finite range and positive nonzero magnitude.
+        const bool progressed = ecs.progress(static_cast<ecs_ftime_t>(time_step));
+        require_reference_healthy();
+        if (!progressed || ecs.is_readonly() || ecs.is_deferred() || active_raw_world_leases_ != 0) {
+            committed_world_step_index_.reset();
+        } else if (committed_world_step_index_) {
+            ++*committed_world_step_index_;
+        }
+    } catch (...) {
+        committed_world_step_index_.reset();
+        world_step_commit_in_progress_ = false;
+        throw;
+    }
+    world_step_commit_in_progress_ = false;
 }
 
 bool SimulationKernel::load_database(const std::string &path) {
@@ -747,14 +778,16 @@ SimulationKernel::WorldLease SimulationKernel::acquire_world_lease() {
     auto composition_lock = acquire_composition_operation();
     ensure_active("acquire_world_lease");
     raw_world_access_exposed_ = true;
-    return WorldLease(std::move(composition_lock), ecs);
+    committed_world_step_index_.reset();
+    return WorldLease(std::move(composition_lock), ecs, active_raw_world_leases_);
 }
 
 SimulationKernel::ConstWorldLease SimulationKernel::acquire_world_lease() const {
     auto composition_lock = acquire_composition_operation();
     ensure_active("acquire_world_lease");
     raw_world_access_exposed_ = true;
-    return ConstWorldLease(std::move(composition_lock), ecs);
+    committed_world_step_index_.reset();
+    return ConstWorldLease(std::move(composition_lock), ecs, active_raw_world_leases_);
 }
 
 std::optional<runtime::mechanisms::reference_physics::RoomTemperatureReadout>
@@ -832,6 +865,23 @@ double SimulationKernel::elapsed_simulation_time_seconds() const {
         throw std::logic_error("elapsed simulation clock has invalid owner value");
     }
     return elapsed;
+}
+
+std::optional<std::uint64_t> SimulationKernel::committed_world_step_index() const {
+    auto lock = acquire_composition_operation();
+    ensure_active("committed_world_step_index");
+    if (!native_snapshot_incarnation_ || exact_stage_trace_frame_active_ ||
+        world_step_commit_in_progress_ || active_raw_world_leases_ != 0 || ecs.is_readonly() ||
+        ecs.is_deferred()) {
+        return std::nullopt;
+    }
+    if (execution_profile_ == runtime::systems::BuiltinExecutionProfile::MechanismReferenceV1) {
+        const auto *failure = ecs.get<runtime::mechanisms::reference_physics::FailureState>();
+        if (failure == nullptr || failure->failed) {
+            return std::nullopt;
+        }
+    }
+    return committed_world_step_index_;
 }
 
 MissileTuning SimulationKernel::get_missile_tuning() const {

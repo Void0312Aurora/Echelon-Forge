@@ -112,14 +112,18 @@ class SimulationKernel {
     class WorldLease {
       public:
         WorldLease(WorldLease &&other) noexcept
-            : lock_(std::move(other.lock_)), world_(std::exchange(other.world_, nullptr)) {}
+            : lock_(std::move(other.lock_)), world_(std::exchange(other.world_, nullptr)),
+              active_leases_(std::exchange(other.active_leases_, nullptr)) {}
         WorldLease &operator=(WorldLease &&other) noexcept {
             if (this != &other) {
+                release_tracking();
                 lock_ = std::move(other.lock_);
                 world_ = std::exchange(other.world_, nullptr);
+                active_leases_ = std::exchange(other.active_leases_, nullptr);
             }
             return *this;
         }
+        ~WorldLease() { release_tracking(); }
         WorldLease(const WorldLease &) = delete;
         WorldLease &operator=(const WorldLease &) = delete;
 
@@ -133,24 +137,38 @@ class SimulationKernel {
 
       private:
         friend class SimulationKernel;
-        WorldLease(std::unique_lock<std::recursive_mutex> lock, flecs::world &world) noexcept
-            : lock_(std::move(lock)), world_(&world) {}
+        WorldLease(std::unique_lock<std::recursive_mutex> lock, flecs::world &world,
+                   std::size_t &active_leases) noexcept
+            : lock_(std::move(lock)), world_(&world), active_leases_(&active_leases) {
+            ++*active_leases_;
+        }
+        void release_tracking() noexcept {
+            if (active_leases_) {
+                --*active_leases_;
+                active_leases_ = nullptr;
+            }
+        }
 
         std::unique_lock<std::recursive_mutex> lock_;
         flecs::world *world_ = nullptr;
+        std::size_t *active_leases_ = nullptr;
     };
 
     class ConstWorldLease {
       public:
         ConstWorldLease(ConstWorldLease &&other) noexcept
-            : lock_(std::move(other.lock_)), world_(std::exchange(other.world_, nullptr)) {}
+            : lock_(std::move(other.lock_)), world_(std::exchange(other.world_, nullptr)),
+              active_leases_(std::exchange(other.active_leases_, nullptr)) {}
         ConstWorldLease &operator=(ConstWorldLease &&other) noexcept {
             if (this != &other) {
+                release_tracking();
                 lock_ = std::move(other.lock_);
                 world_ = std::exchange(other.world_, nullptr);
+                active_leases_ = std::exchange(other.active_leases_, nullptr);
             }
             return *this;
         }
+        ~ConstWorldLease() { release_tracking(); }
         ConstWorldLease(const ConstWorldLease &) = delete;
         ConstWorldLease &operator=(const ConstWorldLease &) = delete;
 
@@ -165,11 +183,20 @@ class SimulationKernel {
       private:
         friend class SimulationKernel;
         ConstWorldLease(std::unique_lock<std::recursive_mutex> lock,
-                        const flecs::world &world) noexcept
-            : lock_(std::move(lock)), world_(&world) {}
+                        const flecs::world &world, std::size_t &active_leases) noexcept
+            : lock_(std::move(lock)), world_(&world), active_leases_(&active_leases) {
+            ++*active_leases_;
+        }
+        void release_tracking() noexcept {
+            if (active_leases_) {
+                --*active_leases_;
+                active_leases_ = nullptr;
+            }
+        }
 
         std::unique_lock<std::recursive_mutex> lock_;
         const flecs::world *world_ = nullptr;
+        std::size_t *active_leases_ = nullptr;
     };
 
     SimulationKernel();
@@ -223,6 +250,10 @@ class SimulationKernel {
     // Actual current owner clock, not a publication-count estimate or an
     // AgentObservation fallback. Refuses unavailable/unfinished clock state.
     [[nodiscard]] double elapsed_simulation_time_seconds() const;
+    // Count of committed full maintained World steps since the actual episode reset.
+    // Unknown after an unqualified/partial advancement, raw Flecs access or
+    // standalone state restore; never inferred from elapsed time or frame count.
+    [[nodiscard]] std::optional<std::uint64_t> committed_world_step_index() const;
     void set_time_step(double dt);
     [[nodiscard]] std::string requested_composition_sha256() const;
     [[nodiscard]] std::string resolved_composition_sha256() const;
@@ -474,9 +505,13 @@ class SimulationKernel {
     std::unique_ptr<runtime::providers::DefaultSimulationComposition> composition_;
     mutable std::recursive_mutex composition_lifecycle_mutex_;
     mutable bool raw_world_access_exposed_ = false;
+    mutable std::size_t active_raw_world_leases_ = 0;
+    // Raw Flecs const leases are also not mutation proof.
+    mutable std::optional<std::uint64_t> committed_world_step_index_;
     bool world_state_mutated_ = false;
     bool state_transfer_reflection_registered_ = false;
     bool exact_stage_trace_frame_active_ = false;
+    bool world_step_commit_in_progress_ = false;
     bool shutdown_complete_ = false;
     // The native state-transfer codec and detached room readout use this
     // owner epoch. It owns no world resources; replacement retires expectations even when

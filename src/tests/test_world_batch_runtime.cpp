@@ -26,6 +26,7 @@
 #include <stdexcept>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 static_assert(!std::is_polymorphic_v<WorldBatchRuntime>,
               "WorldBatchRuntime compatibility ABI must remain non-polymorphic");
@@ -60,6 +61,73 @@ TypedPlatformSpawnRequest owner_backed_typed_request(WorldBatchRuntime &runtime)
 } // namespace
 
 TEST_SUITE("world_batch_runtime") {
+
+    TEST_CASE("committed World steps use actual per-owner reset and advance boundaries") {
+        WorldBatchRuntime runtime(2);
+        CHECK(runtime.committed_world_step_index(0) == 0);
+        CHECK(runtime.committed_world_step_index(1) == 0);
+
+        runtime.world_raw_quarantine(0).set_time_step(0.25);
+        runtime.world_raw_quarantine(1).set_time_step(0.125);
+        runtime.step_worlds({1});
+        CHECK(runtime.committed_world_step_index(0) == 0);
+        CHECK(runtime.committed_world_step_index(1) == 1);
+
+        runtime.step_world_isolated(0);
+        runtime.step_batch();
+        CHECK(runtime.committed_world_step_index(0) == 2);
+        CHECK(runtime.committed_world_step_index(1) == 2);
+        CHECK(runtime.world_elapsed_simulation_time_seconds(0) == 0.5);
+        CHECK(runtime.world_elapsed_simulation_time_seconds(1) == 0.25);
+
+        const auto prior_generation = runtime.world_raw_quarantine(1).native_runtime_world_generation();
+        runtime.reset_world(0, 66);
+        CHECK(runtime.committed_world_step_index(0) == 0);
+        CHECK(runtime.committed_world_step_index(1) == 2);
+        runtime.resize(1);
+        runtime.resize(2);
+        CHECK(runtime.committed_world_step_index(0) == 0);
+        CHECK(runtime.committed_world_step_index(1) == 0);
+        CHECK(runtime.world_raw_quarantine(1).native_runtime_world_generation() != prior_generation);
+        runtime.step_batch();
+        runtime.reset_batch({1, 2});
+        CHECK(runtime.committed_world_step_index(0) == 0);
+        CHECK(runtime.committed_world_step_index(1) == 0);
+    }
+
+    TEST_CASE("raw World access invalidates committed step evidence until a fresh reset") {
+        SimulationKernel kernel;
+        CHECK(kernel.committed_world_step_index() == 0);
+        kernel.step();
+        CHECK(kernel.committed_world_step_index() == 1);
+        {
+            auto lease = kernel.acquire_world_lease();
+            auto moved_lease = std::move(lease);
+            CHECK_FALSE(kernel.committed_world_step_index().has_value());
+            // Reentrant owner access cannot certify a new lineage while
+            // another raw capability remains live under the recursive lock.
+            kernel.reset(42);
+            CHECK_FALSE(kernel.committed_world_step_index().has_value());
+        }
+        kernel.step();
+        CHECK_FALSE(kernel.committed_world_step_index().has_value());
+        kernel.reset(42);
+        CHECK(kernel.committed_world_step_index() == 0);
+        {
+            auto lease = std::as_const(kernel).acquire_world_lease();
+            CHECK_FALSE(kernel.committed_world_step_index().has_value());
+        }
+        kernel.reset(42);
+        CHECK(kernel.committed_world_step_index() == 0);
+
+        kernel.restore_exact_replay_world_time(2.0);
+        CHECK_FALSE(kernel.committed_world_step_index().has_value());
+        kernel.reset(42);
+        kernel.begin_exact_stage_trace_frame();
+        kernel.end_exact_stage_trace_frame();
+        CHECK_FALSE(kernel.committed_world_step_index().has_value());
+    }
+
 
     TEST_CASE("native branch retires when stepping fails after pilot action publication") {
         RuntimeFacade facade(1);

@@ -283,6 +283,10 @@ class IWorldBatchBackend {
         throw std::logic_error("selected backend does not expose elapsed simulation clock");
     }
 
+    virtual std::optional<std::uint64_t> committed_world_step_index(std::size_t) const {
+        throw std::logic_error("selected backend does not expose committed World step position");
+    }
+
     virtual RuntimeNativeSnapshotFacts native_snapshot_facts(std::size_t) const {
         throw std::logic_error("selected backend does not expose native identity facts");
     }

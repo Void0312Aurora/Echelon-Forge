@@ -2454,6 +2454,7 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
         // All read-only preflight succeeded. Even a byte-identical world
         // restore replaces the owner incarnation. A partial failed transfer
         // cannot keep advertising an earlier identity.
+        kernel.committed_world_step_index_.reset();
         kernel.native_snapshot_incarnation_ =
             std::make_shared<const std::uint64_t>(next_native_runtime_lifecycle_generation());
         kernel.ecs.delete_with<SimObject>();
@@ -2681,6 +2682,8 @@ bool NativeWorldStateCodec::restore_clock(SimulationKernel &kernel,
     const std::int64_t frame_count =
         restored.has_frame_count ? restored.frame_count
                                  : (info ? static_cast<std::int64_t>(info->frame_count_total) : 0);
+    // Legacy clock payloads are supplied values, not actual owner step lineage.
+    kernel.committed_world_step_index_.reset();
     ef_flecs_restore_clock(kernel.ecs.c_ptr(), restored.world_time, frame_count);
     kernel.time_step = restored.time_step;
     kernel.world_state_mutated_ = true;

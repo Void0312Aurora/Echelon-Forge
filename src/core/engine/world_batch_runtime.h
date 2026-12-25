@@ -142,6 +142,7 @@ class WorldBatchRuntime {
         const WorldGeodeticAnchorAssignment &geodetic_anchor = {});
     double world_time_step(std::size_t world_index) const;
     [[nodiscard]] double world_elapsed_simulation_time_seconds(std::size_t world_index) const;
+    [[nodiscard]] std::optional<std::uint64_t> committed_world_step_index(std::size_t world_index) const;
 
     void set_pilot_actions_batch(const std::vector<WorldPilotActionAssignment> &assignments);
     void set_command_links_batch(const std::vector<WorldCommandLinkAssignment> &assignments);

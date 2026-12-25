@@ -377,6 +377,7 @@ void SimulationKernel::begin_exact_stage_trace_frame() {
     if (exact_stage_trace_frame_active_) {
         throw std::logic_error("exact-stage trace frame already active");
     }
+    committed_world_step_index_.reset();
     // Match the Flecs clock representation used by SimulationKernel::step.
     ecs_frame_begin(ecs.c_ptr(), static_cast<ecs_ftime_t>(time_step));
     exact_stage_trace_frame_active_ = true;
@@ -434,6 +435,7 @@ bool SimulationKernel::run_exact_stage_direct(const std::string &stage_name) {
     if (!system.is_valid()) {
         return false;
     }
+    committed_world_step_index_.reset();
     ecs_run(ecs.c_ptr(), system.id(), static_cast<ecs_ftime_t>(time_step), nullptr);
     world_state_mutated_ = true;
     return true;
@@ -451,6 +453,7 @@ void SimulationKernel::restore_exact_replay_world_time(double world_time_s) {
         throw std::logic_error(
             "restore_exact_replay_world_time cannot run during an exact-stage trace frame");
     }
+    committed_world_step_index_.reset();
     ecs_reset_clock(ecs.c_ptr());
     if (world_time_s > 0.0) {
         ecs_frame_begin(ecs.c_ptr(), static_cast<ecs_ftime_t>(world_time_s));

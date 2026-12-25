@@ -2,7 +2,7 @@
 
 English: [Authoritative World step position: owner migration and acceptance](rfc636_authoritative_world_step_design.md).
 
-**状态：HELD；拟议实施设计，尚非所有者能力验收。**
+**状态：HELD；所有者步位置基础已实现，完整迁移及验收尚未完成。**
 现有[选定 Dynamics/时间事实契约](../../../../echelon_forge_sdk/contracts/consumer_time.zh.md)
 能够读取普通房间所属 World 实际已过仿真时间，但明确令 world_step_index 不可用。
 #636 原始 WP2/WP3/WP6/WP7 全部范围（包括通用权威时间、步位置、barrier 与 Window Coordinator）
@@ -47,7 +47,23 @@ English: [Authoritative World step position: owner migration and acceptance](rfc
    受限的 MechanismReferenceV1 普通房间可以独立验收，但不代表通用 State Transfer、
    全 provider 或 barrier parity。宣称新通用 World step 能力前须完成统一 owner/codec 迁移及适用验收。
 
-## 实际验收门禁（本说明未实施）
+## 当前所有者基础实现
+
+Kernel 现在在既有 composition operation 内保有可选的权威 World 已提交步位置。
+没有存续 raw Flecs lease 的完整 reset 建立合法零；完整正常步仅对有效 lineage 加一。
+effect 进行时位置不可用；失败或不确定推进、未经准入 raw/manual stage 访问、
+独立 replay-time 修改、实际 legacy World/clock 恢复均使位置失效。Flecs const-world
+lease 也并非不可变能力，所以原始 lease 保守地使该 episode 位置失效；仍存续 lease
+使重入 reset 不得认证新位置。Batch helper 沿用故障门禁；普通房间 Native 读取
+沿用 elapsed time 的精确 generation/source/publication 准入，不从发布计数推算。
+既有 SDK v1 time route 仍返回 None。
+
+这是所有权迁移的前置基础，而非统一迁移已完成：legacy snapshot/branch 计数和
+clock 字段仍独立；仍须完成真实 owner-derived transfer transaction 与通用时间、
+可见性、provider 验收。使用 raw lease 的内部可信读操作须经过准入后才能保留步证据。
+不新增通用 SDK 支持宣称。
+
+## 实际验收门禁（所有门禁继续适用）
 
 | 层级 | 必须取得的证据 |
 | --- | --- |

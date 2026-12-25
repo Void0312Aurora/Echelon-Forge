@@ -101,6 +101,14 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
         const echelon_forge::runtime_contracts::v1::RuntimeEntityRef &source,
         std::uint64_t expected_publication_index) const;
 
+    // The actual committed World-step position observed at an exact selected
+    // ordinary-room publication, independently of the room's local cursor.
+    // Nullopt is unqualified lineage, not a legitimate zero; callers may not
+    // promote this narrow Native access to a general SDK time contract.
+    [[nodiscard]] std::optional<std::uint64_t> selected_room_committed_world_step_index(
+        const echelon_forge::runtime_contracts::v1::RuntimeEntityRef &source,
+        std::uint64_t expected_publication_index) const;
+
     // Selected ordinary-room episode, on one actual single-world facade.
     // Selection does not advance or grant access to the world. Legacy step_batch
     // admits the public request/result together after successful publication.
@@ -226,6 +234,9 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     RuntimeWindowResult run_window(const RuntimeWindowRequest &request);
 
   private:
+    std::size_t require_selected_room_publication_world(
+        const echelon_forge::runtime_contracts::v1::RuntimeEntityRef &source,
+        std::uint64_t expected_publication_index) const;
     void step_batch_impl(
         std::optional<echelon_forge::runtime_contracts::v1::RuntimeRequestRef> admitted);
     struct DevelopmentCompositionTag {};

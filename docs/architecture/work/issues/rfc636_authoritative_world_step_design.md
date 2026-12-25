@@ -2,7 +2,7 @@
 
 中文：[权威 World 步位置：所有者迁移及验收](rfc636_authoritative_world_step_design.zh.md).
 
-**Status: HELD; proposed implementation design, not owner qualification.**
+**Status: HELD; owner-step foundation implemented, complete migration and qualification pending.**
 The [selected Dynamics/time contract](../../../../echelon_forge_sdk/contracts/consumer_time.md)
 reads actual ordinary-room elapsed World time but deliberately leaves
 world_step_index unavailable. The full #636 WP2/WP3/WP6/WP7 requirements,
@@ -68,7 +68,29 @@ separate facts. Do not infer one from another.
    owner/codec migration and applicable acceptance must precede declaring
    a new general World-step capability supported.
 
-## Actual acceptance gates (not implemented by this note)
+## Current owner foundation
+
+The kernel now retains an optional committed World-step index under its
+existing composition operation. A complete reset with no outstanding raw
+Flecs lease establishes zero; a normal complete successful full step advances
+a valid lineage once. The previous index is unavailable during an effect and
+is retired on failed/uncertain progress, unqualified raw or manual-stage
+access, standalone replay-time change and actual legacy World/clock restore.
+Flecs const-world leases are not inherently mutation-proof, so any public
+raw lease conservatively retires that episode's count. A retained lease
+prevents certifying a reentrant reset. The batch helper uses the existing
+failure fence; selected ordinary-room Native access requires the same exact
+generation-bearing source/publication guard as elapsed time, not an inferred
+index. The existing SDK v1 time route still reports None.
+
+This is a prerequisite, not the unified step migration: legacy snapshot and
+branch counters and clock fields are still separate, and the owner-derived
+transfer transaction and general time/visibility/provider qualification must
+still be completed. Internal trusted read routes that currently use raw
+leases need a qualified boundary before they can preserve step evidence.
+No new general SDK capability is advertised.
+
+## Actual acceptance gates (all remain applicable)
 
 | Layer | Required evidence |
 | --- | --- |
