@@ -26,6 +26,10 @@ on:
           - windows-qualification
           - kernel-and-configured-tests
           - linux-release
+      kernel_exact_fetch:
+        description: Explicit exact-SHA shallow acquisition experiment (all scope, Fast and Kernel matrix).
+        type: boolean
+        default: false
       compiler_cache:
         description: Explicit Linux checkout compiler-cache experiment (linux-release scope only).
         type: boolean
@@ -251,6 +255,7 @@ jobs:
           cmake -S native/kernel -B "${{ runner.temp }}/kernel-core"
           -DBUILD_TESTING=OFF -DEF_KERNEL_WITH_JSON=OFF
           -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+          -DEF_KERNEL_SHALLOW_FETCH=${{ fromJSON(needs.impact.outputs.plan).candidate.kernel_exact_fetch && 'ON' || 'OFF' }}
 
       - name: Build dependency-free core
         run: cmake --build "${{ runner.temp }}/kernel-core" --config Release --parallel 2
@@ -260,6 +265,7 @@ jobs:
           cmake -S native/kernel -B "${{ runner.temp }}/kernel-tests"
           -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
           -DEF_KERNEL_WITH_JSON=${{ matrix.json }}
+          -DEF_KERNEL_SHALLOW_FETCH=${{ fromJSON(needs.impact.outputs.plan).candidate.kernel_exact_fetch && 'ON' || 'OFF' }}
 
       - name: Build independent foundation
         run: cmake --build "${{ runner.temp }}/kernel-tests" --config Release --parallel 2
@@ -284,6 +290,7 @@ jobs:
           -DCMAKE_BUILD_TYPE=Release
           -DEF_KERNEL_SOURCE_DIR="${{ github.workspace }}/native/kernel"
           -DEF_KERNEL_WITH_JSON=${{ matrix.json }}
+          -DEF_KERNEL_SHALLOW_FETCH=${{ fromJSON(needs.impact.outputs.plan).candidate.kernel_exact_fetch && 'ON' || 'OFF' }}
 
       - name: Build and run separate source consumer
         run: |
@@ -298,6 +305,7 @@ jobs:
           -DCMAKE_BUILD_TYPE=Release
           -DEF_KERNEL_SOURCE_DIR="${{ github.workspace }}/native/kernel"
           -DEF_COMPOSITION_JSON_PATH_PROBE=ON
+          -DEF_KERNEL_SHALLOW_FETCH=${{ fromJSON(needs.impact.outputs.plan).candidate.kernel_exact_fetch && 'ON' || 'OFF' }}
 
       - name: Build optional independent JSON path consumer
         if: matrix.json == 'ON'
@@ -333,6 +341,7 @@ jobs:
           -B "${{ runner.temp }}/composition-contract-consumer"
           -DCMAKE_BUILD_TYPE=Release
           -DEF_KERNEL_SOURCE_DIR="${{ github.workspace }}/native/kernel"
+          -DEF_KERNEL_SHALLOW_FETCH=${{ fromJSON(needs.impact.outputs.plan).candidate.kernel_exact_fetch && 'ON' || 'OFF' }}
 
       - name: Build independent cross-language contract consumer
         if: matrix.json == 'OFF'
@@ -432,7 +441,9 @@ jobs:
           python-version: "3.11"
 
       - name: Configure fast native lane
-        run: cmake -S . -B build-fast -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: >-
+          cmake -S . -B build-fast -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DEF_KERNEL_SHALLOW_FETCH=${{ fromJSON(needs.impact.outputs.plan).candidate.kernel_exact_fetch && 'ON' || 'OFF' }}
 
       - name: Build fast native targets
         run: >-

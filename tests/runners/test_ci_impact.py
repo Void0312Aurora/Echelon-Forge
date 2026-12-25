@@ -468,6 +468,21 @@ class ImpactTest(unittest.TestCase):
         self.assertEqual(make_plan(self.repo, "schedule", {}, self.sha())["selected"], full)
         self.assertEqual(make_plan(self.repo, "workflow_dispatch", {}, self.sha())["selected"], full)
 
+    def test_kernel_exact_fetch_keeps_full_scope_and_binds_candidate(self):
+        sha = self.sha()
+        event = {"inputs": {"scope": "all", "kernel_exact_fetch": "true"}}
+        plan = make_plan(self.repo, "workflow_dispatch", event, sha)
+        self.assertTrue(plan["candidate"]["kernel_exact_fetch"])
+        self.assertEqual(plan["selected"], selected_jobs("all"))
+        verify_plan_candidate(self.repo, plan, "workflow_dispatch", event, sha)
+        with self.assertRaisesRegex(CandidateError, "plan identity does not match"):
+            verify_plan_candidate(self.repo, plan, "workflow_dispatch", {"inputs": {"scope": "all"}}, sha)
+        for value in (1, None, "yes"):
+            with self.assertRaises(CandidateError):
+                make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "all", "kernel_exact_fetch": value}}, sha)
+        with self.assertRaisesRegex(CandidateError, "requires the explicit all scope"):
+            make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "linux-release", "kernel_exact_fetch": True}}, sha)
+
     def test_manual_cache_experiment_is_scoped_and_bound_to_event(self):
         sha = self.sha()
         request = {"inputs": {"scope": "linux-release", "compiler_cache": "true"}}

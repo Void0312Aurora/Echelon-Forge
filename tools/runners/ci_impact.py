@@ -107,6 +107,12 @@ def candidate_identity(repo: Path, event_name: str, event: dict, expected_sha: s
         scope = inputs.get("scope", "all")
         if scope not in MANUAL_SCOPES:
             raise CandidateError(f"unknown manual scope: {scope!r}")
+        kernel_fetch = inputs.get("kernel_exact_fetch", False)
+        if type(kernel_fetch) is not bool and kernel_fetch not in ("true", "false"):
+            raise CandidateError("invalid exact kernel dependency acquisition input")
+        kernel_fetch = kernel_fetch is True or kernel_fetch == "true"
+        if kernel_fetch and scope != "all":
+            raise CandidateError("exact kernel dependency acquisition requires the explicit all scope")
         cache = inputs.get("compiler_cache", False)
         if type(cache) is not bool and cache not in ("true", "false"):
             raise CandidateError("invalid compiler cache input")
@@ -144,6 +150,7 @@ def candidate_identity(repo: Path, event_name: str, event: dict, expected_sha: s
         if any(vs_cache.values()) and (generator != "visual-studio" or windows_cache):
             raise CandidateError("Visual Studio cache experiment requires Visual Studio, not Ninja")
         identity.update(manual_scope=scope, compiler_cache=cache, wheel_compiler_cache=wheel_cache,
+                        kernel_exact_fetch=kernel_fetch,
                         windows_build_parallelism=parallelism, windows_build_generator=generator,
                         windows_compiler_cache=windows_cache, **vs_cache)
     elif event_name != "schedule":

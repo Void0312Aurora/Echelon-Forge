@@ -886,7 +886,14 @@ New-Item -ItemType Directory -Force verification-results | Out-Null
 
 `EF_FETCHCONTENT_REVALIDATE_PINS=OFF` requires CMake 3.27 or newer; CI uses it to
 avoid repeated updates of unchanged pins. On older supported CMake versions omit
-that option. Source/diagnostic bindings are used for these native tests; the
+that option. The separate manual Smoke `kernel_exact_fetch=true` experiment
+uses `EF_KERNEL_SHALLOW_FETCH=ON` for the Fast job and all four Kernel
+matrix builds/consumers on the full `all` scope. It acquires only the exact
+JSON/doctest commits, verifies the existing CMake pin and cleanliness
+contract, and keeps the original gate selection, deadlines and regular
+acquisition default. See [Kernel dependency acquisition](../../../native/kernel/README.md)
+for the opt-in and disconnected/dirty-checkout behavior.
+Source/diagnostic bindings are used for these native tests; the
 production facade-only wheel is a distinct build mode, not a substitute.
 
 The parallel `windows-wheel-qualification` job builds that production wheel
