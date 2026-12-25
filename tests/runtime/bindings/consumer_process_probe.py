@@ -181,7 +181,7 @@ def exercise_scoped_tls() -> dict:
     ))
     offer = _offer("binary")
     routes = tuple(ScopedResourceTLSSelection(scope, selection, offer) for scope in host.available_scoped_selections())
-    grants = tuple(ScopedResourceGrant(uuid4(), uuid4(), _tls_pin(role), route, 2, 60)
+    grants = tuple(ScopedResourceGrant(uuid4(), uuid4(), _tls_pin(role), route, 2, 60, max_attachment_attempts=1)
                    for role, route in zip(("client", "alternate-client"), routes))
     authority = ScopedResourceTLSAuthority(host, grants=grants)
 

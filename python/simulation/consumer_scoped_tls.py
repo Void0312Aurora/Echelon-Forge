@@ -40,6 +40,7 @@ class ScopedResourceGrant:
     route: ScopedResourceTLSSelection
     max_read_attempts: int
     lifetime_seconds: float
+    max_attachment_attempts: int | None = None
 
     def __post_init__(self):
         if type(self.grant_id) is not UUID or type(self.principal_id) is not UUID:
@@ -50,6 +51,10 @@ class ScopedResourceGrant:
             raise ValueError("finite positive read-attempt budget required")
         if type(self.lifetime_seconds) not in (int, float) or not isfinite(self.lifetime_seconds) or not 0 < self.lifetime_seconds <= 86400:
             raise ValueError("positive grant lifetime of at most one day required")
+        if self.max_attachment_attempts is not None and (
+            type(self.max_attachment_attempts) is not int or not 1 <= self.max_attachment_attempts <= 1_000_000
+        ):
+            raise ValueError("finite positive attachment-attempt budget required")
 
 
 @dataclass
@@ -57,6 +62,7 @@ class _GrantState:
     policy: ScopedResourceGrant
     expires_at: float
     used: int = 0
+    attachments_used: int = 0
     revoked: bool = False
     access: _AdmittedResourceRead | None = field(default=None, repr=False)
 
@@ -110,8 +116,9 @@ class ScopedResourceTLSAuthority:
     """One trusted immutable set of route grants, revoked by exact grant ID.
 
     The monotonic lease begins at assembly. Read budget is cumulative across
-    reattachments; at most one active connection per grant. Host calls and
-    revocation are serialized, not cancellable or real-time. Once an accepted
+    reattachments; at most one active connection per grant. A separately
+    configured cumulative attachment-attempt budget covers Host preflight.
+    Host calls and revocation are serialized, not cancellable or real-time. Once an accepted
     read returns to transport, its detached bytes cannot be revoked in flight.
     """
 
@@ -153,8 +160,17 @@ class ScopedResourceTLSAuthority:
             state = self._routes.get((peer, encode_ascii_finite_json_bytes(body)))
             if state is None or not self._current(state) or state.access is not None or state.used >= state.policy.max_read_attempts:
                 raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED)
+            attachment_limit = state.policy.max_attachment_attempts
+            if attachment_limit is not None and state.attachments_used >= attachment_limit:
+                raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED)
             route = state.policy.route
             check_exchange()
+            # Host attach may perform an actual owner factory/preflight read
+            # before returning a session. Charge the admitted attempt before
+            # entering it, even if that attempt fails or its response is lost.
+            # Unknown/occupied/revoked/exhausted routes cannot consume budget.
+            if attachment_limit is not None:
+                state.attachments_used += 1
             try:
                 session = self._host.attach(route.scope)
                 try:

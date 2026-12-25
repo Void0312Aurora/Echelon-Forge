@@ -110,7 +110,17 @@ exactly one trusted principal, whose grant covers one exact route. Missing,
 unknown, expired, revoked, occupied or exhausted grant requests all receive
 the same initial refusal. No reader opens before exact peer/route admission.
 The trusted authority permits one active attachment per grant; the finite
-read-attempt budget is cumulative across attachments. Trusted explicit grant
+read-attempt budget is cumulative across attachments. A separately optional
+`ScopedResourceGrant(max_attachment_attempts=...)` bound (1..1,000,000)
+limits authorized exact-route Host opening attempts across reattachments.
+It charges before Host attach, including its actual factory/preflight read,
+failed preflight or post-opening lease/deadline expiry, and does not refill
+on close. Missing/foreign/occupied/revoked/exhausted grants or expired
+partial requests refused before Host attach are not charged. The attachment
+and explicit read budgets are separate; reaching either refuses future
+attachment using the same original generic owner refusal, not a disclosed
+quota or a new wire field. Omission retains prior policy; use the explicit
+bound to limit attach/close churn. Trusted explicit grant
 revocation closes that reader, not the Host. A new grant cannot implicitly
 rebind a previously revoked one. Leases use monotonic time from assembly,
 checked before opening, before Owner read, and after a successful Owner read;

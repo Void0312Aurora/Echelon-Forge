@@ -240,7 +240,8 @@ def test_scoped_server_deadline_rejects_dribbled_selection_before_owner_acquisit
 
     host, routes, created, _ = _assembly()
     route = routes[0]
-    authority = ScopedResourceTLSAuthority(host, grants=(_grant(route),))
+    grant = replace(_grant(route), max_attachment_attempts=1)
+    authority = ScopedResourceTLSAuthority(host, grants=(grant,))
     raw = BytesIO()
     write_frame(raw, frame(0, "select_scoped", route.to_payload()), route.offer.max_frame_bytes)
 
@@ -265,6 +266,12 @@ def test_scoped_server_deadline_rejects_dribbled_selection_before_owner_acquisit
                 with pytest.raises(TLSRequestDeadlineExceeded):
                     future.result(timeout=3)
         assert created == [[], []]
+        # Expired partial selection never entered admitted Host attach, so
+        # the grant's sole attempt is still available on a fresh explicit route.
+        with _connection(authority, route) as client:
+            assert not client.closed
+        _denied(authority, route)
+        assert len(created[0]) == 1 and created[0][0].closed
         assert not host.closed
     finally:
         authority.close()
@@ -548,3 +555,74 @@ def test_host_limits_reject_invalid_configuration(host_limit, scope_limit):
     from python.simulation.consumer_host import LocalReadHostLimits
     with pytest.raises(ValueError):
         LocalReadHostLimits(host_limit, scope_limit)
+
+
+def test_scoped_attachment_budget_bounds_actual_preflight_even_without_explicit_read():
+    host, routes, created, data = _assembly()
+    grants = (
+        replace(_grant(routes[0], attempts=10), max_attachment_attempts=2),
+        replace(_grant(routes[1], "alternate-client", attempts=10), max_attachment_attempts=1),
+    )
+    authority = ScopedResourceTLSAuthority(host, grants=grants)
+    try:
+        # Foreign peer and occupied route must not charge valid grants.
+        _denied(authority, routes[0], "alternate-client")
+        with _connection(authority, routes[0]):
+            _denied(authority, routes[0])
+        assert len(created[0]) == 1 and created[0][0].closed
+        with _connection(authority, routes[0]):
+            pass  # attach preflight performs actual Content read, no explicit read()
+        assert len(created[0]) == 2 and all(reader.closed for reader in created[0])
+        _denied(authority, routes[0])  # read budget untouched; attachment attempts exhausted
+        assert len(created[0]) == 2
+        with _connection(authority, routes[1], "alternate-client") as other:
+            assert other.read().data == data
+        _denied(authority, routes[1], "alternate-client")
+        assert len(created[1]) == 1 and created[1][0].closed
+        assert not host.closed
+    finally:
+        authority.close()
+        host.close()
+
+
+def test_failed_actual_attach_preflight_consumes_attachment_attempt_without_read_grant():
+    selected, descriptor, data, _ = _resource()
+    created = []
+    healthy = [False]
+
+    def open_reader():
+        reader = _resource()[3]
+        if not healthy[0]:
+            # The actual Content read performed by Host.attach refuses this
+            # local byte budget. No valid session is ever issued.
+            reader._max_content_bytes = 1
+        created.append(reader)
+        return reader
+
+    host = EmbeddedReadHost(bindings=(
+        EmbeddedReadBinding(PRESENTATION_RESOURCE_READ, open_reader, owner_scope_id=uuid4()),
+    ))
+    route = ScopedResourceTLSSelection(
+        host.available_scoped_selections()[0], selected, resource_bulk_pipe_offer(2048, len(descriptor) + len(data)),
+    )
+    grant = replace(_grant(route, attempts=10), max_attachment_attempts=1)
+    authority = ScopedResourceTLSAuthority(host, grants=(grant,))
+    try:
+        _denied(authority, route)
+        assert len(created) == 1 and created[0].closed
+        healthy[0] = True
+        _denied(authority, route)
+        assert len(created) == 1  # refusal precedes another actual factory/preflight
+    finally:
+        authority.close()
+        host.close()
+
+
+@pytest.mark.parametrize("attempts", [True, 0, -1, 1_000_001, 1.0])
+def test_scoped_grant_rejects_invalid_attachment_budget(attempts):
+    host, routes, _, _ = _assembly()
+    try:
+        with pytest.raises(ValueError, match="attachment-attempt budget"):
+            replace(_grant(routes[0]), max_attachment_attempts=attempts)
+    finally:
+        host.close()
