@@ -8,10 +8,7 @@ from echelon_forge_sdk.contracts.consumer_resources import (
     PRESENTATION_RESOURCE_READ,
     PresentationResourceReading,
     PresentationResourceSelection,
-)
-from python.content.presentation_resource import (
-    parse_presentation_resource,
-    verify_presentation_resource,
+    read_selected_presentation_resource,
 )
 
 
@@ -78,32 +75,13 @@ class PresentationResourceConsumerService:
             raise ConsumerRefusal(ConsumerRefusalReason.LOCAL_ACCESS_CLOSED)
         selection, descriptor, data = bound
         try:
-            if (
-                max(len(descriptor), selection.descriptor.size_bytes) > self._max_descriptor_bytes
-                or max(len(data), selection.content.size_bytes) > self._max_content_bytes
-            ):
-                raise ValueError("selected resource exceeds local byte budget")
-            if not selection.descriptor.matches(descriptor):
-                raise ValueError("selected presentation descriptor bytes do not match pin/size")
-            resource = parse_presentation_resource(descriptor)
-            # An owner descriptor does not get to choose the independent
-            # consumer expectation. Delegate body verification itself to Content.
-            if (
-                resource.declaration.content_pin != selection.content.pin
-                or resource.size_bytes != selection.content.size_bytes
-            ):
-                raise ValueError("selected presentation content pin/size mismatch")
-            verified = verify_presentation_resource(
-                resource, data,
-                expected_key=selection.key, expected_owner_ref=selection.owner_ref,
-                expected_media_type=selection.media_type, expected_format_version=selection.format_version,
+            return read_selected_presentation_resource(
+                selection, descriptor, data,
+                max_descriptor_bytes=self._max_descriptor_bytes,
+                max_content_bytes=self._max_content_bytes,
             )
         except ValueError as error:
             raise ConsumerRefusal(ConsumerRefusalReason.OWNER_REFUSED, str(error)) from error
-        return PresentationResourceReading(
-            selection, descriptor, verified.data,
-            verified.resource.source_ref, verified.resource.license,
-        )
 
     def close(self) -> None:
         """Revoke only this local reader; already delivered bytes remain immutable."""

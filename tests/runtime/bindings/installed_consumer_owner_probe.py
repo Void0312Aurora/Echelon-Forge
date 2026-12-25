@@ -222,6 +222,8 @@ def exercise_extended_owner_adoption(fixtures, directory: Path) -> dict:
         resource_read = presentation.read()
         assert resource_read.selection == resource and resource_read.descriptor_bytes == descriptor
         assert resource_read.data == data
+        (directory / "selected-presentation-descriptor.json").write_bytes(resource_read.descriptor_bytes)
+        (directory / "selected-presentation-body.bin").write_bytes(resource_read.data)
         lock_read = input_lock.read()
         assert lock_read.selection == lock_selection and lock_read.declared_status == lock.status
         assert lock_read.projection_bytes == projection.read_bytes() and lock_read.native_input_lock_bytes == native.read_bytes()
@@ -238,6 +240,12 @@ def exercise_extended_owner_adoption(fixtures, directory: Path) -> dict:
         "actual_inline_scenario_inspection": "passed", "actual_selected_presentation_resource": "passed",
         "actual_input_lock_artifact_read": "passed", "actual_recorded_trace_manifest_read": "passed",
         "recorded_trace_evidence_label": "toy", "actual_execution_or_materialization_qualified": False,
+        "presentation_selection": {
+            "key": [resource.key.namespace, resource.key.local_id, resource.key.exact_version],
+            "owner": resource.owner_ref, "media": resource.media_type, "version": resource.format_version,
+            "descriptor": [resource.descriptor.pin.digest, resource.descriptor.size_bytes],
+            "content": [resource.content.pin.digest, resource.content.size_bytes],
+        },
     }
 
 
@@ -906,7 +914,7 @@ def exercise_process_installation(
     sdk_receipt: Path, sdk_client_python: Path | None, checkpoint_pin: str, checkpoint_size: int,
     checkpoint_text_state_pin: str, checkpoint_text_state_size: int,
     batch_buffer_pin: str, batch_buffer_size: int, durable_recovery_selection: dict,
-    read_metadata_recovery_selection: dict, record_history_selection: dict,
+    read_metadata_recovery_selection: dict, record_history_selection: dict, presentation_selection: dict,
 ) -> dict:
     # Prefer the previously verified SDK-only interpreter. A direct standalone
     # invocation can provision an exact SDK-only environment, never a paired
@@ -943,10 +951,11 @@ def exercise_process_installation(
     artifact_worker = """
 import importlib.util, json, pathlib, runpy, sys
 from uuid import UUID
-from echelon_forge_sdk.composition.declarations import ContentPin
+from echelon_forge_sdk.composition.declarations import ContentPin, DeclarationKey
 from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
 from echelon_forge_sdk.contracts.consumer_checkpoint_artifacts import read_checkpoint_metadata_file, read_checkpoint_text_state_file
 from echelon_forge_sdk.contracts.consumer_batch import read_owned_float64_rows
+from echelon_forge_sdk.contracts.consumer_resources import PresentationResourceSelection, read_selected_presentation_resource_files
 from echelon_forge_sdk.contracts.consumer_completion import SelectedRuntimeStep, RoomStepRecordState
 from echelon_forge_sdk.contracts.consumer_durable_steps import DurableRoomStepRef, RoomStepJournalSelection, DurableRoomStepPhase
 from echelon_forge_sdk.contracts.consumer_durable_step_files import RoomStepRecoveryReader
@@ -1017,6 +1026,27 @@ try:
     assert history.commits[-1].text == "actual durable selected record Ω"
 finally:
     history_reader.close()
+resource_selected = json.loads(sys.argv[19])
+def resource_pin(pair):
+    return PinnedByteSelection(ContentPin("raw-file-sha256.v1", pair[0]), pair[1])
+resource = PresentationResourceSelection(
+    DeclarationKey(*resource_selected["key"]), resource_selected["owner"], resource_selected["media"],
+    resource_selected["version"], resource_pin(resource_selected["descriptor"]), resource_pin(resource_selected["content"]))
+resource_options = {"selection": resource, "max_descriptor_bytes": resource.descriptor.size_bytes,
+                    "max_content_bytes": resource.content.size_bytes}
+descriptor_path, body_path = pathlib.Path(sys.argv[20]), pathlib.Path(sys.argv[21])
+resource_reading = read_selected_presentation_resource_files(descriptor_path, body_path, **resource_options)
+assert resource_reading.selection == resource and resource_reading.data.splitlines() == [b"P3", b"1 1", b"255", b"0 128 0"]
+assert resource_reading.declared_license == "CC0-1.0"
+# Refuse replay of a substituted body even when the descriptor is unchanged.
+tampered = body_path.with_name("substituted-presentation-body.bin")
+tampered.write_bytes(resource_reading.data + b"x")
+try:
+    read_selected_presentation_resource_files(descriptor_path, tampered, **resource_options)
+except ValueError:
+    pass
+else:
+    raise AssertionError("substituted body accepted")
 origins = {}
 for name, module in sys.modules.items():
     if name.partition('.')[0] == 'echelon_forge_sdk':
@@ -1024,7 +1054,7 @@ for name, module in sys.modules.items():
         assert member in receipt['exact_sdk_source_members']
         origins[name] = member
 assert 'echelon_forge_sdk.contracts.consumer_checkpoint_artifacts' in origins
-print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'actual_sdk_only_checkpoint_text_state_reopen': 'passed', 'actual_sdk_only_numeric_buffer_reopen': 'passed', 'actual_sdk_only_durable_operation_recovery': 'passed', 'actual_sdk_only_read_attempt_recovery': 'passed', 'actual_sdk_only_record_commit_history': 'passed', 'origins': origins}))
+print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'actual_sdk_only_checkpoint_text_state_reopen': 'passed', 'actual_sdk_only_numeric_buffer_reopen': 'passed', 'actual_sdk_only_durable_operation_recovery': 'passed', 'actual_sdk_only_read_attempt_recovery': 'passed', 'actual_sdk_only_record_commit_history': 'passed', 'actual_sdk_only_presentation_resource_reopen': 'passed', 'origins': origins}))
 """
     artifact = json.loads(subprocess.run(
         [str(sdk_client_python.absolute()), "-I", "-B", "-c", artifact_worker, str(script),
@@ -1034,7 +1064,9 @@ print(json.dumps({'actual_sdk_only_checkpoint_artifact_reopen': 'passed', 'actua
          batch_buffer_pin, str(batch_buffer_size), str(directory / "selected-durable-steps-round10.sqlite"),
          json.dumps(durable_recovery_selection), str(directory / "round6/owner-attempts.db"),
          json.dumps(read_metadata_recovery_selection), str(directory / "selected-record-history-round10.sqlite"),
-         json.dumps(record_history_selection)], cwd=directory, check=True, capture_output=True, text=True, timeout=90,
+         json.dumps(record_history_selection), json.dumps(presentation_selection),
+         str(directory / "selected-presentation-descriptor.json"),
+         str(directory / "selected-presentation-body.bin")], cwd=directory, check=True, capture_output=True, text=True, timeout=90,
     ).stdout)
     tls_probe = _load_test_helper("_installed_tls_resource_probe", script)
     tls = tls_probe.exercise_tls()
@@ -1092,6 +1124,7 @@ def run_probe(cmo_wheel: Path, cmo_receipt: Path, sdk_wheel: Path,
             durable_recovery_selection=result["durable_recovery_selection"],
             read_metadata_recovery_selection=result["read_metadata_recovery_selection"],
             record_history_selection=result["record_history_selection"],
+            presentation_selection=result["presentation_selection"],
         ))
     if tuple(sys.path) != initial_path:
         raise AssertionError("installed consumer changed its isolated import path")

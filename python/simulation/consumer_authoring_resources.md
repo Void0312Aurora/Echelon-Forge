@@ -135,6 +135,13 @@ implement an uploader, publishing store, access grant, resource cache,
 general UAA registry, authorized remote/offline access or unrestricted
 transfer.
 
+The independent SDK-only local file route reuses this exact Content v1 codec
+and the resource selection; it verifies both selected regular files within
+their explicit descriptor/body byte budgets. The Content API and Embedded
+read adapter still share one verifier. This is independently selected
+immutable byte acquisition only, not a general resource registry, rights,
+cache or remote acquisition contract.
+
 ## Qualification and dependencies
 
 [test_selected_authoring_resource_services.py](../../tests/runtime/bindings/test_selected_authoring_resource_services.py)

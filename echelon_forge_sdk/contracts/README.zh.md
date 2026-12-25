@@ -4,6 +4,11 @@
 
 选定的被动 Owner 读取契约包括 `consumer_authoring`、`consumer_resources`、[consumer_evidence](consumer_evidence.zh.md) 及 `consumer_operations`；参见[客户端](../client/README.zh.md) 的精确选择、本地生命周期及范围约束。
 
+Content owner 的[展示资源 v1 合同](presentation_resource.py)采用统一的可移植编解码器，
+既有 Content 生产者及 Embedded 读取适配器共用该实现。
+[资源选定读取器](consumer_resources.py)也支持无需 CMO 的本地普通文件读取；必须独立给出两个 raw pin、
+对应字节大小及限制。验证字节不代表获得资源注册、访问权限或许可决策。
+
 ### 公开身份投影（P3-B 已维护的分离 v1 合同）
 
 P3-B 支持范围是仓库内的 **分离维护产物**，而非 release wire format 或活动身份发布器。

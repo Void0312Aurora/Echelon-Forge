@@ -6,6 +6,13 @@ Selected passive, owner-backed contracts include `consumer_authoring`, `consumer
 [consumer_evidence](consumer_evidence.md), and `consumer_operations`;
 see the [consumer client](../client/README.md) for exact selected local lifecycle and scope.
 
+The Content-owned [presentation resource v1 contract](presentation_resource.py) is a
+single portable codec used by the existing Content producer and Embedded read
+adapter. [Selected resource readers](consumer_resources.py) also support
+caller-selected regular local files without CMO; two independent raw pins
+and byte budgets are required, and no registry, access grant or licensing
+decision follows from verified bytes.
+
 ### Public identity projection (P3-B maintained detached v1 contract)
 
 The supported P3-B scope is the repository-local **detached maintenance

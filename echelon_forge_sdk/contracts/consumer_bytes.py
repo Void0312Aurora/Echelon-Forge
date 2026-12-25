@@ -7,8 +7,11 @@ referenced bytes. Each service retains its own interpretation and access rules.
 
 from __future__ import annotations
 
+import os
 import re
+import stat
 from dataclasses import dataclass
+from pathlib import Path
 
 from echelon_forge_sdk.composition.byte_facts import matches_raw_bytes
 from echelon_forge_sdk.composition.declarations import ContentPin
@@ -36,3 +39,23 @@ class PinnedByteSelection:
         return type(data) is bytes and matches_raw_bytes(
             data, sha256=self.pin.digest, size=self.size_bytes,
         )
+
+
+def read_regular_file_candidate(
+    path: Path, *, size_bytes: int, error: ValueError,
+) -> bytes:
+    """Read at most the admitted size plus one byte from a local regular file.
+
+    The caller must validate the size and independently verify the resulting bytes.
+    """
+    # Nonblocking open avoids FIFO rendezvous before type validation on
+    # POSIX. On Windows O_BINARY keeps the exact artifact bytes unchanged.
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise error
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            return stream.read(size_bytes + 1)
+    finally:
+        os.close(fd)

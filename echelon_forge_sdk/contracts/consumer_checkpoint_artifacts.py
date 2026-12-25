@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
-import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -13,7 +11,7 @@ from echelon_forge_sdk.composition.declarations import ContentPin
 from echelon_forge_sdk.composition.identity import (
     canonical_v2_bytes, reject_duplicate_json_pairs, require_unicode_scalar,
 )
-from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
+from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection, read_regular_file_candidate
 from echelon_forge_sdk.contracts.consumer_checkpoint import (
     CHECKPOINT_EVIDENCE_SCHEMA,
     NeutralRecordCheckpointEvidence,
@@ -105,22 +103,6 @@ def read_checkpoint_metadata_bytes(
         raise CheckpointMetadataArtifactError("invalid checkpoint metadata artifact") from error
 
 
-def _read_regular_file_candidate(
-    path: Path, *, size_bytes: int, error: ValueError,
-) -> bytes:
-    # Nonblocking open avoids FIFO rendezvous before type validation on
-    # POSIX. On Windows O_BINARY keeps the exact artifact bytes unchanged.
-    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
-    fd = os.open(path, flags)
-    try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise error
-        with os.fdopen(fd, "rb", closefd=False) as stream:
-            return stream.read(size_bytes + 1)
-    finally:
-        os.close(fd)
-
-
 def read_checkpoint_metadata_file(
     path: Path, *, selection: PinnedByteSelection,
 ) -> NeutralRecordCheckpointEvidence:
@@ -130,7 +112,7 @@ def read_checkpoint_metadata_file(
     and substitution. No directory discovery or path-confinement claim.
     """
     require_checkpoint_metadata_selection(selection)
-    data = _read_regular_file_candidate(
+    data = read_regular_file_candidate(
         path, size_bytes=selection.size_bytes,
         error=CheckpointMetadataArtifactError("expected regular checkpoint metadata file"),
     )
@@ -230,7 +212,7 @@ def read_checkpoint_text_state_file(
 ) -> NeutralRecordCheckpointTextStateEvidence:
     """Bounded read of selected local regular file; no authority or path confinement."""
     require_checkpoint_text_state_selection(selection)
-    data = _read_regular_file_candidate(
+    data = read_regular_file_candidate(
         path, size_bytes=selection.size_bytes,
         error=CheckpointTextStateArtifactError("expected regular checkpoint text state file"),
     )

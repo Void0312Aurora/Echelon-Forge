@@ -27,6 +27,24 @@ mechanism.
 
 ## Python interface
 
+The portable implementation of the unchanged Content-owned v1 schema, parser
+and verifier is now maintained in
+[`echelon_forge_sdk.contracts.presentation_resource`](../../echelon_forge_sdk/contracts/presentation_resource.py).
+The existing Content module continues to expose its public authoring and
+verification API and CLI, and both consume the same metadata class and codec.
+The Content owner still issues descriptors; the SDK does not register,
+authorize, generate or publish resources.
+
+An independent SDK-only reader can use
+[`read_selected_presentation_resource_files`](../../echelon_forge_sdk/contracts/consumer_resources.py)
+with explicitly selected descriptor and content files, a
+`PresentationResourceSelection` containing both independently obtained pins
+and sizes, and positive descriptor/content byte budgets. This reuses the
+same verifier as the owner-backed Embedded service, retains exact bytes and
+refuses substitution, truncation, oversize and non-regular files. This local
+offline read proves neither trusted provenance nor rights, general lookup,
+cache or remote authorization.
+
 `parse_presentation_resource(document)` accepts JSON text or UTF-8 bytes and
 returns a frozen `PresentationResource`. Its declaration is of kind
 `presentation.visual_asset`, has the explicit owner, exact content pin, and

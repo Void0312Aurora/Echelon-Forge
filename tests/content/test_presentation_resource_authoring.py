@@ -121,3 +121,76 @@ def test_cli_description_failure_has_no_partial_descriptor(tmp_path):
     assert result.returncode != 0
     assert not result.stdout
     assert b"description failed" in result.stderr
+
+
+def test_independent_sdk_reader_reopens_actual_content_owner_bytes(tmp_path):
+    from dataclasses import replace
+
+    from echelon_forge_sdk.composition.byte_facts import raw_sha256
+    from echelon_forge_sdk.composition.declarations import ContentPin
+    from echelon_forge_sdk.contracts.consumer_bytes import PinnedByteSelection
+    from echelon_forge_sdk.contracts.consumer_resources import (
+        PresentationResourceSelection,
+        read_selected_presentation_resource,
+        read_selected_presentation_resource_files,
+    )
+    from echelon_forge_sdk.contracts.presentation_resource import PresentationResource
+
+    descriptor = create_presentation_resource(_ASSET, **_VALUES)
+    raw_descriptor = encode_presentation_resource(descriptor)
+    assert type(descriptor) is PresentationResource
+
+    def pin(raw):
+        return PinnedByteSelection(ContentPin("raw-file-sha256.v1", raw_sha256(raw)), len(raw))
+
+    selected = PresentationResourceSelection(
+        _KEY, _VALUES["owner_ref"], _VALUES["media_type"], _VALUES["format_version"],
+        pin(raw_descriptor), pin(_ASSET),
+    )
+    options = {"max_descriptor_bytes": len(raw_descriptor), "max_content_bytes": len(_ASSET)}
+    descriptor_path = tmp_path / "descriptor.json"
+    body_path = tmp_path / "asset"
+    descriptor_path.write_bytes(raw_descriptor)
+    body_path.write_bytes(_ASSET)
+
+    def read(selection=selected, **overrides):
+        return read_selected_presentation_resource_files(
+            descriptor_path, body_path, selection=selection, **(options | overrides),
+        )
+
+    reading = read()
+    assert reading.selection is selected
+    assert reading.descriptor_bytes == raw_descriptor
+    assert reading.data == _ASSET and reading.declared_license == _VALUES["license"]
+    assert reading.declared_source_ref == _VALUES["source_ref"]
+    direct = read_selected_presentation_resource(selected, raw_descriptor, _ASSET, **options)
+    assert direct == reading and direct.data is _ASSET and direct.descriptor_bytes is raw_descriptor
+
+    # Valid alternative owner-produced pair cannot substitute for independent pins.
+    alternative = b"other material"
+    body_path.write_bytes(alternative)
+    alternative_descriptor = encode_presentation_resource(create_presentation_resource(alternative, **_VALUES))
+    descriptor_path.write_bytes(alternative_descriptor)
+    with pytest.raises(ValueError, match="descriptor bytes"):
+        read()
+    with pytest.raises(ValueError, match="content pin/size"):
+        read(replace(selected, descriptor=pin(alternative_descriptor)), max_descriptor_bytes=4096)
+    descriptor_path.write_bytes(raw_descriptor)
+    with pytest.raises(ValueError, match="byte identity or size"):
+        read()
+    body_path.write_bytes(_ASSET + b"\0")
+    with pytest.raises(ValueError, match="byte budget"):
+        read()
+    with pytest.raises(ValueError, match="byte identity or size"):
+        read(max_content_bytes=len(_ASSET) + 1)
+    body_path.write_bytes(_ASSET)
+    with pytest.raises(ValueError, match="owner_ref mismatch"):
+        read(replace(selected, owner_ref="foreign.owner"))
+
+    # Refuse an over-budget selection before any path access.
+    descriptor_path.unlink()
+    with pytest.raises(ValueError, match="byte budget"):
+        read(max_descriptor_bytes=len(raw_descriptor) - 1)
+    descriptor_path.mkdir()
+    with pytest.raises((ValueError, OSError)):
+        read()

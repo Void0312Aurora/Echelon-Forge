@@ -98,3 +98,5 @@ access grant、resource cache、通用 UAA registry、授权 remote/offline acce
 可移植 [test_consumer_authoring_resources.py](../../tests/architecture/runtime_contracts/test_consumer_authoring_resources.py)
 在不依赖引擎/provider 的路径校验精确 pin 与 selection 形状。
 这些证据仅推进明确列出的 slice，并保留原 compiler/Content owner 验收与回归测试要求。
+
+独立 SDK-only 本地文件读取使用同一 Content v1 编解码器及资源选择，分别在明确的 descriptor/body 字节预算内核验两份独立 pin 的普通文件。Content API 与 Embedded 读取适配器共用一个验证器。这是独立选择的不可变字节获取，不是通用资源注册、权利、缓存或远程获取合同。
