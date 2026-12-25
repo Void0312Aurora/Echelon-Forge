@@ -7,6 +7,8 @@
 #include <vector>
 
 namespace {
+static_assert(sizeof(char) == 1, "Compiler cache validation: source revision");
+
 std::vector<std::string> string_list(std::initializer_list<const char *> values) {
     std::vector<std::string> out;
     out.reserve(values.size());
