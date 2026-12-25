@@ -101,6 +101,84 @@ Runtime retains serialized DTOs, schema/profile identity, admission, its exact
 scope/service vocabulary, provider thunks, native publication and simulation
 truth. The foundation does not discover or include those owners.
 
+## Results, exceptions and API preconditions
+
+`Result<T>` and `Status` represent an operation's documented validation or
+lifecycle failure, not a universal exception boundary. A successful result owns
+its value; a failed result owns its `Diagnostic`. Inspect `ok()` or the explicit
+Boolean conversion before accessing that alternative. Calling `value()` on a
+failure or `error()` on a success throws `std::bad_variant_access`; it does not
+return a second diagnostic. A moved-from payload has its own type's moved-from
+state even when the result still selects success. The existing
+[Result tests](<tests/test_result.cpp>) exercise checked access, move-only values
+and failure-preserving assignment.
+
+| Boundary | Existing failure behavior |
+| --- | --- |
+| Declarations, references, ordering, structural JSON and integer identity | Return the documented validation diagnostics. A `Result` return does not translate every allocation, standard-library or backend exception. The file reader instead uses a Boolean for its documented read failures. |
+| Factory declaration during registration or lifecycle checking | Callback exceptions are translated to the relevant catalog/lifecycle diagnostic. Metadata validation and diagnostic construction can themselves allocate. |
+| Provider construction and effect commit | Callback exceptions are translated to construction/commit failures. The existing guards compensate staged effects and candidates before an unsuccessful realization or replacement exits. |
+| `realize()` and `replace_suffix()` | Catch exceptions inside their transaction boundaries and attempt to return a construction-failure diagnostic. Setup outside a catch and creating that diagnostic can still throw. This is not guaranteed recovery from allocation failure. |
+| `noexcept` operations and callbacks | Exceptions must not escape. In particular `query_service()`, effect rollback/dispose and destructors must honor their no-throw contracts; an escaping exception terminates rather than becoming a `Result`. |
+
+Only the final prepared publication swap is allocation-free/no-throw; these
+contracts do not make preparation, lookup, staging or diagnostic formatting
+allocation-free. The exception policy does not widen the rollback guarantee to
+irreversible external effects or create a whole-world transaction. A factory
+must still transfer compensatable effects through the construction context and
+meet the handover contract before overlapping publication.
+
+Access preconditions remain distinct from input validation. A `JsonCursor` is a
+borrow: its document storage must remain alive and unchanged, and a moved-from
+document may only be destroyed or assigned another document. A
+`BorrowedService<T>` is also non-owning: check it before access and quiesce users
+before lifecycle changes. Violating a lifetime precondition is not a supported
+path to a diagnostic. See the [JSON header](<include/echelon_forge/kernel/json.h>)
+and [lifecycle header](<include/echelon_forge/kernel/lifecycle.h>) for the specific
+borrow and callback boundaries.
+
+## Factory, plan and session concurrency
+
+Synchronization follows the existing ownership boundaries; shared ownership is
+not shared synchronization:
+
+- **Catalog:** The owner serializes registration, freeze, moves and destruction
+  against readers. After freeze, copied declaration metadata is immutable.
+  Freezing does not freeze the actual `ProviderFactory` object: its live
+  declaration is checked against the retained snapshot when preparing and
+  executing a plan. The factory declaration must remain stable, including all
+  offered service types.
+- **Prepared plan:** Copies share immutable plan data and retain the selected
+  factory objects independently of the catalog's lifetime. Distinct copies may
+  be used to create independent sessions; moving or assigning one handle still
+  requires ordinary caller synchronization against access to that handle. The
+  plan is not a factory clone, a worker pool or a cross-session lock.
+- **Shared factory:** Multiple plans, sessions or catalogs may refer to the same
+  factory. The caller/factory owner must externally serialize those uses, or the
+  factory must support overlapping `declaration()` and `construct()` calls and
+  synchronize its own mutable state. A `const declaration()` method alone is not
+  such a guarantee. Metadata mutation checks detect contract drift; they are
+  not race detection or permission for concurrent writes. Shared external state
+  touched by construction, effects or services needs its own owner coordination.
+- **Session:** The session's recursive mutex serializes its own control and
+  synchronous service-query operations, including callbacks. Other sessions
+  have different mutexes; `realize()` has no existing session to lock. Same-session
+  control serialization therefore provides no cross-session factory guarantee.
+  The [lifecycle tests](<tests/test_lifecycle.cpp>) exercise callback reentrancy,
+  wrapper lifetime and same-session control serialization, not arbitrary
+  factory thread safety.
+- **Wrappers and borrows:** Keep wrappers and borrowed storage alive for every
+  operation. In-flight same-thread callbacks may move/destroy their public
+  session wrapper under the documented lifetime protection; this does not allow
+  unsynchronized moves/destruction from another thread. A returned service
+  pointer has no reader lease. Finish service use at the owner barrier before
+  replacement/stop; a validity check is not protection against concurrent
+  retirement or a promise that the service implementation is thread-safe.
+
+No global lock, installed-SDK/cross-release ABI guarantee or automatic service
+thread-safety is implied. A source consumer that shares factories chooses and
+enforces its own external serialization or factory-local synchronization.
+
 ## Standalone configuration
 
 Use CMake 3.20 or newer and a C++20 compiler. The standalone
