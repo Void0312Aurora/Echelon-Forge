@@ -15,8 +15,10 @@
 #include <mutex>
 #include <new>
 #include <optional>
+#include <ostream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -25,7 +27,9 @@
 namespace allocation_fault {
 // One-shot, thread-local allocation failure at a named test boundary, never a
 // production allocator hook. The flag clears before throwing or reporting.
+// skip_before_failure lets that many allocations pass before the failing one.
 thread_local bool fail_next = false;
+thread_local std::size_t skip_before_failure = 0;
 
 #if defined(_MSC_VER)
 __declspec(noinline) void *allocate(std::size_t bytes) {
@@ -50,8 +54,11 @@ struct OneShotFailure {
 
 void *operator new(std::size_t bytes) {
     if (allocation_fault::fail_next) {
-        allocation_fault::fail_next = false;
-        throw std::bad_alloc{};
+        if (allocation_fault::skip_before_failure == 0) {
+            allocation_fault::fail_next = false;
+            throw std::bad_alloc{};
+        }
+        --allocation_fault::skip_before_failure;
     }
     if (void *pointer = allocation_fault::allocate(bytes)) {
         return pointer;
@@ -297,6 +304,34 @@ TEST_CASE(
     CHECK_FALSE(session.root_service<Number>("a", "number"));
 }
 
+TEST_CASE("catalog lookups stay exact and ordered while registration grows") {
+    Log log;
+    k::FactoryCatalog catalog;
+    std::vector<k::DeclarationKey> expected;
+    const auto check = [&] {
+        CHECK(catalog.keys() == expected);
+        for (const auto &key : expected) {
+            const auto *declaration = catalog.declaration(key);
+            REQUIRE(declaration);
+            CHECK(declaration->key == key);
+            CHECK(declaration->identity_bytes == "identity-" + key.local_id);
+        }
+        CHECK_FALSE(catalog.declaration({"fixtures", "missing", std::nullopt}));
+        CHECK_FALSE(catalog.declaration({"fixtures", "f0", "1"}));
+    };
+    // Descending names: registration order must not become the index's order.
+    for (int index = 20; index-- > 0;) {
+        const auto name = "f" + std::to_string(index);
+        REQUIRE(
+            catalog.register_factory(std::make_shared<TestFactory>(log, name, "identity-" + name)));
+        expected.push_back({"fixtures", name, std::nullopt});
+        CHECK_FALSE(catalog.register_factory(std::make_shared<TestFactory>(log, name, "other")));
+    }
+    check();
+    REQUIRE(catalog.freeze());
+    check();
+}
+
 TEST_CASE("catalog rejects malformed factories without polluting the declaration index") {
     Log log;
     k::FactoryCatalog catalog;
@@ -411,6 +446,20 @@ TEST_CASE(
         plan.providers[1].scope = "root";
         reject(plan, "kernel.lifecycle.scope_capture_violation");
     }
+}
+
+TEST_CASE("a provider may bind to an earlier supplier in its own scope") {
+    Log log;
+    auto factory = std::make_shared<TestFactory>(log, "one");
+    k::FactoryCatalog catalog;
+    REQUIRE(catalog.register_factory(factory));
+    REQUIRE(catalog.freeze());
+    auto plan = single_plan(factory);
+    plan.providers.push_back(provider(factory, "b", plan.providers[0].scope));
+    plan.providers.back().required_services = {{"number", &typeid(Number)}};
+    plan.bindings.push_back({{"provider", "b"}, "number", "a"});
+    plan.claimed_construction_order = {"a", "b"};
+    CHECK(k::prepare_lifecycle(plan, catalog));
 }
 
 TEST_CASE("a service key has one semantic native type across all selected providers") {
@@ -887,6 +936,40 @@ TEST_CASE("unsafe old or new overlap is rejected before any new publication comm
     CHECK(event(log, "rollback:a#2") < event(log, "instance-destroy:a"));
 }
 
+TEST_CASE("effects without handover may appear or disappear because nothing overlaps") {
+    Log log;
+    log.reserve(100);
+    Number *publication = nullptr;
+    auto factory = std::make_shared<TestFactory>(log, "factory");
+    const auto plain = factory->build;
+    bool old_effect = true;
+    SUBCASE("only the retiring side has an effect") {
+        old_effect = true;
+    }
+    SUBCASE("only the candidate side has an effect") {
+        old_effect = false;
+    }
+    const auto select = [&](bool with_effect) {
+        if (with_effect) {
+            publication_factory(factory, publication, false, false);
+        } else {
+            factory->build = plain;
+        }
+    };
+    select(old_effect);
+    k::FactoryCatalog catalog;
+    REQUIRE(catalog.register_factory(factory));
+    REQUIRE(catalog.freeze());
+    auto snapshot = prepared(catalog, single_plan(factory));
+    auto realized = k::realize(snapshot);
+    REQUIRE(realized);
+    auto &session = realized.value();
+    select(!old_effect);
+    REQUIRE(session.replace_suffix("root", snapshot));
+    CHECK(session.generation("root").value() == 2);
+    CHECK((publication != nullptr) == !old_effect);
+}
+
 TEST_CASE("replacement enforces unaffected provider layout consumer and binding identities before "
           "construction") {
     Log log;
@@ -909,6 +992,9 @@ TEST_CASE("replacement enforces unaffected provider layout consumer and binding 
     }
     SUBCASE("ancestor configuration") {
         plan.providers[0].configuration_bytes = "changed";
+    }
+    SUBCASE("ancestor moved into the replaced scope") {
+        plan.providers[0].scope = "child";
     }
     SUBCASE("ancestor removed") {
         plan.providers.erase(plan.providers.begin());
@@ -1247,6 +1333,46 @@ TEST_CASE("callbacks may move and destroy the wrapper during candidate construct
     CHECK(std::count(log.begin(), log.end(), "instance-destroy:new-a") == 1);
 }
 
+TEST_CASE("stopping a session needs no allocation and hides retiring records") {
+    // TestInstance logs its destruction, which would allocate while measured.
+    struct SilentInstance final : k::ProviderInstance {
+        Number number;
+        std::optional<k::CompositionSession> *session = nullptr;
+        std::size_t *observed = nullptr;
+        ~SilentInstance() override { *observed = (*session)->provider_count(); }
+        void *query_service(std::string_view, const std::type_info &type) noexcept override {
+            return k::typed_service(number, type);
+        }
+    };
+    Log log;
+    auto factory = std::make_shared<TestFactory>(log, "factory");
+    std::optional<k::CompositionSession> session;
+    std::size_t observed_count = 99;
+    factory->build = [&](k::ConstructionContext &) {
+        auto instance = std::make_unique<SilentInstance>();
+        instance->session = &session;
+        instance->observed = &observed_count;
+        return InstanceResult::success(std::move(instance));
+    };
+    k::FactoryCatalog catalog;
+    REQUIRE(catalog.register_factory(factory));
+    REQUIRE(catalog.freeze());
+    auto plan = single_plan(factory);
+    auto realized = k::realize(prepared(catalog, plan));
+    REQUIRE(realized);
+    session.emplace(std::move(realized).value());
+    CHECK(session->provider_count() == 1);
+    {
+        // An escaping bad_alloc would terminate instead of failing a check.
+        allocation_fault::OneShotFailure failure;
+        session->stop();
+        CHECK(allocation_fault::fail_next);
+    }
+    CHECK(session->stopped());
+    CHECK(observed_count == 0);
+    CHECK(session->provider_count() == 0);
+}
+
 TEST_CASE("wrapper destruction exposes an inert wrapper to recursive cleanup") {
     Log log;
     log.reserve(50);
@@ -1277,6 +1403,65 @@ TEST_CASE("wrapper destruction exposes an inert wrapper to recursive cleanup") {
     session.reset();
     CHECK(inert);
     CHECK(std::count(log.begin(), log.end(), "dispose:destruction") == 1);
+}
+
+TEST_CASE("a required root service lookup names why it failed") {
+    Log log;
+    log.reserve(80);
+    auto factory = std::make_shared<TestFactory>(log, "factory");
+    TestInstance *instance = nullptr;
+    std::optional<k::CompositionSession> session;
+    const auto require_code = [&](std::string_view id, std::string_view key) {
+        const auto found = session->require_root_service<Number>(id, key);
+        REQUIRE_FALSE(found);
+        CHECK(found.error().subject == id);
+        CHECK_FALSE(session->root_service<Number>(id, key));
+        return found.error().code;
+    };
+    std::string code_during_replacement;
+    factory->build = [&](k::ConstructionContext &) {
+        if (session) {
+            code_during_replacement = require_code("a", "number");
+        }
+        auto created =
+            std::make_unique<TestInstance>(log, "a", 4, std::vector<std::string>{"number"});
+        instance = created.get();
+        return InstanceResult::success(std::move(created));
+    };
+    k::FactoryCatalog catalog;
+    REQUIRE(catalog.register_factory(factory));
+    REQUIRE(catalog.freeze());
+    const auto snapshot = prepared(catalog, single_plan(factory));
+    auto realized = k::realize(snapshot);
+    REQUIRE(realized);
+    session.emplace(std::move(realized).value());
+
+    const auto found = session->require_root_service<Number>("a", "number");
+    REQUIRE(found);
+    CHECK(found.value().try_get() == &instance->number);
+    CHECK(require_code("missing", "number") == "kernel.lifecycle.unknown_provider");
+    CHECK(require_code("a", "unselected") == "kernel.lifecycle.service_not_offered");
+    const auto mistyped = session->require_root_service<OtherNumber>("a", "number");
+    REQUIRE_FALSE(mistyped);
+    CHECK(mistyped.error().code == "kernel.lifecycle.service_type_mismatch");
+    CHECK(mistyped.error().detail == "number");
+    instance->query_enabled = false;
+    CHECK(require_code("a", "number") == "kernel.lifecycle.service_unavailable");
+
+    REQUIRE(session->replace_suffix("root", snapshot));
+    CHECK(code_during_replacement == "kernel.lifecycle.operation_in_progress");
+    CHECK_FALSE(found.value());
+
+    SUBCASE("stopped session") {
+        session->stop();
+    }
+    SUBCASE("query callback stops the session it is answering for") {
+        instance->on_query = [&] { session->stop(); };
+    }
+    SUBCASE("moved-from session") {
+        const auto moved = std::move(*session);
+    }
+    CHECK(require_code("a", "number") == "kernel.lifecycle.stopped");
 }
 
 TEST_CASE("root and bound query callbacks retain instances until the outermost lookup returns") {
@@ -1386,7 +1571,7 @@ TEST_CASE("root and bound query callbacks retain instances until the outermost l
         CHECK_FALSE(queried);
         CHECK_FALSE(previous);
         CHECK(instance_destroyed);
-        CHECK(destroy ? !session : session->stopped());
+        CHECK((destroy ? !session : session->stopped()));
     }
     CHECK(std::count(log.begin(), log.end(), "instance-destroy:a") == 1);
 }
@@ -1457,6 +1642,65 @@ TEST_CASE(
     CHECK(peak_constructors == 1);
     CHECK(observed == std::vector<std::uint64_t>{2, 3});
     CHECK(session.generation("root").value() == 3);
+}
+
+struct Label {
+    virtual ~Label() = default;
+    virtual int label() const = 0;
+};
+struct Weight {
+    virtual ~Weight() = default;
+    virtual int weight() const = 0;
+};
+// Neither service base shares the ProviderInstance address.
+struct SelfServingInstance final : k::ProviderInstance, Label, Weight {
+    int label() const override { return 11; }
+    int weight() const override { return 22; }
+    void *query_service(std::string_view key, const std::type_info &type) noexcept override {
+        if (key == "label") {
+            return k::typed_service<Label>(*this, type);
+        }
+        if (key == "weight") {
+            return k::typed_service<Weight>(*this, type);
+        }
+        // The declared type is Label, but T is deduced as the concrete class.
+        return key == "deduced" ? k::typed_service(*this, type) : nullptr;
+    }
+};
+
+TEST_CASE("typed service results convert to the exact base and refuse every other type") {
+    Log log;
+    auto factory = std::make_shared<TestFactory>(log, "self-serving");
+    factory->build = [](k::ConstructionContext &) {
+        return InstanceResult::success(std::make_unique<SelfServingInstance>());
+    };
+    factory->metadata.offers = {
+        {"label", &typeid(Label)}, {"weight", &typeid(Weight)}, {"deduced", &typeid(Label)}};
+    k::FactoryCatalog catalog;
+    REQUIRE(catalog.register_factory(factory));
+    REQUIRE(catalog.freeze());
+    k::LifecyclePlan plan;
+    plan.scopes.ancestor_first = {"root"};
+    plan.providers = {provider(factory, "a")};
+    plan.claimed_construction_order = {"a"};
+    SUBCASE("converted bases are callable") {
+        plan.providers[0].offered_services = {"label", "weight"};
+        auto realized = k::realize(prepared(catalog, plan));
+        REQUIRE(realized);
+        const auto label = realized.value().root_service<Label>("a", "label");
+        const auto weight = realized.value().root_service<Weight>("a", "weight");
+        REQUIRE(label);
+        REQUIRE(weight);
+        CHECK(label.try_get()->label() == 11);
+        CHECK(weight.try_get()->weight() == 22);
+    }
+    SUBCASE("a type other than the declared one fails realization instead of a call") {
+        plan.providers[0].offered_services = {"deduced"};
+        auto realized = k::realize(prepared(catalog, plan));
+        REQUIRE_FALSE(realized);
+        CHECK(realized.error().code == "kernel.lifecycle.service_unavailable");
+        CHECK(realized.error().detail == "deduced");
+    }
 }
 
 TEST_CASE("replacement generation staging checks the full uint64 suffix before any increment") {

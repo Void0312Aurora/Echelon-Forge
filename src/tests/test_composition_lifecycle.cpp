@@ -934,8 +934,27 @@ TEST_SUITE("composition_lifecycle") {
             runtime.root_service<int>("provider.missing", contracts::kServiceEnvironmentModel)
                 .valid());
 
+        const auto required = runtime.require_root_service<int>(
+            "provider.application", contracts::kServiceEnvironmentModel);
+        REQUIRE(required);
+        CHECK(required.value().try_get() == environment.try_get());
+        const auto mistyped = runtime.require_root_service<double>(
+            "provider.application", contracts::kServiceEnvironmentModel);
+        REQUIRE_FALSE(mistyped);
+        CHECK(mistyped.error().code == composition::kErrorServiceTypeMismatch);
+        CHECK(mistyped.error().subject == "provider.application");
+        const auto unselected = runtime.require_root_service<int>("provider.application",
+                                                                  contracts::kServiceEffectsModel);
+        REQUIRE_FALSE(unselected);
+        CHECK(unselected.error().code == composition::kErrorFactoryServiceTypeMissing);
+        CHECK(unselected.error().detail == contracts::kServiceEffectsModel);
+
         runtime.stop();
         CHECK_FALSE(environment.valid());
+        const auto stopped = runtime.require_root_service<int>("provider.application",
+                                                               contracts::kServiceEnvironmentModel);
+        REQUIRE_FALSE(stopped);
+        CHECK(stopped.error().code == composition::kErrorRuntimeShutdown);
         CHECK_FALSE(
             runtime.root_service<int>("provider.application", contracts::kServiceEnvironmentModel)
                 .valid());

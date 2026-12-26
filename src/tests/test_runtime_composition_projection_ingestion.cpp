@@ -267,4 +267,15 @@ TEST_SUITE("runtime_composition_projection_ingestion") {
         CHECK_FALSE(has_issue(deep, "projection.request_identity_mismatch"));
     }
 
+    TEST_CASE("projection nesting past the shared budget is an input error, not a traversal") {
+        ProjectionInputs input;
+        // The canonical representation is built recursively before the
+        // configuration's own depth-64 rule applies, so it needs this bound.
+        input.request = request_with_configuration_text(
+            input.request, std::string(20'000, '[') + "0" + std::string(20'000, ']'));
+        const auto rejected = input.validate();
+        check_issue_prefix(rejected, {{"projection.input_error", "$"}});
+        CHECK(rejected.issues.front().detail == "value exceeds configured parse depth");
+    }
+
 } // TEST_SUITE("runtime_composition_projection_ingestion")

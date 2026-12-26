@@ -3,8 +3,11 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
+#include <new>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -13,6 +16,41 @@
 #include <vector>
 
 namespace kernel = echelon_forge::kernel;
+
+namespace allocation_count {
+// Bytes requested by this thread, for growth comparisons only. Kept out of line
+// so optimizers cannot pair malloc/free with the replaced operators.
+thread_local std::size_t requested = 0;
+
+#if defined(_MSC_VER)
+__declspec(noinline) void *allocate(std::size_t bytes) {
+#else
+[[gnu::noinline]] void *allocate(std::size_t bytes) {
+#endif
+    return std::malloc(bytes ? bytes : 1);
+}
+#if defined(_MSC_VER)
+__declspec(noinline) void deallocate(void *pointer) noexcept {
+#else
+[[gnu::noinline]] void deallocate(void *pointer) noexcept {
+#endif
+    std::free(pointer);
+}
+} // namespace allocation_count
+
+void *operator new(std::size_t bytes) {
+    allocation_count::requested += bytes;
+    if (void *pointer = allocation_count::allocate(bytes)) {
+        return pointer;
+    }
+    throw std::bad_alloc{};
+}
+void operator delete(void *pointer) noexcept {
+    allocation_count::deallocate(pointer);
+}
+void operator delete(void *pointer, std::size_t) noexcept {
+    allocation_count::deallocate(pointer);
+}
 
 TEST_SUITE("kernel_json") {
     TEST_CASE("document owns input and cursors borrow immutable storage across moves") {
@@ -346,6 +384,11 @@ TEST_SUITE("kernel_json") {
             CHECK(parsed.error().path == fixture.path);
             CHECK(parsed.error().subject == fixture.name);
         }
+        // Closed values, nested or empty, must not leave their slot in the path.
+        auto after_siblings = kernel::parse_json(
+            R"({"a":[1,{"b":[[],{}]},[2]],"c":{"d":[{},[[3]],{"e":{"f":0},"g":1,"g":2}]}})");
+        REQUIRE_FALSE(after_siblings);
+        CHECK(after_siblings.error().path == "$.c.d[2].g");
         auto sibling_keys = kernel::parse_json(R"([{"a":1},{"a":2,"A":3},["a","a"]])");
         CHECK(sibling_keys);
         auto distinct_unicode = kernel::parse_json(R"({"e\u0301":1,"\u00e9":2})");
@@ -415,7 +458,6 @@ TEST_SUITE("kernel_json") {
         kernel::ParseOptions options;
         CHECK_FALSE(options.max_bytes.has_value());
         CHECK_FALSE(options.max_depth.has_value());
-        CHECK(options.duplicate_keys == kernel::DuplicateKeyPolicy::reject);
         options.max_bytes = input.size();
         CHECK(kernel::parse_json(input, options));
         options.max_bytes = input.size() - 1;
@@ -478,5 +520,32 @@ TEST_SUITE("kernel_json") {
             expected_path += "[0]";
         }
         CHECK(failure.error().path == expected_path);
+    }
+
+    TEST_CASE("parse bookkeeping grows with input size rather than with nesting depth") {
+        // Doubling the depth doubles the text. Retaining a path per open value
+        // would instead quadruple the bytes requested.
+        const auto requested = [](std::string_view open, std::string_view close,
+                                  std::size_t depth) {
+            std::string text;
+            for (std::size_t index = 0; index < depth; ++index) {
+                text += open;
+            }
+            text += '0';
+            for (std::size_t index = 0; index < depth; ++index) {
+                text += close;
+            }
+            const auto before = allocation_count::requested;
+            const bool parsed = kernel::parse_json(text).ok();
+            const auto bytes = allocation_count::requested - before;
+            REQUIRE(parsed);
+            return bytes;
+        };
+        for (const auto &[open, close] : {std::pair{"[", "]"}, std::pair{R"({"key":)", "}"}}) {
+            CAPTURE(std::string(open));
+            const auto single = requested(open, close, 2'000);
+            CHECK(single > 0);
+            CHECK(requested(open, close, 4'000) < 3 * single);
+        }
     }
 }

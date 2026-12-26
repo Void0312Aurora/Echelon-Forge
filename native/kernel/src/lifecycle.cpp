@@ -17,6 +17,14 @@ namespace {
 
 using BindingKey = std::tuple<std::string, std::string, std::string>;
 using ServiceKey = std::pair<std::string, std::string>;
+using ServiceKeyView = std::pair<std::string_view, std::string_view>;
+struct ServiceKeyLess {
+    using is_transparent = void;
+    [[nodiscard]] bool operator()(const ServiceKeyView &left,
+                                  const ServiceKeyView &right) const noexcept {
+        return left < right;
+    }
+};
 using TypeMap = std::map<std::string, const std::type_info *, Utf8Less>;
 using BindingMap = std::map<BindingKey, std::string>;
 
@@ -173,7 +181,9 @@ Status FactoryCatalog::register_factory(std::shared_ptr<ProviderFactory> factory
     // provides the atomic duplicate/key admission, rather than a second index.
     auto entry =
         std::make_shared<CatalogEntry>(CatalogEntry{std::move(declaration), std::move(factory)});
-    impl_->entries.reserve(impl_->entries.size() + 1);
+    if (impl_->entries.size() == impl_->entries.capacity()) {
+        impl_->entries.reserve(std::max<std::size_t>(8, impl_->entries.size() * 2));
+    }
     DeclarationRecord record{entry->declaration.key, "factory",
                              entry->declaration.key.namespace_name, std::nullopt,
                              impl_->entries.size()};
@@ -211,10 +221,8 @@ const FactoryDeclaration *FactoryCatalog::declaration(const DeclarationKey &key)
     if (!impl_) {
         return nullptr;
     }
-    const auto found =
-        std::find_if(impl_->entries.begin(), impl_->entries.end(),
-                     [&](const auto &entry) { return entry->declaration.key == key; });
-    return found == impl_->entries.end() ? nullptr : &(*found)->declaration;
+    const auto *record = impl_->declarations.find(key);
+    return record ? &impl_->entries[record->payload_index]->declaration : nullptr;
 }
 std::vector<DeclarationKey> FactoryCatalog::keys() const {
     std::vector<DeclarationKey> result;
@@ -234,7 +242,7 @@ struct PreparedLifecycleData {
     std::map<std::string, std::size_t, Utf8Less> provider_indices;
     std::map<std::string, std::size_t, Utf8Less> scope_indices;
     std::map<std::string, std::shared_ptr<const CatalogEntry>, Utf8Less> factories;
-    std::map<ServiceKey, const std::type_info *> service_types;
+    std::map<ServiceKey, const std::type_info *, ServiceKeyLess> service_types;
     std::map<BindingKey, const std::type_info *> requirements;
     BindingMap bindings;
     std::vector<DependencyEdge> edges;
@@ -246,10 +254,7 @@ struct PreparedLifecycleData {
     }
     [[nodiscard]] const std::type_info *service_type(std::string_view provider_id,
                                                      std::string_view key) const noexcept {
-        const auto found =
-            std::find_if(service_types.begin(), service_types.end(), [&](const auto &entry) {
-                return entry.first.first == provider_id && entry.first.second == key;
-            });
+        const auto found = service_types.find(ServiceKeyView{provider_id, key});
         return found == service_types.end() ? nullptr : found->second;
     }
 };
@@ -548,6 +553,9 @@ struct CompositionSession::Impl {
 
     std::shared_ptr<const Prepared> plan;
     RecordMap records;
+    // Empty until stop(). A member because constructing a map may allocate, which
+    // the noexcept stop() must not do.
+    RecordMap retiring;
     std::vector<std::uint64_t> generations;
     mutable std::recursive_mutex mutex;
     State state = State::constructing;
@@ -601,11 +609,11 @@ struct CompositionSession::Impl {
         }
         stop_requested = false;
         state = State::stopping;
-        RecordMap retiring;
         retiring.swap(records);
         if (plan) {
             release_records(retiring, plan->order, false);
         }
+        retiring.clear();
         state = State::stopped;
     }
 
@@ -742,6 +750,8 @@ struct CompositionSession::Impl {
                 return fail("kernel.lifecycle.construction_failed", id,
                             "factory returned a null instance");
             }
+            // The check after commit would also catch a factory changed by its own
+            // construct(), but only once effects are public and need compensation.
             auto after = check_factory(entry->declaration, entry->factory, id);
             if (!after) {
                 return after;
@@ -774,10 +784,12 @@ struct CompositionSession::Impl {
                             "selected active or prepared record is absent");
             }
             // Unaffected records may retain a different (equal-identity) factory
-            // object from the replacement catalog. Re-read both objects.
-            auto active = check_factory(entry->declaration, record->entry->factory, id);
-            if (!active) {
-                return active;
+            // object from the replacement catalog. Then read that object as well.
+            if (record->entry->factory != entry->factory) {
+                auto active = check_factory(entry->declaration, record->entry->factory, id);
+                if (!active) {
+                    return active;
+                }
             }
         }
         return Status::success();
@@ -958,6 +970,12 @@ struct CompositionSession::Impl {
         }
         for (const auto &id : next->order) {
             const auto &entry = next->factories.at(id);
+            // Rebuilding a scope from the current plan selects the same snapshot
+            // and factory object that the loop above has just read.
+            const auto current = plan->factories.find(id);
+            if (current != plan->factories.end() && current->second == entry) {
+                continue;
+            }
             auto valid = check_factory(entry->declaration, entry->factory, id);
             if (!valid) {
                 return valid;
@@ -1098,19 +1116,48 @@ detail::UntypedBorrow CompositionSession::lookup_service_for(const ConsumerKey &
 }
 detail::UntypedBorrow CompositionSession::lookup_root_service(std::string_view provider,
                                                               std::string_view key,
-                                                              const std::type_info &type) const {
+                                                              const std::type_info &type,
+                                                              Diagnostic *reason) const {
+    const auto reject = [&](std::string_view code, std::string_view detail) {
+        if (reason) {
+            *reason = error(code, std::string(provider), std::string(detail));
+        }
+        return detail::UntypedBorrow{};
+    };
     const auto impl = impl_;
     if (!impl) {
-        return {};
+        return reject("kernel.lifecycle.stopped", "session was moved from");
     }
     std::lock_guard lock(impl->mutex);
-    if (impl->state != Impl::State::frozen || !impl->plan->service_type(provider, key)) {
-        return {};
+    if (impl->state == Impl::State::stopping || impl->state == Impl::State::stopped) {
+        return reject("kernel.lifecycle.stopped", "composition session is stopped");
     }
-    Impl::LookupGuard lookup_guard{*impl};
-    const auto record = impl->records.find(provider);
-    return record == impl->records.end() || !record->second ? detail::UntypedBorrow{}
-                                                            : record->second->service(key, type);
+    if (impl->state != Impl::State::frozen) {
+        return reject("kernel.lifecycle.operation_in_progress",
+                      "a lifecycle replacement is already in progress");
+    }
+    const auto *declared = impl->plan->service_type(provider, key);
+    if (!declared) {
+        return impl->plan->provider(provider) ? reject("kernel.lifecycle.service_not_offered", key)
+                                              : reject("kernel.lifecycle.unknown_provider", key);
+    }
+    if (*declared != type) {
+        return reject("kernel.lifecycle.service_type_mismatch", key);
+    }
+    detail::UntypedBorrow borrow;
+    {
+        Impl::LookupGuard lookup_guard{*impl};
+        const auto record = impl->records.find(provider);
+        if (record != impl->records.end() && record->second) {
+            borrow = record->second->service(key, type);
+        }
+    }
+    // Leaving the guard runs a stop that query_service() requested, which
+    // invalidates the borrow it has just answered.
+    if (impl->state != Impl::State::frozen) {
+        return reject("kernel.lifecycle.stopped", "query_service() stopped the session");
+    }
+    return borrow.service ? borrow : reject("kernel.lifecycle.service_unavailable", key);
 }
 Status CompositionSession::replace_suffix(std::string_view scope,
                                           PreparedLifecyclePlan replacement) {

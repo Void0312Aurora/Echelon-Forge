@@ -6,6 +6,113 @@ This directory owns the same-build, domain-neutral C++20 foundation in namespace
 authorize this extraction. Approval of the design is not acceptance of every
 later migration or a record that the commands below have passed.
 
+## Minimal usage
+
+The supported order is register, freeze, prepare, realize, borrow, stop. This is
+the marked section of the outside-tree [consumer](<consumer/main.cpp>), which is
+compiled and run as described [below](#real-outside-tree-source-consumer):
+
+```cpp
+#include <echelon_forge/kernel/lifecycle.h>
+
+namespace kernel = echelon_forge::kernel;
+
+struct Clock {
+    int ticks = 41;
+};
+
+// A provider owns its service and hands it out as exactly the declared type.
+class ClockInstance final : public kernel::ProviderInstance {
+  public:
+    void *query_service(std::string_view key, const std::type_info &type) noexcept override {
+        return key == "clock" ? kernel::typed_service(clock_, type) : nullptr;
+    }
+
+  private:
+    Clock clock_;
+};
+
+class ClockFactory final : public kernel::ProviderFactory {
+  public:
+    kernel::FactoryDeclaration declaration() const override {
+        return {{"example", "clock-factory", std::nullopt},
+                "clock-factory-v1",
+                {{"clock", &typeid(Clock)}}};
+    }
+    kernel::Result<std::unique_ptr<kernel::ProviderInstance>>
+    construct(kernel::ConstructionContext &) override {
+        return kernel::Result<std::unique_ptr<kernel::ProviderInstance>>::success(
+            std::make_unique<ClockInstance>());
+    }
+};
+
+kernel::Result<int> read_clock_once() {
+    using Reading = kernel::Result<int>;
+
+    // 1. Register every factory, then freeze the catalog.
+    kernel::FactoryCatalog catalog;
+    auto status = catalog.register_factory(std::make_shared<ClockFactory>());
+    if (status) {
+        status = catalog.freeze();
+    }
+    if (!status) {
+        return Reading::failure(status.error());
+    }
+
+    // 2. Describe the composition: one provider, one external consumer, and the
+    //    explicit binding between them. Nothing is constructed yet.
+    const kernel::ConsumerKey display{"application", "display"};
+    kernel::LifecyclePlan plan;
+    plan.scopes.ancestor_first = {"session"};
+    plan.providers.push_back({"wall-clock",
+                              {"example", "clock-factory", std::nullopt},
+                              "clock-factory-v1",
+                              "session",
+                              "",
+                              {"clock"},
+                              {}});
+    plan.external_consumers.push_back({display, {{"clock", &typeid(Clock)}}});
+    plan.bindings.push_back({display, "clock", "wall-clock"});
+    plan.claimed_construction_order = {"wall-clock"};
+    auto prepared = kernel::prepare_lifecycle(std::move(plan), catalog);
+    if (!prepared) {
+        return Reading::failure(prepared.error());
+    }
+
+    // 3. Construct the providers and publish them together, or not at all.
+    auto session = kernel::realize(std::move(prepared).value());
+    if (!session) {
+        return Reading::failure(session.error());
+    }
+
+    // 4. Borrow the service. The borrow owns nothing, so check it at each use.
+    const auto clock = session.value().service_for<Clock>(display, "clock");
+    int reading = 0;
+    if (auto *live = clock.try_get()) {
+        reading = ++live->ticks;
+    }
+
+    // 5. Stop once every user is done. The borrow is invalid from here on.
+    session.value().stop();
+    return clock.valid() ? Reading::failure({"example.live_borrow", {}, {}, {}})
+                         : Reading::success(reading);
+}
+```
+
+- Test a `Result` or `Status` before reading `value()` or `error()`; the wrong
+  alternative throws.
+- `claimed_construction_order` must equal the complete dependency order, and every
+  required service needs one binding. Preparation reports a mismatch before any
+  provider is constructed.
+- A `BorrowedService` neither extends its provider's lifetime nor locks it. Finish
+  all use, and drop raw pointers, before `replace_suffix()` or `stop()`.
+- The prepared plan retains the factories it selected, so the catalog need not
+  outlive it. A factory must keep returning the declaration it registered with.
+
+The consumer's `check_lifecycle()` extends this with staged effects and rollback,
+and `check_declarations_and_graph()` covers declarations and explicit binding
+without a lifecycle.
+
 ## Ownership and public targets
 
 | Target / alias | Responsibility and dependency boundary |
@@ -34,7 +141,11 @@ The concrete public contracts are:
   binding; `register_bound` checks already registered targets before appending.
   Kind, exact version and both content-pin fields are checked. A failed report
   exposes issues, never usable partial bindings. Payload indices refer only to
-  the associated owner snapshot.
+  the associated owner snapshot. `register_bound`, content pins and the bindings
+  of a successful report have no production C++ consumer yet: they stay as the
+  native side of the contract that the
+  [conformance probe](<../../tests/composition/native/contract_probe.cpp>) compares
+  with its Python counterpart, which has real consumers.
 - [graph.h](<include/echelon_forge/kernel/graph.h>) and
   [text.h](<include/echelon_forge/kernel/text.h>): Kahn ordering with unsigned UTF-8
   byte tie-breaking, explicit duplicate/endpoint errors and deduplicated edges.
@@ -42,8 +153,8 @@ The concrete public contracts are:
   SCC or minimal-cycle report. Structural names are nonempty UTF-8 without NUL,
   not a universal domain identifier grammar or normalization policy.
 - [hash.h](<include/echelon_forge/kernel/hash.h>): the relocated existing SHA-256
-  implementation hashes exact bytes, including embedded NUL. It buffers its
-  input, retains uint64 bit-length arithmetic and emits exactly 64 lowercase
+  implementation hashes exact bytes, including embedded NUL. It reads its input
+  in place, retains uint64 bit-length arithmetic and emits exactly 64 lowercase
   hexadecimal characters independently of the process locale. Field selection,
   encoding, domain prefixes and admission remain caller-owned; a digest is not authenticity.
 - [file_bytes.h](<include/echelon_forge/kernel/file_bytes.h>): the relocated
@@ -58,7 +169,9 @@ The concrete public contracts are:
   candidate-before-commit lifecycle. Failure releases effects before their
   instances in reverse order; stop is idempotent. Successful suffix replacement
   invalidates retired borrows and advances affected scope generations. External
-  publication overlap requires explicit effect handover support.
+  publication overlap requires explicit effect handover support. A provider's
+  `query_service()` returns an untyped pointer that must point to exactly the
+  requested type; `typed_service()` performs that conversion.
 - [json.h](<include/echelon_forge/kernel/json.h>): immutable owning documents and
   synchronous non-owning cursors. Duplicate decoded object names are rejected,
   including literal/escaped equivalents. Signed, unsigned and lexical floating
@@ -93,6 +206,9 @@ does not apply to construction-context service queries or other transaction
 callbacks: recursive stop during construction/replacement transactions remains
 a no-op. This is synchronous callback protection, not a lease extending beyond
 lookup or concurrent service use.
+`require_root_service()` is the same root lookup for a caller that must report why
+it got no borrow: unknown provider, unselected key, another native type, a null
+answer from the provider, a replacement in progress or a stopped Session.
 Only the prepared final publication swap is allocation-free/no-throw;
 parsing, preparation, staging, diagnostics and construction allocate. There is no
 whole-world transaction or guaranteed out-of-memory diagnostic.
@@ -185,9 +301,23 @@ enforces its own external serialization or factory-local synchronization.
 unset by default. A configured byte budget rejects oversized input before any
 parse pass. Depth counts the root value as zero, and the preflight checks both
 container and scalar values, so an empty root object/array fits depth zero while
-its child values do not. The standalone reader chooses no universal size/depth
-ceiling, and no project-wide supported-document maximum or parser latency/memory
-SLA is implied here. The owning Runtime/Authority ingress selects its own bounds.
+its child values do not.
+
+The supported range is an ingress decision. The standalone reader chooses no
+universal size/depth ceiling, and no project-wide supported-document maximum or
+parser latency/memory SLA is implied here. Every owner that reads input it did not
+produce through `parse_json()` sets its own budget, because later traversal of the
+admitted document, such as canonical emission, may recurse once per level.
+The current owners are:
+
+- Runtime contracts (manifest, configuration, projection, Authority, closed plan):
+  320 levels in
+  [`json_ingress.h`](<../../src/runtime/contracts/json_ingress.h>), no byte budget;
+- identity artifacts: 16 levels and a byte budget in
+  [`runtime_identity_artifact.cpp`](<../../src/runtime/contracts/identity_artifacts/runtime_identity_artifact.cpp>).
+
+A new ingress picks a value above its deepest legitimate document and below what its
+smallest supported thread stack can traverse; it does not raise another owner's.
 
 After a raw-NUL scan, the structural reader runs the pinned backend's SAX parser
 to reject duplicate decoded member names and enforce the optional depth budget;
@@ -198,10 +328,11 @@ decoded member-name copies for duplicate detection. The final document owns the
 parsed DOM; it is not a zero-copy/streaming reader. Cursor `members()` and paths
 allocate additional ordered/member/path storage. Duplicate checks use logarithmic set
 comparisons in each object's member count, with string-comparison work depending
-on the key lengths. Preflight retains full paths for active containers and builds
-paths for values even without a depth budget; deeply nested prefixes can
-therefore produce more than linear path-copy/storage work in depth. Input byte
-count alone does not predict that cost. Set ingress byte/depth budgets to bound
+on the key lengths. Preflight keeps only the current slot of each open container
+and spells a path from those slots when it reports a diagnostic, so its storage
+follows input size, not the product of size and depth. Cursors are different:
+each one owns its full path, so a caller that descends through nested cursors
+holds storage quadratic in depth. Set ingress byte/depth budgets to bound
 admitted work; neither option is a time or memory quota. No behavior here converts
 allocation or backend exceptions into universal limit diagnostics. Preserve
 duplicate rejection and its first source-path diagnostic when changing internal
@@ -222,7 +353,9 @@ range fails with `kernel.identity.number_out_of_range`; diagnostics carry the
 original cursor path and no partial string is returned. Recursive traversal and
 output construction can use stack and allocate; no implicit default depth or
 allocation-failure diagnostic is added to the emitter. Successful parsing alone
-does not establish that arbitrary nesting fits the emitter's call stack. Owners
+does not establish that arbitrary nesting fits the emitter's call stack: x86-64
+Linux builds measured about 1 KiB of stack per level when optimized, up to
+2.3 KiB unoptimized and 4.3 KiB under AddressSanitizer. Owners
 must select ingress bounds suitable for both parsing and subsequent traversal;
 the bounded regression cases are not an unlimited-depth guarantee.
 
@@ -258,7 +391,8 @@ subproject does not enable a compiler cache or override an existing launcher.
 | `EF_KERNEL_WITH_JSON` | `ON` when configured directly, `OFF` when embedded unless the parent selects it. Only `ON` acquires nlohmann. |
 | `EF_KERNEL_BUILD_TESTS` | Defaults to the parent's `BUILD_TESTING` when defined, otherwise `OFF`; a direct standalone configure includes CTest, whose normal default is `BUILD_TESTING=ON`. |
 | `BUILD_TESTING` | `OFF` suppresses kernel tests and doctest acquisition even if `EF_KERNEL_BUILD_TESTS=ON`. Embedding projects include CTest at their own top level before adding the kernel if they want registered tests. |
-| `EF_ENABLE_PROJECT_WARNINGS` | `ON`; the shared warning helper applies flags privately to maintained targets. |
+| `EF_ENABLE_PROJECT_WARNINGS` | `ON`; the shared warning helper applies flags privately to maintained targets, with `-Wshadow` added for this directory's targets on GCC and Clang. |
+| `CMAKE_COMPILE_WARNING_AS_ERROR` | CMake's own option (3.24 or newer), off by default. `ON` in a standalone configure makes warnings fail the kernel and its tests; dependencies here are header-only. Set by an embedding project it also covers that project's targets. |
 | `EF_FETCHCONTENT_REVALIDATE_PINS` | `ON`; opt-out requires CMake 3.27 or newer. Source identity is still verified on every requested dependency use. |
 
 From the repository root, use fresh binary directories. These commands work with

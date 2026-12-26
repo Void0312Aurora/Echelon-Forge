@@ -2,6 +2,7 @@
 
 #include "echelon_forge/kernel/json.h"
 #include "runtime/contracts/composition/canonical_configuration.h"
+#include "runtime/contracts/json_ingress.h"
 
 #include <initializer_list>
 #include <optional>
@@ -493,7 +494,7 @@ parse_system(ParseContext &context, const Cursor &value, std::string_view path) 
 
 [[nodiscard]] kernel::Result<kernel::JsonDocument>
 parse_runtime_document(std::string_view json_text) {
-    auto parsed = kernel::parse_json(json_text);
+    auto parsed = parse_bounded_json(json_text);
     if (!parsed) {
         const auto &issue = parsed.error();
         const auto subject = issue.code == "kernel.json.duplicate_key" ? issue.path : "$";

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <limits>
 #include <new>
 #include <optional>
@@ -17,6 +18,7 @@
 namespace allocation_fault {
 // Reuse the core test executable's one-shot allocator from test_lifecycle.cpp.
 extern thread_local bool fail_next;
+extern thread_local std::size_t skip_before_failure;
 } // namespace allocation_fault
 
 namespace {
@@ -107,6 +109,35 @@ TEST_SUITE("kernel declarations") {
         CHECK(denied.error().code == "kernel.declaration.frozen");
         CHECK(index.records().size() == 2);
         CHECK(frozen.records()[0] == original);
+    }
+
+    TEST_CASE("registration is unchanged when any one of its allocations fails") {
+        kernel::DeclarationIndex original;
+        for (const auto *id : {"a", "b", "c"}) {
+            REQUIRE(original.register_raw(record(key(id))).ok());
+        }
+        // Long enough to own heap storage wherever a small string would not.
+        const auto added = record(key(std::string(64, 'd')));
+        std::size_t failures = 0;
+        for (bool registered = false; !registered; ++failures) {
+            REQUIRE(failures < 64);
+            auto index = original;
+            bool caught = false;
+            allocation_fault::skip_before_failure = failures;
+            allocation_fault::fail_next = true;
+            try {
+                registered = index.register_raw(added).ok();
+            } catch (const std::bad_alloc &) {
+                caught = true;
+            }
+            allocation_fault::fail_next = false;
+            allocation_fault::skip_before_failure = 0;
+            CAPTURE(failures);
+            CHECK(caught == !registered);
+            CHECK(index.records().size() == (registered ? 4 : 3));
+            CHECK((index.find(added.key) != nullptr) == registered);
+        }
+        CHECK(failures > 1);
     }
 
     TEST_CASE("equal keys are duplicate even across kind owner pin and payload") {

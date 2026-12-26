@@ -94,9 +94,19 @@ class LifecycleEffect {
 class ProviderInstance {
   public:
     virtual ~ProviderInstance() = default;
+    // A non-null result must point to exactly the requested type: the borrow casts
+    // it back without conversion. Returning `this` for a service that is only a
+    // base class yields a wrong pointer; typed_service() converts it first.
     [[nodiscard]] virtual void *query_service(std::string_view key,
                                               const std::type_info &native_type) noexcept = 0;
 };
+
+// Answers query_service() with `service` as a T, or null if another type was
+// requested. Name T explicitly to offer a base class of the object passed in.
+template <typename T>
+[[nodiscard]] void *typed_service(T &service, const std::type_info &native_type) noexcept {
+    return native_type == typeid(T) ? static_cast<void *>(std::addressof(service)) : nullptr;
+}
 
 class ConstructionContext {
   public:
@@ -262,6 +272,16 @@ class CompositionSession {
                                                   std::string_view key) const {
         return BorrowedService<T>(lookup_root_service(provider, key, typeid(T)));
     }
+    // The same lookup for a caller that must report why it failed. Success holds a
+    // borrow that was valid when the lookup returned; its lifetime rules are equal.
+    template <typename T>
+    [[nodiscard]] Result<BorrowedService<T>> require_root_service(std::string_view provider,
+                                                                  std::string_view key) const {
+        Diagnostic reason;
+        BorrowedService<T> borrow(lookup_root_service(provider, key, typeid(T), &reason));
+        return borrow.valid() ? Result<BorrowedService<T>>::success(std::move(borrow))
+                              : Result<BorrowedService<T>>::failure(std::move(reason));
+    }
 
     // Serializes lifecycle control, not service use. The caller first quiesces
     // all workers/borrows. Only the final prepared publication swap is no-throw
@@ -283,9 +303,11 @@ class CompositionSession {
     [[nodiscard]] detail::UntypedBorrow lookup_service_for(const ConsumerKey &consumer,
                                                            std::string_view key,
                                                            const std::type_info &type) const;
+    // A non-null reason is filled whenever the returned borrow is not valid.
     [[nodiscard]] detail::UntypedBorrow lookup_root_service(std::string_view provider,
                                                             std::string_view key,
-                                                            const std::type_info &type) const;
+                                                            const std::type_info &type,
+                                                            Diagnostic *reason = nullptr) const;
     // Each public operation retains a local shared reference: callbacks may
     // move/destroy the public wrapper without destroying an in-flight operation.
     std::shared_ptr<Impl> impl_;

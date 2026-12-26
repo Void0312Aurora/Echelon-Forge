@@ -72,6 +72,11 @@ before hashing Authority bytes. The existing native integer-token admission stil
 rejects fractions, exponent tokens and negative zero. Outer closed plans and their
 owner inputs retain the separate sorted-UTF8 v1 identity and direct Runtime v1
 int64/ASCII rules; no implicit profile switch or new authority is selected.
+Manifest, configuration, projection, Authority and closed-plan documents are all
+parsed through [`json_ingress.h`](json_ingress.h) with one nesting budget, because
+admission traverses them recursively; deeper input returns each owner's ordinary
+input error. A stricter owner rule, such as depth 64 for request configuration,
+still applies within it.
 Production Authority validation is separate from explicit test qualification.
 Its Python semantic owner is [authority.py](../../../python/runtime_contracts/authority.py);
 qualification adaptations cannot be called by production admission.

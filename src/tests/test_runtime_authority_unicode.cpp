@@ -13,6 +13,7 @@
 #include "runtime/contracts/authority/runtime_authority_qualification.h"
 #include "runtime/contracts/composition/composition_identity.h"
 #include "runtime/contracts/composition/composition_json.h"
+#include "runtime/contracts/json_ingress.h"
 
 namespace {
 
@@ -438,6 +439,67 @@ TEST_SUITE("runtime_authority_unicode") {
               "authority.noncanonical_payload");
         CHECK(authority::validate_authority_envelope_json(bom, payload_bytes).code ==
               "authority.noncanonical_payload");
+    }
+
+    TEST_CASE("authority JSON nesting is bounded before recursive canonicalization") {
+        const auto nested = [](std::size_t depth) {
+            return std::string(depth, '[') + "0" + std::string(depth, ']');
+        };
+        const auto limit = runtime::kMaxJsonDepth;
+        CHECK(authority::canonical_authority_json(nested(limit)) == nested(limit));
+        // The last depth overflows the call stack if it ever reaches the
+        // recursive encoder, instead of failing one assertion.
+        for (const auto depth : {limit + 1U, std::size_t{20'000}}) {
+            INFO(depth);
+            CHECK_FALSE(authority::canonical_authority_json(nested(depth)).has_value());
+        }
+
+        const auto envelope = unicode_release_envelope();
+        const auto envelope_bytes = envelope.dump();
+        const auto payload_bytes = envelope.at("payload").dump();
+        const auto too_deep = nested(20'000);
+        for (const auto &result :
+             {authority::validate_authority_envelope_json(too_deep, payload_bytes),
+              authority::validate_authority_envelope_json(envelope_bytes, too_deep)}) {
+            CHECK_FALSE(result.valid);
+            CHECK(result.code == "authority.input_error");
+            CHECK(result.detail.ends_with("value exceeds configured parse depth"));
+        }
+    }
+
+    TEST_CASE("closed plan nesting admits deep owner input and rejects unbounded payloads") {
+        std::ifstream input(
+            std::string(EF_SOURCE_ROOT) +
+            "/tests/architecture/composition/fixtures/default_resolved_execution_plan.v1.json");
+        REQUIRE(input.good());
+        const auto plan = Json::parse(input);
+        const auto nested = [](std::size_t depth) {
+            auto value = Json(0);
+            while (depth-- != 0U)
+                value = Json::array({std::move(value)});
+            return value;
+        };
+
+        // The deepest admitted request configuration still reaches its owner's
+        // digest check: only the nesting budget may not be the reason to refuse it.
+        auto deep_configuration = plan;
+        deep_configuration["owner_inputs"]["request"]["configuration"] = nested(64);
+        CHECK(authority::validate_resolved_execution_plan_json(deep_configuration.dump()).code ==
+              "plan.owner_inputs");
+
+        // Splice the text: in an otherwise well-formed plan this payload would
+        // reach the recursive encoder and overflow the call stack.
+        auto marked = plan;
+        marked["authority_payload_bytes"] = {{"nested", "nesting_marker"}};
+        auto bytes = marked.dump();
+        const std::string marker = "\"nesting_marker\"";
+        const auto position = bytes.find(marker);
+        REQUIRE(position != std::string::npos);
+        bytes.replace(position, marker.size(),
+                      std::string(20'000, '[') + "0" + std::string(20'000, ']'));
+        const auto result = authority::validate_resolved_execution_plan_json(bytes);
+        CHECK(result.code == "plan.input_error");
+        CHECK(result.detail.ends_with("value exceeds configured parse depth"));
     }
 
     TEST_CASE("mechanism reference closed plan preserves canonical embedded authority bytes") {
