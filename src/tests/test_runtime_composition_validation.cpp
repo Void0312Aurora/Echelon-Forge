@@ -177,6 +177,16 @@ TEST_SUITE("runtime_composition_value_validation") {
         }
     }
 
+    TEST_CASE("a resolved manifest is admitted up to the shared byte budget") {
+        auto text = validation_fixture_text();
+        text.resize(runtime::kMaxJsonBytes, ' ');
+        CHECK(composition::parse_resolved_composition_json(text));
+        const auto oversized = composition::parse_resolved_composition_json(text + ' ');
+        REQUIRE_FALSE(oversized);
+        CHECK(oversized.error().code == contracts::kErrorInvalidJsonType);
+        CHECK(oversized.error().detail == "input exceeds configured parse byte budget");
+    }
+
     TEST_CASE("manifest and typed configurations bound nesting before recursive traversal") {
         const auto nested = [](std::size_t depth) {
             return std::string(depth, '[') + "0" + std::string(depth, ']');
