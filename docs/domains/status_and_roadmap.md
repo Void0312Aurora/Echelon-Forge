@@ -1,14 +1,9 @@
 # Domain Maturity & Engineering Roadmap (2026-12)
 
 Echelon Forge is a multi-domain simulation and policy research platform whose domains are intentionally at different maturity stages. This page describes the maintained domain implementation and engineering direction.
-The source and check paths were reviewed on
-[main@94dd716](https://github.com/Void0312Aurora/Echelon-Forge/tree/94dd7161944e4fb8db97bee4327f31d643148d95)
-(2026-12-24), not requalified by a new full test run. Evidence paths below
-identify where behavior is implemented or assessed; they are not fresh test
-receipts or public release guarantees. Qualification belongs to the exact
-revision/artifact and exercised scope. The
-[architecture availability and support boundaries](../architecture/overview.md#5-availability-and-support-boundaries)
-cover the independent platform layers and how to interpret these claims.
+Reviewed against the source on 2026-12-24; linked tests show where behavior is
+checked. For platform layers and what the maturity words mean, see
+[availability and support boundaries](../architecture/overview.md#5-availability-and-support-boundaries).
 
 ## 1. Domain Maturity Matrix
 
@@ -31,7 +26,7 @@ cover the independent platform layers and how to interpret these claims.
 
 ## 3. Recommended Next Engineering Directions
 
-These domain directions are capability goals, not delivery dates or declarations of completed architecture. They coexist with the platform RFCs and their full qualification obligations:
+These are goals, not delivery dates:
 
 1. **CSG Naval Combat Closure (CSG-S3):** Advance beyond the bounded S2 vertical slices (DDG/CIWS/VLS-SAM, one-hop shared-track relay, single-pulse deck-gun/torpedo/helo gates) into continuous multi-platform CSG-S3 closed loops: multi-shooter target arbitration, layered raid defense with EW/decoy soft-kill, ship/submarine damage-driven capability degradation and reconstitution, multi-role carrier air cycles, and end-to-end commander/RL naval policies.
 2. **Ground / Combined-Arms Runtime Depth:** Extend terrain-aware movement and broader LOS/cover support over Arnis metric bundles beyond the already bounded bare-earth query, squad/platoon sensing & suppression mechanics, and a first maintained Ground `WorldBatchVecEnv` scenario.

@@ -31,6 +31,9 @@ ssh -L 5000:127.0.0.1:5000 void0312@server_ip
 # 若此 checkout 使用虚拟环境，且尚未激活：
 source .venv/bin/activate
 
+# 查看器依赖，requirements/test.txt 未包含：
+python -m pip install flask flask-socketio
+
 # 可选：显式指定已有、包含 ef_py 的本地构建目录。
 # export CMO_BUILD_DIR=/absolute/path/to/your/build-output
 

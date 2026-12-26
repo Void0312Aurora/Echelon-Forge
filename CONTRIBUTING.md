@@ -113,30 +113,21 @@ backward-compatibility promise merely by existing. The default for obsolete
 internal generic infrastructure is coordinated migration and deletion, not
 preservation through forwarding shims.
 
-EF is in active pre-release development. Availability in a checkout, a CMake
-target, an exported native symbol, an installed module, a version string or a
-passing test does not by itself grant source/API, ABI, wire, persistent-format
-or semantic compatibility across revisions. Read the
-[availability and support boundaries](docs/architecture/overview.md#5-availability-and-support-boundaries)
-and the owning contract:
+EF is pre-release: a visible symbol, CMake target, version string or passing test
+is not a compatibility promise. What each kind of interface promises:
 
-- Internal and diagnostic interfaces have their documented purpose and
-  consumers, not an indefinite external support promise.
-- Maintained same-build interfaces (for example, the
-  [Kernel source targets](native/kernel/README.md) and
-  [RuntimeFacade production boundary](src/runtime/facade/README.md)) support
-  their selected build and owner contracts, not arbitrary independently built
-  or cross-version consumers.
-- Experimental/preview interfaces and artifacts may change, within their
-  declared scope and any actual commitments. A preview does not freeze
-  unrelated internals.
-- Explicitly versioned external or persisted contracts retain their stated
-  compatibility obligations. For example, preserve the selected
+- **Internal and diagnostic:** nothing outside the repository.
+- **Same-build** ([Kernel targets](native/kernel/README.md),
+  [RuntimeFacade](src/runtime/facade/README.md)): works for code built from the
+  same revision, not across versions.
+- **Experimental or preview:** may change at any time within its stated scope.
+- **Versioned external or persisted formats:** keep the support range their owner
+  documents, for example the
   [detached identity artifact reader](python/runtime_contracts/README.md#public-identity-projection-p3-b-maintained-detached-v1-contract)
-  and the [spectator frame reader contract](docs/architecture/standards/spectator_presentation_boundary_adr.md)
-  within the support ranges those owners document; neither establishes a
-  general public SDK. [#636](https://github.com/Void0312Aurora/Echelon-Forge/issues/636)
-  owns the broader public contract design and qualification.
+  and the [spectator frame reader](docs/architecture/standards/spectator_presentation_boundary_adr.md).
+
+A general public SDK is still being designed in
+[#636](https://github.com/Void0312Aurora/Echelon-Forge/issues/636).
 
 - **Retain compatibility only for concrete obligations:** Preserve supported
   public or external contracts, persisted-data/checkpoint readers, intentional
@@ -159,16 +150,9 @@ and the owning contract:
   permanent compatibility ledger, automated deprecation framework, or numerical
   deletion quota.
 
-For a user-visible break, use the existing PR Intent/Approach/Risks sections
-(and an existing issue or owner contract where needed): identify the concrete
-affected maintained/public consumers, documented command or artifact contract;
-what changes and which version/format is affected where applicable; migration
-or explicitly unsupported transition; and a retirement condition for a
-required bridge. Explain breaks to experimental consumers without inventing an
-indefinite compatibility obligation. Retain the applicable existing verification
-and [release-note policy](docs/specifications/engineering/release_and_dependency_policy.md).
-This is change-specific review information, not an additional routine PR gate;
-coordinated internal migrations continue under the existing policy.
+When a change breaks a documented command, artifact, format or known consumer,
+say in the PR who is affected, what changes and how to migrate (or that there is
+no migration). Coordinated internal migrations need no extra note.
 
 ## Semantic naming
 

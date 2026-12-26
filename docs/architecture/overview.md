@@ -96,52 +96,29 @@ validation evidence:
 
 ## 5. Availability and Support Boundaries
 
-The platform is in active pre-release development. Its architecture and
-maintained implementation are substantial, but neither an accepted direction
-nor an implementation in the current tree establishes a product release.
-Read the scope of each owner contract independently of its implementation
-evidence:
+EF is pre-release. The words used for maturity mean:
 
-- **Design / proposed:** intent or a reviewed direction, not an implementation.
-- **Experimental / prototype:** deliberately limited development or research
-  paths, not general use claims.
-- **Implemented, bounded:** actual owner and usage path with identified checks.
-- **Qualified at a stated revision/artifact:** completed execution evidence for
-  that specific revision, artifact, environment and check scope.
-- **Released / supported:** an explicit published artifact and support commitment
-  for the stated interfaces, formats, dependencies and platforms. A versioned
-  shape, package version, CI artifact or historical review release is not such
-  a commitment by itself.
+- **Proposed:** a design, not an implementation.
+- **Experimental:** a limited development or research path.
+- **Implemented, bounded:** works and is tested within the stated scope.
+- **Qualified:** a full CI run passed for one named revision and platform.
+- **Released:** published with a support commitment. Nothing is released yet.
 
-The following provides a cross-layer orientation, not a second capability
-registry or a test receipt. The source and evidence paths were inspected on
-[main@94dd716](https://github.com/Void0312Aurora/Echelon-Forge/tree/94dd7161944e4fb8db97bee4327f31d643148d95)
-(2026-12-24); listing a check does not assert a fresh pass. Domain status and
-domain milestones remain in the [domain roadmap](../domains/status_and_roadmap.md).
+Domain status is in the [domain roadmap](../domains/status_and_roadmap.md). The
+platform layers, as reviewed on 2026-12-24:
 
-| Platform layer | Present bounded implementation and evidence route | Limits / direction |
+| Platform layer | What exists | Limits |
 | --- | --- | --- |
-| C++ foundation | [Kernel targets and contracts](../../native/kernel/README.md), including an independent [source consumer](../../native/kernel/consumer/), [behavior tests](../../native/kernel/tests/) and optional JSON support | Source/build-tree targets; neither an installed SDK nor a cross-release ABI. [#558](https://github.com/Void0312Aurora/Echelon-Forge/issues/558) and [#611](https://github.com/Void0312Aurora/Echelon-Forge/issues/611) own foundation evolution and the public usage example. |
-| Composition, Runtime, and owner identity | [Runtime composition producer](../../python/simulation/composition/README.md), independent native admission, [RuntimeFacade](../../src/runtime/facade/README.md), [public identity contracts](../../src/runtime/contracts/README.md) and their [composition](../../tests/architecture/composition/) / [owner identity](../../tests/runtime/bindings/test_runtime_public_owner_identity.py) checks | Same-build identity value types, detached maintenance artifacts and operation-scoped actual-owner checks are distinct. They do not establish generic entity access, retained/concurrent leases, cross-process authority or blanket transfer. The broader World/Dynamics and Agency/Information directions remain owned by [#545](https://github.com/Void0312Aurora/Echelon-Forge/issues/545) and [#549](https://github.com/Void0312Aurora/Echelon-Forge/issues/549). |
-| Scenario, content and resource authoring | [ScenarioCompiler](../../python/scenario/compiler/service.py), [environment substrate](../../python/scenario/environment_substrate/), [content owners](../../python/content/) and [scenario](../../tests/scenario/) / [content](../../tests/content/) checks | Bounded compiler, projection and resource verification; a catalog or schema is not a general World-generation or distribution service. [#545](https://github.com/Void0312Aurora/Echelon-Forge/issues/545) and [#564](https://github.com/Void0312Aurora/Echelon-Forge/issues/564) own the broader obligations. |
-| Consumer and bindings | [Non-RL facade backend](../../python/simulation/facade_batch.py), [its behavioral checks](../../tests/runtime/simulation/test_facade_batch_backend.py), [binding modes](../../src/interfaces/python/README.md) and optional RL consumers | Maintained Typed RuntimeFacade usage is not a comprehensive Consumer SDK. The raw source/diagnostic binding surface is not the production surface; RuntimeCapabilities is a backend/fidelity support projection, not general public capability discovery. See [#636](https://github.com/Void0312Aurora/Echelon-Forge/issues/636) for the general-purpose SDK and versioned public contract direction. |
-| Source and wheel distribution | [Package build configuration](../../pyproject.toml), [archive and isolated install probes](../../tests/architecture/build_system/) and [existing CI](../../.github/workflows/ci-smoke.yml) | Existing Linux and Windows qualification routes verify selected artifacts; this table does not assert completion for a particular checkout or platform. Artifact qualification and publication are distinct; see the [release policy](../specifications/engineering/release_and_dependency_policy.md). |
-| Experiment and training | [Experiment definitions, resolved inputs and session adapter](../../python/experiment/), [training owner](../../python/training/README.md) and [experiment checks](../../tests/experiment/) | Existing scoped session and evidence contracts do not establish a durable execution service or an independently shipped runtime-candidate backend. The historical external candidate is [explicitly unsupported](../guides/engineering/testing_and_ci.md#external-native-candidate-specifications); optional training dependencies and external inputs are separate from a base install. |
-| Engineering, tooling and verification | [Tools owners](../../tools/README.md), [test owners](../../tests/README.md), the invariants above and [CI lanes](../guides/engineering/testing_and_ci.md) | Architecture/source checks, compiled/link checks and actual behavior/installed-artifact checks provide distinct evidence. No whole-platform or release qualification follows from one focused pass. |
+| C++ foundation | [Kernel targets and contracts](../../native/kernel/README.md) with a [source consumer](../../native/kernel/consumer/) and [tests](../../native/kernel/tests/) | Built from source; not an installed SDK and no ABI across releases. |
+| Composition, Runtime and owner identity | [Composition producer](../../python/simulation/composition/README.md), [RuntimeFacade](../../src/runtime/facade/README.md), [public identity contracts](../../src/runtime/contracts/README.md); [composition](../../tests/architecture/composition/) and [identity](../../tests/runtime/bindings/test_runtime_public_owner_identity.py) tests | Same build only; no generic entity access, long-lived leases or cross-process use. Wider design: [#545](https://github.com/Void0312Aurora/Echelon-Forge/issues/545), [#549](https://github.com/Void0312Aurora/Echelon-Forge/issues/549). |
+| Scenario, content and resources | [ScenarioCompiler](../../python/scenario/compiler/service.py), [environment substrate](../../python/scenario/environment_substrate/), [content](../../python/content/); [scenario](../../tests/scenario/) and [content](../../tests/content/) tests | No general world generation or asset distribution. Wider design: [#545](https://github.com/Void0312Aurora/Echelon-Forge/issues/545), [#564](https://github.com/Void0312Aurora/Echelon-Forge/issues/564). |
+| Consumers and bindings | [Non-RL facade backend](../../python/simulation/facade_batch.py) with [tests](../../tests/runtime/simulation/test_facade_batch_backend.py), [binding modes](../../src/interfaces/python/README.md), optional RL consumers | No general SDK yet ([#636](https://github.com/Void0312Aurora/Echelon-Forge/issues/636)). Raw source and diagnostic bindings are not in the production wheel; `RuntimeCapabilities` covers backend and fidelity only. |
+| Source and wheel packages | [Package configuration](../../pyproject.toml), [archive and install probes](../../tests/architecture/build_system/), [CI](../../.github/workflows/ci-smoke.yml) | Built and tested in CI on Linux and Windows, not published. See the [release policy](../specifications/engineering/release_and_dependency_policy.md). |
+| Experiment and training | [Experiment definitions and sessions](../../python/experiment/), [training](../../python/training/README.md); [tests](../../tests/experiment/) | No durable execution service. The external native candidate is [unsupported](../guides/engineering/testing_and_ci.md#external-native-candidate-specifications). Training packages and inputs are installed separately. |
+| Tooling and verification | [Tools](../../tools/README.md), [tests](../../tests/README.md), [CI lanes](../guides/engineering/testing_and_ci.md) | A focused pass does not qualify the whole platform. |
 
-Do not promote review- or candidate-only evidence to current main or general
-capability status. In particular, the
-[December 2026 integrated qualification audit](https://github.com/Void0312Aurora/Echelon-Forge/issues/545#issuecomment-7988623760)
-records scoped receipts at its named baseline, not final closure of #545,
-#549 or #564. Follow the live issue ledgers for current accepted decisions,
-unmerged work, residuals and original exit criteria. Their full obligations
-and the #636 SDK work remain independent of community-facing documentation.
-
-For supported versus internal/diagnostic, same-build, experimental and
-versioned external interfaces, use the
-[compatibility lifecycle](../../CONTRIBUTING.md#compatibility-lifecycle)
-and the owning contract. Do not infer source API, native ABI, protocol,
-serialized-data or semantic compatibility simply from a visible symbol.
+What each interface kind promises is in the
+[compatibility lifecycle](../../CONTRIBUTING.md#compatibility-lifecycle).
 
 ## 6. Where to Go Next
 

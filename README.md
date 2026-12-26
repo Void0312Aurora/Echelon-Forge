@@ -4,15 +4,14 @@ Language: English (`README.md`) | [简体中文](README.zh.md)
 
 Echelon Forge is a multi-domain C++ ECS simulation platform (`flecs`) with a typed `RuntimeFacade`, `nanobind` Python bindings (`ef_py`), scenario compilation, and an optional RL / policy research layer.
 
-**Project status: active pre-release development.** EF can be evaluated from a
-source checkout. Architecture, APIs, and data formats continue to evolve; there
-is no project-wide production-readiness, cross-version API/ABI compatibility,
-or support commitment. Existing [concrete compatibility obligations](CONTRIBUTING.md#compatibility-lifecycle)
-remain in effect. The [Releases](https://github.com/Void0312Aurora/Echelon-Forge/releases)
-page includes historical review evidence, not a general supported product release.
+**Project status: active pre-release development.** Evaluate EF from a source
+checkout. Architecture, APIs and data formats still change between revisions,
+and there is no supported release yet; the
+[Releases](https://github.com/Void0312Aurora/Echelon-Forge/releases) page holds
+review evidence only.
 
 - **Understand EF:** [Architecture overview](docs/architecture/overview.md), [domain maturity](docs/domains/status_and_roadmap.md), and [project direction and RFCs](docs/README.md#project-direction-and-rfcs).
-- **Evaluate or integrate:** [Source evaluation](#quick-start-build--test), [availability and support boundaries](docs/architecture/overview.md#5-availability-and-support-boundaries), and [change notes](CHANGELOG.md).
+- **Evaluate or integrate:** [Quick start](#quick-start-build--test), [availability and support boundaries](docs/architecture/overview.md#5-availability-and-support-boundaries), and [change notes](CHANGELOG.md).
 - **Discuss or contribute:** [Discussions](https://github.com/Void0312Aurora/Echelon-Forge/discussions) for questions and ideas; [issue forms](https://github.com/Void0312Aurora/Echelon-Forge/issues/new/choose) for defects and scoped requests. Development is [owner-led](CONTRIBUTING.md#current-collaboration-model); obtain scope confirmation before a substantial external PR. Report sensitive issues via the [security policy](SECURITY.md).
 
 ## Core Capabilities
@@ -46,39 +45,24 @@ Read the full one-page architecture reference in **[docs/architecture/overview.m
 
 ## Quick Start: Build & Test
 
-Use a fresh source checkout and the repository virtual environment (`.venv`).
-First clone the repository and record the revision being evaluated:
-
 ```bash
 git clone https://github.com/Void0312Aurora/Echelon-Forge.git
 cd Echelon-Forge
-git rev-parse HEAD
 ```
 
-The maintained CI environments are Linux and Windows (see the
-[Testing & CI Guide](docs/guides/engineering/testing_and_ci.md)); macOS and other
-platforms are not qualified by those lanes. The steps below build source bindings,
-run the aggregate native test, and exercise an existing empty-world batch
-lifecycle through the Python facade. This is a bounded engineering evaluation,
-not a complete CI lane, an installed SDK check, or a public release qualification.
-A fresh build can take time: the uncached setup needs Internet access for
-Git/CMake dependency retrieval and Python packages, and the aggregate native
-test uses fixtures checked into the repository. The empty-world test does not
-need domain data or a pretrained checkpoint. The evaluation does not require
-the optional training stack (PyTorch, Stable-Baselines3, TensorBoard) or a GPU.
+Linux and Windows are tested in CI; macOS is not. You need Internet access for
+the dependencies, but no GPU, training packages, checkpoint or extra data.
+On a 4-core Linux machine a first build and test takes about 10 minutes.
 
 ### Linux
 
-Install Git, Python (CI uses 3.11) with `venv` and development headers,
-CMake (minimum 3.20), Ninja and a C++20 compiler.
+Install Git, Python 3.11 or newer with `venv` and development headers, CMake
+3.20 or newer, Ninja and a C++20 compiler.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
-
-# Optional source-only tooling check, before any native build.
-python -m pytest -q tests/runners/test_suite_manifest.py
 
 cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -U 'Python*' \
@@ -93,21 +77,13 @@ python -m pytest -q tests/runtime/facade/test_runtime_facade_core.py::RuntimeFac
 
 ### Windows (PowerShell)
 
-Use an x64 MSVC Developer PowerShell with Visual Studio 2022 / Build Tools,
-the Desktop development with C++ workload, Windows SDK, CMake, Git and
-Python 3.12 (including the `py` launcher) installed. The CI guide describes
-the maintained Windows Qualification lane. This exact quick-start sequence
-was independently validated end to end in a clean Windows x64 / Visual
-Studio 2022 environment at commit `ce591e40` ([verification run and receipts](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/51757536754));
-this is evidence for that revision, not a promise for other revisions or environments.
+In an x64 Developer PowerShell for Visual Studio 2022 with the "Desktop
+development with C++" workload, a Windows SDK, CMake, Git and Python 3.12:
 
 ```powershell
 py -3.12 -m venv .venv
 $python = (Resolve-Path .venv\Scripts\python.exe).Path
 & $python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
-
-# Optional source-only tooling check, before any native build.
-& $python -m pytest -q tests/runners/test_suite_manifest.py
 
 cmake -S . -B build-local-win -G "Visual Studio 17 2022" -A x64 `
   -DBUILD_TESTING=ON "-DPython_EXECUTABLE=$python" -DPython_FIND_VIRTUALENV=ONLY `
@@ -119,25 +95,36 @@ $env:CMO_BUILD_DIR = (Resolve-Path build-local-win).Path
 & $python -m pytest -q tests/runtime/facade/test_runtime_facade_core.py::RuntimeFacadeCoreTests::test_explicit_scenario_provider_runs_empty_native_batch_lifecycle
 ```
 
-Expected result: the optional source-only pytest selection passes, CTest runs
-`ef_test_all` successfully, and the final pytest command reports `1 passed`.
-The final test creates two empty worlds, resets and advances them, verifies
-step counts and healthy status, and checks that resetting with the same seeds
-reproduces the original state and RNG digests. It does not validate any domain
-scenario or exercise the full platform. Run the commands in order and stop on
-a nonzero exit status, a skipped evaluation test or a missing binding; these
-are not successful evaluations.
+Both the `ctest` run and the final `1 passed` must succeed; a skipped test means
+the binding was not found. In that case check that `CMO_BUILD_DIR` points to the
+build directory and that `ef_py` was built for the `.venv` interpreter
+([Linux](tools/maintenance/cmo_env.sh) and [Windows](tools/maintenance/cmo_env.ps1)
+helpers can validate this). More targets and troubleshooting are in the
+[Testing & CI Guide](docs/guides/engineering/testing_and_ci.md).
 
-If the binding cannot be found or imported, check that `CMO_BUILD_DIR` points to
-the local build and that `ef_py` was built for the selected `.venv` interpreter.
-Use the [shell helper](tools/maintenance/cmo_env.sh) or
-[PowerShell helper](tools/maintenance/cmo_env.ps1) to inspect/validate the build
-environment, and the [Testing & CI Guide](docs/guides/engineering/testing_and_ci.md)
-for full target lists and troubleshooting. When reporting a failure, include the
-Git revision, platform, Python/build-tool versions, failing command and output.
+### See it run
 
-For the separate standalone C++ foundation, see [native Kernel](native/kernel/README.md);
-it is not an installed SDK or an evaluation of all EF runtime capabilities.
+In the same shell, run a scripted F-16 engagement against one non-maneuvering
+target. It needs no trained model and prints JSON; `release_executed_steps` lists
+the steps where a missile was fired.
+
+```bash
+python tools/diagnostics/air_combat_scripted_demo.py
+```
+
+To watch a recorded carrier-group scenario in the browser, start the viewer, open
+<http://localhost:5000> and press **START**. The viewer listens on all network
+interfaces, so run it on a trusted network.
+
+```bash
+python -m pip install flask flask-socketio
+python examples/viz/run_viz.py --profile examples/viz/profiles/naval_csg_s0_ford_vs_fujian_replay.json
+```
+
+On Windows, use `& $python` instead of `python`. More sources and controls are in
+the [viewer guide](docs/operations/howto/visualization_guide.md).
+
+To use only the standalone C++ foundation, see [native Kernel](native/kernel/README.md).
 
 Optional dependency groups in `pyproject.toml`: `.[test]`, `.[rl]` (Gymnasium, Stable-Baselines3, PyTorch), `.[train]` (+ TensorBoard), `.[world-model]`, `.[dev]`.
 
@@ -145,19 +132,14 @@ Optional dependency groups in `pyproject.toml`: `.[test]`, `.[rl]` (Gymnasium, S
 
 ## Common Workflows
 
-The following research/developer examples use Bash after a successful source
-build, not a first-run evaluation. Windows users can invoke equivalent Python
-commands through `tools/maintenance/cmo_env.ps1` (`python` subcommand); see the
-[Testing & CI Guide](docs/guides/engineering/testing_and_ci.md) for platform setup.
+These Bash examples need a finished source build. On Windows, run the same Python
+commands through `tools/maintenance/cmo_env.ps1`.
 
 ### RL Training & Policy Evaluation
 
-Install the training dependencies (including TensorBoard) described in
-[requirements](requirements/README.md) first; `cmo_env_validate_rl` alone does not
-validate every training extra. The frozen leader example below requires its
-configured execution-policy checkpoint, which is not shipped in this repository.
-Supply that artifact before running; this is not a self-contained smoke test.
-Evaluation likewise requires a model at the explicit `--model` path.
+Install the training packages in [requirements](requirements/README.md) first.
+The training example needs an execution-policy checkpoint and the evaluation a
+model file; neither is shipped in this repository.
 
 ```bash
 source tools/maintenance/cmo_env.sh
@@ -179,8 +161,7 @@ cmo_python tools/eval/policy_execution_eval.py \
 
 ### Benchmarks & Architecture Guards
 
-The vector-environment benchmark uses the optional RL dependencies. The
-architecture checks are a separate developer task.
+The benchmark needs the RL packages; the architecture checks do not.
 
 ```bash
 source tools/maintenance/cmo_env.sh
