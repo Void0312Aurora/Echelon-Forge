@@ -15,8 +15,10 @@
 #include <mutex>
 #include <new>
 #include <optional>
+#include <ostream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <type_traits>
 #include <utility>

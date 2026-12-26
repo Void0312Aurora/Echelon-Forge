@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <locale>
+#include <ostream>
 #include <string>
 #include <string_view>
 
