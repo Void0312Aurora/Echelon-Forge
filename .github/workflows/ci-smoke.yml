@@ -26,10 +26,6 @@ on:
           - windows-qualification
           - kernel-and-configured-tests
           - linux-release
-      kernel_exact_fetch:
-        description: Use exact-SHA shallow acquisition for selected Fast/Kernel jobs; false selects the original mechanism.
-        type: boolean
-        default: true
       compiler_cache:
         description: Reuse compiled objects from earlier runs; turn off for a build from scratch.
         type: boolean
@@ -56,7 +52,6 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     permissions:
       contents: read
-      pull-requests: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -70,12 +65,10 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Verify the scheduling and result contracts
+      - name: Test the selection script
         run: python -B -m unittest tests.runners.test_ci_impact
       - name: Select the smoke scope
         id: select
-        env:
-          CI_PR_TOKEN: ${{ github.token }}
         run: python -B -m tools.runners.ci_impact plan
 
   prose:
@@ -225,7 +218,7 @@ jobs:
           cmake -S native/kernel -B "${{ runner.temp }}/kernel-core"
           -DBUILD_TESTING=OFF -DEF_KERNEL_WITH_JSON=OFF
           -DFETCHCONTENT_FULLY_DISCONNECTED=ON
-          -DEF_KERNEL_SHALLOW_FETCH=${{ fromJSON(needs.impact.outputs.plan).candidate.kernel_exact_fetch && 'ON' || 'OFF' }}
+          -DEF_KERNEL_SHALLOW_FETCH=ON
 
       - name: Build dependency-free core
         run: cmake --build "${{ runner.temp }}/kernel-core" --config Release --parallel 2
@@ -235,7 +228,7 @@ jobs:
           cmake -S native/kernel -B "${{ runner.temp }}/kernel-tests"
           -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
           -DEF_KERNEL_WITH_JSON=${{ matrix.json }}
-          -DEF_KERNEL_SHALLOW_FETCH=${{ fromJSON(needs.impact.outputs.plan).candidate.kernel_exact_fetch && 'ON' || 'OFF' }}
+          -DEF_KERNEL_SHALLOW_FETCH=ON
 
       - name: Build independent foundation
         run: cmake --build "${{ runner.temp }}/kernel-tests" --config Release --parallel 2
@@ -260,7 +253,7 @@ jobs:
           -DCMAKE_BUILD_TYPE=Release
           -DEF_KERNEL_SOURCE_DIR="${{ github.workspace }}/native/kernel"
           -DEF_KERNEL_WITH_JSON=${{ matrix.json }}
-          -DEF_KERNEL_SHALLOW_FETCH=${{ fromJSON(needs.impact.outputs.plan).candidate.kernel_exact_fetch && 'ON' || 'OFF' }}
+          -DEF_KERNEL_SHALLOW_FETCH=ON
 
       - name: Build and run separate source consumer
         run: |
@@ -275,7 +268,7 @@ jobs:
           -DCMAKE_BUILD_TYPE=Release
           -DEF_KERNEL_SOURCE_DIR="${{ github.workspace }}/native/kernel"
           -DEF_COMPOSITION_JSON_PATH_PROBE=ON
-          -DEF_KERNEL_SHALLOW_FETCH=${{ fromJSON(needs.impact.outputs.plan).candidate.kernel_exact_fetch && 'ON' || 'OFF' }}
+          -DEF_KERNEL_SHALLOW_FETCH=ON
 
       - name: Build optional independent JSON path consumer
         if: matrix.json == 'ON'
@@ -311,7 +304,7 @@ jobs:
           -B "${{ runner.temp }}/composition-contract-consumer"
           -DCMAKE_BUILD_TYPE=Release
           -DEF_KERNEL_SOURCE_DIR="${{ github.workspace }}/native/kernel"
-          -DEF_KERNEL_SHALLOW_FETCH=${{ fromJSON(needs.impact.outputs.plan).candidate.kernel_exact_fetch && 'ON' || 'OFF' }}
+          -DEF_KERNEL_SHALLOW_FETCH=ON
 
       - name: Build independent cross-language contract consumer
         if: matrix.json == 'OFF'
@@ -398,7 +391,7 @@ jobs:
       - name: Configure fast native lane
         run: >-
           cmake -S . -B build-fast -G Ninja -DCMAKE_BUILD_TYPE=Release
-          -DEF_KERNEL_SHALLOW_FETCH=${{ fromJSON(needs.impact.outputs.plan).candidate.kernel_exact_fetch && 'ON' || 'OFF' }}
+          -DEF_KERNEL_SHALLOW_FETCH=ON
 
       - name: Build fast native targets
         run: >-
@@ -1158,7 +1151,6 @@ jobs:
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     permissions:
       contents: read
-      pull-requests: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -1171,6 +1163,5 @@ jobs:
       - name: Require the current candidate and all selected jobs
         if: always()
         env:
-          CI_PR_TOKEN: ${{ github.token }}
           SMOKE_RESULTS: ${{ toJSON(needs) }}
         run: python -B -m tools.runners.ci_impact gate
