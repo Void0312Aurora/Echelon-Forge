@@ -125,34 +125,8 @@ def candidate_identity(repo: Path, event_name: str, event: dict, expected_sha: s
         wheel_cache = wheel_cache is True or wheel_cache == "true"
         if wheel_cache and scope != "linux-release":
             raise CandidateError("wheel compiler cache experiment requires the explicit linux-release scope")
-        parallelism = inputs.get("windows_build_parallelism", "2")
-        if type(parallelism) is not str or parallelism not in {"2", "3", "4"}:
-            raise CandidateError("invalid Windows build parallelism input")
-        generator = inputs.get("windows_build_generator", "visual-studio")
-        if generator not in ("visual-studio", "ninja"):
-            raise CandidateError("invalid Windows build generator input")
-        windows_cache = inputs.get("windows_compiler_cache", False)
-        if type(windows_cache) is not bool and windows_cache not in ("true", "false"):
-            raise CandidateError("invalid Windows compiler cache input")
-        windows_cache = windows_cache is True or windows_cache == "true"
-        vs_cache = {}
-        for profile in ("native", "wheel"):
-            key = f"windows_vs_{profile}_compiler_cache"
-            value = inputs.get(key, False)
-            if type(value) is not bool and value not in ("true", "false"):
-                raise CandidateError(f"invalid Visual Studio {profile} compiler cache input")
-            vs_cache[key] = value is True or value == "true"
-        if (parallelism != "2" or generator != "visual-studio" or windows_cache
-                or any(vs_cache.values())) and scope != "windows-qualification":
-            raise CandidateError("Windows build experiment requires the explicit windows-qualification scope")
-        if windows_cache and generator != "ninja":
-            raise CandidateError("Windows compiler cache experiment requires Ninja")
-        if any(vs_cache.values()) and (generator != "visual-studio" or windows_cache):
-            raise CandidateError("Visual Studio cache experiment requires Visual Studio, not Ninja")
         identity.update(manual_scope=scope, compiler_cache=cache, wheel_compiler_cache=wheel_cache,
-                        kernel_exact_fetch=kernel_fetch,
-                        windows_build_parallelism=parallelism, windows_build_generator=generator,
-                        windows_compiler_cache=windows_cache, **vs_cache)
+                        kernel_exact_fetch=kernel_fetch)
     elif event_name != "schedule":
         raise CandidateError(f"unsupported event: {event_name!r}")
     return identity
@@ -284,10 +258,6 @@ def make_plan(repo: Path, event_name: str, event: dict, expected_sha: str) -> di
     elif event_name == "workflow_dispatch":
         scope = identity["manual_scope"]
         reason = ("explicit Linux release compiler cache experiment" if identity["compiler_cache"] or identity["wheel_compiler_cache"]
-                  else "explicit Windows MSVC/Ninja experiment (not Visual Studio qualification)"
-                  if identity["windows_build_generator"] == "ninja"
-                  else "explicit Windows Visual Studio compiler-cache experiment"
-                  if identity["windows_vs_native_compiler_cache"] or identity["windows_vs_wheel_compiler_cache"]
                   else "explicit manual scope")
     return {
         "candidate": identity, "scope": scope, "reason": reason,

@@ -1,0 +1,28 @@
+name: Set up ccache for MSBuild
+description: Put ccache in front of cl.exe and export EF_CL_WRAPPER for the build step.
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $name = 'ccache-4.14.4-windows-x86_64'
+        $sha256 = 'e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e'
+        $zip = "$env:RUNNER_TEMP/$name.zip"
+        Invoke-WebRequest "https://github.com/ccache/ccache/releases/download/v4.14.4/$name.zip" -OutFile $zip
+        if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $sha256) { throw 'ccache archive digest mismatch' }
+        Expand-Archive $zip $env:RUNNER_TEMP
+
+        # MSBuild has no compiler-launcher setting. It runs the cl.exe it finds in
+        # CLToolPath, so give it ccache under that name and tell ccache where the
+        # real compiler is (the default toolset, which CMake also selects).
+        $wrapper = "$env:RUNNER_TEMP\ccache-cl"
+        New-Item -ItemType Directory $wrapper | Out-Null
+        Copy-Item "$env:RUNNER_TEMP/$name/ccache.exe" "$wrapper\cl.exe"
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        $toolset = (Get-Content "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt" -Raw).Trim()
+        $cl = "$vs\VC\Tools\MSVC\$toolset\bin\Hostx64\x64\cl.exe"
+        if (-not (Test-Path $cl)) { throw "cl.exe not found: $cl" }
+        @("CCACHE_COMPILER=$cl", 'CCACHE_COMPILERTYPE=msvc', "EF_CL_WRAPPER=$wrapper") >> $env:GITHUB_ENV
+        "$env:RUNNER_TEMP\$name" >> $env:GITHUB_PATH
