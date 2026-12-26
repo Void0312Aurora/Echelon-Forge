@@ -688,8 +688,15 @@ verify the applicable installed-package contracts from outside the checkout.
 The smoke suite exercises the inventory itself using small synthetic archives.
 A dedicated Linux job builds one canonical source archive with the real
 backend, verifies it, and publishes its unchanged bytes and Git/SHA-256 receipt
-in the same workflow run. Both full-checkout packaging lanes consume that
-artifact and repeat the strict inventory through the staging driver:
+in the same workflow run. The producer requires a clean tracked Git tree and
+materializes the selected revision's regular Git blobs and modes into a fresh
+stage outside the checkout before invoking the backend; no ignored or untracked
+worktree files, checkout filters, or Git archive export transformations enter
+that input. Unreadable or unsupported objects fail the producer, and the
+existing production inventory must still pass on the backend's output. Direct
+backend or `python -m build` calls in a working tree are not the qualified
+producer. Both full-checkout packaging lanes consume the canonical artifact
+and repeat the strict inventory through the staging driver:
 
 ```bash
 python -m tests.architecture.build_system.repository_only_sdist_probe /path/to/source.tar.gz --revision <commit>
@@ -886,7 +893,18 @@ New-Item -ItemType Directory -Force verification-results | Out-Null
 
 `EF_FETCHCONTENT_REVALIDATE_PINS=OFF` requires CMake 3.27 or newer; CI uses it to
 avoid repeated updates of unchanged pins. On older supported CMake versions omit
-that option. Source/diagnostic bindings are used for these native tests; the
+that option. Smoke uses `EF_KERNEL_SHALLOW_FETCH=ON` for the selected Fast
+job and all four Kernel matrix builds/consumers. Manual `all` and
+`kernel-and-configured-tests` scopes use the same policy by default;
+`kernel_exact_fetch=false` explicitly selects the original acquisition for
+control/rollback. Scopes without these jobs retain their existing path.
+The option acquires only the exact JSON/doctest commits, checks the existing
+CMake pin and cleanliness contract, and preserves gate selection and deadlines.
+The aggregate also checks each Kernel row's actual generated acquisition mode
+against the selected candidate. Other build lanes and local CMake defaults
+are unchanged. See [Kernel dependency acquisition](../../../native/kernel/README.md)
+for disconnected/dirty-checkout behavior.
+Source/diagnostic bindings are used for these native tests; the
 production facade-only wheel is a distinct build mode, not a substitute.
 
 The parallel `windows-wheel-qualification` job builds that production wheel
