@@ -315,6 +315,16 @@ fallback. A Git executable is needed only when a pinned dependency is requested.
 Read-only shared caches owned by another account are supported with an exact,
 command-local `safe.directory` setting; no global Git configuration is changed.
 
+The opt-in `-DEF_KERNEL_SHALLOW_FETCH=ON` requests the exact
+declared commit with `git fetch --depth=1`, not a branch/tag. The checkout is
+verified before publishing to the normal FetchContent source directory and
+again through the existing owner. A successful warm configure revalidates the
+existing checkout; a dirty or stale pin fails instead of being overwritten.
+Use a fresh build directory for changed pins. Explicit source overrides keep
+their original validation; fully disconnected mode never initiates a fetch.
+Local CMake defaults retain the original acquisition path; the selected Fast/Kernel Smoke jobs enable the exact checkout explicitly.
+
+
 ## Real outside-tree source consumer
 
 The [consumer CMake project](<consumer/CMakeLists.txt>) compiles its own local
