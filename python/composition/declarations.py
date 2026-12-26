@@ -24,11 +24,6 @@ def _insert_unique(entries: dict[_K, _V], key: _K, value: _V) -> bool:
     return True
 
 
-def _lookup(entries: Mapping[_K, _V], key: _K) -> _V:
-    """Retain ordinary mapping lookup, including its missing-key exception."""
-    return entries[key]
-
-
 def _text(value: str, field_name: str) -> None:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
@@ -120,7 +115,7 @@ class FrozenDeclarations:
             if not isinstance(record, Declaration):
                 raise TypeError("records must contain Declaration metadata")
             if not _insert_unique(lookup, record.key, record):
-                raise _duplicate(record, _lookup(lookup, record.key))
+                raise _duplicate(record, lookup[record.key])
         object.__setattr__(self, "records", records)
         object.__setattr__(self, "_lookup", MappingProxyType(lookup))
 
@@ -145,7 +140,7 @@ class DeclarationIndex:
         if not isinstance(record, Declaration):
             raise TypeError("record must be Declaration metadata")
         if not _insert_unique(self._records, record.key, record):
-            raise _duplicate(record, _lookup(self._records, record.key))
+            raise _duplicate(record, self._records[record.key])
 
     def snapshot(self) -> FrozenDeclarations:
         return FrozenDeclarations(self.records)

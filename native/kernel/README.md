@@ -567,14 +567,16 @@ and lifecycle sessions. The old mixed `ef_composition` route and local generic
 catalog/context/handle/result/lifecycle bodies are retired, without permanent
 forwarding shells. Authority depends only on the read-only Runtime contract
 target; DTOs, admission, canonical profiles and concrete publication remain with
-their domain owners. This does not claim that later host-language/producer
-adoption or all audited K2–K7 obligations are complete.
+their domain owners.
 
-Migration acceptance covers actual includes/callers, both static/shared links, test
+The migration is accepted: the
+[disposition](<../../docs/reference/architecture/composition_migration.md#migration-disposition>)
+links the final #558 decision, its exact revision and its historical validation.
+Later changes need their own validation.
+
+A further migration covers actual includes/callers, both static/shared links, test
 selectors, warnings, generated outputs, exports, install/package surfaces, CI and
 living documentation together. Preserve full native owner/fault/authority and
 facade regressions, inspect test-definition isolation and actual link/include
 closure, and execute fresh wheel/sdist-derived outside-tree consumers. These are
 additional migration gates, not replaced by the focused foundation commands.
-The root build, CI and wider documentation are owned by the integrating parent;
-this README does not assert results for those gates.

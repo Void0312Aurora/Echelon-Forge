@@ -17,11 +17,6 @@ struct ValidationResult {
 inline constexpr std::string_view kCanonicalization = "echelon_forge.canonical_json.v2";
 inline constexpr std::string_view kEnvelopeVersion = "echelon_forge.authority_envelope.v1";
 
-// Raw SHA-256 for durable content-addressed bytes.  This is deliberately
-// exposed beside the authority digest primitive so native storage adapters do
-// not depend on the transitional composition target.
-[[nodiscard]] std::string sha256_hex(std::string_view bytes);
-
 [[nodiscard]] std::string authority_digest_sha256_hex(std::string_view domain,
                                                       std::string_view media_type,
                                                       std::string_view payload_bytes);

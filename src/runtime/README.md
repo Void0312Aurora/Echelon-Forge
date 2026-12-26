@@ -71,8 +71,9 @@ services and lifecycle sessions on both static and shared backend routes. The
 old mixed `ef_composition` implementation and internal include paths are retired.
 Read-only `ef_runtime_composition_contracts` is below authority;
 `ef_runtime_composition_adapter` owns Runtime admission/replacement policy above
-the kernel. Full migration acceptance still requires the corresponding native,
-fault, authority and fresh installed-package verification.
+the kernel. The migration is
+[accepted](../../docs/reference/architecture/composition_migration.md#migration-disposition);
+that record is historical and does not validate later changes.
 Adding generic facilities does not grant new execution authority or change
 Runtime v1 canonical bytes, signed-int64 parsing or persisted-reader policy.
 

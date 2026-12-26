@@ -4,18 +4,15 @@
 #include "runtime/contracts/json_ingress.h"
 #include "echelon_forge/kernel/hash.h"
 #include "echelon_forge/kernel/json.h"
-#include "echelon_forge/kernel/text.h"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <cstdint>
 #include <iomanip>
 #include <sstream>
 #include <string_view>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -27,13 +24,6 @@ namespace kernel = echelon_forge::kernel;
 using Json = nlohmann::json;
 
 using composition_detail::is_ascii;
-using kernel::Utf8Less;
-
-template <typename Range> [[nodiscard]] Json sorted_strings(const Range &values) {
-    std::vector<std::string> sorted(values.begin(), values.end());
-    composition_detail::sort_strings(sorted);
-    return sorted;
-}
 
 [[nodiscard]] bool json_uses_ascii_text(const Json &value) {
     if (value.is_string()) {
@@ -70,170 +60,120 @@ template <typename Range> [[nodiscard]] Json sorted_strings(const Range &values)
 }
 
 [[nodiscard]] kernel::Result<Json>
-manifest_json(const contracts::SimulationCompositionManifest &manifest) {
+manifest_json(const contracts::SimulationCompositionManifest &value) {
+    const auto manifest = composition_detail::canonical_manifest(value);
     Json plugins = Json::array();
-    std::vector<const contracts::CompositionPluginDescriptor *> plugin_rows;
-    plugin_rows.reserve(manifest.plugins.size());
     for (const auto &plugin : manifest.plugins) {
-        plugin_rows.push_back(&plugin);
-    }
-    std::sort(plugin_rows.begin(), plugin_rows.end(), [](const auto *left, const auto *right) {
-        return Utf8Less{}(left->plugin_id, right->plugin_id);
-    });
-    for (const auto *plugin : plugin_rows) {
         auto configuration =
-            parse_configuration(plugin->canonical_configuration_json, plugin->plugin_id);
+            parse_configuration(plugin.canonical_configuration_json, plugin.plugin_id);
         if (!configuration) {
             return kernel::Result<Json>::failure(configuration.error());
         }
         Json artifact = {
-            {"identity", plugin->artifact.identity},
-            {"kind", plugin->artifact.kind},
+            {"identity", plugin.artifact.identity},
+            {"kind", plugin.artifact.kind},
             {"sha256",
-             plugin->artifact.sha256.has_value() ? Json(*plugin->artifact.sha256) : Json(nullptr)},
+             plugin.artifact.sha256.has_value() ? Json(*plugin.artifact.sha256) : Json(nullptr)},
         };
         plugins.push_back({
             {"artifact", std::move(artifact)},
-            {"composition_contract_range", plugin->composition_contract_range},
+            {"composition_contract_range", plugin.composition_contract_range},
             {"configuration", std::move(configuration).value()},
-            {"conflicts", sorted_strings(plugin->conflicts)},
-            {"determinism_class", plugin->determinism_class},
-            {"host_support", sorted_strings(plugin->host_support)},
-            {"implementation_id", plugin->implementation_id},
-            {"plugin_id", plugin->plugin_id},
-            {"plugin_version", plugin->plugin_version},
-            {"required_capabilities", sorted_strings(plugin->required_capabilities)},
+            {"conflicts", plugin.conflicts},
+            {"determinism_class", plugin.determinism_class},
+            {"host_support", plugin.host_support},
+            {"implementation_id", plugin.implementation_id},
+            {"plugin_id", plugin.plugin_id},
+            {"plugin_version", plugin.plugin_version},
+            {"required_capabilities", plugin.required_capabilities},
         });
     }
 
     Json providers = Json::array();
-    std::vector<const contracts::CompositionProviderDescriptor *> provider_rows;
-    provider_rows.reserve(manifest.providers.size());
     for (const auto &provider : manifest.providers) {
-        provider_rows.push_back(&provider);
-    }
-    std::sort(provider_rows.begin(), provider_rows.end(), [](const auto *left, const auto *right) {
-        return Utf8Less{}(left->provider_id, right->provider_id);
-    });
-    for (const auto *provider : provider_rows) {
-        if (!contracts::is_valid_scope(provider->scope)) {
+        if (!contracts::is_valid_scope(provider.scope)) {
             return kernel::Result<Json>::failure(
-                runtime_error(contracts::kErrorInvalidScopePolicy, provider->provider_id,
+                runtime_error(contracts::kErrorInvalidScopePolicy, provider.provider_id,
                               "provider scope is outside the v1 scope domain"));
         }
         auto configuration =
-            parse_configuration(provider->canonical_configuration_json, provider->provider_id);
+            parse_configuration(provider.canonical_configuration_json, provider.provider_id);
         if (!configuration) {
             return kernel::Result<Json>::failure(configuration.error());
         }
         providers.push_back({
-            {"after_provider_ids", sorted_strings(provider->after_provider_ids)},
-            {"cardinality", provider->cardinality},
+            {"after_provider_ids", provider.after_provider_ids},
+            {"cardinality", provider.cardinality},
             {"configuration", std::move(configuration).value()},
-            {"conflicts", sorted_strings(provider->conflicts)},
-            {"implementation_version", provider->implementation_version},
-            {"offered_services", sorted_strings(provider->offered_services)},
-            {"plugin_id", provider->plugin_id},
-            {"provider_id", provider->provider_id},
-            {"required_capabilities", sorted_strings(provider->required_capabilities)},
-            {"required_services", sorted_strings(provider->required_services)},
-            {"restart_policy", provider->restart_policy},
-            {"scope", contracts::to_string(provider->scope)},
-            {"teardown_policy", provider->teardown_policy},
+            {"conflicts", provider.conflicts},
+            {"implementation_version", provider.implementation_version},
+            {"offered_services", provider.offered_services},
+            {"plugin_id", provider.plugin_id},
+            {"provider_id", provider.provider_id},
+            {"required_capabilities", provider.required_capabilities},
+            {"required_services", provider.required_services},
+            {"restart_policy", provider.restart_policy},
+            {"scope", contracts::to_string(provider.scope)},
+            {"teardown_policy", provider.teardown_policy},
         });
     }
 
     Json bindings = Json::array();
-    std::vector<const contracts::CompositionServiceBinding *> binding_rows;
-    binding_rows.reserve(manifest.service_bindings.size());
     for (const auto &binding : manifest.service_bindings) {
-        binding_rows.push_back(&binding);
-    }
-    std::sort(binding_rows.begin(), binding_rows.end(), [](const auto *left, const auto *right) {
-        return std::tie(left->consumer_kind, left->consumer_id, left->service_key,
-                        left->provider_id) < std::tie(right->consumer_kind, right->consumer_id,
-                                                      right->service_key, right->provider_id);
-    });
-    for (const auto *binding : binding_rows) {
         bindings.push_back({
-            {"consumer_id", binding->consumer_id},
-            {"consumer_kind", binding->consumer_kind},
-            {"provider_id", binding->provider_id},
-            {"service_key", binding->service_key},
+            {"consumer_id", binding.consumer_id},
+            {"consumer_kind", binding.consumer_kind},
+            {"provider_id", binding.provider_id},
+            {"service_key", binding.service_key},
         });
     }
 
     Json components = Json::array();
-    std::vector<const contracts::CompositionComponentContribution *> component_rows;
-    component_rows.reserve(manifest.component_contributions.size());
     for (const auto &component : manifest.component_contributions) {
-        component_rows.push_back(&component);
-    }
-    std::sort(component_rows.begin(), component_rows.end(),
-              [](const auto *left, const auto *right) {
-                  return Utf8Less{}(left->component_id, right->component_id);
-              });
-    for (const auto *component : component_rows) {
         components.push_back({
-            {"component_id", component->component_id},
-            {"plugin_id", component->plugin_id},
-            {"registration_id", component->registration_id},
+            {"component_id", component.component_id},
+            {"plugin_id", component.plugin_id},
+            {"registration_id", component.registration_id},
         });
     }
 
     Json systems = Json::array();
-    std::vector<const contracts::CompositionSystemContribution *> system_rows;
-    system_rows.reserve(manifest.system_contributions.size());
     for (const auto &system : manifest.system_contributions) {
-        system_rows.push_back(&system);
-    }
-    std::sort(system_rows.begin(), system_rows.end(), [](const auto *left, const auto *right) {
-        return Utf8Less{}(left->contribution_id, right->contribution_id);
-    });
-    for (const auto *system : system_rows) {
         systems.push_back({
-            {"after", sorted_strings(system->after)},
-            {"before", sorted_strings(system->before)},
-            {"conflicts", sorted_strings(system->conflicts)},
-            {"contribution_id", system->contribution_id},
-            {"domain", system->domain},
-            {"executable_node_ids", sorted_strings(system->executable_node_ids)},
-            {"plugin_id", system->plugin_id},
-            {"provided_components", sorted_strings(system->provided_components)},
-            {"read_state_shards", sorted_strings(system->read_state_shards)},
-            {"registration_factory_id", system->registration_factory_id},
-            {"required_barriers", sorted_strings(system->required_barriers)},
-            {"required_capabilities", sorted_strings(system->required_capabilities)},
-            {"required_components", sorted_strings(system->required_components)},
-            {"required_services", sorted_strings(system->required_services)},
-            {"semantic_stage_ids", sorted_strings(system->semantic_stage_ids)},
-            {"write_state_shards", sorted_strings(system->write_state_shards)},
+            {"after", system.after},
+            {"before", system.before},
+            {"conflicts", system.conflicts},
+            {"contribution_id", system.contribution_id},
+            {"domain", system.domain},
+            {"executable_node_ids", system.executable_node_ids},
+            {"plugin_id", system.plugin_id},
+            {"provided_components", system.provided_components},
+            {"read_state_shards", system.read_state_shards},
+            {"registration_factory_id", system.registration_factory_id},
+            {"required_barriers", system.required_barriers},
+            {"required_capabilities", system.required_capabilities},
+            {"required_components", system.required_components},
+            {"required_services", system.required_services},
+            {"semantic_stage_ids", system.semantic_stage_ids},
+            {"write_state_shards", system.write_state_shards},
         });
     }
 
     Json scopes = Json::array();
-    std::vector<const contracts::CompositionScopePolicy *> scope_rows;
-    scope_rows.reserve(manifest.scope_policies.size());
     for (const auto &scope : manifest.scope_policies) {
-        scope_rows.push_back(&scope);
-    }
-    std::sort(scope_rows.begin(), scope_rows.end(), [](const auto *left, const auto *right) {
-        return static_cast<std::uint8_t>(left->scope) < static_cast<std::uint8_t>(right->scope);
-    });
-    for (const auto *scope : scope_rows) {
-        if (!contracts::is_valid_scope(scope->scope) ||
-            (scope->parent_scope.has_value() && !contracts::is_valid_scope(*scope->parent_scope))) {
+        if (!contracts::is_valid_scope(scope.scope) ||
+            (scope.parent_scope.has_value() && !contracts::is_valid_scope(*scope.parent_scope))) {
             return kernel::Result<Json>::failure(runtime_error(
                 contracts::kErrorInvalidScopePolicy, "$.manifest.scope_policies",
                 "scope policy contains an invalid typed scope", "$.manifest.scope_policies"));
         }
         scopes.push_back({
-            {"cardinality", scope->cardinality},
-            {"parent_scope", scope->parent_scope.has_value()
-                                 ? Json(contracts::to_string(*scope->parent_scope))
+            {"cardinality", scope.cardinality},
+            {"parent_scope", scope.parent_scope.has_value()
+                                 ? Json(contracts::to_string(*scope.parent_scope))
                                  : Json(nullptr)},
-            {"rebuild_trigger", scope->rebuild_trigger},
-            {"scope", contracts::to_string(scope->scope)},
+            {"rebuild_trigger", scope.rebuild_trigger},
+            {"scope", contracts::to_string(scope.scope)},
         });
     }
 
@@ -242,10 +182,9 @@ manifest_json(const contracts::SimulationCompositionManifest &manifest) {
          {
              {"backend_profile_id", manifest.backend_request.backend_profile_id},
              {"provider_id", manifest.backend_request.provider_id},
-             {"required_capabilities",
-              sorted_strings(manifest.backend_request.required_capabilities)},
+             {"required_capabilities", manifest.backend_request.required_capabilities},
          }},
-        {"compatibility_claims", sorted_strings(manifest.compatibility_claims)},
+        {"compatibility_claims", manifest.compatibility_claims},
         {"component_contributions", std::move(components)},
         {"composition_id", manifest.composition_id},
         {"contract_versions",
@@ -268,7 +207,7 @@ manifest_json(const contracts::SimulationCompositionManifest &manifest) {
         {"reconfiguration_policy",
          {
              {"active_episode_change", manifest.reconfiguration_policy.active_episode_change},
-             {"allowed_barriers", sorted_strings(manifest.reconfiguration_policy.allowed_barriers)},
+             {"allowed_barriers", manifest.reconfiguration_policy.allowed_barriers},
              {"truth_affecting_change", manifest.reconfiguration_policy.truth_affecting_change},
          }},
         {"requested_profile",
