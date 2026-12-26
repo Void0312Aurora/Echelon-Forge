@@ -1,15 +1,9 @@
 # 当前引擎能力说明
 
-状态：于 2026-12-24 基于
-[main@94dd716](https://github.com/Void0312Aurora/Echelon-Forge/tree/94dd7161944e4fb8db97bee4327f31d643148d95)
-复核源码，更新 2026-06-01 的概要。本页描述实现并提供责任方和证据入口，
-不代表有新一轮运行验证结果或已发行产品。
+已于 2026-12-24 对照源码复核。
 
-Echelon Forge 当前拥有一个基于 **ECS（flecs）** 的仿真内核。Air/execution
-为最成熟领域；其他领域已有有界实现。各领域现有实现范围和后续目标由
-[领域成熟度矩阵](../../domains/status_and_roadmap.md) 维护。
-平台、产物和接口的声明范围参见
-[架构可用性与支持边界](../../architecture/overview.md#5-availability-and-support-boundaries)。
+Echelon Forge 当前拥有一个基于 **ECS（flecs）** 的仿真内核。Air/execution 是最成熟的领域，
+各领域支持的内容见[领域成熟度矩阵](../../domains/status_and_roadmap.md)。
 
 ## 1) 核心能力（现在能做什么）
 
@@ -43,40 +37,28 @@ Echelon Forge 当前拥有一个基于 **ECS（flecs）** 的仿真内核。Air/
 - 地形/地表：跑道/滑行道/软土/水域等 SurfaceType，提供摩擦与跑道航向信息。
 - [地形接口](../../../src/core/interfaces/environment_model.h) 还具有有界的实测地形查询，
   参见[裸地通视责任包](../../systems/environment/work/active/terrain_line_of_sight_v1/README.md)。
-  保留的地形 fixture 证据不意味着已有通用可用的地形导入器或更广泛的消费端支持。
+  目前没有通用的地形导入器。
 
 ### E. 感知/交战（基础版）
 - 传感器系统：扫描与 track 记忆、接入 `SensorModel`
 - 武器/制导/伤害/EW/数据链：存在基础系统、组件与 engagement evidence export，
   适合在有边界的前提下扩展战术层训练。
-- Naval 已有超出早期 pre-fire/tasking/contact hook 的有界运行能力与纵向切片。
-  范围参见[领域成熟度矩阵](../../domains/status_and_roadmap.md)；不能由此推断完整海上仿真运行时已经实现。
-- Ground 也接纳上述有界裸地查询；现有 Ground 实现仍是受限基础，
-  不代表生产级 Ground `WorldBatch`、通用感知、路径规划或完整领域运行时。
+- Naval 已有若干可运行的纵向切片，但没有完整的海上仿真运行时。
+- Ground 仍是早期基础，没有生产级 `WorldBatch`、通用感知或路径规划。
 
 ## 2) 关键局限
 
-仿真保真度取决于具体模型和配置。
-[Air 运行时责任方](../../../src/systems/domains/air/README.md)已有气动状态、
-力和力矩与推进系统；共享的平动积分和
-[转动积分](../../../src/systems/physics/rotational_system.h)为独立系统。
-早期“没有显式气动状态”的描述已经过时。系统存在且部分行为具有检查入口，
-并不等于飞行模型经过校准或普遍验证。
-
-现役[后勤责任方](../../../src/systems/systems/logistics_system.h)从推进读数计算燃油消耗，
-并维护质量状态；[责任方测试](../../../src/tests/test_propulsion_logistics.cpp)覆盖有界案例。
-这不代表通用后勤保真度保证。默认环境简化和保留的有界实测地形也不意味着
-已具备完整现实环境保真度。
+- [Air 运行时](../../../src/systems/domains/air/README.md)包含气动状态、力、力矩与推进，平动积分与
+  [转动积分](../../../src/systems/physics/rotational_system.h)相互独立；尚未对照真实飞机验证。
+- [后勤系统](../../../src/systems/systems/logistics_system.h)根据推进读数计算燃油消耗并更新质量，
+  [测试](../../../src/tests/test_propulsion_logistics.cpp)只覆盖部分案例。
+- 默认环境是简化模型，实测地形仅限保留的 fixture。
 
 ## 3) 维护中的消费端路径与原始源码接口
 
-维护中的非 RL 及 RL 消费端使用类型化
-[RuntimeFacade](../../../src/runtime/facade/README.md) 操作。
-[Python 绑定构建模式](../../../src/interfaces/python/README.zh.md)
-区分原始源码/诊断构建与生产 wheel。
-直接的 `ef_py.SimulationKernel.set_action(...)` 和
-`ef_py.SimulationKernel.set_stick_command(...)` 属于原始源码绑定，
-而非生产 wheel 或跨发行版稳定公共 API。
+无论是否使用 RL，消费端都通过强类型 [RuntimeFacade](../../../src/runtime/facade/README.md) 调用。
+`ef_py.SimulationKernel.set_action(...)` 和 `set_stick_command(...)` 只存在于源码构建，
+不在生产 wheel 中，见[绑定构建模式](../../../src/interfaces/python/README.zh.md)。
 
 物理组件和运行时实现清单参见
 [物理引擎基础清单](physics_engine_inventory.zh.md)。

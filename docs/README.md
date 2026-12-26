@@ -13,21 +13,17 @@ evidence remain where their owners and real consumers need them.
 2. **[Domain Maturity & Roadmap](domains/status_and_roadmap.md)** — Honest capability matrix across Air, Naval/CSG, Ground, Joint, Viz, and GPU, plus next engineering directions.
 3. **[Testing & CI Guide](guides/engineering/testing_and_ci.md)** — Dependency setup, complete Windows Qualification, focused checks, and coverage boundaries.
 4. **[Code Navigation](reference/architecture/code_navigation.md)** — Developer question to implementation owner and existing verification.
-5. **[Source evaluation](../README.md#quick-start-build--test)** — A bounded first-run path without optional training dependencies; [change notes](../CHANGELOG.md) and [release preparation](guides/engineering/release_preparation.md) distinguish candidate verification and actual distribution.
-6. **[Contribution policy](../CONTRIBUTING.md)** — Existing issue-first participation model; use the [public feedback routes](../README.md) or [security policy](../SECURITY.md) as appropriate.
+5. **[Source evaluation](../README.md#quick-start-build--test)** — First build and run, without training packages; see also the [change notes](../CHANGELOG.md).
+6. **[Contribution policy](../CONTRIBUTING.md)** — Open an issue before a larger PR; report sensitive problems through the [security policy](../SECURITY.md).
 
 ## Project Direction and RFCs
 
-The following links provide a project-level entry point to the cross-cutting
-architecture and engineering work; the domain-specific capability matrix above
-remains the domain owner. These directions can progress in parallel and are not
-release milestones, delivery dates, or evidence of implementation. Read each
-issue for its live scope, disposition and acceptance evidence rather than treating
-this index as another issue-status register.
+Long-term work is tracked in these issues. They can progress in parallel and are
+not milestones or delivery dates.
 
 - **World and runtime architecture:** [World and Dynamics (#545)](https://github.com/Void0312Aurora/Echelon-Forge/issues/545), [Agency, Command, Communication and Information (#549)](https://github.com/Void0312Aurora/Echelon-Forge/issues/549), and [Asset Architecture (#564)](https://github.com/Void0312Aurora/Echelon-Forge/issues/564).
-- **Composition foundation and developer access:** [Kernel composition (#558)](https://github.com/Void0312Aurora/Echelon-Forge/issues/558), [Kernel usage example (#611)](https://github.com/Void0312Aurora/Echelon-Forge/issues/611), and [general-purpose Consumer SDK (#636)](https://github.com/Void0312Aurora/Echelon-Forge/issues/636). The SDK design is not equivalent to the current documented same-build interfaces.
-- **Engineering assurance:** [CI change-impact scheduling (#606)](https://github.com/Void0312Aurora/Echelon-Forge/issues/606), [external component adoption (#631)](https://github.com/Void0312Aurora/Echelon-Forge/issues/631), and [community readiness (#647)](https://github.com/Void0312Aurora/Echelon-Forge/issues/647). These engineering workstreams do not narrow the underlying architecture goals.
+- **Foundation and developer access:** [general-purpose Consumer SDK (#636)](https://github.com/Void0312Aurora/Echelon-Forge/issues/636); the current C++ foundation is the [native Kernel](../native/kernel/README.md).
+- **Engineering assurance:** [CI change-impact scheduling (#606)](https://github.com/Void0312Aurora/Echelon-Forge/issues/606), [external component adoption (#631)](https://github.com/Void0312Aurora/Echelon-Forge/issues/631), and [community readiness (#647)](https://github.com/Void0312Aurora/Echelon-Forge/issues/647).
 
 ## General Engineering by Document Type
 

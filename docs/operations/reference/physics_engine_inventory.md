@@ -1,11 +1,7 @@
 # Physics Engine Inventory (Implemented)
 
-> Goal: Identify implemented physics/flight dynamics foundations and their
-> owning code entry points. The source corrections to control, fuel and
-> interface descriptions below were reviewed on
-> [main@94dd716](https://github.com/Void0312Aurora/Echelon-Forge/tree/94dd7161944e4fb8db97bee4327f31d643148d95)
-> (2026-12-24). This is an implementation inventory, not a new runtime or
-> fidelity qualification receipt.
+> The implemented physics and flight-dynamics parts and where their code lives.
+> Reviewed against the source on 2026-12-24.
 
 ---
 
@@ -83,11 +79,8 @@ Entry:
 - `Mass`: `empty/fuel/stores` and `get_total_kg()` (control model can read total weight)
 - `Propulsion`: `mil/AB thrust` + state
 - `FuelSystem`: fuel quantity, flow rate, AB status (updated by LogisticsSystem)
-- `MassProperties`: mirrored empty and total mass readouts,
-  `base_drag_index`, `current_drag_index`, and configured reference area,
-  span and chord fields. The factory initializes these from admitted content
-  (with default fallbacks); their presence does not establish calibrated
-  parameter fidelity.
+- `MassProperties`: empty and total mass, `base_drag_index`, `current_drag_index`,
+  reference area, span and chord, loaded from content with default fallbacks.
 
 Entry:
 - `src/components/physics/dynamics.h`
@@ -124,23 +117,18 @@ Entry:
 
 ### 4.1 ControlSystem: Feeds Commands to ControlModel
 
-- The maintained ControlSystem forwards the admitted entity into the
-  replaceable control model; the model consumes the current
-  PilotAction/MissionCommand control state. Legacy command values alone do
-  not establish the active owner contract.
+- ControlSystem passes the entity to a replaceable control model, which reads the
+  current PilotAction/MissionCommand state.
 
 Entry:
 - `src/systems/domains/air/control_system.h`
 
 ### 4.2 DefaultControlModel: control paths and owning systems
 
-The default control model has manual/stick and autopilot target paths.
-The native aerodynamic state, aerodynamic force/moment, propulsion and
-shared integration systems own physical evolution; do not describe the
-whole runtime as the earlier direct velocity-only control model. An
-implementation path is not evidence of general model calibration.
+The default control model has a stick path and an autopilot-target path. The
+aerodynamic, propulsion and integration systems then advance the physical state.
 
-Owners:
+Entry:
 
 - `src/models/domains/air/default_control_model.cpp`
 - `src/systems/domains/air/README.md`
@@ -171,17 +159,13 @@ Entry:
 
 ## 6) Python / RL Interface Entry Points
 
-### 6.1 Source binding versus maintained consumer route
+### 6.1 Source binding and RuntimeFacade
 
-The raw `SimulationKernel` source binding exposes `set_action`,
-`set_stick_command` and `set_command` in
-`src/interfaces/python/bindings_core_kernel_maintained.cpp`.
-These methods are not the production-wheel API. The maintained non-RL and
-RL consumers instead use the typed
-[RuntimeFacade](../../../src/runtime/facade/README.md) beneath their
-scenario/batch adapters. The
-[Python binding boundary](../../../src/interfaces/python/README.md)
-defines source, production and diagnostic build modes.
+Consumers use the typed [RuntimeFacade](../../../src/runtime/facade/README.md).
+`SimulationKernel.set_action`, `set_stick_command` and `set_command`
+(`src/interfaces/python/bindings_core_kernel_maintained.cpp`) exist only in source
+builds, not in the production wheel; see the
+[binding build modes](../../../src/interfaces/python/README.md).
 
 ### 6.2 Training Environments (Current Usage)
 
@@ -207,23 +191,13 @@ Entry:
 
 ---
 
-## 7) Model limitations and evidence
+## 7) Model limitations
 
-The older description of a stick model without explicit aerodynamic state
-and fuel use derived directly from an action value is not current:
-
-- The [air systems owner](../../../src/systems/domains/air/README.md) includes
-  aerodynamic state, force/moment and propulsion updates.
-- The [logistics owner](../../../src/systems/systems/logistics_system.h)
-  derives fuel use from propulsion readouts and updates mass.
-- The [aerodynamic calculation](../../../src/tests/test_aero_physics_common.cpp)
-  and [propulsion/logistics](../../../src/tests/test_propulsion_logistics.cpp)
-  tests identify bounded evidence paths.
-
-Model coverage, parameter provenance, calibrated fidelity and training
-generalization remain distinct questions. The existing goal of verifying physical
-consistency and model constraints for learning remains; neither these sources nor selected
-tests alone establish full real-world fidelity. The
-[domain maturity and roadmap](../../domains/status_and_roadmap.md) owns future
-domain directions. This revision corrects stale current-behavior claims; it
-does not declare completion of earlier fidelity goals.
+- The [air systems](../../../src/systems/domains/air/README.md) model aerodynamic
+  state, forces, moments and propulsion, checked by
+  [aerodynamic tests](../../../src/tests/test_aero_physics_common.cpp).
+- [Logistics](../../../src/systems/systems/logistics_system.h) derives fuel use from
+  propulsion readouts, checked by
+  [propulsion and logistics tests](../../../src/tests/test_propulsion_logistics.cpp).
+- These tests cover selected cases. They do not validate the flight model against
+  real aircraft. Next steps are in the [domain roadmap](../../domains/status_and_roadmap.md).

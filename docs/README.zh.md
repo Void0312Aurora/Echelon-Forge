@@ -11,17 +11,16 @@
 2. **[多域成熟度与路线图](domains/status_and_roadmap.md)** — 空战/飞行执行、海军/CSG、陆战/地面、联合任务、可视化与 GPU 的真实成熟度矩阵与后续研发方向。
 3. **[测试与 CI 指南](guides/engineering/testing_and_ci.md)** — 依赖安装、完整 Windows Qualification、局部检查与覆盖率边界。
 4. **[代码导航](reference/architecture/code_navigation.zh.md)** — 从开发问题定位实现 owner 和已有验证。
-5. **[源码评估](../README.zh.md#快速构建与测试)** — 不依赖可选训练栈的有界首次运行入口；[变更说明（英文）](../CHANGELOG.md)与[发布准备](guides/engineering/release_preparation.zh.md)区分候选验证和实际发行。
-6. **[贡献规范](../CONTRIBUTING.md)** — 现有先提交 Issue 再开展贡献的模式，请按情况使用[公共反馈入口](../README.zh.md)或[安全策略](../SECURITY.md)。
+5. **[源码评估](../README.zh.md#快速构建与测试)** — 首次构建与运行，不需要训练依赖；另见[变更说明（英文）](../CHANGELOG.md)。
+6. **[贡献规范](../CONTRIBUTING.md)** — 较大的 PR 请先开 Issue；敏感问题按[安全策略](../SECURITY.md)报告。
 
 ## 项目发展方向及 RFC
 
-以下链接提供项目级的跨领域架构与工程工作入口；上述领域能力矩阵仍归相应领域 owner 维护。
-这些方向可以并行推进，并不是发布里程碑、交付时间或实现证据。具体范围、最新处置状态和验收证据以各 Issue 为准，本索引不另行维护 Issue 状态清单。
+长期工作在以下 Issue 中跟踪。它们可以并行推进，不是里程碑或交付日期。
 
 - **世界与运行时架构：** [World and Dynamics（#545）](https://github.com/Void0312Aurora/Echelon-Forge/issues/545)、[Agency, Command, Communication and Information（#549）](https://github.com/Void0312Aurora/Echelon-Forge/issues/549)、[Asset Architecture（#564）](https://github.com/Void0312Aurora/Echelon-Forge/issues/564)。
-- **组合基础层与开发者访问：** [Kernel 组合（#558）](https://github.com/Void0312Aurora/Echelon-Forge/issues/558)、[Kernel 使用示例（#611）](https://github.com/Void0312Aurora/Echelon-Forge/issues/611)、[通用 Consumer SDK（#636）](https://github.com/Void0312Aurora/Echelon-Forge/issues/636)。SDK 设计不等同于当前文档中的同构建接口。
-- **工程保障：** [CI 变更影响调度（#606）](https://github.com/Void0312Aurora/Echelon-Forge/issues/606)、[外部组件引入（#631）](https://github.com/Void0312Aurora/Echelon-Forge/issues/631)、[社区准备（#647）](https://github.com/Void0312Aurora/Echelon-Forge/issues/647)。这些工程工作不缩减原有架构目标。
+- **基础层与开发者访问：** [通用 Consumer SDK（#636）](https://github.com/Void0312Aurora/Echelon-Forge/issues/636)；现有的 C++ 基础层见 [native Kernel](../native/kernel/README.md)。
+- **工程保障：** [CI 变更影响调度（#606）](https://github.com/Void0312Aurora/Echelon-Forge/issues/606)、[外部组件引入（#631）](https://github.com/Void0312Aurora/Echelon-Forge/issues/631)、[社区准备（#647）](https://github.com/Void0312Aurora/Echelon-Forge/issues/647)。
 
 ## 按类型组织的通用工程文档
 

@@ -6,7 +6,6 @@ step must build the returned source_root, not the original Git checkout.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -53,43 +52,27 @@ def extract_verified_source(
 
 
 def _materialize_revision(root: Path, revision: str, destination: Path) -> None:
-    """Materialize exact Git blobs with no checkout, filters or export rules."""
+    """Write the raw Git blobs of one revision; the archive inventory re-verifies them.
+
+    Reading blobs avoids untracked files, checkout filters and export attributes.
+    """
     tracked = _tracked_files(root, revision)
-    object_format = _git(root, "rev-parse", "--show-object-format").decode("ascii").strip()
-    destination.mkdir(exist_ok=False)
-    # A single batch process avoids spawning Git once for every file. Never
-    # obtain input bytes from the invoking worktree or a Git archive (which
-    # can apply EOL conversion and export attributes).
-    with subprocess.Popen(
-        ["git", "-C", str(root), "cat-file", "--batch"],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-    ) as git:
-        assert git.stdin is not None and git.stdout is not None
-        for name, (oid, executable) in tracked.items():
-            path = destination.joinpath(*_relative_parts(name))
-            path.parent.mkdir(parents=True, exist_ok=True)
-            git.stdin.write(oid.encode("ascii") + b"\n")
-            git.stdin.flush()
-            header = git.stdout.readline().split()
-            if len(header) != 3 or header[:2] != [oid.encode("ascii"), b"blob"]:
-                raise ValueError(f"cannot read Git blob {oid} for {name!r} at {revision}")
-            size = int(header[2])
-            digest = hashlib.new(object_format, f"blob {size}\0".encode("ascii"))
-            with path.open("xb") as stream:
-                remaining = size
-                while remaining:
-                    chunk = git.stdout.read(min(remaining, 1024 * 1024))
-                    if not chunk:
-                        raise ValueError(f"incomplete Git blob {oid} for {name!r}")
-                    digest.update(chunk)
-                    stream.write(chunk)
-                    remaining -= len(chunk)
-            if git.stdout.read(1) != b"\n" or digest.hexdigest() != oid:
-                raise ValueError(f"Git blob identity differs for {name!r} at {revision}")
-            path.chmod(0o755 if executable else 0o644)
-        git.stdin.close()
-        if git.wait() != 0:
-            raise ValueError(f"cannot materialize exact Git revision {revision}")
+    batch = subprocess.run(
+        ["git", "-C", str(root), "cat-file", "--batch"], check=True, stdout=subprocess.PIPE,
+        input="".join(f"{oid}\n" for oid, _ in tracked.values()).encode("ascii"),
+    ).stdout
+    offset = 0
+    for name, (oid, executable) in tracked.items():
+        start = batch.index(b"\n", offset) + 1
+        found, kind, size = batch[offset:start].split()
+        if (found.decode("ascii"), kind) != (oid, b"blob"):
+            raise ValueError(f"cannot read Git blob {oid} for {name!r}")
+        path = destination.joinpath(*_relative_parts(name))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("xb") as stream:
+            stream.write(batch[start:start + int(size)])
+        path.chmod(0o755 if executable else 0o644)
+        offset = start + int(size) + 1
 
 
 def _build_from_revision(root: Path, revision: str, stage: Path) -> Path:

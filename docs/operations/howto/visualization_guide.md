@@ -35,6 +35,9 @@ of a dependency-free spectator installation.
 # If this checkout uses a virtual environment and it is not active:
 source .venv/bin/activate
 
+# Viewer packages, not covered by requirements/test.txt:
+python -m pip install flask flask-socketio
+
 # Optional: select an existing local build containing ef_py explicitly.
 # export CMO_BUILD_DIR=/absolute/path/to/your/build-output
 
