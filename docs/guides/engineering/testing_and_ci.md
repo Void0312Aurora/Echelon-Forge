@@ -105,7 +105,8 @@ The order is:
    is compiled until it passes. The source archive is built alongside it.
 3. The native and wheel jobs run in parallel. Both wheel jobs build from the same
    verified source archive, never from the native job's output.
-4. `smoke / selected validation` passes only if every selected job passed.
+4. `smoke / selected validation` passes only if every selected job passed. Its
+   summary names the tested commit and lists the jobs that were not selected.
 
 A pull request tests its merge with main. If main or the pull request moves
 before the run ends, the first or last step fails and asks for a new run: update
