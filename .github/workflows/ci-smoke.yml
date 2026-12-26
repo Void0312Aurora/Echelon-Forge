@@ -45,6 +45,9 @@ env:
   CCACHE_COMPILERCHECK: content
   CCACHE_NODIRECT: "1"
   CCACHE_MAXSIZE: 500M
+  # Give up on a download that stops for 30 seconds; CMake then tries again.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
 
 jobs:
   impact:
@@ -485,6 +488,7 @@ jobs:
           cmake -S . -B build-windows-qualification -A x64
           -DBUILD_TESTING=ON -DEF_BUILD_DIAGNOSTICS_BINDINGS=ON
           "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" -DEF_FETCHCONTENT_REVALIDATE_PINS=OFF
+          -DEF_KERNEL_SHALLOW_FETCH=ON
 
       # Kernel test executables are selected by standalone/fast/nightly jobs,
       # not either qualification CTest selection or the Python consumers below.
@@ -653,6 +657,7 @@ jobs:
         env:
           CMAKE_BUILD_PARALLEL_LEVEL: "2"
           SKBUILD_BUILD_DIR: ${{ runner.temp }}/cmo-wheel-build
+          CMAKE_ARGS: -DEF_KERNEL_SHALLOW_FETCH=ON
         run: |
           $env:PIP_CONSTRAINT = (Resolve-Path requirements/constraints-smoke.txt).Path
           $cacheArgs = @()
@@ -817,7 +822,7 @@ jobs:
           CMAKE_CXX_COMPILER_LAUNCHER: ${{ env.COMPILER_CACHE == 'true' && 'ccache' || '' }}
         run: |
           cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DEF_BUILD_DIAGNOSTICS_BINDINGS=ON \
+            -DEF_BUILD_DIAGNOSTICS_BINDINGS=ON -DEF_KERNEL_SHALLOW_FETCH=ON \
             -DPython_EXECUTABLE="${GITHUB_WORKSPACE}/.venv/bin/python"
 
       - name: Build ef_core, ef_py, and C++ tests
@@ -969,6 +974,7 @@ jobs:
         env:
           CMAKE_C_COMPILER_LAUNCHER: ${{ env.COMPILER_CACHE == 'true' && 'ccache' || '' }}
           CMAKE_CXX_COMPILER_LAUNCHER: ${{ env.COMPILER_CACHE == 'true' && 'ccache' || '' }}
+          CMAKE_ARGS: -DEF_KERNEL_SHALLOW_FETCH=ON
         run: |
           set -euo pipefail
           wheelhouse="${RUNNER_TEMP}/cmo-wheelhouse"
@@ -980,7 +986,7 @@ jobs:
           ccache --zero-stats
           CMAKE_BUILD_PARALLEL_LEVEL=4 \
             SKBUILD_BUILD_DIR="${wheel_build}" \
-            ./.venv/bin/python -m pip wheel "${CMO_SDIST_ROOT}" --no-deps --wheel-dir "${wheelhouse}"
+            ./.venv/bin/python -m pip wheel "${CMO_SDIST_ROOT}" --no-deps --verbose --wheel-dir "${wheelhouse}"
           ccache --show-stats
           wheel_path="$(find "${wheelhouse}" -maxdepth 1 -type f -name 'cmo-*.whl' -print -quit)"
           test -n "${wheel_path}"
