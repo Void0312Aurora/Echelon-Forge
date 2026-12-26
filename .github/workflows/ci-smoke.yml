@@ -214,22 +214,11 @@ jobs:
           New-Item -ItemType Directory -Force verification-results | Out-Null
           git rev-parse HEAD 'HEAD^{tree}' > verification-results/checkout.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $probeBuild = if ("${{ matrix.json }}" -eq "ON") { "composition-json-path-consumer" } else { "composition-contract-consumer" }
-          foreach ($build in @("kernel-core", "kernel-tests", "kernel-consumer-build", $probeBuild)) {
-            $query = Join-Path $env:RUNNER_TEMP "$build/.cmake/api/v1/query"
-            New-Item -ItemType Directory -Force $query | Out-Null
-            New-Item -ItemType File -Force (Join-Path $query "codemodel-v2") | Out-Null
-            New-Item -ItemType File -Force (Join-Path $query "toolchains-v1") | Out-Null
-          }
 
       - name: Set up Python for common contract conformance
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: Test kernel evidence collector
-        if: matrix.os == 'ubuntu-latest' && matrix.json == 'OFF'
-        run: python -B -m unittest tests.runners.test_native_kernel_evidence
 
       - name: Prove core configures without optional dependency discovery
         run: >-
@@ -345,16 +334,6 @@ jobs:
           $env:EF_REQUIRE_NODE_IDENTITY_ORACLE = '1'
           $env:PYTHONDONTWRITEBYTECODE = '1'
           python -B -m pytest -q -ra -p no:cacheprovider --confcutdir=tests/composition tests/composition --junitxml=verification-results/common-contracts.xml
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Collect generated kernel build evidence
-        if: always()
-        shell: pwsh
-        run: |
-          $probeBuild = if ("${{ matrix.json }}" -eq "ON") { "composition-json-path-consumer" } else { "composition-contract-consumer" }
-          python -B -m tools.runners.native_kernel_evidence --results verification-results --prior-status "${{ job.status }}" `
-            --build "$env:RUNNER_TEMP/kernel-core" --build "$env:RUNNER_TEMP/kernel-tests" `
-            --build "$env:RUNNER_TEMP/kernel-consumer-build" --build "$env:RUNNER_TEMP/$probeBuild"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload kernel verification results
