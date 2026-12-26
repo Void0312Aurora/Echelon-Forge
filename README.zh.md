@@ -86,8 +86,10 @@ python -m pytest -q tests/runtime/facade/test_runtime_facade_core.py::RuntimeFac
 
 使用 x64 MSVC Developer PowerShell，安装 Visual Studio 2022 / Build Tools、
 “使用 C++ 的桌面开发”工作负载、Windows SDK、CMake、Git 与 Python 3.12（含 `py` 启动器）。
-测试与 CI 指南记录现行的 Windows Qualification 通道；下列本地快速入门步骤尚未在
-Windows 上独立进行端到端验证。
+测试与 CI 指南记录现行的 Windows Qualification 通道。下列快速入门步骤已在精确提交
+`ce591e40` 的干净 Windows x64 / Visual Studio 2022 环境中独立完成端到端验证
+（[验证运行及收据](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/51757536754)）；
+该证据仅适用于所验证的提交与环境，不构成其他版本或环境的承诺。
 
 ```powershell
 py -3.12 -m venv .venv
