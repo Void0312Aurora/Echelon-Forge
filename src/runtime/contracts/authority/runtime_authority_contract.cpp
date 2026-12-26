@@ -204,10 +204,6 @@ std::string authority_digest_sha256_hex(std::string_view domain, std::string_vie
     return echelon_forge::kernel::sha256_hex(input);
 }
 
-std::string sha256_hex(std::string_view bytes) {
-    return echelon_forge::kernel::sha256_hex(bytes);
-}
-
 std::optional<std::string> canonical_authority_json(std::string_view json_bytes) {
     if (json_bytes.starts_with("\xEF\xBB\xBF") || has_noncanonical_numeric_token(json_bytes)) {
         return std::nullopt;
