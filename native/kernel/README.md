@@ -301,9 +301,23 @@ enforces its own external serialization or factory-local synchronization.
 unset by default. A configured byte budget rejects oversized input before any
 parse pass. Depth counts the root value as zero, and the preflight checks both
 container and scalar values, so an empty root object/array fits depth zero while
-its child values do not. The standalone reader chooses no universal size/depth
-ceiling, and no project-wide supported-document maximum or parser latency/memory
-SLA is implied here. The owning Runtime/Authority ingress selects its own bounds.
+its child values do not.
+
+The supported range is an ingress decision. The standalone reader chooses no
+universal size/depth ceiling, and no project-wide supported-document maximum or
+parser latency/memory SLA is implied here. Every owner that reads input it did not
+produce through `parse_json()` sets its own budget, because later traversal of the
+admitted document, such as canonical emission, may recurse once per level.
+The current owners are:
+
+- Runtime contracts (manifest, configuration, projection, Authority, closed plan):
+  320 levels in
+  [`json_ingress.h`](<../../src/runtime/contracts/json_ingress.h>), no byte budget;
+- identity artifacts: 16 levels and a byte budget in
+  [`runtime_identity_artifact.cpp`](<../../src/runtime/contracts/identity_artifacts/runtime_identity_artifact.cpp>).
+
+A new ingress picks a value above its deepest legitimate document and below what its
+smallest supported thread stack can traverse; it does not raise another owner's.
 
 After a raw-NUL scan, the structural reader runs the pinned backend's SAX parser
 to reject duplicate decoded member names and enforce the optional depth budget;
