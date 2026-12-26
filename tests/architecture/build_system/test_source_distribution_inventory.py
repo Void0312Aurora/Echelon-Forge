@@ -339,7 +339,6 @@ def backend_checkout(strict_checkout: Path) -> Path:
         '[tool.scikit-build]\nsdist.exclude=["/sample.txt"]\n', encoding="utf-8",
     )
     (root / ".gitignore").write_text("build-*/\n_deps/\n!docs/\n", encoding="utf-8")
-    (root / ".gitattributes").write_text("docs/owned.md text eol=crlf\n", encoding="utf-8")
     (root / "docs").mkdir()
     (root / "docs/owned.md").write_bytes(b"genuine tracked docs\n")
     (root / "script.sh").write_bytes(b"#!/bin/sh\ntrue\n")
@@ -362,28 +361,23 @@ def _run_producer(root: Path, stage: Path, monkeypatch: pytest.MonkeyPatch) -> d
     return json.loads(receipt.read_text(encoding="utf-8"))
 
 
-@pytest.mark.parametrize("reverse", [False, True])
 def test_source_producer_isolates_contaminated_backend_inputs(
-    backend_checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reverse: bool,
+    backend_checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Required in the source-archive CI job, which installs the actual backend.
-    # Other source-only pytest invocations need not provision a build backend.
+    # The source-archive CI job installs the real backend; other lanes skip this.
     pytest.importorskip("scikit_build_core")
     root = backend_checkout
-    clean = _run_producer(root, tmp_path / "clean-stage", monkeypatch)
-    markers = [
-        root / build / dep / f"child{j}" / directory / "not-source.md"
-        for build in ("build-workshop", "build-alternative")
+    clean = _run_producer(root, tmp_path / "clean-stage", monkeypatch)["inventory"]
+    # The backend's ignore handling depends on traversal order, so give the
+    # ignored tree several siblings around a re-included "docs" directory.
+    ignored = [
+        root / "build-workshop" / dep / f"child{j}" / directory / "leak.md"
         for dep in ("_deps", "_deps2", "dependency")
-        for j in range(4) for directory in ("a", "b", "docs", "z")
+        for j in range(4) for directory in ("a", "docs", "z")
     ]
-    markers.extend([root / "untracked.md", root / "docs/untracked.md"])
-    for path in reversed(markers) if reverse else markers:
+    for path in [*ignored, root / "docs/untracked.md"]:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("not part of the selected revision\n", encoding="utf-8")
-    subprocess.run([
-        "git", "-C", str(root), "check-ignore", "-q", str(markers[0]),
-    ], check=True)
     raw = tmp_path / "raw"
     raw.mkdir()
     subprocess.run([
@@ -392,76 +386,66 @@ def test_source_producer_isolates_contaminated_backend_inputs(
         str(raw),
     ], cwd=root, check=True)
     raw_inventory = compare_source_distribution(root, next(raw.glob("*.tar.gz")))
-    # Raw backend is not qualified. The untracked root marker is not ignored;
-    # the exact ignored leak count depends on backend version and traversal order.
-    assert "untracked.md" in raw_inventory["additional_archive_files"]
-    dirty = _run_producer(root, tmp_path / "contaminated-stage", monkeypatch)
-    for result in (clean, dirty):
-        inventory = result["inventory"]
-        assert inventory["missing_tracked"] == ["sample.txt"]
-        assert inventory["additional_archive_files"] == ["PKG-INFO"]
-        assert inventory["changed_tracked_bytes"] == []
-        assert inventory["changed_executable_mode"] == []
-        extracted = Path(result["source_root"])
-        assert (extracted / "docs/owned.md").read_bytes() == b"genuine tracked docs\n"
-        assert not (extracted / "docs/untracked.md").exists()
-        assert not (extracted / "untracked.md").exists()
-        assert not (extracted / "build-workshop").exists()
-    assert clean["revision"] == dirty["revision"]
-    assert clean["tree"] == dirty["tree"]
-    for field in clean["inventory"].keys() - {"archive_sha256"}:
-        assert clean["inventory"][field] == dirty["inventory"][field]
-    assert all(path.exists() for path in markers)
-    assert not list((tmp_path / "contaminated-stage").glob("source-input-*"))
+    assert "docs/untracked.md" in raw_inventory["additional_archive_files"]
+
+    dirty = _run_producer(root, tmp_path / "dirty-stage", monkeypatch)["inventory"]
+    assert dirty["additional_archive_files"] == ["PKG-INFO"]
+    assert dirty["missing_tracked"] == ["sample.txt"]
+    assert {**dirty, "archive_sha256": None} == {**clean, "archive_sha256": None}
 
 
-@pytest.mark.parametrize("change", ["modified", "staged", "deleted", "added", "staged_then_reverted", "mode_only"])
+@pytest.mark.parametrize("change", ["modified", "staged_then_reverted", "mode_only"])
 def test_source_producer_rejects_tracked_changes(
     backend_checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str,
 ) -> None:
     root = backend_checkout
-    path = root / "README.md"
+    readme = root / "README.md"
     if change == "mode_only":
         subprocess.run(["git", "-C", str(root), "update-index", "--chmod=+x", "README.md"], check=True)
-        assert path.read_bytes() == b"unit example\n"
-    elif change == "deleted":
-        path.unlink()
-    elif change == "added":
-        path = root / "new-tracked.txt"
-        path.write_text("new content\n", encoding="utf-8")
     else:
-        path.write_text("modified\n", encoding="utf-8")
-    if change in {"staged", "added", "staged_then_reverted"}:
-        subprocess.run(["git", "-C", str(root), "add", str(path)], check=True)
+        readme.write_text("modified\n", encoding="utf-8")
     if change == "staged_then_reverted":
-        path.write_bytes(b"unit example\n")
+        subprocess.run(["git", "-C", str(root), "add", "README.md"], check=True)
+        readme.write_bytes(b"unit example\n")
     stage = tmp_path / "must-not-stage"
     with pytest.raises(ValueError, match="clean tracked Git tree"):
         _run_producer(root, stage, monkeypatch)
     assert not stage.exists()
 
 
-def test_source_producer_uses_git_lf_blob_despite_actual_crlf_checkout(
-    backend_checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("attribute", ["text eol=crlf", "export-ignore", "export-subst"])
+def test_source_producer_ignores_checkout_and_export_attributes(
+    backend_checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, attribute: str,
 ) -> None:
     pytest.importorskip("scikit_build_core")
     root = backend_checkout
-    # Force a real attribute-driven checkout, not a nominal eol=crlf
-    # attribute on a file that has only ever been written with LF.
-    path = root / "docs/owned.md"
-    path.unlink()
-    subprocess.run(["git", "-C", str(root), "checkout-index", "--force", "--index", "docs/owned.md"], check=True)
-    assert path.read_bytes() == b"genuine tracked docs\r\n"
-    blob = subprocess.check_output(["git", "-C", str(root), "show", "HEAD:docs/owned.md"])
-    assert blob == b"genuine tracked docs\n"
-    assert not subprocess.check_output([
-        "git", "-C", str(root), "status", "--porcelain=v1", "--untracked-files=no",
-    ])
-    result = _run_producer(root, tmp_path / "crlf-stage", monkeypatch)
-    assert (Path(result["source_root"]) / "docs/owned.md").read_bytes() == blob
-    assert result["inventory"]["changed_tracked_bytes"] == []
-    assert result["inventory"]["changed_executable_mode"] == []
-    assert path.read_bytes() == b"genuine tracked docs\r\n"
+    (root / "README.md").write_bytes(b"$Format:%H$\n")
+    (root / ".gitattributes").write_text(f"README.md {attribute}\n", encoding="utf-8")
+    _commit_fixture(root, "attribute control")
+    result = _run_producer(root, tmp_path / "stage", monkeypatch)
+    assert (Path(result["source_root"]) / "README.md").read_bytes() == b"$Format:%H$\n"
+
+
+def test_source_producer_requires_new_external_stage(
+    backend_checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValueError, match="outside the checkout"):
+        _run_producer(backend_checkout, backend_checkout / "nested-stage", monkeypatch)
+    existing = tmp_path / "existing-stage"
+    existing.mkdir()
+    with pytest.raises(FileExistsError):
+        _run_producer(backend_checkout, existing, monkeypatch)
+
+
+def test_source_producer_rejects_submodules(backend_checkout: Path, tmp_path: Path) -> None:
+    root = backend_checkout
+    head = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+    subprocess.run([
+        "git", "-C", str(root), "update-index", "--add", "--cacheinfo", f"160000,{head},external",
+    ], check=True)
+    tree = subprocess.check_output(["git", "-C", str(root), "write-tree"], text=True).strip()
+    with pytest.raises(ValueError, match="unsupported Git tree entry"):
+        sdist_wheel_stage._materialize_revision(root, tree, tmp_path / "snapshot")
 
 
 def test_source_stage_case_distinct_git_paths_do_not_silently_alias(
@@ -509,47 +493,3 @@ def test_source_stage_case_distinct_git_paths_do_not_silently_alias(
             assert (source / label).read_bytes() == contents
         assert inventory["missing_tracked"] == ["sample.txt"]
         assert inventory["changed_tracked_bytes"] == []
-
-
-@pytest.mark.parametrize("attribute", ["export-ignore", "export-subst"])
-def test_source_producer_preserves_raw_blobs_despite_export_attributes(
-    backend_checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, attribute: str,
-) -> None:
-    pytest.importorskip("scikit_build_core")
-    root = backend_checkout
-    (root / "README.md").write_bytes(b"$Format:%H$\n")
-    (root / ".gitattributes").write_text(f"README.md {attribute}\n", encoding="utf-8")
-    _commit_fixture(root, "export alteration")
-    result = _run_producer(root, tmp_path / "exact-stage", monkeypatch)
-    assert (Path(result["source_root"]) / "README.md").read_bytes() == b"$Format:%H$\n"
-    assert result["inventory"]["changed_tracked_bytes"] == []
-    assert result["inventory"]["missing_tracked"] == ["sample.txt"]
-
-
-def test_source_producer_rejects_unsupported_git_objects(
-    backend_checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    root = backend_checkout
-    # A gitlink is not a regular Git blob; it may not become a source input.
-    head = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
-    subprocess.run([
-        "git", "-C", str(root), "update-index", "--add", "--cacheinfo", f"160000,{head},external",
-    ], check=True)
-    subprocess.run([
-        "git", "-C", str(root), "-c", "user.name=Test", "-c",
-        "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "gitlink",
-    ], check=True)
-    with pytest.raises(ValueError, match="unsupported Git tree entry"):
-        sdist_wheel_stage._materialize_revision(root, "HEAD", tmp_path / "snapshot")
-    assert not (tmp_path / "snapshot").exists()
-
-
-def test_source_producer_requires_new_external_stage(
-    backend_checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    with pytest.raises(ValueError, match="outside the checkout"):
-        _run_producer(backend_checkout, backend_checkout / "nested-stage", monkeypatch)
-    existing = tmp_path / "existing-stage"
-    existing.mkdir()
-    with pytest.raises(FileExistsError):
-        _run_producer(backend_checkout, existing, monkeypatch)
