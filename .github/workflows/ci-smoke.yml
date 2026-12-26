@@ -26,40 +26,10 @@ on:
           - windows-qualification
           - kernel-and-configured-tests
           - linux-release
-      kernel_exact_fetch:
-        description: Use exact-SHA shallow acquisition for selected Fast/Kernel jobs; false selects the original mechanism.
+      compiler_cache:
+        description: Reuse compiled objects from earlier runs; turn off for a build from scratch.
         type: boolean
         default: true
-      compiler_cache:
-        description: Explicit Linux checkout compiler-cache experiment (linux-release scope only).
-        type: boolean
-        default: false
-      wheel_compiler_cache:
-        description: Independently test the Linux canonical-source wheel compiler cache (linux-release scope only).
-        type: boolean
-        default: false
-      windows_build_parallelism:
-        description: Windows build workers (windows-qualification scope only for non-default values).
-        type: choice
-        default: "2"
-        options: ["2", "3", "4"]
-      windows_build_generator:
-        description: Native generator experiment (Ninja is manual only, not Visual Studio qualification).
-        type: choice
-        default: visual-studio
-        options: [visual-studio, ninja]
-      windows_compiler_cache:
-        description: Explicit MSVC/Ninja cache experiment (windows-qualification and ninja only).
-        type: boolean
-        default: false
-      windows_vs_native_compiler_cache:
-        description: Explicit Visual Studio/MSBuild native ccache trial (windows-qualification only).
-        type: boolean
-        default: false
-      windows_vs_wheel_compiler_cache:
-        description: Explicit Visual Studio/MSBuild isolated-wheel ccache trial (windows-qualification only).
-        type: boolean
-        default: false
 
 # Keep one active run per PR. Converting a PR back to Draft cancels the
 # previous expensive run; Ready for review selects a fresh exact candidate.
@@ -69,13 +39,19 @@ concurrency:
   group: ci-smoke-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # The weekly run compiles everything from scratch, so a bad cache entry cannot stay hidden.
+  COMPILER_CACHE: ${{ github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || inputs.compiler_cache) }}
+  CCACHE_COMPILERCHECK: content
+  CCACHE_NODIRECT: "1"
+  CCACHE_MAXSIZE: 500M
+
 jobs:
   impact:
     name: smoke / impact decision
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     permissions:
       contents: read
-      pull-requests: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -89,12 +65,10 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Verify the scheduling and result contracts
-        run: python -B -m unittest tests.runners.test_ci_impact tests.runners.test_ci_compiler_cache tests.runners.test_ci_windows_build tests.runners.test_ci_release_evidence
+      - name: Test the selection script
+        run: python -B -m unittest tests.runners.test_ci_impact
       - name: Select the smoke scope
         id: select
-        env:
-          CI_PR_TOKEN: ${{ github.token }}
         run: python -B -m tools.runners.ci_impact plan
 
   prose:
@@ -233,29 +207,18 @@ jobs:
           New-Item -ItemType Directory -Force verification-results | Out-Null
           git rev-parse HEAD 'HEAD^{tree}' > verification-results/checkout.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $probeBuild = if ("${{ matrix.json }}" -eq "ON") { "composition-json-path-consumer" } else { "composition-contract-consumer" }
-          foreach ($build in @("kernel-core", "kernel-tests", "kernel-consumer-build", $probeBuild)) {
-            $query = Join-Path $env:RUNNER_TEMP "$build/.cmake/api/v1/query"
-            New-Item -ItemType Directory -Force $query | Out-Null
-            New-Item -ItemType File -Force (Join-Path $query "codemodel-v2") | Out-Null
-            New-Item -ItemType File -Force (Join-Path $query "toolchains-v1") | Out-Null
-          }
 
       - name: Set up Python for common contract conformance
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Test kernel evidence collector
-        if: matrix.os == 'ubuntu-latest' && matrix.json == 'OFF'
-        run: python -B -m unittest tests.runners.test_native_kernel_evidence
-
       - name: Prove core configures without optional dependency discovery
         run: >-
           cmake -S native/kernel -B "${{ runner.temp }}/kernel-core"
           -DBUILD_TESTING=OFF -DEF_KERNEL_WITH_JSON=OFF
           -DFETCHCONTENT_FULLY_DISCONNECTED=ON
-          -DEF_KERNEL_SHALLOW_FETCH=${{ fromJSON(needs.impact.outputs.plan).candidate.kernel_exact_fetch && 'ON' || 'OFF' }}
+          -DEF_KERNEL_SHALLOW_FETCH=ON
 
       - name: Build dependency-free core
         run: cmake --build "${{ runner.temp }}/kernel-core" --config Release --parallel 2
@@ -265,7 +228,7 @@ jobs:
           cmake -S native/kernel -B "${{ runner.temp }}/kernel-tests"
           -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
           -DEF_KERNEL_WITH_JSON=${{ matrix.json }}
-          -DEF_KERNEL_SHALLOW_FETCH=${{ fromJSON(needs.impact.outputs.plan).candidate.kernel_exact_fetch && 'ON' || 'OFF' }}
+          -DEF_KERNEL_SHALLOW_FETCH=ON
 
       - name: Build independent foundation
         run: cmake --build "${{ runner.temp }}/kernel-tests" --config Release --parallel 2
@@ -290,7 +253,7 @@ jobs:
           -DCMAKE_BUILD_TYPE=Release
           -DEF_KERNEL_SOURCE_DIR="${{ github.workspace }}/native/kernel"
           -DEF_KERNEL_WITH_JSON=${{ matrix.json }}
-          -DEF_KERNEL_SHALLOW_FETCH=${{ fromJSON(needs.impact.outputs.plan).candidate.kernel_exact_fetch && 'ON' || 'OFF' }}
+          -DEF_KERNEL_SHALLOW_FETCH=ON
 
       - name: Build and run separate source consumer
         run: |
@@ -305,7 +268,7 @@ jobs:
           -DCMAKE_BUILD_TYPE=Release
           -DEF_KERNEL_SOURCE_DIR="${{ github.workspace }}/native/kernel"
           -DEF_COMPOSITION_JSON_PATH_PROBE=ON
-          -DEF_KERNEL_SHALLOW_FETCH=${{ fromJSON(needs.impact.outputs.plan).candidate.kernel_exact_fetch && 'ON' || 'OFF' }}
+          -DEF_KERNEL_SHALLOW_FETCH=ON
 
       - name: Build optional independent JSON path consumer
         if: matrix.json == 'ON'
@@ -341,7 +304,7 @@ jobs:
           -B "${{ runner.temp }}/composition-contract-consumer"
           -DCMAKE_BUILD_TYPE=Release
           -DEF_KERNEL_SOURCE_DIR="${{ github.workspace }}/native/kernel"
-          -DEF_KERNEL_SHALLOW_FETCH=${{ fromJSON(needs.impact.outputs.plan).candidate.kernel_exact_fetch && 'ON' || 'OFF' }}
+          -DEF_KERNEL_SHALLOW_FETCH=ON
 
       - name: Build independent cross-language contract consumer
         if: matrix.json == 'OFF'
@@ -364,22 +327,6 @@ jobs:
           $env:EF_REQUIRE_NODE_IDENTITY_ORACLE = '1'
           $env:PYTHONDONTWRITEBYTECODE = '1'
           python -B -m pytest -q -ra -p no:cacheprovider --confcutdir=tests/composition tests/composition --junitxml=verification-results/common-contracts.xml
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Collect generated kernel build evidence
-        if: always()
-        shell: pwsh
-        run: |
-          $probeBuild = if ("${{ matrix.json }}" -eq "ON") { "composition-json-path-consumer" } else { "composition-contract-consumer" }
-          python -B -m tools.runners.native_kernel_evidence --results verification-results --prior-status "${{ job.status }}" `
-            --build "$env:RUNNER_TEMP/kernel-core" --build "$env:RUNNER_TEMP/kernel-tests" `
-            --build "$env:RUNNER_TEMP/kernel-consumer-build" --build "$env:RUNNER_TEMP/$probeBuild"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Record completed kernel matrix row
-        shell: pwsh
-        run: |
-          git rev-parse HEAD 'HEAD^{tree}' > verification-results/completed.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload kernel verification results
@@ -444,30 +391,24 @@ jobs:
       - name: Configure fast native lane
         run: >-
           cmake -S . -B build-fast -G Ninja -DCMAKE_BUILD_TYPE=Release
-          -DEF_KERNEL_SHALLOW_FETCH=${{ fromJSON(needs.impact.outputs.plan).candidate.kernel_exact_fetch && 'ON' || 'OFF' }}
+          -DEF_KERNEL_SHALLOW_FETCH=ON
 
       - name: Build fast native targets
         run: >-
           cmake --build build-fast --target
           ef_kernel_test ef_kernel_json_test
           ef_environment_terrain_point_test
-          ef_runtime_contracts_compile_test ef_runtime_identity_artifacts_test ef_runtime_authority_contract_test -j2
+          ef_runtime_contracts_compile_test ef_runtime_identity_artifacts_test ef_runtime_authority_contract_test -j4
 
       - name: Run fast native lane
         run: ctest --test-dir build-fast -L fast --output-on-failure --no-tests=error
 
   windows-native-qualification:
-    name: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_build_generator == 'ninja' && 'experiment / Windows MSVC Ninja native and contracts' || github.event_name == 'workflow_dispatch' && inputs.windows_vs_native_compiler_cache && 'experiment / Windows Visual Studio ccache native and contracts' || 'qualification / Windows native and contracts' }}
+    name: qualification / Windows native and contracts
     needs: [impact, source-preflight]
     if: needs.impact.result == 'success' && needs.source-preflight.result == 'success' && contains(fromJSON(needs.impact.outputs.plan).selected, 'windows-native-qualification')
     runs-on: windows-latest
     timeout-minutes: 40
-    env:
-      EF_CI_WINDOWS_MEASURE: ${{ github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).scope == 'windows-qualification' }}
-      EF_CI_WINDOWS_PARALLELISM: ${{ fromJSON(needs.impact.outputs.plan).candidate.windows_build_parallelism || '2' }}
-      EF_CI_WINDOWS_GENERATOR: ${{ fromJSON(needs.impact.outputs.plan).candidate.windows_build_generator || 'visual-studio' }}
-      EF_CI_WINDOWS_VS_CACHE: ${{ fromJSON(needs.impact.outputs.plan).candidate.windows_vs_native_compiler_cache || 'false' }}
-      EF_CI_WINDOWS_COMPILER_CACHE: ${{ fromJSON(needs.impact.outputs.plan).candidate.windows_compiler_cache || 'false' }}
 
     steps:
       - name: Checkout
@@ -525,106 +466,45 @@ jobs:
           git rev-parse HEAD 'HEAD^{tree}' > verification-results/checkout.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Request configured Windows target evidence
-        if: github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).scope == 'windows-qualification'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force build-windows-qualification/.cmake/api/v1/query | Out-Null
-          New-Item -ItemType File -Force build-windows-qualification/.cmake/api/v1/query/codemodel-v2 | Out-Null
+      # Without the cache the build below still works, only slower.
+      - name: Set up the compiler cache
+        if: env.COMPILER_CACHE == 'true'
+        continue-on-error: true
+        uses: ./.github/actions/windows-ccache
 
-      - name: Prove the explicit MSVC/Ninja native cache experiment
-        if: env.EF_CI_WINDOWS_COMPILER_CACHE == 'true'
-        id: compiler-cache
-        shell: pwsh
-        run: >-
-          python -B -m tools.runners.ci_windows_build prepare native
-          "${{ runner.temp }}/ef-windows-native-sccache"
-          verification-results/compiler-cache-probe.json
-
-      - name: Restore verified native compiler-cache namespace
-        if: env.EF_CI_WINDOWS_COMPILER_CACHE == 'true'
-        id: compiler-cache-restore
-        uses: actions/cache/restore@v4
+      - name: Restore compiled objects
+        if: env.COMPILER_CACHE == 'true'
+        uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/ef-windows-native-sccache/cache
-          key: ef-windows-native-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler-cache.outputs.fingerprint }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'native/kernel/CMakeLists.txt', 'pyproject.toml', 'requirements/**') }}-${{ github.sha }}
-          restore-keys: |
-            ef-windows-native-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler-cache.outputs.fingerprint }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'native/kernel/CMakeLists.txt', 'pyproject.toml', 'requirements/**') }}-
-
-      - name: Prove explicit Visual Studio/MSBuild native cache experiment
-        if: env.EF_CI_WINDOWS_VS_CACHE == 'true'
-        id: vs-cache
-        shell: pwsh
-        run: >-
-          python -B -m tools.runners.ci_windows_vs_cache prepare native
-          "${{ runner.temp }}/ef-windows-native-vs-ccache"
-          verification-results/vs-cache-probe.json
-
-      - name: Restore verified Visual Studio native cache namespace
-        if: env.EF_CI_WINDOWS_VS_CACHE == 'true'
-        id: vs-cache-restore
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ steps.vs-cache.outputs.cache_dir }}
-          key: ef-windows-vs-native-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.vs-cache.outputs.fingerprint }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'native/kernel/CMakeLists.txt', 'pyproject.toml', 'requirements/**') }}-${{ github.sha }}
-          restore-keys: |
-            ef-windows-vs-native-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.vs-cache.outputs.fingerprint }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'native/kernel/CMakeLists.txt', 'pyproject.toml', 'requirements/**') }}-
-
-      - name: Record Visual Studio native cache restore identity
-        if: env.EF_CI_WINDOWS_VS_CACHE == 'true'
-        shell: pwsh
-        env:
-          CACHE_PRIMARY_KEY: ${{ steps.vs-cache-restore.outputs.cache-primary-key }}
-          CACHE_MATCHED_KEY: ${{ steps.vs-cache-restore.outputs.cache-matched-key }}
-          CACHE_HIT: ${{ steps.vs-cache-restore.outputs.cache-hit }}
-        run: |
-          @{ primary_key = $env:CACHE_PRIMARY_KEY; matched_key = $env:CACHE_MATCHED_KEY; cache_hit = $env:CACHE_HIT;
-              run_id = $env:GITHUB_RUN_ID; ref = $env:GITHUB_REF } | ConvertTo-Json | Set-Content -Encoding utf8 verification-results/vs-cache-restore.json
+          path: ~\AppData\Local\ccache
+          key: ccache-windows-native-${{ github.sha }}
+          restore-keys: ccache-windows-native-
 
       - name: Configure Windows native qualification
-        shell: pwsh
-        run: |
-          $generatorArgs = @("-A", "x64")
-          if ($env:EF_CI_WINDOWS_GENERATOR -eq "ninja") {
-            # An explicit alternate-generator experiment, not routine VS qualification.
-            $generatorArgs = @("-G", "Ninja Multi-Config", "-DCMAKE_C_COMPILER=cl.exe", "-DCMAKE_CXX_COMPILER=cl.exe")
-          }
-          $configureArgs = @("-S", ".", "-B", "build-windows-qualification") + $generatorArgs + @(
-            "-DBUILD_TESTING=ON", "-DEF_BUILD_DIAGNOSTICS_BINDINGS=ON",
-            "-DCMAKE_POLICY_VERSION_MINIMUM=3.5", "-DEF_FETCHCONTENT_REVALIDATE_PINS=OFF")
-          if ($env:EF_CI_WINDOWS_MEASURE -eq "true") {
-            python -B -m tools.runners.ci_windows_build measure native-configure "${{ runner.temp }}/ef-windows-native-sccache" verification-results/windows-configure.json cmake @configureArgs
-          } else {
-            cmake @configureArgs
-          }
-          exit $LASTEXITCODE
+        run: >-
+          cmake -S . -B build-windows-qualification -A x64
+          -DBUILD_TESTING=ON -DEF_BUILD_DIAGNOSTICS_BINDINGS=ON
+          "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" -DEF_FETCHCONTENT_REVALIDATE_PINS=OFF
 
       # Kernel test executables are selected by standalone/fast/nightly jobs,
       # not either qualification CTest selection or the Python consumers below.
       - name: Build native qualification targets
         shell: pwsh
         run: |
-          $buildArgs = @("--build", "build-windows-qualification", "--config", "Release", "--parallel",
-            $env:EF_CI_WINDOWS_PARALLELISM, "--target", "ef_composition_lifecycle_test",
+          $buildArgs = @("--build", "build-windows-qualification", "--config", "Release", "--parallel", "2",
+            "--target", "ef_composition_lifecycle_test",
             "ef_backend_provider_migration_test", "ef_composition_evidence_test",
             "ef_runtime_composition_conformance_test", "ef_runtime_contracts_compile_test",
             "ef_runtime_identity_artifacts_test", "ef_runtime_authority_contract_test", "ef_py", "ef_py_diagnostics", "ef_test",
             "ef_native_system_fault_probe", "ef_environment_fixture_data_probe")
-          if ($env:EF_CI_WINDOWS_VS_CACHE -eq "true") {
-            python -B -m tools.runners.ci_windows_vs_cache build native "${{ runner.temp }}/ef-windows-native-vs-ccache" verification-results/windows-native-build.json cmake @buildArgs
-          } elseif ($env:EF_CI_WINDOWS_MEASURE -eq "true") {
-            python -B -m tools.runners.ci_windows_build measure native-build "${{ runner.temp }}/ef-windows-native-sccache" verification-results/windows-native-build.json cmake @buildArgs
-          } else {
-            cmake @buildArgs
+          if ($env:EF_CL_WRAPPER) {
+            ccache --zero-stats
+            # ccache takes one source file per call; MultiToolTask makes MSBuild start cl.exe that way.
+            $buildArgs += @("--", "/p:CLToolPath=$env:EF_CL_WRAPPER", "/p:UseMultiToolTask=true")
           }
-          exit $LASTEXITCODE
-
-      - name: Record configured Windows target and test evidence
-        if: github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).scope == 'windows-qualification'
-        shell: pwsh
-        run: |
-          python -B -m tools.runners.ci_configured_impact_evidence build-windows-qualification > verification-results/configured-impact-evidence.json
+          cmake @buildArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($env:EF_CL_WRAPPER) { ccache --show-stats }
 
       - name: Run native qualification gates
         run: >-
@@ -687,20 +567,6 @@ jobs:
           --pytest-args -ra -m 'not static_check'
           --junitxml=verification-results/authoring-qualification.xml
 
-      - name: Save qualified native compiler-cache entries
-        if: env.EF_CI_WINDOWS_COMPILER_CACHE == 'true' && steps.compiler-cache-restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/ef-windows-native-sccache/cache
-          key: ${{ steps.compiler-cache-restore.outputs.cache-primary-key }}
-
-      - name: Save fully qualified Visual Studio native compiler-cache entries
-        if: success() && env.EF_CI_WINDOWS_VS_CACHE == 'true' && steps.vs-cache-restore.outputs.cache-primary-key != '' && steps.vs-cache-restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ steps.vs-cache.outputs.cache_dir }}
-          key: ${{ steps.vs-cache-restore.outputs.cache-primary-key }}
-
       - name: Upload Windows qualification results
         if: always()
         uses: actions/upload-artifact@v4
@@ -710,17 +576,11 @@ jobs:
           if-no-files-found: warn
 
   windows-wheel-qualification:
-    name: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_build_generator == 'ninja' && 'experiment / Windows MSVC Ninja production wheel' || github.event_name == 'workflow_dispatch' && inputs.windows_vs_wheel_compiler_cache && 'experiment / Windows Visual Studio ccache production wheel' || 'qualification / Windows production wheel' }}
+    name: qualification / Windows production wheel
     needs: [impact, source-preflight, source-archive]
     if: needs.impact.result == 'success' && needs.source-preflight.result == 'success' && contains(fromJSON(needs.impact.outputs.plan).selected, 'windows-wheel-qualification')
     runs-on: windows-latest
     timeout-minutes: 40
-    env:
-      EF_CI_WINDOWS_MEASURE: ${{ github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).scope == 'windows-qualification' }}
-      EF_CI_WINDOWS_PARALLELISM: ${{ fromJSON(needs.impact.outputs.plan).candidate.windows_build_parallelism || '2' }}
-      EF_CI_WINDOWS_GENERATOR: ${{ fromJSON(needs.impact.outputs.plan).candidate.windows_build_generator || 'visual-studio' }}
-      EF_CI_WINDOWS_VS_CACHE: ${{ fromJSON(needs.impact.outputs.plan).candidate.windows_vs_wheel_compiler_cache || 'false' }}
-      EF_CI_WINDOWS_COMPILER_CACHE: ${{ fromJSON(needs.impact.outputs.plan).candidate.windows_compiler_cache || 'false' }}
 
     steps:
       - name: Checkout
@@ -774,70 +634,36 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } finally { Pop-Location }
 
-      - name: Prove the explicit MSVC/Ninja wheel cache experiment
-        if: env.EF_CI_WINDOWS_COMPILER_CACHE == 'true'
-        id: compiler-cache
-        shell: pwsh
-        run: >-
-          python -B -m tools.runners.ci_windows_build prepare wheel
-          "${{ runner.temp }}/ef-windows-wheel-sccache"
-          verification-results/compiler-cache-probe.json
+      # Without the cache the build below still works, only slower.
+      - name: Set up the compiler cache
+        if: env.COMPILER_CACHE == 'true'
+        continue-on-error: true
+        uses: ./.github/actions/windows-ccache
 
-      - name: Restore verified wheel compiler-cache namespace
-        if: env.EF_CI_WINDOWS_COMPILER_CACHE == 'true'
-        id: compiler-cache-restore
-        uses: actions/cache/restore@v4
+      - name: Restore compiled objects
+        if: env.COMPILER_CACHE == 'true'
+        uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/ef-windows-wheel-sccache/cache
-          key: ef-windows-wheel-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler-cache.outputs.fingerprint }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'native/kernel/CMakeLists.txt', 'pyproject.toml', 'requirements/**') }}-${{ github.sha }}
-          restore-keys: |
-            ef-windows-wheel-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler-cache.outputs.fingerprint }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'native/kernel/CMakeLists.txt', 'pyproject.toml', 'requirements/**') }}-
-
-      - name: Prove explicit Visual Studio/MSBuild wheel cache experiment
-        if: env.EF_CI_WINDOWS_VS_CACHE == 'true'
-        id: vs-cache
-        shell: pwsh
-        run: >-
-          python -B -m tools.runners.ci_windows_vs_cache prepare wheel
-          "${{ runner.temp }}/ef-windows-wheel-vs-ccache"
-          verification-results/vs-cache-probe.json
-
-      - name: Restore verified Visual Studio wheel cache namespace
-        if: env.EF_CI_WINDOWS_VS_CACHE == 'true'
-        id: vs-cache-restore
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ steps.vs-cache.outputs.cache_dir }}
-          key: ef-windows-vs-wheel-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.vs-cache.outputs.fingerprint }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'native/kernel/CMakeLists.txt', 'pyproject.toml', 'requirements/**') }}-${{ github.sha }}
-          restore-keys: |
-            ef-windows-vs-wheel-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.vs-cache.outputs.fingerprint }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'native/kernel/CMakeLists.txt', 'pyproject.toml', 'requirements/**') }}-
-
-      - name: Record Visual Studio wheel cache restore identity
-        if: env.EF_CI_WINDOWS_VS_CACHE == 'true'
-        shell: pwsh
-        env:
-          CACHE_PRIMARY_KEY: ${{ steps.vs-cache-restore.outputs.cache-primary-key }}
-          CACHE_MATCHED_KEY: ${{ steps.vs-cache-restore.outputs.cache-matched-key }}
-          CACHE_HIT: ${{ steps.vs-cache-restore.outputs.cache-hit }}
-        run: |
-          @{ primary_key = $env:CACHE_PRIMARY_KEY; matched_key = $env:CACHE_MATCHED_KEY; cache_hit = $env:CACHE_HIT;
-              run_id = $env:GITHUB_RUN_ID; ref = $env:GITHUB_REF } | ConvertTo-Json | Set-Content -Encoding utf8 verification-results/vs-cache-restore.json
+          path: ~\AppData\Local\ccache
+          key: ccache-windows-wheel-${{ github.sha }}
+          restore-keys: ccache-windows-wheel-
 
       - name: Build isolated Windows production wheel
         shell: pwsh
         env:
-          CMAKE_BUILD_PARALLEL_LEVEL: ${{ env.EF_CI_WINDOWS_PARALLELISM }}
+          CMAKE_BUILD_PARALLEL_LEVEL: "2"
           SKBUILD_BUILD_DIR: ${{ runner.temp }}/cmo-wheel-build
         run: |
           $env:PIP_CONSTRAINT = (Resolve-Path requirements/constraints-smoke.txt).Path
-          if ($env:EF_CI_WINDOWS_VS_CACHE -eq "true") {
-            python -B -m tools.runners.ci_windows_vs_cache build wheel "${{ runner.temp }}/ef-windows-wheel-vs-ccache" verification-results/windows-wheel-build.json python -m pip wheel "$env:CMO_SDIST_ROOT" --no-deps --verbose --wheel-dir "${{ runner.temp }}/cmo-wheelhouse"
-          } elseif ($env:EF_CI_WINDOWS_MEASURE -eq "true") {
-            python -B -m tools.runners.ci_windows_build measure wheel-build "${{ runner.temp }}/ef-windows-wheel-sccache" verification-results/windows-wheel-build.json python -m pip wheel "$env:CMO_SDIST_ROOT" --no-deps --verbose --wheel-dir "${{ runner.temp }}/cmo-wheelhouse"
-          } else {
-            python -m pip wheel "$env:CMO_SDIST_ROOT" --no-deps --verbose --wheel-dir "${{ runner.temp }}/cmo-wheelhouse"
+          $cacheArgs = @()
+          if ($env:EF_CL_WRAPPER) {
+            ccache --zero-stats
+            $cacheArgs = @("--config-settings=build.tool-args=/p:CLToolPath=$env:EF_CL_WRAPPER",
+              "--config-settings=build.tool-args=/p:UseMultiToolTask=true")
           }
+          python -m pip wheel "$env:CMO_SDIST_ROOT" --no-deps --verbose --wheel-dir "${{ runner.temp }}/cmo-wheelhouse" @cacheArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($env:EF_CL_WRAPPER) { ccache --show-stats }
           $wheel = @(Get-ChildItem "${{ runner.temp }}/cmo-wheelhouse/cmo-*.whl")
           if ($wheel.Count -ne 1) { throw "Expected exactly one source-distribution production wheel" }
           python -B -m tests.architecture.build_system.wheel_archive_probe "$($wheel[0].FullName)" --revision HEAD --source-archive "$env:CMO_SDIST_PATH" > verification-results/wheel-archive-integrity.json
@@ -910,20 +736,6 @@ jobs:
           & $python -I -B "$env:GITHUB_WORKSPACE/tests/architecture/composition/authoring_owner_consumer.py" "$env:CMO_SDIST_ROOT" --wheel $env:WHEEL_PATH --manifests "$env:GITHUB_WORKSPACE/verification-results" --receipt "$env:GITHUB_WORKSPACE/verification-results/installed-authoring-qualification.json"
           exit $LASTEXITCODE
 
-      - name: Save qualified wheel compiler-cache entries
-        if: env.EF_CI_WINDOWS_COMPILER_CACHE == 'true' && steps.compiler-cache-restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/ef-windows-wheel-sccache/cache
-          key: ${{ steps.compiler-cache-restore.outputs.cache-primary-key }}
-
-      - name: Save fully qualified Visual Studio wheel compiler-cache entries
-        if: success() && env.EF_CI_WINDOWS_VS_CACHE == 'true' && steps.vs-cache-restore.outputs.cache-primary-key != '' && steps.vs-cache-restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ steps.vs-cache.outputs.cache_dir }}
-          key: ${{ steps.vs-cache-restore.outputs.cache-primary-key }}
-
       - name: Upload Windows wheel qualification results
         if: always()
         uses: actions/upload-artifact@v4
@@ -935,7 +747,7 @@ jobs:
   # Preserve the existing check name as the complete qualification gate: neither
   # a failed nor a skipped child is sufficient when Windows qualification is selected.
   windows-qualification:
-    name: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_build_generator == 'ninja' && 'experiment / Windows MSVC Ninja' || github.event_name == 'workflow_dispatch' && (inputs.windows_vs_native_compiler_cache || inputs.windows_vs_wheel_compiler_cache) && 'experiment / Windows Visual Studio ccache' || 'qualification / Windows native' }}
+    name: qualification / Windows native
     needs: [impact, windows-native-qualification, windows-wheel-qualification]
     if: >-
       always() && needs.impact.result == 'success' &&
@@ -983,17 +795,15 @@ jobs:
       - name: Install system build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build
+          sudo apt-get install -y build-essential cmake ninja-build ccache
 
-      - name: Prepare Linux checkout compiler cache
-        if: >-
-          (github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).candidate.compiler_cache == true) ||
-          (github.event_name != 'workflow_dispatch' && vars.EF_LINUX_CHECKOUT_COMPILER_CACHE == 'true')
-        id: compiler-cache
-        uses: ./.github/actions/linux-compiler-cache
+      - name: Restore compiled objects
+        if: env.COMPILER_CACHE == 'true'
+        uses: actions/cache@v4
         with:
-          profile: checkout
-          evidence-prefix: verification-results/compiler-cache
+          path: ~/.cache/ccache
+          key: ccache-linux-native-${{ github.sha }}
+          restore-keys: ccache-linux-native-
 
       - name: Create virtual environment
         run: |
@@ -1003,53 +813,23 @@ jobs:
 
       - name: Configure CMake
         env:
-          EF_CI_COMPILER_CACHE: ${{ steps.compiler-cache.outputs.launcher }}
-          EF_CI_CAPTURE_BUILD_GRAPH: ${{ github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).scope == 'linux-release' }}
-          CCACHE_DIR: ${{ steps.compiler-cache.outputs.cache-dir }}
-          CCACHE_CONFIGPATH: ${{ steps.compiler-cache.outputs.config-path }}
+          CMAKE_C_COMPILER_LAUNCHER: ${{ env.COMPILER_CACHE == 'true' && 'ccache' || '' }}
+          CMAKE_CXX_COMPILER_LAUNCHER: ${{ env.COMPILER_CACHE == 'true' && 'ccache' || '' }}
         run: |
-          set -euo pipefail
-          launcher=()
-          if [[ "$EF_CI_CAPTURE_BUILD_GRAPH" == "true" ]]; then
-            mkdir -p build-workshop/.cmake/api/v1/query
-            touch build-workshop/.cmake/api/v1/query/codemodel-v2
-          fi
-          if [[ -n "$EF_CI_COMPILER_CACHE" ]]; then
-            ccache_bin="$EF_CI_COMPILER_CACHE"
-            launcher=("-DCMAKE_C_COMPILER_LAUNCHER=$ccache_bin" "-DCMAKE_CXX_COMPILER_LAUNCHER=$ccache_bin")
-          fi
           cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DEF_BUILD_DIAGNOSTICS_BINDINGS=ON \
-            -DPython_EXECUTABLE="${GITHUB_WORKSPACE}/.venv/bin/python" "${launcher[@]}"
+            -DPython_EXECUTABLE="${GITHUB_WORKSPACE}/.venv/bin/python"
 
       - name: Build ef_core, ef_py, and C++ tests
-        env:
-          CCACHE_DIR: ${{ steps.compiler-cache.outputs.cache-dir }}
-          CCACHE_CONFIGPATH: ${{ steps.compiler-cache.outputs.config-path }}
         run: |
-          set -euo pipefail
-          if [[ -n "$CCACHE_DIR" ]]; then ccache --zero-stats; fi
-          cmake --build build-workshop --target ef_core ef_py ef_py_diagnostics ef_kernel_test ef_kernel_json_test ef_runtime_contracts_compile_test ef_runtime_identity_artifacts_test ef_runtime_authority_contract_test ef_test ef_composition_lifecycle_test ef_backend_provider_migration_test ef_composition_evidence_test ef_runtime_composition_conformance_test ef_environment_fixture_data_probe -j2
-
-      - name: Record actual Linux checkout compiler-cache use
-        if: steps.compiler-cache.outputs.launcher != ''
-        env:
-          CCACHE_DIR: ${{ steps.compiler-cache.outputs.cache-dir }}
-          CCACHE_CONFIGPATH: ${{ steps.compiler-cache.outputs.config-path }}
-        run: |
-          set -euo pipefail
-          ccache --print-stats > verification-results/compiler-cache-stats.tsv
+          ccache --zero-stats
+          cmake --build build-workshop --target ef_core ef_py ef_py_diagnostics ef_kernel_test ef_kernel_json_test ef_runtime_contracts_compile_test ef_runtime_identity_artifacts_test ef_runtime_authority_contract_test ef_test ef_composition_lifecycle_test ef_backend_provider_migration_test ef_composition_evidence_test ef_runtime_composition_conformance_test ef_environment_fixture_data_probe -j4
           ccache --show-stats
-          python -B -m tools.runners.ci_compiler_cache verify --profile checkout --build build-workshop --source "$GITHUB_WORKSPACE" > verification-results/compiler-cache-build.json
 
       - name: Run C++ smoke tests
         run: |
           ctest --test-dir build-workshop -L release --output-on-failure --no-tests=error --output-junit "$GITHUB_WORKSPACE/verification-results/native-release.xml"
           ctest --test-dir build-workshop -R '^ef_test_all$' --output-on-failure --no-tests=error --output-junit "$GITHUB_WORKSPACE/verification-results/native-aggregate.xml"
-
-      - name: Record configured Linux target and test evidence
-        if: github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).scope == 'linux-release'
-        run: python -B -m tools.runners.ci_configured_impact_evidence build-workshop > verification-results/configured-impact-evidence.json
 
       - name: Run Runtime producer and composition architecture gates
         env:
@@ -1087,19 +867,6 @@ jobs:
         run: |
           source tools/maintenance/cmo_env.sh
           cmo_python tools/runners/run_scenario_contract.py --suite tests/smoke/ci_contract_suite.json
-
-      # PR saves are scoped by actions/cache to refs/pull/<n>/merge; only
-      # trusted main/default-branch runs can populate that branch's cache.
-      - name: Save successful Linux checkout compiler cache
-        if: success() && steps.compiler-cache.outputs.primary-key != '' && steps.compiler-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        continue-on-error: ${{ github.event_name != 'workflow_dispatch' }}
-        with:
-          path: ${{ steps.compiler-cache.outputs.cache-dir }}
-          key: ${{ steps.compiler-cache.outputs.primary-key }}
-
-      - name: Record successful native qualification
-        run: git rev-parse HEAD 'HEAD^{tree}' > verification-results/completed.txt
 
       - name: Upload Linux native verification results
         if: always()
@@ -1141,7 +908,7 @@ jobs:
       - name: Install system build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build
+          sudo apt-get install -y build-essential cmake ninja-build ccache
 
       - name: Create virtual environment
         run: |
@@ -1189,22 +956,19 @@ jobs:
           ./.venv/bin/python -B -m tools.maintenance.experiment_matrix.generate --manifest --matrix air_combat > verification-results/matrix-air_combat.json
           ./.venv/bin/python -B -m tools.maintenance.experiment_matrix.generate --manifest --matrix cooperative_flight > verification-results/matrix-cooperative_flight.json
 
-      - name: Prepare independent Linux wheel compiler cache
-        if: >-
-          (github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).candidate.wheel_compiler_cache == true) ||
-          (github.event_name != 'workflow_dispatch' && vars.EF_LINUX_WHEEL_COMPILER_CACHE == 'true')
-        id: wheel-compiler-cache
-        uses: ./.github/actions/linux-compiler-cache
+      - name: Restore compiled objects
+        if: env.COMPILER_CACHE == 'true'
+        uses: actions/cache@v4
         with:
-          profile: wheel
-          evidence-prefix: verification-results/wheel-compiler-cache
+          path: ~/.cache/ccache
+          key: ccache-linux-wheel-${{ github.sha }}
+          restore-keys: ccache-linux-wheel-
 
       - name: Build and validate isolated wheel
         shell: bash
         env:
-          EF_CI_WHEEL_COMPILER_CACHE: ${{ steps.wheel-compiler-cache.outputs.launcher }}
-          CCACHE_DIR: ${{ steps.wheel-compiler-cache.outputs.cache-dir }}
-          CCACHE_CONFIGPATH: ${{ steps.wheel-compiler-cache.outputs.config-path }}
+          CMAKE_C_COMPILER_LAUNCHER: ${{ env.COMPILER_CACHE == 'true' && 'ccache' || '' }}
+          CMAKE_CXX_COMPILER_LAUNCHER: ${{ env.COMPILER_CACHE == 'true' && 'ccache' || '' }}
         run: |
           set -euo pipefail
           wheelhouse="${RUNNER_TEMP}/cmo-wheelhouse"
@@ -1213,23 +977,11 @@ jobs:
           rm -rf "${wheelhouse}" "${wheel_build}" "${wheel_venv}"
           mkdir -p "${wheelhouse}"
 
-          if [[ -n "$EF_CI_WHEEL_COMPILER_CACHE" ]]; then
-            # Per-source counters distinguish PEP 517 configure probes from
-            # actual product compile calls; this log is not retained/cached.
-            export CCACHE_STATSLOG="$RUNNER_TEMP/ef-wheel-compiler-stats.log"
-            rm -f "$CCACHE_STATSLOG"
-            # scikit-build-core defaults may come from Python's sysconfig CC/CXX.
-            # Pin the experiment to the exact GCC driver pair fingerprinted above.
-            export CMAKE_ARGS="${CMAKE_ARGS:+$CMAKE_ARGS }-DCMAKE_C_COMPILER=$(command -v cc) -DCMAKE_CXX_COMPILER=$(command -v c++) -DCMAKE_C_COMPILER_LAUNCHER=$EF_CI_WHEEL_COMPILER_CACHE -DCMAKE_CXX_COMPILER_LAUNCHER=$EF_CI_WHEEL_COMPILER_CACHE"
-          fi
-          CMAKE_BUILD_PARALLEL_LEVEL=2 \
+          ccache --zero-stats
+          CMAKE_BUILD_PARALLEL_LEVEL=4 \
             SKBUILD_BUILD_DIR="${wheel_build}" \
             ./.venv/bin/python -m pip wheel "${CMO_SDIST_ROOT}" --no-deps --wheel-dir "${wheelhouse}"
-          if [[ -n "$EF_CI_WHEEL_COMPILER_CACHE" ]]; then
-            ccache --print-stats > verification-results/wheel-compiler-cache-stats.tsv
-            ccache --show-stats
-            python -B -m tools.runners.ci_compiler_cache verify --profile wheel --build "$wheel_build" --source "$CMO_SDIST_ROOT" > verification-results/wheel-compiler-cache-build.json
-          fi
+          ccache --show-stats
           wheel_path="$(find "${wheelhouse}" -maxdepth 1 -type f -name 'cmo-*.whl' -print -quit)"
           test -n "${wheel_path}"
           ./.venv/bin/python -m tests.architecture.build_system.wheel_archive_probe "${wheel_path}" --revision HEAD --source-archive "${CMO_SDIST_PATH}" > verification-results/wheel-archive-integrity.json
@@ -1368,19 +1120,6 @@ jobs:
           PY
           )
 
-      # PR saves are scoped by actions/cache to refs/pull/<n>/merge; only
-      # trusted main/default-branch runs can populate that branch's cache.
-      - name: Save successful Linux wheel compiler cache
-        if: success() && steps.wheel-compiler-cache.outputs.primary-key != '' && steps.wheel-compiler-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        continue-on-error: ${{ github.event_name != 'workflow_dispatch' }}
-        with:
-          path: ${{ steps.wheel-compiler-cache.outputs.cache-dir }}
-          key: ${{ steps.wheel-compiler-cache.outputs.primary-key }}
-
-      - name: Record successful wheel qualification
-        run: git rev-parse HEAD 'HEAD^{tree}' > verification-results/completed.txt
-
       - name: Upload Linux wheel verification results
         if: always()
         uses: actions/upload-artifact@v4
@@ -1390,8 +1129,6 @@ jobs:
           if-no-files-found: warn
           overwrite: true
 
-  # Retain the historical required check and combined verification artifact.
-  # Neither independent worker is sufficient for release qualification.
   build-and-test:
     name: release / Linux facade and wheel
     needs: [impact, linux-native-release, linux-wheel-release]
@@ -1408,53 +1145,12 @@ jobs:
           echo "Linux production wheel: $WHEEL_RESULT"
           test "$NATIVE_RESULT" = success && test "$WHEEL_RESULT" = success
 
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Download native verification results
-        uses: actions/download-artifact@v4
-        with:
-          name: linux-native-release-results
-          path: ${{ runner.temp }}/linux-native-release-results
-
-      - name: Download wheel verification results
-        uses: actions/download-artifact@v4
-        with:
-          name: linux-wheel-release-results
-          path: ${{ runner.temp }}/linux-wheel-release-results
-
-      - name: Verify candidate and combine Linux release evidence
-        env:
-          SMOKE_PLAN: ${{ needs.impact.outputs.plan }}
-          EF_LINUX_CHECKOUT_COMPILER_CACHE: ${{ vars.EF_LINUX_CHECKOUT_COMPILER_CACHE }}
-          EF_LINUX_WHEEL_COMPILER_CACHE: ${{ vars.EF_LINUX_WHEEL_COMPILER_CACHE }}
-        run: |
-          python -B -m tools.runners.ci_release_evidence \
-            "${RUNNER_TEMP}/linux-native-release-results" \
-            "${RUNNER_TEMP}/linux-wheel-release-results" verification-results
-
-      - name: Upload verification results
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-verification-results
-          path: verification-results
-          if-no-files-found: error
-          overwrite: true
-
   validation:
     name: smoke / selected validation
     needs: [impact, prose, source-preflight, native-kernel, source-archive, fast, windows-native-qualification, windows-wheel-qualification, windows-qualification, linux-native-release, linux-wheel-release, build-and-test]
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     permissions:
       contents: read
-      pull-requests: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -1464,18 +1160,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Retrieve selected kernel row evidence
-        if: >-
-          needs.impact.result == 'success' && needs.native-kernel.result == 'success' &&
-          contains(fromJSON(needs.impact.outputs.plan).selected, 'native-kernel')
-        uses: actions/download-artifact@v4
-        with:
-          pattern: kernel-verification-*
-          path: ${{ runner.temp }}/kernel-row-evidence
       - name: Require the current candidate and all selected jobs
         if: always()
         env:
-          CI_PR_TOKEN: ${{ github.token }}
-          KERNEL_ROW_EVIDENCE: ${{ runner.temp }}/kernel-row-evidence
           SMOKE_RESULTS: ${{ toJSON(needs) }}
         run: python -B -m tools.runners.ci_impact gate

@@ -15,11 +15,6 @@ on:
       - ready_for_review
       - converted_to_draft
   workflow_dispatch:
-    inputs:
-      compiler_cache:
-        description: Explicit instrumented Debug/GCC compiler-cache experiment.
-        type: boolean
-        default: false
   schedule:
     - cron: "17 2 * * *"
 
@@ -80,14 +75,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential cmake ninja-build
 
-      - name: Prepare independent instrumented compiler cache
-        if: github.event_name == 'workflow_dispatch' && inputs.compiler_cache
-        id: compiler-cache
-        uses: ./.github/actions/linux-compiler-cache
-        with:
-          profile: coverage
-          evidence-prefix: coverage-cache-evidence/compiler-cache
-
       - name: Create virtual environment
         run: |
           python -m venv .venv
@@ -96,16 +83,7 @@ jobs:
           ./.venv/bin/python -m pip install -c requirements/constraints-smoke.txt coverage gcovr
 
       - name: Configure coverage build
-        env:
-          CACHE_LAUNCHER: ${{ steps.compiler-cache.outputs.launcher }}
-          CCACHE_DIR: ${{ steps.compiler-cache.outputs.cache-dir }}
-          CCACHE_CONFIGPATH: ${{ steps.compiler-cache.outputs.config-path }}
         run: |
-          set -euo pipefail
-          launcher=()
-          if [[ -n "$CACHE_LAUNCHER" ]]; then
-            launcher=("-DCMAKE_C_COMPILER_LAUNCHER=$CACHE_LAUNCHER" "-DCMAKE_CXX_COMPILER_LAUNCHER=$CACHE_LAUNCHER")
-          fi
           cmake -S . -B build-coverage -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug \
             -DBUILD_TESTING=ON -DEF_KERNEL_BUILD_TESTS=ON -DEF_KERNEL_WITH_JSON=ON \
@@ -113,27 +91,10 @@ jobs:
             -DCMAKE_C_FLAGS="--coverage -O0 -g" \
             -DCMAKE_CXX_FLAGS="--coverage -O0 -g" \
             -DCMAKE_EXE_LINKER_FLAGS="--coverage" \
-            -DCMAKE_SHARED_LINKER_FLAGS="--coverage" "${launcher[@]}"
+            -DCMAKE_SHARED_LINKER_FLAGS="--coverage"
 
       - name: Build instrumented targets
-        env:
-          CCACHE_DIR: ${{ steps.compiler-cache.outputs.cache-dir }}
-          CCACHE_CONFIGPATH: ${{ steps.compiler-cache.outputs.config-path }}
-        run: |
-          set -euo pipefail
-          if [[ -n "$CCACHE_DIR" ]]; then ccache --zero-stats; fi
-          cmake --build build-coverage --target ef_core ef_py ef_test ef_kernel_test ef_kernel_json_test -j2
-
-      - name: Record actual instrumented compiler-cache use
-        if: steps.compiler-cache.outputs.launcher != ''
-        env:
-          CCACHE_DIR: ${{ steps.compiler-cache.outputs.cache-dir }}
-          CCACHE_CONFIGPATH: ${{ steps.compiler-cache.outputs.config-path }}
-        run: |
-          set -euo pipefail
-          ccache --print-stats > coverage-cache-evidence/compiler-cache-stats.tsv
-          ccache --show-stats
-          python -B -m tools.runners.ci_compiler_cache verify --profile coverage --build build-coverage --source "$GITHUB_WORKSPACE" > coverage-cache-evidence/compiler-cache-build.json
+        run: cmake --build build-coverage --target ef_core ef_py ef_test ef_kernel_test ef_kernel_json_test -j2
 
       - name: Run C++ tests for gcov data
         run: |
@@ -157,22 +118,6 @@ jobs:
           source tools/maintenance/cmo_env.sh
           CMO_BUILD_DIR=build-coverage cmo_python tools/runners/run_pytest_suite.py \
             --suite tests/smoke/ci_naval_long_suite.json
-
-      - name: Save successful instrumented compiler cache
-        if: success() && steps.compiler-cache.outputs.primary-key != '' && steps.compiler-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        continue-on-error: ${{ github.event_name != 'workflow_dispatch' }}
-        with:
-          path: ${{ steps.compiler-cache.outputs.cache-dir }}
-          key: ${{ steps.compiler-cache.outputs.primary-key }}
-
-      - name: Upload compiler-cache evidence
-        if: always() && github.event_name == 'workflow_dispatch' && inputs.compiler_cache
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-compiler-cache-evidence
-          path: coverage-cache-evidence
-          if-no-files-found: warn
 
       - name: Upload coverage reports
         if: always()
