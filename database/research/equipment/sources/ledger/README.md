@@ -13,14 +13,13 @@ Content status: materialized source index with explicit missingness.
 
 Stores the normalized source ledger for source identity, tier, rights, scope,
 retrieval, authority boundary, and residual status. The materialized index is
-[`ledger.csv`](ledger.csv); it is generated from the `raw/sources/**/manifest.md`
-files by [build_equipment_source_ledger.py](../../../../_work/build_equipment_source_ledger.py).
-It is an audit/index, not a second copy of source content.
+[`ledger.csv`](ledger.csv), with one row for each `raw/sources/**/manifest.md`.
+The script that first generated it is not in this repository, so update the row
+together with its manifest. It is an index, not a second copy of source content.
 
-Blank or `not_recorded` values are intentional findings. The generator never
-infers rights, configuration scope, or retrieval success from a URL or a source
-tier. The ledger therefore makes source-admission debt visible without granting
-runtime authority.
+`not_recorded` in `rights_status` is intentional: the manifests hold a link and
+extracted figures, not copies of the source, and nobody has reviewed the terms
+of each site. Never infer rights, scope or retrieval success from a URL or tier.
 
 ## Columns
 
