@@ -313,11 +313,13 @@ The current owners are:
 - Runtime contracts (manifest, configuration, projection, Authority, closed plan):
   320 levels and 8 MiB in
   [`json_ingress.h`](<../../src/runtime/contracts/json_ingress.h>);
-- identity artifacts: 16 levels and 4 KiB, passed to the same entry.
+- identity artifacts: 16 levels and 4 KiB in
+  [`runtime_identity_artifact.cpp`](<../../src/runtime/contracts/identity_artifacts/runtime_identity_artifact.cpp>).
 
-Runtime code parses JSON only through that entry; a
+Runtime contracts are admitted only through `json_ingress.h`; a
 [static check](<../../tests/architecture/runtime_contracts/test_json_ingress.py>)
-rejects any other parser call and lists the few exceptions with their reasons.
+rejects any new direct parser call and lists the existing ones with the reason why
+each needs no further budget.
 
 Measured on Linux x86-64 (GCC 13, Release) with synthetic arrays, objects, keys,
 strings and 319-level nesting from 1 to 16 MiB, cost followed input size in every
