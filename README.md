@@ -95,9 +95,11 @@ python -m pytest -q tests/runtime/facade/test_runtime_facade_core.py::RuntimeFac
 
 Use an x64 MSVC Developer PowerShell with Visual Studio 2022 / Build Tools,
 the Desktop development with C++ workload, Windows SDK, CMake, Git and
-Python 3.12 (including the `py` launcher) installed. The CI guide describes the maintained Windows Qualification
-lane; the local quick-start sequence below has not yet been independently
-validated end to end on Windows.
+Python 3.12 (including the `py` launcher) installed. The CI guide describes
+the maintained Windows Qualification lane. This exact quick-start sequence
+was independently validated end to end in a clean Windows x64 / Visual
+Studio 2022 environment at commit `ce591e40` ([verification run and receipts](https://github.com/Void0312Aurora/Echelon-Forge/actions/runs/51757536754));
+this is evidence for that revision, not a promise for other revisions or environments.
 
 ```powershell
 py -3.12 -m venv .venv

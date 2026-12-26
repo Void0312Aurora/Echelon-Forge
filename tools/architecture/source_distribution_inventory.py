@@ -40,12 +40,7 @@ def _relative_parts(name: str) -> tuple[str, ...]:
     return path.parts
 
 
-def compare_source_distribution(
-    root: Path, archive: Path, revision: str = "HEAD"
-) -> dict[str, object]:
-    commit = _git(root, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}")
-    commit = commit.decode("ascii").strip()
-    object_format = _git(root, "rev-parse", "--show-object-format").decode("ascii").strip()
+def _tracked_files(root: Path, commit: str) -> dict[str, tuple[str, bool]]:
     tracked = {}
     for entry in _git(root, "ls-tree", "-r", "-z", commit).split(b"\0"):
         if not entry:
@@ -55,6 +50,16 @@ def compare_source_distribution(
         if kind != "blob" or mode not in {"100644", "100755"}:
             raise ValueError(f"unsupported Git tree entry: {path!r} ({mode}, {kind})")
         tracked[path.decode("utf-8")] = (oid, mode == "100755")
+    return tracked
+
+
+def compare_source_distribution(
+    root: Path, archive: Path, revision: str = "HEAD"
+) -> dict[str, object]:
+    commit = _git(root, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}")
+    commit = commit.decode("ascii").strip()
+    object_format = _git(root, "rev-parse", "--show-object-format").decode("ascii").strip()
+    tracked = _tracked_files(root, commit)
 
     files = {}
     seen = set()

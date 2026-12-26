@@ -80,11 +80,12 @@ been evaluated holds publication; it is not a passing or waived check.
   `verified-source-archive` CI artifact, or produce them for a scoped local dry
   run with the maintained
   [source-distribution staging commands](testing_and_ci.md#source-distribution-inventory).
-  For local production use a fresh checkout/worktree of the exact candidate
-  with no local build tree, extracted dependencies, or test outputs in it; a
-  clean tracked Git status alone does not rule out ignored archive additions.
-  If the inventory rejects extra files, preserve the failure and retry from
-  a fresh exact checkout; never bypass or loosen its checks.
+  The maintained producer requires the exact clean tracked candidate and
+  isolates its Git blobs from untracked and ignored worktree contents before
+  invoking the backend (see the staging guide). A direct backend call in a
+  checkout is not this producer. If materialization or inventory fails,
+  preserve the failure and correct the cause before retrying; never bypass
+  or loosen its checks.
   The exact inventory/adjudicated omission checks must pass; bind the archive's
   SHA-256, source commit/tree and retained receipt. A GitHub automatically
   generated source ZIP/TAR or checkout build is not the verified distribution.
