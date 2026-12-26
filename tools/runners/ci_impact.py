@@ -66,7 +66,7 @@ def candidate_identity(repo: Path, event_name: str, event: dict, expected_sha: s
     tree = git(repo, "rev-parse", "HEAD^{tree}").decode().strip()
     if not re.fullmatch(r"[0-9a-f]{40}", expected_sha) or commit != expected_sha:
         raise CandidateError("checkout does not match the event candidate SHA")
-    identity = {"event": event_name, "commit": commit, "tree": tree}
+    identity = {"event": event_name, "commit": commit, "tree": tree, "kernel_exact_fetch": True}
     if event_name == "pull_request":
         pr = event["pull_request"]
         if pr["draft"]:
@@ -107,6 +107,12 @@ def candidate_identity(repo: Path, event_name: str, event: dict, expected_sha: s
         scope = inputs.get("scope", "all")
         if scope not in MANUAL_SCOPES:
             raise CandidateError(f"unknown manual scope: {scope!r}")
+        kernel_fetch = inputs.get("kernel_exact_fetch", True)
+        if type(kernel_fetch) is not bool and kernel_fetch not in ("true", "false"):
+            raise CandidateError("invalid exact kernel dependency acquisition input")
+        kernel_fetch = kernel_fetch is True or kernel_fetch == "true"
+        # Focused scopes without Fast or Kernel keep their existing build path.
+        kernel_fetch = kernel_fetch and scope in {"all", "kernel-and-configured-tests"}
         cache = inputs.get("compiler_cache", False)
         if type(cache) is not bool and cache not in ("true", "false"):
             raise CandidateError("invalid compiler cache input")
@@ -144,6 +150,7 @@ def candidate_identity(repo: Path, event_name: str, event: dict, expected_sha: s
         if any(vs_cache.values()) and (generator != "visual-studio" or windows_cache):
             raise CandidateError("Visual Studio cache experiment requires Visual Studio, not Ninja")
         identity.update(manual_scope=scope, compiler_cache=cache, wheel_compiler_cache=wheel_cache,
+                        kernel_exact_fetch=kernel_fetch,
                         windows_build_parallelism=parallelism, windows_build_generator=generator,
                         windows_compiler_cache=windows_cache, **vs_cache)
     elif event_name != "schedule":
@@ -372,8 +379,28 @@ def check_kernel_rows(plan: dict, directory: Path) -> list[str]:
                 actual = row.read_text(encoding="utf-8-sig").splitlines()
             except (OSError, UnicodeError):
                 actual = []
+            label = f"kernel {os_name} / JSON {json_mode}"
             if actual != expected:
-                errors.append(f"kernel {os_name} / JSON {json_mode}: missing or mismatched completion receipt")
+                errors.append(f"{label}: missing or mismatched completion receipt")
+                continue
+            # Bind the actual generated configuration to the selected acquisition
+            # mode, in addition to the existing exact-candidate completion receipt.
+            try:
+                evidence = json.loads((row.parent / "kernel-build-evidence.json").read_text(encoding="utf-8"))
+                builds = evidence["builds"]
+                consumer = ("composition-json-path-consumer" if json_mode == "ON"
+                            else "composition-contract-consumer")
+                expected_builds = {"kernel-core", "kernel-tests", "kernel-consumer-build", consumer}
+                mode = "ON" if plan["candidate"]["kernel_exact_fetch"] else "OFF"
+                valid = (evidence["checkout"] == dict(zip(("commit", "tree"), expected))
+                         and evidence["prior_step_status"] == "success"
+                         and set(builds) == expected_builds
+                         and all(build["configure"]["EF_KERNEL_SHALLOW_FETCH"] == mode
+                                 for build in builds.values()))
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                valid = False
+            if not valid:
+                errors.append(f"{label}: missing or mismatched generated acquisition-mode evidence")
     return errors
 
 def summary(lines: list[str]) -> None:
