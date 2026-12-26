@@ -16,6 +16,10 @@ on:
       - converted_to_draft
   workflow_dispatch:
     inputs:
+      header_counter_probe:
+        description: Paired out-of-report third-party header diagnostic only (not qualification).
+        type: boolean
+        default: false
       compiler_cache:
         description: Explicit instrumented Debug/GCC compiler-cache experiment.
         type: boolean
@@ -74,7 +78,7 @@ jobs:
     name: nightly / coverage baseline
     needs: [impact]
     if: >-
-      !cancelled() &&
+      !cancelled() && !(github.event_name == 'workflow_dispatch' && inputs.header_counter_probe) &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && needs.impact.result == 'success' && needs.impact.outputs.required != 'false'))
     runs-on: ubuntu-latest
@@ -256,4 +260,38 @@ jobs:
         with:
           name: coverage-baseline-reports
           path: coverage-reports
+          if-no-files-found: warn
+
+  header-counter-probe:
+    name: research / paired external header counter diagnostic (not Coverage qualification)
+    if: github.event_name == 'workflow_dispatch' && inputs.header_counter_probe
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout exact diagnostic candidate
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build
+      - name: Create virtual environment
+        run: |
+          python -m venv .venv
+          ./.venv/bin/python -m pip install --upgrade pip -c requirements/constraints-smoke.txt
+          ./.venv/bin/python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
+          ./.venv/bin/python -m pip install -c requirements/constraints-smoke.txt coverage gcovr
+      - name: Compare identical native workload and actual coverage notes
+        run: ./.venv/bin/python -B -m tools.runners.ci_coverage_header_probe
+      - name: Upload paired diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-header-counter-diagnostic
+          path: coverage-header-probe
           if-no-files-found: warn

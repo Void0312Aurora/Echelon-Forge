@@ -534,7 +534,7 @@ def clear_owned(build: Path, paths: set[Path]) -> None:
     ensure_clean(build)
 
 
-def tool_evidence(build: Path) -> dict:
+def tool_evidence(build: Path, *, diagnostic_header_exclusion: bool = False) -> dict:
     def call(command: list[str]) -> str:
         return subprocess.run(command, cwd=Path(__file__).resolve().parents[2],
                               check=True, capture_output=True, text=True).stdout.strip()
@@ -549,6 +549,12 @@ def tool_evidence(build: Path) -> dict:
         "CMAKE_C_FLAGS": COVERAGE_EXPLICIT_C_FLAGS if omit_external else COVERAGE_COMPILE_FLAGS,
         "CMAKE_CXX_FLAGS": COVERAGE_COMPILE_FLAGS,
     }
+    if diagnostic_header_exclusion:
+        # This branch is dedicated to a diagnostic experiment. The ordinary
+        # qualification path never sets this flag or accepts any selector.
+        from tools.runners.ci_coverage_header_probe import exclusion_flag
+        require(not omit_external, "isolate one coverage-scope change at a time")
+        expected_flags["CMAKE_CXX_FLAGS"] += " " + exclusion_flag(build)
     require(compile_flags == expected_flags,
             f"expected exact atomic GCC Coverage compiler flags: {compile_flags}")
     reporting_tool = coverage._python_module_tool("gcovr")
@@ -578,7 +584,7 @@ def tool_evidence(build: Path) -> dict:
     }
 
 
-def execute(build: Path, output: Path, mode: str) -> None:
+def execute(build: Path, output: Path, mode: str, *, diagnostic_header_exclusion: bool = False) -> None:
     require(not any(os.environ.get(key) for key in
                     ("EF_COMPOSITION_PARITY_REPORT_PATH", "GCOV_PREFIX", "GCOV_PREFIX_STRIP")),
             "external composition report or gcov redirection is incompatible with isolated coverage")
@@ -591,7 +597,7 @@ def execute(build: Path, output: Path, mode: str) -> None:
     evidence: dict = {
         "mode": mode, "workers": WORKERS, "runs": {},
         "ctest_timeout_seconds": {suite.name: suite.timeout_seconds for suite in suites},
-        "environment": tool_evidence(build),
+        "environment": tool_evidence(build, diagnostic_header_exclusion=diagnostic_header_exclusion),
         "original_ctest": ["ctest", "--test-dir", str(build), "-L", "nightly", "-R",
                            SELECTOR, "--output-on-failure", "--no-tests=error"],
     }
