@@ -10,8 +10,8 @@ name: ci-cuda-compile
 #     cuda_resident_lifecycle / _replay / _full_window would fail at
 #     cudaGetDeviceCount. Runtime validation remains a GPU-host responsibility.
 #
-# Triggers are path-scoped rather than every-PR: the lane only has something to
-# say when CUDA sources, the CUDA CMake wiring, or this workflow change.
+# The CUDA targets include headers from all over src/, so any change there or in
+# the CMake files runs this lane.
 
 on:
   push:
@@ -19,10 +19,8 @@ on:
       - main
       - master
     paths:
-      - "src/gpu/**"
-      - "src/runtime/facade/internal/cuda_resident/**"
-      - "src/runtime/contracts/cuda_resident_*"
-      - "src/tests/test_cuda_resident_*"
+      - "src/**"
+      - "cmake/**"
       - "CMakeLists.txt"
       - ".github/workflows/ci-cuda-compile.yml"
   pull_request:
@@ -33,10 +31,8 @@ on:
       - ready_for_review
       - converted_to_draft
     paths:
-      - "src/gpu/**"
-      - "src/runtime/facade/internal/cuda_resident/**"
-      - "src/runtime/contracts/cuda_resident_*"
-      - "src/tests/test_cuda_resident_*"
+      - "src/**"
+      - "cmake/**"
       - "CMakeLists.txt"
       - ".github/workflows/ci-cuda-compile.yml"
   workflow_dispatch:
