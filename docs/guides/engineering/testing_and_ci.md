@@ -688,8 +688,15 @@ verify the applicable installed-package contracts from outside the checkout.
 The smoke suite exercises the inventory itself using small synthetic archives.
 A dedicated Linux job builds one canonical source archive with the real
 backend, verifies it, and publishes its unchanged bytes and Git/SHA-256 receipt
-in the same workflow run. Both full-checkout packaging lanes consume that
-artifact and repeat the strict inventory through the staging driver:
+in the same workflow run. The producer requires a clean tracked Git tree and
+materializes the selected revision's regular Git blobs and modes into a fresh
+stage outside the checkout before invoking the backend; no ignored or untracked
+worktree files, checkout filters, or Git archive export transformations enter
+that input. Unreadable or unsupported objects fail the producer, and the
+existing production inventory must still pass on the backend's output. Direct
+backend or `python -m build` calls in a working tree are not the qualified
+producer. Both full-checkout packaging lanes consume the canonical artifact
+and repeat the strict inventory through the staging driver:
 
 ```bash
 python -m tests.architecture.build_system.repository_only_sdist_probe /path/to/source.tar.gz --revision <commit>
