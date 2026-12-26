@@ -143,6 +143,10 @@ class RepositoryTest(unittest.TestCase):
         needs = {job: {"result": "success"} for job in selected_jobs("all")}
         needs |= {"impact": {"result": "success", "outputs": {"plan": output["plan"]}}, "prose": {"result": "skipped"}}
         self.assertEqual(run("gate", SMOKE_RESULTS=json.dumps(needs)), 0)
+        report = files["summary"].read_text(encoding="utf-8")
+        self.assertIn(f"- tested commit: {self.git('rev-parse', 'HEAD').strip()}\n", report)
+        self.assertIn("- fast: success\n- impact: success\n", report)
+        self.assertIn("- prose: not selected, so not checked\n", report)
         needs["fast"]["result"] = "failure"
         self.assertEqual(run("gate", SMOKE_RESULTS=json.dumps(needs)), 1)
         needs["impact"] = {"result": "failure", "outputs": {}}

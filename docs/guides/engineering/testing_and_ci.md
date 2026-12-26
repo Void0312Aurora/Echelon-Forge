@@ -64,7 +64,7 @@ together.
 | `qualification` | `ci-smoke.yml` / `windows-native-qualification`, `windows-wheel-qualification` | `qualification / Windows native and contracts`, `qualification / Windows production wheel`; `qualification / Windows native` needs both | Windows | `qualification` | MSVC build with the Visual Studio generator, qualification tests, Authority, producer and fault tests, binding lifecycle; separately, a production wheel built, installed and used outside the checkout. |
 | `release` | `ci-smoke.yml` / `linux-native-release`, `linux-wheel-release` | `release / Linux native and contracts`, `release / Linux production wheel`; `release / Linux facade and wheel` needs both | Linux | `release` | Full native build and `ef_test_all`, the smoke, contract and authoring suites, binding lifecycle; separately, the production wheel. |
 | `nightly` | `coverage-baseline.yml` / `coverage-baseline` | `nightly / coverage baseline` | Linux | `nightly` | Instrumented Python and C++ coverage. Runs nightly and on main, not on pull requests. |
-| `research` | `ci-cuda-compile.yml` / `cuda-compile` | `research / CUDA compile` | Linux | none | Compiles and links the CUDA code when it changes. Running it needs a GPU host. |
+| `research` | `ci-cuda-compile.yml` / `cuda-compile` | `research / CUDA compile` | Linux | none | Compiles and links the CUDA code when anything under `src/` or `cmake/` changes. Running it needs a GPU host. |
 
 Every CTest call uses `--no-tests=error`, so an empty selection fails.
 
@@ -105,7 +105,8 @@ The order is:
    is compiled until it passes. The source archive is built alongside it.
 3. The native and wheel jobs run in parallel. Both wheel jobs build from the same
    verified source archive, never from the native job's output.
-4. `smoke / selected validation` passes only if every selected job passed.
+4. `smoke / selected validation` passes only if every selected job passed. Its
+   summary names the tested commit and lists the jobs that were not selected.
 
 A pull request tests its merge with main. If main or the pull request moves
 before the run ends, the first or last step fails and asks for a new run: update

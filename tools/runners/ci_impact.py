@@ -176,12 +176,16 @@ def main(mode: str) -> int:
         return int(bool(errors))
     needs = json.loads(os.environ["SMOKE_RESULTS"])
     if needs["impact"]["result"] != "success":
-        errors = ["impact: no scope was selected"]
+        selected, errors = [], ["impact: no scope was selected"]
     else:
-        errors = check_results(json.loads(needs["impact"]["outputs"]["plan"])["selected"], needs)
+        selected = json.loads(needs["impact"]["outputs"]["plan"])["selected"]
+        errors = check_results(selected, needs)
     if event_name == "pull_request":
         errors += outdated(repo, event)
     summary("Smoke result", errors or ["all selected jobs passed"])
+    summary("What this run checked", [f"tested commit: {git(repo, 'rev-parse', 'HEAD').strip()}"] + [
+        f"{job}: {entry['result'] if job in selected or job == 'impact' else 'not selected, so not checked'}"
+        for job, entry in sorted(needs.items())])
     return int(bool(errors))
 
 
