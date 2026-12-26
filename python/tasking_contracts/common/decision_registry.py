@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Callable, Mapping
 
-from python.composition.declarations import _insert_unique, _lookup
+from python.composition.declarations import _insert_unique
 from ..policy import Policy
 
 POLICY_REGISTRATION_STATUSES: frozenset[str] = frozenset(
@@ -79,7 +79,7 @@ class PolicyRegistry:
     def get(self, policy_id: str) -> PolicyRegistration:
         key = str(policy_id).strip()
         try:
-            return _lookup(self._registrations, key)
+            return self._registrations[key]
         except KeyError as exc:
             raise KeyError(f"unknown Policy: {key}") from exc
 

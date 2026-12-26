@@ -23,7 +23,7 @@ from importlib.util import find_spec
 from types import ModuleType
 from typing import Mapping, Protocol, Sequence
 
-from python.composition.declarations import _insert_unique, _lookup
+from python.composition.declarations import _insert_unique
 from python.experiment.contracts import BranchRef
 from python.experiment.contracts import POLICY_INPUT_PROVENANCE_LABELS
 from python.experiment.contracts import SessionSpec
@@ -437,7 +437,7 @@ class RuntimeCandidateSession:
         self._agent_observation_packets: dict[str, dict[str, list[object]]] = {}
         self._agent_observation_digests: dict[str, dict[str, list[str]]] = {}
         if self._agent_observation_ref_backend is not None:
-            self._capture_agent_observation_refs(_lookup(self._branches, self._baseline.digest))
+            self._capture_agent_observation_refs(self._branches[self._baseline.digest])
 
     @property
     def spec(self) -> SessionSpec:
@@ -1032,7 +1032,7 @@ class RuntimeCandidateSession:
         if not isinstance(branch, BranchRef):
             raise RuntimeCandidateError("branch must be a RuntimeCandidate branch reference")
         try:
-            record = _lookup(self._branches, branch.digest)
+            record = self._branches[branch.digest]
         except KeyError:
             raise RuntimeCandidateError("unknown branch for this runtime candidate session") from None
         if record.ref != branch:
