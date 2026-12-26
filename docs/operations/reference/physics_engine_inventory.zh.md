@@ -1,9 +1,6 @@
 # 物理引擎基础清单（已实现）
 
-> 目标：按责任模块梳理物理/飞行动力学已有实现和代码入口。下文有关控制、
-> 燃油消耗及接口的源码修订于 2026-12-24 基于
-> [main@94dd716](https://github.com/Void0312Aurora/Echelon-Forge/tree/94dd7161944e4fb8db97bee4327f31d643148d95)
-> 复核。本页描述实现，不代表有新的运行时或保真度资格验证结果。
+> 已实现的物理与飞行动力学部分及其代码位置，已于 2026-12-24 对照源码复核。
 
 ---
 
@@ -77,9 +74,8 @@
 - `Mass`：`empty/fuel/stores` 与 `get_total_kg()`（控制模型可读取总重）
 - `Propulsion`：`mil/AB thrust` + 状态
 - `FuelSystem`：燃油量、流量、AB 状态（由 LogisticsSystem 更新）
-- `MassProperties`：空重及总重镜像读数、`base_drag_index`、
-  `current_drag_index`，及配置的参考面积、翼展和弦长字段。
-  工厂根据已接纳内容进行初始化（存在默认回退值）；字段存在不代表参数已经校准。
+- `MassProperties`：空重与总重、`base_drag_index`、`current_drag_index`、参考面积、翼展和弦长，
+  由内容数据加载，缺省时使用默认值。
 
 入口：
 - `src/components/physics/dynamics.h`
@@ -116,21 +112,16 @@
 
 ### 4.1 ControlSystem：把命令喂给 ControlModel
 
-- 维护中的 ControlSystem 将已接纳的实体交给可替换控制模型；
-  模型消费当前 PilotAction/MissionCommand 控制状态。
-  仅有旧命令值并不代表当前有效责任方契约。
+- ControlSystem 将实体交给可替换的控制模型，模型读取当前的 PilotAction/MissionCommand 状态。
 
 入口：
 - `src/systems/domains/air/control_system.h`
 
 ### 4.2 DefaultControlModel：控制路径及责任系统
 
-默认控制模型有手动/杆舵及自动驾驶目标两条路径。原生气动状态、
-气动力与力矩、推进和共享积分系统承担物理状态演进；
-不应把整个运行时描述成早期直接写速度的控制模型。
-实现路径存在不代表模型普遍经过校准。
+默认控制模型有杆舵和自动驾驶目标两条路径，物理状态随后由气动、推进和积分系统推进。
 
-责任方：
+入口：
 
 - `src/models/domains/air/default_control_model.cpp`
 - `src/systems/domains/air/README.md`
@@ -161,15 +152,12 @@
 
 ## 6) Python / RL 对接入口
 
-### 6.1 源码绑定与维护的消费端路径
+### 6.1 源码绑定与 RuntimeFacade
 
-`src/interfaces/python/bindings_core_kernel_maintained.cpp` 中原始
-`SimulationKernel` 源码绑定暴露 `set_action`、`set_stick_command`
-及 `set_command`。这些方法不是生产 wheel API。维护中的非 RL
-和 RL 消费端通过其场景/batch adapter 使用类型化
-[RuntimeFacade](../../../src/runtime/facade/README.md)。
-[Python 绑定边界](../../../src/interfaces/python/README.zh.md)
-定义源码、生产和诊断构建模式。
+消费端使用强类型 [RuntimeFacade](../../../src/runtime/facade/README.md)。
+`SimulationKernel.set_action`、`set_stick_command` 与 `set_command`
+（`src/interfaces/python/bindings_core_kernel_maintained.cpp`）只存在于源码构建，
+不在生产 wheel 中，见[绑定构建模式](../../../src/interfaces/python/README.zh.md)。
 
 ### 6.2 训练环境（当前用法）
 
@@ -197,20 +185,11 @@
 
 ---
 
-## 7) 模型局限及证据
+## 7) 模型局限
 
-早期“杆舵模型没有显式气动状态、燃油消耗直接取自动驾驶动作值”的描述
-已不符合当前实现：
-
-- [Air 系统责任方](../../../src/systems/domains/air/README.md)包含气动状态、
-  力和力矩及推进更新。
-- [后勤责任方](../../../src/systems/systems/logistics_system.h)从推进读数计算燃油
-  消耗并更新质量。
-- [气动计算](../../../src/tests/test_aero_physics_common.cpp)及
-  [推进/后勤](../../../src/tests/test_propulsion_logistics.cpp)测试提供有界证据入口。
-
-模型覆盖范围、参数来源、校准后的保真度和训练泛化能力是相互独立的问题；
-原有在学习中验证物理一致性及模型约束的目标仍保留。
-这些源码和特定测试本身无法证明完整现实保真度。
-[领域成熟度与路线图](../../domains/status_and_roadmap.md)维护未来领域方向。
-本次修订纠正过时的当前行为声明，不代表此前保真度目标已经完成。
+- [Air 系统](../../../src/systems/domains/air/README.md)包含气动状态、力、力矩与推进，
+  由[气动测试](../../../src/tests/test_aero_physics_common.cpp)检查。
+- [后勤系统](../../../src/systems/systems/logistics_system.h)根据推进读数计算燃油消耗，
+  由[推进与后勤测试](../../../src/tests/test_propulsion_logistics.cpp)检查。
+- 这些测试只覆盖部分案例，不能证明飞行模型与真实飞机一致。后续方向见
+  [领域路线图](../../domains/status_and_roadmap.md)。

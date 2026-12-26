@@ -95,33 +95,20 @@ A release candidate must not be published until the release owner records:
 - asset provenance review for redistributed files, including generated,
   downloaded, converted, or extracted assets.
 
-Use the maintained [release preparation checklist](../../guides/engineering/release_preparation.md)
-and the canonical [CHANGELOG](../../../CHANGELOG.md) to prepare candidate-specific
-notes, verification receipts and the owner decision before tagging. Keep the
-existing full applicable qualification of the exact revision and actual artifact
-bytes defined by the [Testing and CI Guide](../../guides/engineering/testing_and_ci.md);
-an unavailable, missing, or failed required check holds publication.
+The [release preparation checklist](../../guides/engineering/release_preparation.md)
+gives the steps. A missing or failed required check stops publication.
 
 ## Delivery Channels
 
-The main branch remains the active development integration path, with the
-concrete compatibility obligations defined in
-[CONTRIBUTING](../../../CONTRIBUTING.md#compatibility-lifecycle). Ordinary
-internal migrations and integration do not require release candidate approval.
+- `main` is the development line. It honors the
+  [compatibility lifecycle](../../../CONTRIBUTING.md#compatibility-lifecycle) and
+  promises nothing more.
+- A development snapshot or preview passes the gate above, with its files,
+  platforms and limits stated. It is not a stable or long-term-support release.
+- A stable release or support period needs a separate maintainer decision.
+- Existing GitHub Releases are historical review evidence, not software releases.
 
-An owner-selected development snapshot or preview may be prepared with an
-explicit source/artifact, platform, support and compatibility scope under the
-same release gate. Source-only delivery is allowed but does not remove full
-candidate qualification or asset/license obligations. No general stable
-API/ABI guarantee, routine snapshot cadence, production support, or long-term
-support follows from a snapshot, preview, version declaration, or passing CI.
-A stable release or support policy requires a separate maintainer decision.
-
-Historical review evidence retains its original classification and provenance,
-not software-release or distribution status. A dry run or unqualified artifact
-does not become a public snapshot merely because it exists. Every public
-software snapshot/release requires explicit owner approval after the applicable
-gates pass; merging code or creating a tag is not automatic authorization.
+Only the owner publishes. Merging, tagging or passing CI does not.
 
 ## Third-Party And Asset Gate
 
