@@ -16,6 +16,10 @@ on:
       - converted_to_draft
   workflow_dispatch:
     inputs:
+      profile_native:
+        description: Diagnostic-only debugger sampling of the unchanged original CTest selection.
+        type: boolean
+        default: false
       compiler_cache:
         description: Explicit instrumented Debug/GCC compiler-cache experiment.
         type: boolean
@@ -74,7 +78,7 @@ jobs:
     name: nightly / coverage baseline
     needs: [impact]
     if: >-
-      !cancelled() &&
+      !cancelled() && !(github.event_name == 'workflow_dispatch' && inputs.profile_native) &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && needs.impact.result == 'success' && needs.impact.outputs.required != 'false'))
     runs-on: ubuntu-latest
@@ -256,4 +260,56 @@ jobs:
         with:
           name: coverage-baseline-reports
           path: coverage-reports
+          if-no-files-found: warn
+
+  native-cpu-probe:
+    name: research / native CPU stack diagnostic (not Coverage qualification)
+    if: github.event_name == 'workflow_dispatch' && inputs.profile_native
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact diagnostic candidate
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install build and debugger tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build gdb
+      - name: Create virtual environment
+        run: |
+          python -m venv .venv
+          ./.venv/bin/python -m pip install --upgrade pip -c requirements/constraints-smoke.txt
+          ./.venv/bin/python -m pip install -r requirements/test.txt -c requirements/constraints-smoke.txt
+          ./.venv/bin/python -m pip install -c requirements/constraints-smoke.txt coverage gcovr
+      - name: Configure unchanged atomic instrumented Debug build (O0)
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-coverage -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DBUILD_TESTING=ON -DEF_KERNEL_BUILD_TESTS=ON -DEF_KERNEL_WITH_JSON=ON \
+            -DPython_EXECUTABLE="${GITHUB_WORKSPACE}/.venv/bin/python" \
+            -DCMAKE_C_FLAGS="-fprofile-arcs -ftest-coverage -O0 -g -fprofile-update=atomic" \
+            -DCMAKE_CXX_FLAGS="--coverage -O0 -g -fprofile-update=atomic" \
+            -DCMAKE_EXE_LINKER_FLAGS="--coverage" \
+            -DCMAKE_SHARED_LINKER_FLAGS="--coverage" \
+            -DEF_COVERAGE_OMIT_EXTERNAL_FLECS_COUNTERS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+      - name: Build instrumented native targets
+        run: cmake --build build-coverage --target ef_core ef_py ef_test ef_kernel_test ef_kernel_json_test -j2
+      - name: Verify actual external counter scope
+        run: ./.venv/bin/python -B -m tools.runners.ci_coverage_scope --build build-coverage --output coverage-counter-scope.json
+      - name: Sample original CTest workload (diagnostic only)
+        run: ./.venv/bin/python -B -m tools.runners.ci_coverage_cpu_probe
+      - name: Upload diagnostic evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-native-cpu-diagnostic
+          path: |
+            coverage-cpu-probe
+            coverage-counter-scope.json
           if-no-files-found: warn
