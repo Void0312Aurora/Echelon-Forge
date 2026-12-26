@@ -10,7 +10,6 @@
 #include <map>
 #include <optional>
 #include <set>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -20,8 +19,9 @@ namespace {
 namespace kernel = echelon_forge::kernel;
 namespace contracts = composition_contracts;
 
+using composition_detail::canonical_manifest;
 using composition_detail::canonical_plugin;
-using composition_detail::sort_strings;
+using composition_detail::canonical_provider;
 using echelon_forge::kernel::Utf8Less;
 
 [[nodiscard]] constexpr std::size_t scope_index(contracts::CompositionScope scope) noexcept {
@@ -35,76 +35,6 @@ using echelon_forge::kernel::Utf8Less;
 
 [[nodiscard]] kernel::Status fail(std::string_view code, std::string subject, std::string detail) {
     return kernel::Status::failure({std::string(code), {}, std::move(subject), std::move(detail)});
-}
-
-[[nodiscard]] contracts::CompositionProviderDescriptor
-canonical_provider(contracts::CompositionProviderDescriptor value) {
-    sort_strings(value.offered_services);
-    sort_strings(value.required_services);
-    sort_strings(value.required_capabilities);
-    sort_strings(value.conflicts);
-    sort_strings(value.after_provider_ids);
-    return value;
-}
-
-[[nodiscard]] std::vector<contracts::CompositionComponentContribution>
-canonical_components(std::vector<contracts::CompositionComponentContribution> values) {
-    std::sort(values.begin(), values.end(), [](const auto &left, const auto &right) {
-        return Utf8Less{}(left.component_id, right.component_id);
-    });
-    return values;
-}
-
-[[nodiscard]] std::vector<contracts::CompositionSystemContribution>
-canonical_systems(std::vector<contracts::CompositionSystemContribution> values) {
-    for (auto &value : values) {
-        sort_strings(value.required_services);
-        sort_strings(value.required_components);
-        sort_strings(value.provided_components);
-        sort_strings(value.semantic_stage_ids);
-        sort_strings(value.executable_node_ids);
-        sort_strings(value.read_state_shards);
-        sort_strings(value.write_state_shards);
-        sort_strings(value.required_barriers);
-        sort_strings(value.required_capabilities);
-        sort_strings(value.conflicts);
-        sort_strings(value.after);
-        sort_strings(value.before);
-    }
-    std::sort(values.begin(), values.end(), [](const auto &left, const auto &right) {
-        return Utf8Less{}(left.contribution_id, right.contribution_id);
-    });
-    return values;
-}
-
-[[nodiscard]] std::vector<contracts::CompositionServiceBinding>
-canonical_bindings(std::vector<contracts::CompositionServiceBinding> values) {
-    std::sort(values.begin(), values.end(), [](const auto &left, const auto &right) {
-        return std::tie(left.consumer_kind, left.consumer_id, left.service_key, left.provider_id) <
-               std::tie(right.consumer_kind, right.consumer_id, right.service_key,
-                        right.provider_id);
-    });
-    return values;
-}
-
-[[nodiscard]] std::vector<contracts::CompositionScopePolicy>
-canonical_scopes(std::vector<contracts::CompositionScopePolicy> values) {
-    std::sort(values.begin(), values.end(), [](const auto &left, const auto &right) {
-        return scope_index(left.scope) < scope_index(right.scope);
-    });
-    return values;
-}
-
-[[nodiscard]] contracts::CompositionReconfigurationPolicy
-canonical_reconfiguration(contracts::CompositionReconfigurationPolicy value) {
-    sort_strings(value.allowed_barriers);
-    return value;
-}
-
-[[nodiscard]] contracts::CompositionBackendRequest
-canonical_backend(contracts::CompositionBackendRequest value) {
-    sort_strings(value.required_capabilities);
-    return value;
 }
 
 using ServiceKey = std::pair<std::string, std::string>;
@@ -218,27 +148,23 @@ lower_runtime(contracts::ResolvedSimulationComposition resolved,
                         std::string(barrier));
         }
     }
-    if (canonical_components(old_manifest.component_contributions) !=
-            canonical_components(new_manifest.component_contributions) ||
-        canonical_systems(old_manifest.system_contributions) !=
-            canonical_systems(new_manifest.system_contributions) ||
+    const auto old_policy = canonical_manifest(old_manifest);
+    const auto new_policy = canonical_manifest(new_manifest);
+    if (old_policy.component_contributions != new_policy.component_contributions ||
+        old_policy.system_contributions != new_policy.system_contributions ||
         current.resolved.system_registration_order != next.resolved.system_registration_order) {
         return fail(kErrorReplacementBoundaryViolation, std::string(contracts::to_string(scope)),
                     "provider replacement cannot mutate component or system contributions");
     }
-    if (canonical_scopes(old_manifest.scope_policies) !=
-            canonical_scopes(new_manifest.scope_policies) ||
-        canonical_reconfiguration(old_manifest.reconfiguration_policy) !=
-            canonical_reconfiguration(new_manifest.reconfiguration_policy) ||
-        old_manifest.evidence_policy != new_manifest.evidence_policy ||
-        canonical_bindings(old_manifest.service_bindings) !=
-            canonical_bindings(new_manifest.service_bindings)) {
+    if (old_policy.scope_policies != new_policy.scope_policies ||
+        old_policy.reconfiguration_policy != new_policy.reconfiguration_policy ||
+        old_policy.evidence_policy != new_policy.evidence_policy ||
+        old_policy.service_bindings != new_policy.service_bindings) {
         return fail(kErrorReplacementBoundaryViolation, std::string(contracts::to_string(scope)),
                     "scope, reconfiguration, and evidence policies are immutable during rebuild");
     }
     if (scope_index(scope) > scope_index(contracts::CompositionScope::backend) &&
-        canonical_backend(old_manifest.backend_request) !=
-            canonical_backend(new_manifest.backend_request)) {
+        old_policy.backend_request != new_policy.backend_request) {
         return fail(kErrorReplacementBoundaryViolation, std::string(contracts::to_string(scope)),
                     "backend selection can change only at application/backend rebuild scope");
     }
