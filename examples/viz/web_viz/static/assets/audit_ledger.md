@@ -17,14 +17,11 @@ Attribution obligations are unchanged by retirement. The per-directory
 `ATTRIBUTION.md` files and `THIRD_PARTY_NOTICES.md` remain the credit records
 for the runtime GLB assets that are still shipped.
 
-## Still Live (Not Retired)
+## Kept F-16 Source Files
 
-`examples/viz/web_viz/static/assets/air/audit/f16_c_falcon_carlos_maciel/gltf/`
-is **not** evidence-only and must not be deleted. It is a parse input for
-`tools/geometry/airframe_review` (`constants.DEFAULT_AUDIT_SCENE`) and is read
-by `tests/tools/test_airframe_geometry_manifest.py`, which asserts triangle and
-vertex counts read live from `scene.gltf` plus `scene.bin`. Only the redundant
-`.zip` container of that same package was retired.
+`air/audit/f16_c_falcon_carlos_maciel/gltf/` is still in the tree. The geometry
+review tool that read it was removed in #357, so nothing uses it now; only its
+`.zip` container has been retired.
 
 ## Retired Packages
 
@@ -37,14 +34,14 @@ vertex counts read live from `scene.gltf` plus `scene.bin`. Only the redundant
 - Retired: `air/audit/f16_c_falcon_carlos_maciel/4bc2ff75dc584af2afd0aa6bd8b79015_gltf.zip`
   — `4,282,583` bytes, SHA-256 `47388fb8646e704609712d55e0b53eb014571644b7344c7859276597fc63e248`
 - Reason: the archive only re-packages `gltf/license.txt`, `gltf/scene.bin`,
-  `gltf/scene.gltf`, and the three `gltf/textures/*` files, all of which stay
-  on disk because the geometry review tooling parses them.
+  `gltf/scene.gltf`, and the three `gltf/textures/*` files, all of which are
+  still in the tree.
 
 ### Shahed 136
 
 - Source: <https://sketchfab.com/3d-models/shahed-136-bc8754128c9d48c48baadeff1db8f0c7>
-- Author: `faintastic18` (<https://sketchfab.com/faintastic>)
-- License: CC Attribution (CC BY), <http://creativecommons.org/licenses/by/4.0/>
+- Author: `faintastic` (<https://sketchfab.com/faintastic>)
+- License: CC-BY-4.0, <http://creativecommons.org/licenses/by/4.0/>
 - Sketchfab UID: `bc8754128c9d48c48baadeff1db8f0c7`
 - Downloaded: `2026-06-11 Asia/Shanghai`
 - Runtime asset kept: `uav/shahed_136_faintastic18.glb`
@@ -62,7 +59,7 @@ vertex counts read live from `scene.gltf` plus `scene.bin`. Only the redundant
 
 - Source: <https://sketchfab.com/3d-models/mq-9-reaper-drone-game-ready-military-asset-a02057e7401a4f4ea130cb75cc73d8cb>
 - Author: `The Aesthetic Modeler` (<https://sketchfab.com/racingrevved>)
-- License: CC Attribution (CC BY), <http://creativecommons.org/licenses/by/4.0/>
+- License: CC-BY-4.0, <http://creativecommons.org/licenses/by/4.0/>
 - Sketchfab UID: `a02057e7401a4f4ea130cb75cc73d8cb`
 - Downloaded: `2026-06-11 Asia/Shanghai`
 - Runtime asset kept: `uav/mq9_reaper_game_ready_aesthetic_modeler.glb`
@@ -100,7 +97,7 @@ vertex counts read live from `scene.gltf` plus `scene.bin`. Only the redundant
 ### Game Ready Low Poly R-77
 
 - Source: <https://sketchfab.com/3d-models/game-ready-low-poly-r-77-0da27c5b53f24542843a4a423c59b96a>
-- Author: `Mustafa.Garip` (<https://sketchfab.com/MustafaGarip>)
+- Author: `Mustafa.Garip` (<https://sketchfab.com/Mustafa.Garip>)
 - License: CC-BY-4.0, <http://creativecommons.org/licenses/by/4.0/>
 - Sketchfab UID: `0da27c5b53f24542843a4a423c59b96a`
 - Downloaded: `2026-06-11 Asia/Shanghai`

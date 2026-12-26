@@ -1,145 +1,57 @@
 # Third-Party Notices
 
-This repository is licensed under the Apache License, Version 2.0, except where
-noted otherwise.
-
-The notices below cover third-party files that are currently stored in the
-repository or used as local visualization assets. They do not replace the
-upstream license terms for those files.
+This repository is licensed under the Apache License, Version 2.0, except for
+the third-party material below, which keeps its own license.
 
 ## Bundled JavaScript
 
-### Socket.IO client
+| Component | Files | Copyright | License |
+| --- | --- | --- | --- |
+| [Socket.IO client](https://github.com/socketio/socket.io) 4.7.2, unmodified npm build | `examples/viz/web_viz/static/socket.io.min.js` | 2014-2023 Guillermo Rauch; bundled packages listed in the license file | MIT, [full texts](examples/viz/web_viz/static/vendor/socketio/LICENSES.txt) |
+| [three.js](https://github.com/mrdoob/three.js) 0.160.0 (npm `three@0.160.0`) | `examples/viz/web_viz/static/vendor/three/` (`three.module.js` and three addons) | 2010-2023 Three.js Authors | MIT, [full text](examples/viz/web_viz/static/vendor/three/LICENSE) |
 
-- File: `examples/viz/web_viz/static/socket.io.min.js`
-- Version: 4.7.2
-- Copyright: 2014-2023 Guillermo Rauch
-- License: MIT License, as stated in the file header.
+## 3D Models
 
-### three.js
+The models under `examples/viz/web_viz/static/assets/` are used for
+visualization only. Each GLB is the Sketchfab export, unmodified since it was
+added to this repository, and is licensed under
+[CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/).
 
-- Files: `examples/viz/web_viz/static/vendor/three/three.module.js` and the
-  addon modules under `examples/viz/web_viz/static/vendor/three/addons/`
-  (`loaders/GLTFLoader.js`, `controls/OrbitControls.js`,
-  `utils/BufferGeometryUtils.js`)
-- Version: 0.160.0
-- Copyright: 2010-2023 Three.js Authors
-- License: MIT License; full text vendored at
-  `examples/viz/web_viz/static/vendor/three/LICENSE`.
-- Source: https://github.com/mrdoob/three.js (npm package `three@0.160.0`)
+| File | Title | Author | Source | Details |
+| --- | --- | --- | --- | --- |
+| `missiles/aim120_amraam_rickslash.glb` | AIM-120 AMRAAM missile | [RickSlash](https://sketchfab.com/RickSlash) | [Sketchfab](https://sketchfab.com/3d-models/aim-120-amraam-missile-e52d37a110004e1480465bc6b0943ebc) | [missiles](examples/viz/web_viz/static/assets/missiles/ATTRIBUTION.md) |
+| `missiles/r77_mustafa_garip.glb` | Game Ready Low Poly R-77 | [Mustafa.Garip](https://sketchfab.com/Mustafa.Garip) | [Sketchfab](https://sketchfab.com/3d-models/game-ready-low-poly-r-77-0da27c5b53f24542843a4a423c59b96a) | [missiles](examples/viz/web_viz/static/assets/missiles/ATTRIBUTION.md) |
+| `uav/mq9_reaper_game_ready_aesthetic_modeler.glb` | MQ-9 Reaper Drone – Game Ready Military Asset | [The Aesthetic Modeler](https://sketchfab.com/racingrevved) | [Sketchfab](https://sketchfab.com/3d-models/mq-9-reaper-drone-game-ready-military-asset-a02057e7401a4f4ea130cb75cc73d8cb) | [uav](examples/viz/web_viz/static/assets/uav/ATTRIBUTION.md) |
+| `uav/shahed_136_faintastic18.glb` | Shahed 136 | [faintastic](https://sketchfab.com/faintastic) | [Sketchfab](https://sketchfab.com/3d-models/shahed-136-bc8754128c9d48c48baadeff1db8f0c7) | [uav](examples/viz/web_viz/static/assets/uav/ATTRIBUTION.md) |
+| `air/f16_c_falcon_carlos_maciel/f16_c_falcon_carlos_maciel.glb` and the extracted glTF under `air/audit/f16_c_falcon_carlos_maciel/` | F16-C Falcon | [Carlos.Maciel](https://sketchfab.com/Carlos.Maciel) | [Sketchfab](https://sketchfab.com/3d-models/f16-c-falcon-4bc2ff75dc584af2afd0aa6bd8b79015) | [air](examples/viz/web_viz/static/assets/air/f16_c_falcon_carlos_maciel/ATTRIBUTION.md) |
+| `naval/ddg51.glb` | 1:1 Low poly US NAVY DDG-51 USS Arleigh Burke. | [Yi Tsung Lee / WTigerTw](https://sketchfab.com/WTigerTw) | [Sketchfab](https://sketchfab.com/3d-models/11-low-poly-us-navy-ddg-51-uss-arleigh-burke-17be09c31c6047e4a5969b68c29eba03) | [naval](examples/viz/web_viz/static/assets/naval/ATTRIBUTION.md) |
 
-## Visualization Assets
+Source packages and models removed from the tree, including a likely GPLv2
+FlightGear F-16 derivative and a non-commercial Patuxent model that must not be
+reused here, are recorded in the
+[asset audit ledger](examples/viz/web_viz/static/assets/audit_ledger.md).
 
-The 3D assets under `examples/viz/web_viz/static/assets/` are visualization
-assets. They are not relicensed by the repository-level Apache-2.0 license.
-For Sketchfab assets, the active runtime visual is kept as a GLB.
+## Build Dependencies
 
-The downloaded source packages were retired from the working tree on
-2026-08-13 because nothing loads them at runtime and Git history preserves
-them. `examples/viz/web_viz/static/assets/audit_ledger.md` records each
-retired file with its size, SHA-256 digest, and a `git show` recovery command.
-The digests quoted below stay valid as provenance for the shipped GLBs. One
-package is exempt: the extracted F-16 glTF under
-`assets/air/audit/f16_c_falcon_carlos_maciel/gltf/` remains on disk because
-`tools/geometry/airframe_review` parses it as a live geometry-review input.
+CMake downloads these at the revisions pinned in `CMakeLists.txt`; their source
+is not stored here. A binary built from this repository contains code from them,
+so anyone distributing one must ship [licenses/native/](licenses/native/) with it.
 
-### Missile assets
+| Component | License |
+| --- | --- |
+| [Flecs](https://github.com/SanderMertens/flecs) 4.0.0 | MIT, [text](licenses/native/flecs.txt) |
+| [spdlog](https://github.com/gabime/spdlog) 1.13.0 | MIT, [text](licenses/native/spdlog.txt) |
+| [{fmt}](https://github.com/fmtlib/fmt) 9.1.0, bundled in spdlog | MIT with binary exception, [text](licenses/native/fmt.txt) |
+| [nanobind](https://github.com/wjakob/nanobind) 1.9.2 | BSD-3-Clause, [text](licenses/native/nanobind.txt) |
+| [robin-map](https://github.com/Tessil/robin-map), bundled in nanobind | MIT, [text](licenses/native/robin-map.txt) |
+| [nlohmann/json](https://github.com/nlohmann/json) 3.11.3 | MIT, [text](licenses/native/nlohmann-json.txt) |
+| Code embedded inside the above by other authors | [Notices](licenses/native/embedded.txt) |
 
-Source attribution is maintained in
-`examples/viz/web_viz/static/assets/missiles/ATTRIBUTION.md`.
+[doctest](https://github.com/doctest/doctest) (MIT) is used only to build tests.
+Python packages declared in `pyproject.toml` are installed separately under
+their own licenses.
 
-- `examples/viz/web_viz/static/assets/missiles/aim120_amraam_rickslash.glb`
-  - Title: AIM-120 AMRAAM missile
-  - Author: RickSlash
-  - Source: https://sketchfab.com/3d-models/aim-120-amraam-missile-e52d37a110004e1480465bc6b0943ebc
-  - License: CC-BY-4.0
-  - Audit glTF SHA256: `9eb2584e5b0bf8d280b79a8ff12b24e980cc6ca15e992b093413636984a00518`
-- `examples/viz/web_viz/static/assets/missiles/r77_mustafa_garip.glb`
-  - Title: Game Ready Low Poly R-77
-  - Author: Mustafa.Garip
-  - Source: https://sketchfab.com/3d-models/game-ready-low-poly-r-77-0da27c5b53f24542843a4a423c59b96a
-  - License: CC-BY-4.0
-  - Audit glTF SHA256: `477bb65da8dc90d29d7f918a83a381813a21bfb1d02851f6b53381fffaf7f1c0`
-
-### UAV assets
-
-Source attribution is maintained in
-`examples/viz/web_viz/static/assets/uav/ATTRIBUTION.md`.
-
-- `examples/viz/web_viz/static/assets/uav/mq9_reaper_game_ready_aesthetic_modeler.glb`
-  - Title: MQ-9 Reaper Drone - Game Ready Military Asset
-  - Author: The Aesthetic Modeler
-  - Source: https://sketchfab.com/3d-models/mq-9-reaper-drone-game-ready-military-asset-a02057e7401a4f4ea130cb75cc73d8cb
-  - License: Creative Commons Attribution (CC BY), as recorded in the local attribution file.
-  - Audit glTF SHA256: `bbb08b4b1c78812cd26f082d748f3e425303af9074ed3f8edc2006cb1c9cda32`
-- `examples/viz/web_viz/static/assets/uav/shahed_136_faintastic18.glb`
-  - Title: Shahed 136
-  - Author: faintastic18
-  - Source: https://sketchfab.com/3d-models/shahed-136-bc8754128c9d48c48baadeff1db8f0c7
-  - License: Creative Commons Attribution (CC BY), as recorded in the local attribution file.
-  - Audit glTF SHA256: `6922d2712cf6468788abaa373cd86cbe97a623610c77208571a175f9ecaabf32`
-
-### F-16 candidate visualization asset
-
-Source attribution is maintained in
-`examples/viz/web_viz/static/assets/air/f16_c_falcon_carlos_maciel/ATTRIBUTION.md`.
-
-- `examples/viz/web_viz/static/assets/air/audit/f16_c_falcon_carlos_maciel/gltf/scene.gltf`
-  - Title: F16-C Falcon
-  - Author: Carlos.Maciel
-  - Source: https://sketchfab.com/3d-models/f16-c-falcon-4bc2ff75dc584af2afd0aa6bd8b79015
-  - License: CC-BY-4.0, http://creativecommons.org/licenses/by/4.0/
-  - Retired source archive `4bc2ff75dc584af2afd0aa6bd8b79015_gltf.zip` SHA256:
-    `47388fb8646e704609712d55e0b53eb014571644b7344c7859276597fc63e248`
-- `examples/viz/web_viz/static/assets/air/f16_c_falcon_carlos_maciel/f16_c_falcon_carlos_maciel.glb`
-  - Runtime visualization GLB generated by the Sketchfab download endpoint for the same model.
-  - License: CC-BY-4.0, http://creativecommons.org/licenses/by/4.0/
-  - SHA256: `243f164005c49bce0bb25202e449911fed99cbfa94e9bef25321dcbd7476d44f`
-
-### Retired F-16 FlightGear candidate
-
-The previous root-level F-16 visualization asset was archived under
-`examples/viz/web_viz/static/assets/archive/f16_flightgear_gplv2_candidate_20260611/`
-and retired from the working tree on 2026-08-13. It was never the active
-visualization asset. The provenance review identifies it as a strong candidate
-derivative of the FlightGear `NikolaiVChr/f16` GPLv2 aircraft package, so it
-must not be treated as repository-level Apache-2.0 content and no mainline
-geometry may be derived from it. The review conclusion, the `f16.glb` SHA-256
-`7c432edcaec14bc52a262d2ef311b19c525452e2614400c3c10f8e93da1b7ee0`, and the
-Git recovery command are preserved in
-`examples/viz/web_viz/static/assets/audit_ledger.md`.
-
-### Naval assets and retired auxiliary visual
-
-Source attribution is maintained in
-`examples/viz/web_viz/static/assets/naval/ATTRIBUTION.md`.
-
-- `examples/viz/web_viz/static/assets/naval/ddg51.glb`
-  - Title: 1:1 Low poly US NAVY DDG-51 USS Arleigh Burke.
-  - Author: Yi Tsung Lee / WTigerTw, https://sketchfab.com/WTigerTw
-  - Source: https://sketchfab.com/3d-models/11-low-poly-us-navy-ddg-51-uss-arleigh-burke-17be09c31c6047e4a5969b68c29eba03
-  - License: CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/
-  - Runtime GLB: 4,683,556 bytes, SHA-256
-    `3c145961043ecae949818ab30fcf3973ec9f01e0bac045305d8a7d5e1094bab7`.
-  - Source/license re-verified on 2026-12-18 against the embedded metadata and
-    public model API. Original download date and complete conversion history
-    are not established; this is not a claim of a new download.
-- The temporary Patuxent auxiliary GLB was retired on 2026-12-18 because the
-  recovered source terms do not establish clear redistribution rights. The
-  T-AKE entry uses the existing procedural ship visual, not another downloaded
-  model. Source URL, conflicting historical terms, exact hash and Git recovery
-  pin remain in `examples/viz/web_viz/static/assets/audit_ledger.md`.
-
-## Fetched Build Dependencies
-
-The CMake build fetches external dependencies such as `flecs` and `nanobind`
-from their upstream repositories. Those dependencies retain their upstream
-licenses and are not relicensed by this repository.
-
-Python packages declared in `pyproject.toml` also retain their upstream
-licenses.
-
-## Environment Generation Adapter and Geospatial Fixture
+## Geospatial Fixtures
 
 ### Arnis
 
@@ -169,3 +81,18 @@ Detailed attribution and file scope are recorded in the fixture-local
 - USGS 3DEP elevation source: United States government public-domain data;
   the retained raster is an Arnis-processed derivative, not an original USGS
   product.
+
+### Eastern Plain Arnis phase-1 fixture
+
+`tests/scenario/fixtures/environment_substrate/arnis_bundle_v1/eastern_plain_infantry_phase1/`
+was produced the same way from a synthetic OSM-style input, so it contains no
+OpenStreetMap data. Its rasters derive from USGS 3DEP elevation (public domain)
+and ESA WorldCover 2021 v200 (CC-BY-4.0, modified):
+
+> © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data
+> (2021) processed by ESA WorldCover consortium
+
+### Chicago River display snapshot
+
+`examples/viz/assets/scene_geometry/chicago_river_snapshot.json` is derived from
+the Chicago River fixture and carries the same attributions.

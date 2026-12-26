@@ -7,7 +7,7 @@ the repository-level Apache-2.0 license.
 
 ## F16-C Falcon
 
-- Audit glTF package: retired from the working tree; see `../../audit_ledger.md`
+- Original archive: retired from the working tree; see `../../audit_ledger.md`
 - Runtime visual file: `f16_c_falcon_carlos_maciel.glb`
 - Audit extracted scene: `../audit/f16_c_falcon_carlos_maciel/gltf/scene.gltf`
 - Title: F16-C Falcon
