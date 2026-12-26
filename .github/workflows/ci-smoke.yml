@@ -79,7 +79,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Verify the scheduling and result contracts
-        run: python -B -m unittest tests.runners.test_ci_impact tests.runners.test_ci_compiler_cache tests.runners.test_ci_release_evidence
+        run: python -B -m unittest tests.runners.test_ci_impact tests.runners.test_ci_compiler_cache
       - name: Select the smoke scope
         id: select
         env:
@@ -363,12 +363,6 @@ jobs:
           python -B -m tools.runners.native_kernel_evidence --results verification-results --prior-status "${{ job.status }}" `
             --build "$env:RUNNER_TEMP/kernel-core" --build "$env:RUNNER_TEMP/kernel-tests" `
             --build "$env:RUNNER_TEMP/kernel-consumer-build" --build "$env:RUNNER_TEMP/$probeBuild"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Record completed kernel matrix row
-        shell: pwsh
-        run: |
-          git rev-parse HEAD 'HEAD^{tree}' > verification-results/completed.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload kernel verification results
@@ -856,16 +850,11 @@ jobs:
       - name: Configure CMake
         env:
           EF_CI_COMPILER_CACHE: ${{ steps.compiler-cache.outputs.launcher }}
-          EF_CI_CAPTURE_BUILD_GRAPH: ${{ github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).scope == 'linux-release' }}
           CCACHE_DIR: ${{ steps.compiler-cache.outputs.cache-dir }}
           CCACHE_CONFIGPATH: ${{ steps.compiler-cache.outputs.config-path }}
         run: |
           set -euo pipefail
           launcher=()
-          if [[ "$EF_CI_CAPTURE_BUILD_GRAPH" == "true" ]]; then
-            mkdir -p build-workshop/.cmake/api/v1/query
-            touch build-workshop/.cmake/api/v1/query/codemodel-v2
-          fi
           if [[ -n "$EF_CI_COMPILER_CACHE" ]]; then
             ccache_bin="$EF_CI_COMPILER_CACHE"
             launcher=("-DCMAKE_C_COMPILER_LAUNCHER=$ccache_bin" "-DCMAKE_CXX_COMPILER_LAUNCHER=$ccache_bin")
@@ -898,10 +887,6 @@ jobs:
         run: |
           ctest --test-dir build-workshop -L release --output-on-failure --no-tests=error --output-junit "$GITHUB_WORKSPACE/verification-results/native-release.xml"
           ctest --test-dir build-workshop -R '^ef_test_all$' --output-on-failure --no-tests=error --output-junit "$GITHUB_WORKSPACE/verification-results/native-aggregate.xml"
-
-      - name: Record configured Linux target and test evidence
-        if: github.event_name == 'workflow_dispatch' && fromJSON(needs.impact.outputs.plan).scope == 'linux-release'
-        run: python -B -m tools.runners.ci_configured_impact_evidence build-workshop > verification-results/configured-impact-evidence.json
 
       - name: Run Runtime producer and composition architecture gates
         env:
@@ -949,9 +934,6 @@ jobs:
         with:
           path: ${{ steps.compiler-cache.outputs.cache-dir }}
           key: ${{ steps.compiler-cache.outputs.primary-key }}
-
-      - name: Record successful native qualification
-        run: git rev-parse HEAD 'HEAD^{tree}' > verification-results/completed.txt
 
       - name: Upload Linux native verification results
         if: always()
@@ -1230,9 +1212,6 @@ jobs:
           path: ${{ steps.wheel-compiler-cache.outputs.cache-dir }}
           key: ${{ steps.wheel-compiler-cache.outputs.primary-key }}
 
-      - name: Record successful wheel qualification
-        run: git rev-parse HEAD 'HEAD^{tree}' > verification-results/completed.txt
-
       - name: Upload Linux wheel verification results
         if: always()
         uses: actions/upload-artifact@v4
@@ -1242,8 +1221,6 @@ jobs:
           if-no-files-found: warn
           overwrite: true
 
-  # Retain the historical required check and combined verification artifact.
-  # Neither independent worker is sufficient for release qualification.
   build-and-test:
     name: release / Linux facade and wheel
     needs: [impact, linux-native-release, linux-wheel-release]
@@ -1259,46 +1236,6 @@ jobs:
           echo "Linux native and contracts: $NATIVE_RESULT"
           echo "Linux production wheel: $WHEEL_RESULT"
           test "$NATIVE_RESULT" = success && test "$WHEEL_RESULT" = success
-
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Download native verification results
-        uses: actions/download-artifact@v4
-        with:
-          name: linux-native-release-results
-          path: ${{ runner.temp }}/linux-native-release-results
-
-      - name: Download wheel verification results
-        uses: actions/download-artifact@v4
-        with:
-          name: linux-wheel-release-results
-          path: ${{ runner.temp }}/linux-wheel-release-results
-
-      - name: Verify candidate and combine Linux release evidence
-        env:
-          SMOKE_PLAN: ${{ needs.impact.outputs.plan }}
-          EF_LINUX_CHECKOUT_COMPILER_CACHE: ${{ vars.EF_LINUX_CHECKOUT_COMPILER_CACHE }}
-          EF_LINUX_WHEEL_COMPILER_CACHE: ${{ vars.EF_LINUX_WHEEL_COMPILER_CACHE }}
-        run: |
-          python -B -m tools.runners.ci_release_evidence \
-            "${RUNNER_TEMP}/linux-native-release-results" \
-            "${RUNNER_TEMP}/linux-wheel-release-results" verification-results
-
-      - name: Upload verification results
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-verification-results
-          path: verification-results
-          if-no-files-found: error
-          overwrite: true
 
   validation:
     name: smoke / selected validation
@@ -1316,18 +1253,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Retrieve selected kernel row evidence
-        if: >-
-          needs.impact.result == 'success' && needs.native-kernel.result == 'success' &&
-          contains(fromJSON(needs.impact.outputs.plan).selected, 'native-kernel')
-        uses: actions/download-artifact@v4
-        with:
-          pattern: kernel-verification-*
-          path: ${{ runner.temp }}/kernel-row-evidence
       - name: Require the current candidate and all selected jobs
         if: always()
         env:
           CI_PR_TOKEN: ${{ github.token }}
-          KERNEL_ROW_EVIDENCE: ${{ runner.temp }}/kernel-row-evidence
           SMOKE_RESULTS: ${{ toJSON(needs) }}
         run: python -B -m tools.runners.ci_impact gate

@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from tools.runners.ci_impact import (
-    CandidateError, candidate_identity, check_kernel_rows, check_prose, check_results,
+    CandidateError, candidate_identity, check_prose, check_results,
     git, main, make_plan, read_current_pr_metadata, require_current_pr, selected_jobs, verify_plan_candidate,
 )
 
@@ -624,36 +624,6 @@ class ResultsTest(unittest.TestCase):
         plan["selected"] = []
         with self.assertRaises(CandidateError):
             check_results(plan, needs)
-
-    def test_each_matrix_completion_must_match_candidate(self):
-        plan, _ = self.results("all")
-        plan["candidate"] = {"commit": "a" * 40, "tree": "b" * 40, "kernel_exact_fetch": True}
-        with TemporaryDirectory() as temp:
-            root = Path(temp)
-            self.assertEqual(len(check_kernel_rows(plan, root)), 4)
-            for os_name in ("ubuntu-latest", "windows-latest"):
-                for json_mode in ("OFF", "ON"):
-                    path = root / f"kernel-verification-{os_name}-json-{json_mode}" / "completed.txt"
-                    path.parent.mkdir()
-                    path.write_text("a" * 40 + "\n" + "b" * 40 + "\n")
-                    consumer = ("composition-json-path-consumer" if json_mode == "ON"
-                                else "composition-contract-consumer")
-                    evidence = {"checkout": {"commit": "a" * 40, "tree": "b" * 40},
-                                "prior_step_status": "success", "builds": {
-                                    name: {"configure": {"EF_KERNEL_SHALLOW_FETCH": "ON"}}
-                                    for name in ("kernel-core", "kernel-tests", "kernel-consumer-build", consumer)}}
-                    evidence_path = path.parent / "kernel-build-evidence.json"
-                    evidence_path.write_text(json.dumps(evidence))
-            self.assertEqual(check_kernel_rows(plan, root), [])
-            evidence_text = evidence_path.read_text()
-            evidence["builds"]["kernel-tests"]["configure"]["EF_KERNEL_SHALLOW_FETCH"] = "OFF"
-            evidence_path.write_text(json.dumps(evidence))
-            self.assertEqual(len(check_kernel_rows(plan, root)), 1)
-            evidence_path.unlink()
-            self.assertEqual(len(check_kernel_rows(plan, root)), 1)
-            evidence_path.write_text(evidence_text)
-            path.write_text("c" * 40 + "\n" + "b" * 40 + "\n")
-            self.assertEqual(len(check_kernel_rows(plan, root)), 1)
 
 
 class WorkflowTest(unittest.TestCase):

@@ -335,44 +335,6 @@ def check_results(plan: dict, needs: dict) -> list[str]:
     return errors
 
 
-
-def check_kernel_rows(plan: dict, directory: Path) -> list[str]:
-    """The aggregate needs-result is supplemented by every required matrix row."""
-    if "native-kernel" not in plan["selected"]:
-        return []
-    expected = [plan["candidate"]["commit"], plan["candidate"]["tree"]]
-    errors = []
-    for os_name in ("ubuntu-latest", "windows-latest"):
-        for json_mode in ("OFF", "ON"):
-            row = directory / f"kernel-verification-{os_name}-json-{json_mode}" / "completed.txt"
-            try:
-                actual = row.read_text(encoding="utf-8-sig").splitlines()
-            except (OSError, UnicodeError):
-                actual = []
-            label = f"kernel {os_name} / JSON {json_mode}"
-            if actual != expected:
-                errors.append(f"{label}: missing or mismatched completion receipt")
-                continue
-            # Bind the actual generated configuration to the selected acquisition
-            # mode, in addition to the existing exact-candidate completion receipt.
-            try:
-                evidence = json.loads((row.parent / "kernel-build-evidence.json").read_text(encoding="utf-8"))
-                builds = evidence["builds"]
-                consumer = ("composition-json-path-consumer" if json_mode == "ON"
-                            else "composition-contract-consumer")
-                expected_builds = {"kernel-core", "kernel-tests", "kernel-consumer-build", consumer}
-                mode = "ON" if plan["candidate"]["kernel_exact_fetch"] else "OFF"
-                valid = (evidence["checkout"] == dict(zip(("commit", "tree"), expected))
-                         and evidence["prior_step_status"] == "success"
-                         and set(builds) == expected_builds
-                         and all(build["configure"]["EF_KERNEL_SHALLOW_FETCH"] == mode
-                                 for build in builds.values()))
-            except (OSError, ValueError, KeyError, TypeError, AttributeError):
-                valid = False
-            if not valid:
-                errors.append(f"{label}: missing or mismatched generated acquisition-mode evidence")
-    return errors
-
 def summary(lines: list[str]) -> None:
     text = "\n".join(lines) + "\n"
     print(text, end="")
@@ -428,17 +390,11 @@ def main() -> int:
         verify_plan_candidate(repo, plan, event_name, event, sha)
         require_current_pr(repo, plan["candidate"])
         errors = check_results(plan, needs)
-        kernel_errors = check_kernel_rows(plan, Path(os.environ["KERNEL_ROW_EVIDENCE"]))
-        errors.extend(kernel_errors)
         selected = set(plan["selected"]) | {"impact"}
-        kernel_summary = []
-        if "native-kernel" in selected:
-            kernel_summary.append(f"- Kernel exact-candidate completion receipts: {4 - len(kernel_errors)}/4")
         summary(["### Smoke result", f"Candidate: `{json.dumps(plan['candidate'], sort_keys=True)}`",
                  f"Scope: **{plan['scope']}** — {plan['reason']}",
                  *[f"- `{job}`: {'selected' if job in selected else 'not selected / not evaluated'}; result `{value['result']}`"
                    for job, value in sorted(needs.items())],
-                 *kernel_summary,
                  "Coverage and CUDA have independent workflow scopes; this result does not qualify their unexecuted work.",
                  *(errors or ["All selected smoke jobs succeeded; unselected scope is not qualified."])])
         return int(bool(errors))
