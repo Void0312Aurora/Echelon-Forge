@@ -25,11 +25,9 @@ enum class JsonKind {
     object,
 };
 
-// A last-wins reader is not part of this structural ingress contract.
-enum class DuplicateKeyPolicy { reject };
-
+// Duplicate decoded member names are always rejected; a last-wins reader is not
+// part of this structural ingress contract, so there is no option for it.
 struct ParseOptions {
-    DuplicateKeyPolicy duplicate_keys = DuplicateKeyPolicy::reject;
     // Unset budgets do not impose a default input ceiling.
     std::optional<std::size_t> max_bytes;
     // Root value has depth zero; each object-member/array-element value adds one.

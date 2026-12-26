@@ -141,7 +141,11 @@ The concrete public contracts are:
   binding; `register_bound` checks already registered targets before appending.
   Kind, exact version and both content-pin fields are checked. A failed report
   exposes issues, never usable partial bindings. Payload indices refer only to
-  the associated owner snapshot.
+  the associated owner snapshot. `register_bound`, content pins and the bindings
+  of a successful report have no production C++ consumer yet: they stay as the
+  native side of the contract that the
+  [conformance probe](<../../tests/composition/native/contract_probe.cpp>) compares
+  with its Python counterpart, which has real consumers.
 - [graph.h](<include/echelon_forge/kernel/graph.h>) and
   [text.h](<include/echelon_forge/kernel/text.h>): Kahn ordering with unsigned UTF-8
   byte tie-breaking, explicit duplicate/endpoint errors and deduplicated edges.

@@ -458,7 +458,6 @@ TEST_SUITE("kernel_json") {
         kernel::ParseOptions options;
         CHECK_FALSE(options.max_bytes.has_value());
         CHECK_FALSE(options.max_depth.has_value());
-        CHECK(options.duplicate_keys == kernel::DuplicateKeyPolicy::reject);
         options.max_bytes = input.size();
         CHECK(kernel::parse_json(input, options));
         options.max_bytes = input.size() - 1;

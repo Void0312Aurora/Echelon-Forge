@@ -195,10 +195,6 @@ JsonCursor JsonDocument::root() const & {
 }
 
 Result<JsonDocument> parse_json(std::string_view bytes, ParseOptions options) {
-    if (options.duplicate_keys != DuplicateKeyPolicy::reject) {
-        return Result<JsonDocument>::failure({"kernel.json.invalid_options", "$", "duplicate_keys",
-                                              "only duplicate-name rejection is supported"});
-    }
     if (options.max_bytes && bytes.size() > *options.max_bytes) {
         return Result<JsonDocument>::failure({"kernel.json.limit_exceeded", "$", "max_bytes",
                                               "input exceeds configured parse byte budget"});
