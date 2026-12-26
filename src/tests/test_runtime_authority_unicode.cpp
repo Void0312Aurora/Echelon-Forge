@@ -13,6 +13,7 @@
 #include "runtime/contracts/authority/runtime_authority_qualification.h"
 #include "runtime/contracts/composition/composition_identity.h"
 #include "runtime/contracts/composition/composition_json.h"
+#include "runtime/contracts/json_ingress.h"
 
 namespace {
 
@@ -444,7 +445,7 @@ TEST_SUITE("runtime_authority_unicode") {
         const auto nested = [](std::size_t depth) {
             return std::string(depth, '[') + "0" + std::string(depth, ']');
         };
-        const auto limit = authority::kMaxJsonDepth;
+        const auto limit = runtime::kMaxJsonDepth;
         CHECK(authority::canonical_authority_json(nested(limit)) == nested(limit));
         // The last depth overflows the call stack if it ever reaches the
         // recursive encoder, instead of failing one assertion.

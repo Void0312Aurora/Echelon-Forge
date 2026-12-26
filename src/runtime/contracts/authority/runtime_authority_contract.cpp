@@ -18,6 +18,7 @@
 #include "runtime/contracts/composition/composition_json.h"
 #include "runtime/contracts/composition/composition_validation.h"
 #include "runtime/contracts/authority/authority_metadata.generated.h"
+#include "runtime/contracts/json_ingress.h"
 #include "echelon_forge/kernel/hash.h"
 #include "echelon_forge/kernel/identity.h"
 #include "echelon_forge/kernel/json.h"
@@ -28,14 +29,6 @@ namespace {
 
 using Json = nlohmann::json;
 namespace kernel = echelon_forge::kernel;
-
-// Every Authority document is walked recursively after parsing, so its ingress
-// owns the nesting budget that kernel::parse_json leaves to the caller.
-[[nodiscard]] kernel::Result<kernel::JsonDocument> parse_authority_json(std::string_view bytes) {
-    kernel::ParseOptions options;
-    options.max_depth = kMaxJsonDepth;
-    return kernel::parse_json(bytes, options);
-}
 
 // The outer closed plan and its nested owner inputs retain their distinct v1
 // sorted-UTF8 identities. Authority v2 bytes use the kernel integer encoder.
@@ -219,7 +212,7 @@ std::optional<std::string> canonical_authority_json(std::string_view json_bytes)
     if (json_bytes.starts_with("\xEF\xBB\xBF") || has_noncanonical_numeric_token(json_bytes)) {
         return std::nullopt;
     }
-    auto document = parse_authority_json(json_bytes);
+    auto document = parse_bounded_json(json_bytes);
     if (!document) return std::nullopt;
     auto encoded = kernel::canonical_json_integer_utf16(document.value().root());
     if (!encoded) return std::nullopt;
@@ -243,12 +236,12 @@ static ValidationResult validate_authority_envelope_impl(std::string_view envelo
     // Reuse structural ingress before a DOM could collapse decoded duplicate
     // names. It owns syntax/scalars only: the safe-integer restriction belongs
     // exclusively to this authority admission profile, not parse_json or v1.
-    auto envelope_document = parse_authority_json(envelope_json);
+    auto envelope_document = parse_bounded_json(envelope_json);
     if (!envelope_document) {
         const auto &issue = envelope_document.error();
         return invalid("authority.input_error", issue.path + ": " + issue.detail);
     }
-    auto payload_document = parse_authority_json(canonical_payload_bytes);
+    auto payload_document = parse_bounded_json(canonical_payload_bytes);
     if (!payload_document) {
         const auto &issue = payload_document.error();
         return invalid("authority.input_error", issue.path + ": " + issue.detail);
@@ -637,7 +630,7 @@ ValidationResult validate_resolved_execution_plan_json_impl(std::string_view pla
     // The wrapper retains sorted_utf8_json.v1 and its existing numeric domain.
     // Only duplicate/scalar/syntax ingress is shared here; do not apply the
     // authority safe-integer profile to every owner input in this v1 wrapper.
-    auto document = parse_authority_json(plan_json);
+    auto document = parse_bounded_json(plan_json);
     if (!document) {
         const auto &issue = document.error();
         return invalid("plan.input_error", issue.path + ": " + issue.detail);

@@ -1,6 +1,7 @@
 #include "runtime/contracts/composition/composition_identity.h"
 #include "runtime/contracts/composition/canonical_configuration.h"
 #include "runtime/contracts/composition/value_primitives.h"
+#include "runtime/contracts/json_ingress.h"
 #include "echelon_forge/kernel/hash.h"
 #include "echelon_forge/kernel/json.h"
 #include "echelon_forge/kernel/text.h"
@@ -53,7 +54,7 @@ template <typename Range> [[nodiscard]] Json sorted_strings(const Range &values)
 
 [[nodiscard]] kernel::Result<Json> parse_configuration(std::string_view encoded,
                                                        std::string subject) {
-    auto document = kernel::parse_json(encoded);
+    auto document = parse_bounded_json(encoded);
     if (!document) {
         return kernel::Result<Json>::failure(
             runtime_error(contracts::kErrorInvalidJsonType, std::move(subject),

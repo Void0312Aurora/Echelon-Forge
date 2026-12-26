@@ -6,6 +6,7 @@
 #include "runtime/contracts/composition/composition_error.h"
 #include "runtime/contracts/composition/composition_identity.h"
 #include "runtime/contracts/composition/value_primitives.h"
+#include "runtime/contracts/json_ingress.h"
 
 #include <algorithm>
 #include <array>
@@ -107,7 +108,7 @@ void validate_canonical_configuration(contracts::CompositionValidationResult &re
                          std::string(subject) + ": canonical JSON is required");
         return;
     }
-    auto parsed = kernel::parse_json(encoded);
+    auto parsed = parse_bounded_json(encoded);
     if (!parsed) {
         result.add_issue(std::string(contracts::kErrorInvalidJsonType), std::string(path),
                          std::string(subject) + ": " + parsed.error().detail);

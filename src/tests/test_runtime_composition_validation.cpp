@@ -1,9 +1,13 @@
+#include "runtime/contracts/composition/composition_identity.h"
 #include "runtime/contracts/composition/composition_json.h"
 #include "runtime/contracts/composition/composition_validation.h"
+#include "runtime/contracts/json_ingress.h"
 
 #include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -13,7 +17,7 @@ namespace {
 namespace composition = runtime::composition;
 namespace contracts = runtime::composition_contracts;
 
-contracts::ResolvedSimulationComposition validation_fixture() {
+std::string validation_fixture_text() {
     const std::string path =
         std::string(EF_SOURCE_ROOT) +
         "/tests/architecture/composition/fixtures/default_compatibility_manifest.resolved.json";
@@ -21,7 +25,11 @@ contracts::ResolvedSimulationComposition validation_fixture() {
     REQUIRE(input.is_open());
     std::ostringstream text;
     text << input.rdbuf();
-    auto parsed = composition::parse_resolved_composition_json(text.str());
+    return text.str();
+}
+
+contracts::ResolvedSimulationComposition validation_fixture() {
+    auto parsed = composition::parse_resolved_composition_json(validation_fixture_text());
     REQUIRE(parsed.ok());
     return std::move(parsed).value();
 }
@@ -167,5 +175,48 @@ TEST_SUITE("runtime_composition_value_validation") {
             CHECK(contains_issue(composition::validate_resolved_composition_value(resolved),
                                  contracts::kErrorProviderDependencyCycle, "$.manifest.providers"));
         }
+    }
+
+    TEST_CASE("manifest and typed configurations bound nesting before recursive traversal") {
+        const auto nested = [](std::size_t depth) {
+            return std::string(depth, '[') + "0" + std::string(depth, ']');
+        };
+        auto fixture = nlohmann::json::parse(validation_fixture_text());
+        fixture["manifest"]["providers"][0]["configuration"] = "nesting_marker";
+        const auto with_configuration = [&](const nlohmann::json &document, std::size_t depth) {
+            const std::string marker = "\"nesting_marker\"";
+            auto text = document.dump();
+            const auto position = text.find(marker);
+            REQUIRE(position != std::string::npos);
+            return text.replace(position, marker.size(), nested(depth));
+        };
+        // $.manifest.providers[0].configuration is itself four levels deep. The
+        // last depth overflows the call stack if it reaches the traversal.
+        const auto admitted = runtime::kMaxJsonDepth - 4U;
+        CHECK(composition::parse_resolved_composition_json(with_configuration(fixture, admitted)));
+        for (const auto depth : {admitted + 1U, std::size_t{20'000}}) {
+            CAPTURE(depth);
+            const auto resolved =
+                composition::parse_resolved_composition_json(with_configuration(fixture, depth));
+            REQUIRE_FALSE(resolved);
+            CHECK(resolved.error().code == contracts::kErrorInvalidJsonType);
+            CHECK(resolved.error().detail == "value exceeds configured parse depth");
+        }
+        const auto requested = composition::parse_simulation_composition_manifest_json(
+            with_configuration(fixture["manifest"], 20'000));
+        REQUIRE_FALSE(requested);
+        CHECK(requested.error().code == contracts::kErrorInvalidJsonType);
+
+        auto typed = validation_fixture();
+        auto &configuration = typed.manifest.providers.front().canonical_configuration_json;
+        configuration = nested(runtime::kMaxJsonDepth);
+        CHECK(composition::compute_composition_identity(typed));
+        configuration = nested(20'000);
+        const auto identity = composition::compute_composition_identity(typed);
+        REQUIRE_FALSE(identity);
+        CHECK(identity.error().code == contracts::kErrorInvalidJsonType);
+        CHECK(contains_issue(composition::validate_resolved_composition_value(typed),
+                             contracts::kErrorInvalidJsonType,
+                             "$.manifest.providers.configuration"));
     }
 }
