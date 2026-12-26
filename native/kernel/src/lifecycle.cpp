@@ -1116,19 +1116,48 @@ detail::UntypedBorrow CompositionSession::lookup_service_for(const ConsumerKey &
 }
 detail::UntypedBorrow CompositionSession::lookup_root_service(std::string_view provider,
                                                               std::string_view key,
-                                                              const std::type_info &type) const {
+                                                              const std::type_info &type,
+                                                              Diagnostic *reason) const {
+    const auto reject = [&](std::string_view code, std::string_view detail) {
+        if (reason) {
+            *reason = error(code, std::string(provider), std::string(detail));
+        }
+        return detail::UntypedBorrow{};
+    };
     const auto impl = impl_;
     if (!impl) {
-        return {};
+        return reject("kernel.lifecycle.stopped", "session was moved from");
     }
     std::lock_guard lock(impl->mutex);
-    if (impl->state != Impl::State::frozen || !impl->plan->service_type(provider, key)) {
-        return {};
+    if (impl->state == Impl::State::stopping || impl->state == Impl::State::stopped) {
+        return reject("kernel.lifecycle.stopped", "composition session is stopped");
     }
-    Impl::LookupGuard lookup_guard{*impl};
-    const auto record = impl->records.find(provider);
-    return record == impl->records.end() || !record->second ? detail::UntypedBorrow{}
-                                                            : record->second->service(key, type);
+    if (impl->state != Impl::State::frozen) {
+        return reject("kernel.lifecycle.operation_in_progress",
+                      "a lifecycle replacement is already in progress");
+    }
+    const auto *declared = impl->plan->service_type(provider, key);
+    if (!declared) {
+        return impl->plan->provider(provider) ? reject("kernel.lifecycle.service_not_offered", key)
+                                              : reject("kernel.lifecycle.unknown_provider", key);
+    }
+    if (*declared != type) {
+        return reject("kernel.lifecycle.service_type_mismatch", key);
+    }
+    detail::UntypedBorrow borrow;
+    {
+        Impl::LookupGuard lookup_guard{*impl};
+        const auto record = impl->records.find(provider);
+        if (record != impl->records.end() && record->second) {
+            borrow = record->second->service(key, type);
+        }
+    }
+    // Leaving the guard runs a stop that query_service() requested, which
+    // invalidates the borrow it has just answered.
+    if (impl->state != Impl::State::frozen) {
+        return reject("kernel.lifecycle.stopped", "query_service() stopped the session");
+    }
+    return borrow.service ? borrow : reject("kernel.lifecycle.service_unavailable", key);
 }
 Status CompositionSession::replace_suffix(std::string_view scope,
                                           PreparedLifecyclePlan replacement) {

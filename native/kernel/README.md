@@ -206,6 +206,9 @@ does not apply to construction-context service queries or other transaction
 callbacks: recursive stop during construction/replacement transactions remains
 a no-op. This is synchronous callback protection, not a lease extending beyond
 lookup or concurrent service use.
+`require_root_service()` is the same root lookup for a caller that must report why
+it got no borrow: unknown provider, unselected key, another native type, a null
+answer from the provider, a replacement in progress or a stopped Session.
 Only the prepared final publication swap is allocation-free/no-throw;
 parsing, preparation, staging, diagnostics and construction allocate. There is no
 whole-world transaction or guaranteed out-of-memory diagnostic.

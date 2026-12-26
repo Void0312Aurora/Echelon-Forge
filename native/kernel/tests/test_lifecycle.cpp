@@ -1403,6 +1403,65 @@ TEST_CASE("wrapper destruction exposes an inert wrapper to recursive cleanup") {
     CHECK(std::count(log.begin(), log.end(), "dispose:destruction") == 1);
 }
 
+TEST_CASE("a required root service lookup names why it failed") {
+    Log log;
+    log.reserve(80);
+    auto factory = std::make_shared<TestFactory>(log, "factory");
+    TestInstance *instance = nullptr;
+    std::optional<k::CompositionSession> session;
+    const auto require_code = [&](std::string_view id, std::string_view key) {
+        const auto found = session->require_root_service<Number>(id, key);
+        REQUIRE_FALSE(found);
+        CHECK(found.error().subject == id);
+        CHECK_FALSE(session->root_service<Number>(id, key));
+        return found.error().code;
+    };
+    std::string code_during_replacement;
+    factory->build = [&](k::ConstructionContext &) {
+        if (session) {
+            code_during_replacement = require_code("a", "number");
+        }
+        auto created =
+            std::make_unique<TestInstance>(log, "a", 4, std::vector<std::string>{"number"});
+        instance = created.get();
+        return InstanceResult::success(std::move(created));
+    };
+    k::FactoryCatalog catalog;
+    REQUIRE(catalog.register_factory(factory));
+    REQUIRE(catalog.freeze());
+    const auto snapshot = prepared(catalog, single_plan(factory));
+    auto realized = k::realize(snapshot);
+    REQUIRE(realized);
+    session.emplace(std::move(realized).value());
+
+    const auto found = session->require_root_service<Number>("a", "number");
+    REQUIRE(found);
+    CHECK(found.value().try_get() == &instance->number);
+    CHECK(require_code("missing", "number") == "kernel.lifecycle.unknown_provider");
+    CHECK(require_code("a", "unselected") == "kernel.lifecycle.service_not_offered");
+    const auto mistyped = session->require_root_service<OtherNumber>("a", "number");
+    REQUIRE_FALSE(mistyped);
+    CHECK(mistyped.error().code == "kernel.lifecycle.service_type_mismatch");
+    CHECK(mistyped.error().detail == "number");
+    instance->query_enabled = false;
+    CHECK(require_code("a", "number") == "kernel.lifecycle.service_unavailable");
+
+    REQUIRE(session->replace_suffix("root", snapshot));
+    CHECK(code_during_replacement == "kernel.lifecycle.operation_in_progress");
+    CHECK_FALSE(found.value());
+
+    SUBCASE("stopped session") {
+        session->stop();
+    }
+    SUBCASE("query callback stops the session it is answering for") {
+        instance->on_query = [&] { session->stop(); };
+    }
+    SUBCASE("moved-from session") {
+        const auto moved = std::move(*session);
+    }
+    CHECK(require_code("a", "number") == "kernel.lifecycle.stopped");
+}
+
 TEST_CASE("root and bound query callbacks retain instances until the outermost lookup returns") {
     Log log;
     log.reserve(80);
