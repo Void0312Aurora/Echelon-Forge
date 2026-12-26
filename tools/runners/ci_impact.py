@@ -113,20 +113,7 @@ def candidate_identity(repo: Path, event_name: str, event: dict, expected_sha: s
         kernel_fetch = kernel_fetch is True or kernel_fetch == "true"
         # Focused scopes without Fast or Kernel keep their existing build path.
         kernel_fetch = kernel_fetch and scope in {"all", "kernel-and-configured-tests"}
-        cache = inputs.get("compiler_cache", False)
-        if type(cache) is not bool and cache not in ("true", "false"):
-            raise CandidateError("invalid compiler cache input")
-        cache = cache is True or cache == "true"
-        if cache and scope != "linux-release":
-            raise CandidateError("compiler cache experiment requires the explicit linux-release scope")
-        wheel_cache = inputs.get("wheel_compiler_cache", False)
-        if type(wheel_cache) is not bool and wheel_cache not in ("true", "false"):
-            raise CandidateError("invalid wheel compiler cache input")
-        wheel_cache = wheel_cache is True or wheel_cache == "true"
-        if wheel_cache and scope != "linux-release":
-            raise CandidateError("wheel compiler cache experiment requires the explicit linux-release scope")
-        identity.update(manual_scope=scope, compiler_cache=cache, wheel_compiler_cache=wheel_cache,
-                        kernel_exact_fetch=kernel_fetch)
+        identity.update(manual_scope=scope, kernel_exact_fetch=kernel_fetch)
     elif event_name != "schedule":
         raise CandidateError(f"unsupported event: {event_name!r}")
     return identity
@@ -257,8 +244,7 @@ def make_plan(repo: Path, event_name: str, event: dict, expected_sha: str) -> di
             scope = "prose"
     elif event_name == "workflow_dispatch":
         scope = identity["manual_scope"]
-        reason = ("explicit Linux release compiler cache experiment" if identity["compiler_cache"] or identity["wheel_compiler_cache"]
-                  else "explicit manual scope")
+        reason = "explicit manual scope"
     return {
         "candidate": identity, "scope": scope, "reason": reason,
         "selected": selected_jobs(scope), "prose_paths": paths,

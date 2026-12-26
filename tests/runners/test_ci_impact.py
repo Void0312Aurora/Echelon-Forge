@@ -497,43 +497,6 @@ class ImpactTest(unittest.TestCase):
         self.assertTrue(plan["candidate"]["kernel_exact_fetch"])
         self.assertEqual(plan["selected"], selected_jobs("all"))
 
-    def test_manual_cache_experiment_is_scoped_and_bound_to_event(self):
-        sha = self.sha()
-        request = {"inputs": {"scope": "linux-release", "compiler_cache": "true"}}
-        plan = make_plan(self.repo, "workflow_dispatch", request, sha)
-        self.assertTrue(plan["candidate"]["compiler_cache"])
-        verify_plan_candidate(self.repo, plan, "workflow_dispatch", request, sha)
-        for changed in ({"inputs": {"scope": "linux-release", "compiler_cache": "false"}},
-                        {"inputs": {"scope": "all"}}):
-            with self.assertRaisesRegex(CandidateError, "plan identity does not match"):
-                verify_plan_candidate(self.repo, plan, "workflow_dispatch", changed, sha)
-        with self.assertRaisesRegex(CandidateError, "plan scope does not match"):
-            verify_plan_candidate(self.repo, dict(plan, scope="all"), "workflow_dispatch", request, sha)
-        with self.assertRaisesRegex(CandidateError, "requires the explicit linux-release scope"):
-            make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "all", "compiler_cache": "true"}}, sha)
-        for invalid in (1, 0, "yes", None):
-            with self.subTest(invalid=invalid), self.assertRaisesRegex(CandidateError, "invalid compiler cache input"):
-                make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "linux-release", "compiler_cache": invalid}}, sha)
-
-    def test_wheel_cache_experiment_is_independent_scoped_and_bound_to_event(self):
-        sha = self.sha()
-        request = {"inputs": {"scope": "linux-release", "wheel_compiler_cache": "true"}}
-        plan = make_plan(self.repo, "workflow_dispatch", request, sha)
-        self.assertTrue(plan["candidate"]["wheel_compiler_cache"])
-        self.assertFalse(plan["candidate"]["compiler_cache"])
-        self.assertEqual(plan["selected"], ["build-and-test", "linux-native-release", "linux-wheel-release",
-                                            "source-archive", "source-preflight"])
-        verify_plan_candidate(self.repo, plan, "workflow_dispatch", request, sha)
-        for changed in ({"inputs": {"scope": "linux-release", "wheel_compiler_cache": "false"}},
-                        {"inputs": {"scope": "linux-release", "compiler_cache": "true"}}):
-            with self.assertRaisesRegex(CandidateError, "plan identity does not match"):
-                verify_plan_candidate(self.repo, plan, "workflow_dispatch", changed, sha)
-        with self.assertRaisesRegex(CandidateError, "requires the explicit linux-release scope"):
-            make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "all", "wheel_compiler_cache": True}}, sha)
-        for invalid in (1, 0, "yes", None):
-            with self.subTest(invalid=invalid), self.assertRaisesRegex(CandidateError, "invalid wheel compiler cache input"):
-                make_plan(self.repo, "workflow_dispatch", {"inputs": {"scope": "linux-release", "wheel_compiler_cache": invalid}}, sha)
-
 
 class MetadataTest(unittest.TestCase):
     def test_missing_credential_or_mismatched_repository_fails_without_network(self):
