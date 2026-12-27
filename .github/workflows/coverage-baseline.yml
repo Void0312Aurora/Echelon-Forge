@@ -20,8 +20,8 @@ on:
 
 # Instrumented coverage builds are intentionally limited to main, the nightly
 # schedule, and manual dispatch. The PR event keeps a skipped check for legacy
-# branch-protection compatibility. An ordinary main push that positively selects
-# audited prose-only work omits coverage; scheduled and manual runs stay full.
+# branch-protection compatibility. A main push that changes only documents
+# omits coverage; scheduled and manual runs stay full.
 concurrency:
   group: coverage-baseline-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

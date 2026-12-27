@@ -91,11 +91,14 @@ package or install is needed.
 
 `tools/runners/ci_impact.py` picks the jobs:
 
-- **Only the documents listed in `PROSE_PATHS` were edited:** a check of links,
-  code fences and whitespace. This takes about a minute and qualifies nothing else.
-- **Anything else:** the full smoke. That includes added, deleted or moved pages,
-  and documents not on the list. Before listing a page, check that no build,
-  test or runtime code reads it.
+- **Only documents changed** (`.md` files in `docs/` or at the top level): the source
+  preflight alone. It checks the links in every page. Deleting or moving a page that
+  a file other than Markdown still names runs the full smoke.
+- **Anything else:** the full smoke.
+
+Because of this, tests and programs may not read documents: put a file they need
+outside `docs/`. `tests/conftest.py` fails any test that opens one, except the
+static checks, which always run. It does not see files opened by C++ code.
 
 The order is:
 

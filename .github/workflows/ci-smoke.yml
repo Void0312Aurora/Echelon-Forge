@@ -34,7 +34,7 @@ on:
 # Keep one active run per PR. Converting a PR back to Draft cancels the
 # previous expensive run; Ready for review selects a fresh exact candidate.
 concurrency:
-  # Unique non-PR runs: a prose push must not cancel an older full candidate
+  # Unique non-PR runs: a documents-only push must not cancel an older full candidate
   # or a scheduled/manual qualification. PR updates still cancel stale work.
   group: ci-smoke-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -73,28 +73,6 @@ jobs:
       - name: Select the smoke scope
         id: select
         run: python -B -m tools.runners.ci_impact plan
-
-  prose:
-    name: smoke / focused documentation
-    needs: [impact]
-    if: needs.impact.result == 'success' && contains(fromJSON(needs.impact.outputs.plan).selected, 'prose')
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Checkout the event candidate and comparison base
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - name: Verify selected documentation paths
-        env:
-          SMOKE_PLAN: ${{ needs.impact.outputs.plan }}
-        run: python -B -m tools.runners.ci_impact prose
 
   # This source-only prerequisite retains the exact Linux lint/static/oracle
   # gates. Compiler and utility discovery is allowed; a configured application
@@ -1153,7 +1131,7 @@ jobs:
 
   validation:
     name: smoke / selected validation
-    needs: [impact, prose, source-preflight, native-kernel, source-archive, fast, windows-native-qualification, windows-wheel-qualification, windows-qualification, linux-native-release, linux-wheel-release, build-and-test]
+    needs: [impact, source-preflight, native-kernel, source-archive, fast, windows-native-qualification, windows-wheel-qualification, windows-qualification, linux-native-release, linux-wheel-release, build-and-test]
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     permissions:
       contents: read
