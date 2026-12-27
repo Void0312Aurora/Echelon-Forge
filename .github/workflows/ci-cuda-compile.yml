@@ -41,6 +41,11 @@ concurrency:
   group: ci-cuda-compile-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+env:
+  # Give up on a download that stops for 30 seconds; CMake then tries again.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
+
 jobs:
   cuda-compile:
     name: research / CUDA compile
@@ -120,6 +125,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DEF_ENABLE_CUDA_RESIDENT_BACKEND=ON \
             -DEF_ENABLE_CUDA_EXPERIMENTS=ON \
+            -DEF_KERNEL_SHALLOW_FETCH=ON \
             -DCMAKE_CUDA_ARCHITECTURES=86 \
             -DCMAKE_C_COMPILER=gcc-12 \
             -DCMAKE_CXX_COMPILER=g++-12 \

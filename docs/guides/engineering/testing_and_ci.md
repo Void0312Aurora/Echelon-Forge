@@ -497,7 +497,7 @@ New-Item -ItemType Directory -Force verification-results | Out-Null
 
 `EF_FETCHCONTENT_REVALIDATE_PINS=OFF` requires CMake 3.27 or newer; CI uses it to
 avoid repeated updates of unchanged pins. On older supported CMake versions omit
-that option. The fast and kernel jobs also set `EF_KERNEL_SHALLOW_FETCH=ON`, which
+that option. CI also sets `EF_KERNEL_SHALLOW_FETCH=ON`, which
 downloads only the pinned JSON and doctest commits; see
 [Kernel dependency acquisition](../../../native/kernel/README.md).
 Source/diagnostic bindings are used for these native tests; the

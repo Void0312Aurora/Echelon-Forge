@@ -1,4 +1,5 @@
 """Pinned acquisition uses the existing CMake owner and fails closed."""
+import os
 from pathlib import Path
 import re
 import shutil
@@ -88,6 +89,27 @@ def test_real_exact_shallow_fetch_warm_offline_and_dirty_rejection(fixture_modul
     (build / "_deps/doctest-src/untracked").touch()
     result = configure("-DFETCHCONTENT_FULLY_DISCONNECTED=ON")
     assert result.returncode != 0 and "local changes" in result.stderr
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uses a shell wrapper around git")
+@pytest.mark.parametrize("failures", [2, 3])
+def test_stopped_download_is_tried_three_times(fixture_module, tmp_path, failures):
+    root, _, _ = fixture_module
+    log = tmp_path / "fetches"
+    log.touch()
+    git = tmp_path / "git"
+    git.write_text(f"""#!/bin/sh
+case " $* " in *" fetch "*)
+    echo >> '{log}'
+    [ "$(wc -l < '{log}')" -gt {failures} ] || exit 128
+esac
+exec '{shutil.which("git")}' "$@"
+""")
+    git.chmod(0o755)
+    result = command("cmake", "-S", root, "-B", tmp_path / "build", "-DEF_KERNEL_SHALLOW_FETCH=ON",
+                     f"-DGIT_EXECUTABLE={git}")
+    assert (result.returncode == 0) == (failures < 3), result.stdout + result.stderr
+    assert ("nlohmann_json exact fetch failed (128)" in result.stderr) == (failures == 3)
 
 
 def test_cold_fully_disconnected_cannot_fetch(fixture_module, tmp_path):

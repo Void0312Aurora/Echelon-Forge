@@ -475,7 +475,8 @@ again through the existing owner. A successful warm configure revalidates the
 existing checkout; a dirty or stale pin fails instead of being overwritten.
 Use a fresh build directory for changed pins. Explicit source overrides keep
 their original validation; fully disconnected mode never initiates a fetch.
-Local CMake defaults retain the original acquisition path; the selected Fast/Kernel Smoke jobs enable the exact checkout explicitly.
+A failed fetch is tried three times. The local CMake default is still the full
+clone; the CI jobs turn the exact fetch on.
 
 
 ## Real outside-tree source consumer

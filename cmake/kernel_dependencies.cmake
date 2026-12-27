@@ -97,17 +97,21 @@ endfunction()
 # Acquire the exact commit directly; CMake GIT_SHALLOW with a branch or tag
 # is not a substitute for a pinned commit. Use the normal FetchContent source
 # directory so existing evidence collectors observe the same source location.
-function(_ef_kernel_git_step directory label)
-    execute_process(
-        COMMAND "${GIT_EXECUTABLE}" -C "${directory}" ${ARGN}
-        RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _error
-        TIMEOUT 180
-    )
-    if (NOT _result STREQUAL "0")
-        message(FATAL_ERROR "${label} failed (${_result}):
+function(_ef_kernel_git_step directory label attempts)
+    foreach(_attempt RANGE 1 ${attempts})
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" -C "${directory}" ${ARGN}
+            RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _error
+            TIMEOUT 180
+        )
+        if (_result STREQUAL "0")
+            return()
+        endif()
+        message(STATUS "${label}: attempt ${_attempt} of ${attempts} failed (${_result})")
+    endforeach()
+    message(FATAL_ERROR "${label} failed (${_result}):
 ${_output}
 ${_error}")
-    endif()
 endfunction()
 
 function(_ef_acquire_kernel_exact_checkout name repository revision out)
@@ -141,10 +145,10 @@ function(_ef_acquire_kernel_exact_checkout name repository revision out)
     endif()
     file(MAKE_DIRECTORY "${_stage}")
     message(STATUS "Acquiring ${name}: exact shallow Git commit ${revision}")
-    _ef_kernel_git_step("${_stage}" "${name} initialize" init --quiet)
-    _ef_kernel_git_step("${_stage}" "${name} remote" remote add origin "${repository}")
-    _ef_kernel_git_step("${_stage}" "${name} exact fetch" fetch --no-tags --depth=1 origin "${revision}")
-    _ef_kernel_git_step("${_stage}" "${name} exact checkout" checkout --detach "${revision}")
+    _ef_kernel_git_step("${_stage}" "${name} initialize" 1 init --quiet)
+    _ef_kernel_git_step("${_stage}" "${name} remote" 1 remote add origin "${repository}")
+    _ef_kernel_git_step("${_stage}" "${name} exact fetch" 3 fetch --no-tags --depth=1 origin "${revision}")
+    _ef_kernel_git_step("${_stage}" "${name} exact checkout" 1 checkout --detach "${revision}")
     execute_process(
         COMMAND "${GIT_EXECUTABLE}" -C "${_stage}" ls-tree -r HEAD
         RESULT_VARIABLE _tree_result OUTPUT_VARIABLE _tree ERROR_VARIABLE _tree_error
