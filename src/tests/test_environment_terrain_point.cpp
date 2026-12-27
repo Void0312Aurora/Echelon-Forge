@@ -1,4 +1,5 @@
 #include "core/interfaces/environment_model.h"
+#include "models/environment/default_environment_snapshot.h"
 #include "models/environment/testing/default_environment_test_access.h"
 
 #include <doctest/doctest.h>
@@ -85,8 +86,99 @@ void check_same_sample(const Observation &left, const Observation &right) {
 } // namespace
 
 TEST_SUITE("environment_terrain_point") {
+    TEST_CASE("effective elevation state identifies independent owners and semantic changes") {
+        auto first = make_default_environment_model();
+        auto second = make_default_environment_model();
+        const auto initial = first->terrain_elevation_source_reference();
+        const auto foreign = second->terrain_elevation_source_reference();
+        REQUIRE(initial.has_value());
+        REQUIRE(foreign.has_value());
+        CHECK(initial->kind() == runtime::state::StateKind::Field);
+        CHECK(initial->state_id() == foreign->state_id());
+        CHECK_FALSE(initial->same_state_instance(*foreign));
+        CHECK_FALSE(
+            first->set_terrain_raster_layout(IEnvironmentModel::TerrainRasterLayout::ColumnMajor));
+        CHECK(initial->same_current_source(*first->terrain_elevation_source_reference()));
+        first->set_wind(25.0, 80.0, 2.0);
+        first->add_zone("surface.only", 0.0, 0.0, 20.0, 20.0, 0.0,
+                        IEnvironmentModel::SurfaceType::Concrete);
+        CHECK(initial->same_current_source(*first->terrain_elevation_source_reference()));
+        CHECK_THROWS_AS(first->set_terrain_type("unselected"), std::invalid_argument);
+        CHECK(initial->same_current_source(*first->terrain_elevation_source_reference()));
+        first->set_terrain_type("flat");
+        const auto flat = *first->terrain_elevation_source_reference();
+        CHECK(initial->same_state_instance(flat));
+        CHECK_FALSE(initial->same_logical_revision(flat));
+        first->set_terrain_type("flat");
+        CHECK(flat.same_current_source(*first->terrain_elevation_source_reference()));
+        first.reset();
+        CHECK(initial->state_id() == "environment.terrain.elevation");
+        CHECK_FALSE(initial->same_state_instance(*initial));
+    }
+
+    TEST_CASE("metric raster storage permutation preserves all cells and bounded slopes exactly") {
+        auto model = make_default_environment_model();
+        auto data = make_raster(7, 11, 2.0, -3.0);
+        const std::array<std::uint8_t, 4> landcovers{10, 30, 50, 80};
+        for (std::size_t index = 0; index < data.landcover.size(); ++index) {
+            data.landcover[index] = landcovers[index % landcovers.size()];
+        }
+        REQUIRE(DefaultEnvironmentTestAccess::replace_raster(*model, data));
+        DefaultEnvironmentSnapshot before;
+        REQUIRE(extract_default_environment_snapshot(model.get(), &before));
+        const auto original = *model->terrain_elevation_source_reference();
+        std::vector<Observation> observations;
+        std::vector<double> slopes;
+        for (int row = 0; row < 11; ++row) {
+            for (int col = 0; col < 7; ++col) {
+                observations.push_back(model->get_terrain_point_observation(col * 2.0, row * -3.0));
+                slopes.push_back(model->get_ground_slope_deg(col * 2.0, row * -3.0));
+            }
+        }
+        using Layout = IEnvironmentModel::TerrainRasterLayout;
+        REQUIRE(model->set_terrain_raster_layout(Layout::ColumnMajor));
+        const auto column = *model->terrain_elevation_source_reference();
+        CHECK(original.same_state_instance(column));
+        CHECK(original.same_logical_revision(column));
+        CHECK_FALSE(original.same_current_source(column));
+        CHECK(column.representation_revision() == original.representation_revision() + 1);
+        CHECK(column.representation_id() != original.representation_id());
+        for (const auto layout : {Layout::ColumnMajor, Layout::RowMajor, Layout::ColumnMajor}) {
+            REQUIRE(model->set_terrain_raster_layout(layout));
+            for (int row = 0; row < 11; ++row) {
+                for (int col = 0; col < 7; ++col) {
+                    const auto index = static_cast<std::size_t>(row) * 7 + col;
+                    check_same_sample(observations[index],
+                                      model->get_terrain_point_observation(col * 2.0, row * -3.0));
+                    CHECK(model->get_ground_slope_deg(col * 2.0, row * -3.0) == slopes[index]);
+                    CHECK(model->get_terrain_elevation(col * 2.0, row * -3.0) ==
+                          observations[index].elevation_m);
+                }
+            }
+            DefaultEnvironmentSnapshot after;
+            REQUIRE(extract_default_environment_snapshot(model.get(), &after));
+            CHECK(after.raster.surface_codes == before.raster.surface_codes);
+            const auto unchanged = *model->terrain_elevation_source_reference();
+            REQUIRE(model->set_terrain_raster_layout(layout));
+            CHECK(unchanged.same_current_source(*model->terrain_elevation_source_reference()));
+        }
+        const auto before_failure = *model->terrain_elevation_source_reference();
+        CHECK_FALSE(model->set_terrain_raster_layout(static_cast<Layout>(255)));
+        auto bad = data;
+        bad.elevation.pop_back();
+        CHECK_FALSE(DefaultEnvironmentTestAccess::replace_raster(*model, bad));
+        CHECK(before_failure.same_current_source(*model->terrain_elevation_source_reference()));
+        REQUIRE(DefaultEnvironmentTestAccess::replace_raster(*model, data));
+        const auto replaced = *model->terrain_elevation_source_reference();
+        CHECK(original.same_state_instance(replaced));
+        CHECK_FALSE(original.same_logical_revision(replaced));
+        // Successful input replacement is a new publication, even if equal.
+        CHECK(replaced.logical_revision() == original.logical_revision() + 1);
+    }
+
     TEST_CASE("unsupported and synthetic scalar providers do not fabricate a typed raster sample") {
         LegacyEnvironment legacy;
+        CHECK_FALSE(legacy.terrain_elevation_source_reference().has_value());
         const auto inherited = legacy.get_terrain_point_observation(0.0, 0.0);
         CHECK(inherited.availability == Availability::Unavailable);
         CHECK(inherited.source == Source::None);

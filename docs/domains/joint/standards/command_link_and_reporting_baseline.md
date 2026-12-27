@@ -130,6 +130,84 @@ What `CommandLink` should not own:
 - track fusion logic
 - service-specific execution semantics
 
+### Scripted owner topology and continuation
+
+`ScriptedCommandLink` accepts an explicit `transport_edges` population, separate
+from `command_edges`. Omitting it preserves the graph-scoped direct-link
+compatibility profile. An explicit empty topology is disconnected, not an
+invitation to discover routes. These are directed one-hop paths: relay, path
+finding, capacity allocation, radio propagation and native DataLink/ROE changes
+are not implemented by this adapter. A transport path grants neither command
+permission nor access to an information source.
+
+`ScriptedJointRuntimeConsumer` passes this topology to the existing link and
+checks graph command permission independently before publishing any target.
+An optional trusted owner `command_authorizer(source, target, payload, clock)`
+adds current scope/expiry/revocation checks at issue, delivery and each pending
+inbox step before domain consumption. It must return `True` explicitly. Without
+it the maintained static graph profile is preserved; producer/node strings are
+not upgraded into live incumbent or cross-World authority. Actual native endpoint
+authorization remains independent and final. The owner callback supplies current
+facts; this is not a new grant registry or authority-conflict algorithm.
+
+`joint_command_inbox` is owner-reserved. Reset/step reject nonempty externally
+supplied inboxes before changing transport state; empty legacy placeholders are
+accepted but never mutated or reused. Every step supplies a new immutable tuple
+per recipient after checking current authority, transport availability and exact
+TTL expiry. A caller reusing its context cannot republish a consumed/revoked order.
+
+The actual `JointFacadeCommandRouter` accepts the same owner callback with an
+explicit current `clock_s`. It checks due time, expiry and current authority
+before invoking any selected builder, rechecks authority after all builders,
+then uses the existing single backend submission. Omitting the clock retains
+only the old static graph compatibility profile and is an error when a current
+authorizer is selected. No transport receipt is treated as a live grant or proof
+of prior delivery; callers still select actual delivered envelopes. Final native
+validation and its enqueue-versus-execution distinction are unchanged.
+Delivery and submission share `command_is_due` (absolute 1e-12 boundary tolerance,
+no relative tolerance). Expiry remains exact `now >= expires_at_s`, taking
+precedence over delivery. Ordinary fractional clocks such as `.1 + .2` at `.3`
+therefore have one owner contract, without widening TTL.
+
+Transport receipts distinguish queue/drop/delivery/expiry/cancellation. The
+Joint consumer separately retains bounded `command_rejections` for expiry before
+consumption or current-scope rejection. A delivery receipt is not an execution
+receipt, a subordinate report or proof of World mutation. Per-edge or endpoint
+unavailability cancels affected pending traffic without deleting the organization
+graph, unrelated traffic or a command relationship; recovery requires a new send.
+
+The link's owner-issued process-local `snapshot`/`restore`/`fork` preserves its
+complete supported closure: exact endpoint/topology population, availability,
+pending payloads and TTL/delay times, counters, receipt tail, sequence, clock,
+seed and Python RNG state. Payloads must have the supported immutable closure
+(scalars/bytes, tuples/frozensets and recursively immutable frozen dataclasses).
+Mutable arrays/maps, mapping proxies over potentially mutable maps and arbitrary
+model objects are refused. There is no arbitrary-object serialization; checkpoints
+also reject inherited non-field slot storage whose immutable closure is absent
+from the frozen dataclass fields. Closed recursively immutable field-only slots
+remain supported. Checkpoints
+are opaque, non-serializable history, not current command grants. Restore stages
+validation before replacing state and rejects a different topology or closed
+owner. It can resume historical transport after the original owner closes, but
+current receiver/command admission is always checked independently.
+
+This is **not a Joint/Agency runtime checkpoint**. Delivered inboxes, roster
+cadence/held outputs, private model state, current assignments and native World
+state remain separate owners. `ScriptedJointRuntimeConsumer.snapshot()` explicitly
+rejects that incomplete closure rather than treating a transport checkpoint as
+whole-organization continuation. Incumbent succession, host/embodiment migration,
+general relation state and information-distribution grants remain unimplemented
+objective-level work under #549, not implicitly satisfied or N/A.
+
+For AG-2/3, these checks cover current command routing, opaque transport and the
+actual decision/submission seam, not persistent position/incumbent/appointment
+or an information-access owner. Those owners still need explicit identity,
+appointment/succession and domain-owned report/permission contracts plus real
+Air/Naval parity tests. AG-6 still needs coordinated inbox, scheduler/private
+Policy and native owner continuation; link-only history is intentionally not
+that implementation. The cross-owner work remains in #549/#564 with #643 as
+the scoped runtime repair, not organization-level acceptance.
+
 ## 5. `DataLink`
 
 `DataLink` is the shared information exchange layer for track and report data.

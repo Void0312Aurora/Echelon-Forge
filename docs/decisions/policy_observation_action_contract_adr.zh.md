@@ -30,6 +30,16 @@ Admission 验证输入/输出兼容性：字段身份/版本、shape、dtype、�
 
 静态兼容性必须在 binding 或副作用前检查。每次产生的 action/output 都必须在 owner endpoint 根据当前 mask、authorization、expiry、timing 和领域约束进行验证，之后才能改变仿真世界。Native 和 domain owner 始终拥有命令校验及世界状态修改的最终权威。
 
+维护中的 Air `create_air_execution_input_agent` 是同一协议上的 host-input adapter，
+不是获得特权的 human Policy 类别。Host 提供
+`read_input(admitted_observation, context, dt)`；已有 binding 只投影所选字段，应用同一
+action bounds 和当前 owner authorization，再构建同一 PilotAction 交给正常 native
+提交路径。它不打开 UI、不认证人员，也不把 scripted configuration checkpoint 当作
+input provenance。Policy id 仅是身份，不授予 visibility 或 action rights。确定性的
+recorded input trace 可在相同合同下复现自动策略 output/native trajectory；callback/model
+private continuation 仍未支持。Reset/context 仍是可信 host 输入，并非 filtered observation
+接口；host 负责控制其中的数据，adapter 不构成进程隔离。
+
 ## 职责分离
 
 - **Agent/Role：** 身份、角色、观察可见性、authority 和动作权限。
@@ -211,6 +221,11 @@ state 不转移。此为所支持的新 assignment 生命周期闭合，不是�
 World/Native episode 退役。已经非 live 的 owner 的陈旧引用替代、任意私有状态迁移、不支持的
 custom wrapper、共享／不透明 owner state 及并发／通用重入事务不在此支持路径内。
 
+roster 的 `independent_member` 也向选定的 neutral record integration owner 提供同一个
+针对空闲、具体、无已知共享 owner 的预检，必要时同时使用既有的独立资源 pin 校验。
+该查询不退役或替换成员，不构成租约，也不保证没有未知的 model 共享；transfer owner
+必须在发布前再次检查选定对象。普通只读 `agent` 查询保持不变。
+
 
 ### 选定的普通房间 live observation（W2 至 Policy）
 
@@ -389,6 +404,35 @@ action 与越界输出；拒绝后现有世界 snapshot 不变。此处 mask/exp
 harness，不证明生产授权服务。受限 checkpoint/model/DecisionRuntime/native consumer
 接缝已验证；训练 checkpoint 的质量、生产 release 准入、更广的 typed observation
 迁移和完整 Air matrix 执行仍待验收。
+
+## 维护中的 Air resource consumer
+
+现有可选择入口 `python.rl.runtime.air_policy.create_air_execution_policy_agent`
+的正常路径采用 `verify_checkpoint_resource`、既有
+`PolicyRuntimeBinding.from_checkpoint_resource` 及维护中的 registry factory。
+Air release 独立固定 `examples/policies/air_execution_scripted.checkpoint.v1.json`
+的原始 SHA-256 `366b828a476d2cee6912d30db2baf08117968ba2679581e4e5d6679bed8ebb12`，
+并保留既有 body identity 和完整 `PolicyCheckpoint` metadata。endpoint owner 仍提供原来的
+`AgentBinding`、实时 action authorizer 和领域 projection；资源本身不产生权限。
+候选 metadata 不选取 expected pin 或 owner。loader 消费已验证的不可变 body，
+每次调用独立构造 controller 实例。
+
+`descriptor` 参数接受异地取得的相同快照，不接受新 selection。缺失/损坏 metadata、
+descriptor/body 联动重发、兼容性或 body 不匹配均在构造模型前失败。
+显式 `legacy_body_only=True` 保留旧 raw-artifact 路径且无需 descriptor 文件，
+但与 descriptor 同时提供时失败；该旧路径不证明 descriptor-aware member selection。
+其他 registry 默认值与 Gym consumer 保持不变。重新加载是全新构造，不是 controller
+私有状态转移；此变更不代表 SB3 或任意训练 checkpoint 已采用此资源契约。
+
+[实际消费者清单](../../examples/policies/README.md#actual-consumer-inventory-and-remaining-adoption)
+区分 opt-in/default、显式 legacy、尚未迁移的 Gym/scripted 与 trained SB3 owner，
+逐项记录 member/sidecar、实际授权及 continuation 的待实现和验收路径。CMake 只在与源码一致的
+相对位置安装这两个 scripted JSON；安装资源可用性与 native 执行证据分开验证。
+可选 factory 或安装文件不代表 UA1/3/6/7、AG6/7 已完成。
+
+下文真实 native 双世界 parity 测试以相同 observation/action 和实时授权负向条件覆盖两条路径。
+单独的资源采用测试覆盖双 pin、失败时 factory 零调用、metadata 缺失和独立 binding/controller。
+下列历史时间测量仍是历史数据，不是新增 resource 路径的时间测量。
 
 ## 历史资格验证证据：有界消费者（2026-12-03）
 

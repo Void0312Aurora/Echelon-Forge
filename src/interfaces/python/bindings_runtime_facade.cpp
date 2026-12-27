@@ -22,6 +22,33 @@ void bind_runtime_facade(nb::module_ &m) {
         .def_ro("requires_host_recreate", &RuntimeBatchFailureStatus::requires_host_recreate)
         .def_ro("failure_reason", &RuntimeBatchFailureStatus::failure_reason);
 
+    using runtime::state::StateKind;
+    using runtime::state::StateSourceReference;
+    nb::enum_<StateKind>(m, "StateKind")
+        .value("Entity", StateKind::Entity)
+        .value("Field", StateKind::Field)
+        .value("Relation", StateKind::Relation);
+    nb::class_<StateSourceReference>(m, "StateSourceReference")
+        .def_prop_ro("kind", &StateSourceReference::kind)
+        .def_prop_ro("state_id", &StateSourceReference::state_id)
+        .def_prop_ro("logical_revision", &StateSourceReference::logical_revision)
+        .def_prop_ro("representation_id", &StateSourceReference::representation_id)
+        .def_prop_ro("representation_revision", &StateSourceReference::representation_revision)
+        .def("same_state_instance", &StateSourceReference::same_state_instance)
+        .def("same_logical_revision", &StateSourceReference::same_logical_revision)
+        .def("same_current_source", &StateSourceReference::same_current_source);
+    using Layout = runtime::environment::TerrainRasterLayout;
+    nb::enum_<Layout>(m, "TerrainRasterLayout")
+        .value("RowMajor", Layout::RowMajor)
+        .value("ColumnMajor", Layout::ColumnMajor);
+    using runtime::environment::TerrainElevationReadout;
+    nb::class_<TerrainElevationReadout>(m, "TerrainElevationReadout")
+        .def_prop_ro("world_index", &TerrainElevationReadout::world_index)
+        .def_prop_ro("source", &TerrainElevationReadout::source)
+        .def_prop_ro("x_m", &TerrainElevationReadout::x_m)
+        .def_prop_ro("y_m", &TerrainElevationReadout::y_m)
+        .def_prop_ro("elevation_m", &TerrainElevationReadout::elevation_m);
+
     using runtime::mechanisms::reference_physics::RoomTemperatureReadout;
     nb::class_<RoomTemperatureReadout>(m, "RoomTemperatureReadout")
         .def_prop_ro("ref", &RoomTemperatureReadout::ref)
@@ -31,6 +58,7 @@ void bind_runtime_facade(nb::module_ &m) {
                      &RoomTemperatureReadout::parameter_overrides_sha256)
         .def_prop_ro("identity_digest", &RoomTemperatureReadout::identity_digest)
         .def_prop_ro("publication_index", &RoomTemperatureReadout::publication_index)
+        .def_prop_ro("source", &RoomTemperatureReadout::source)
         .def_prop_ro("source_temperature_kelvin",
                      &RoomTemperatureReadout::source_temperature_kelvin)
         .def_prop_ro("source_publication_interval_seconds",
@@ -164,6 +192,12 @@ void bind_runtime_facade(nb::module_ &m) {
              nb::arg("unit") = "kelvin")
         .def("room_temperature_readout_is_current",
              &RuntimeFacade::room_temperature_readout_is_current, nb::arg("readout"))
+        .def("read_terrain_elevation", &RuntimeFacade::read_terrain_elevation,
+             nb::arg("world_index"), nb::arg("x_m"), nb::arg("y_m"))
+        .def("terrain_elevation_readout_is_current",
+             &RuntimeFacade::terrain_elevation_readout_is_current, nb::arg("readout"))
+        .def("set_terrain_raster_layout", &RuntimeFacade::set_terrain_raster_layout,
+             nb::arg("world_index"), nb::arg("layout"))
         .def("get_sensor_candidate_ids_batch", &RuntimeFacade::get_sensor_candidate_ids_batch,
              nb::arg("refs"), nb::arg("use_gpu") = false)
         .def("get_visual_candidate_ids_batch", &RuntimeFacade::get_visual_candidate_ids_batch,

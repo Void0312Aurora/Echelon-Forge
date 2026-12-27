@@ -14,8 +14,9 @@ arbitrary Policy model, a scheduler, or a reference-physics World.
   This is new access to an existing operation, not a new snapshot format.
 - The maintained Policy resource reader and admission/loader own static
   descriptor/artifact selection; the roster validates its actual member/reset
-  epoch. The independently supplied descriptor and artifact pins are both
-  required. The fixed resource body
+  epoch and the same independent idle-member selection used for retirement.
+  The independently supplied descriptor and artifact pins are both required.
+  The fixed resource body
   `echelon_forge.neutral_text_record.v1\n` selects exactly one explicit schema
   and is never the dynamic content of the record.
 - The selected `NeutralTextRecordOwner` owns one local plain string and its
@@ -71,7 +72,13 @@ authentication. Low-level record/model lifecycle callbacks are trusted within
 the existing owner: they change and retire record-local revision only, and
 cannot manufacture the binding or roster's completed reset epoch. Every record
 write and transfer must independently resolve an actual already-current
-admitted member as well as the record revision. The World reference shapes are
+admitted member as well as the record revision. The roster refuses operations
+in progress and known sharing of the selected roster member, binding, or
+model, using its existing owner checks. A separately valid resource and reset
+epoch do not make a reused model instance a separately owned endpoint. This
+refusal applies also to checkpoint capture and restore; ordinary read-side
+member lookup is unchanged. It is a check on known runtime wrappers, not a
+general alias detector, exclusivity proof, or lease. The World reference shapes are
 detached value identifiers; their actual issuer and native state expectation
 provide the currentness check.
 

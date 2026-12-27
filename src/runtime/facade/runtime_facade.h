@@ -11,6 +11,8 @@
 #include "runtime/facade/runtime_facade_export.h"
 #include "runtime/facade/runtime_facade_types.h"
 #include "runtime/contracts/mechanisms/room_temperature_readout.h"
+#include "runtime/contracts/environment/terrain_elevation_readout.h"
+#include "runtime/contracts/environment/terrain_raster_layout.h"
 
 class IWorldBatchBackend;
 struct RuntimeFacadeIdentity;
@@ -59,6 +61,14 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     read_room_temperature(const WorldEntityRef &ref, const std::string &unit = "kelvin") const;
     [[nodiscard]] bool room_temperature_readout_is_current(
         const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
+
+    // Existing effective scalar terrain source, not a datum-aware surface query.
+    [[nodiscard]] runtime::environment::TerrainElevationReadout
+    read_terrain_elevation(std::size_t world_index, double x_m, double y_m) const;
+    [[nodiscard]] bool terrain_elevation_readout_is_current(
+        const runtime::environment::TerrainElevationReadout &readout) const;
+    bool set_terrain_raster_layout(std::size_t world_index,
+                                   runtime::environment::TerrainRasterLayout layout);
 
     // One published native owner; values are neither permissions nor snapshots.
     // Currentness checks are caller-serialized owner operations, not active

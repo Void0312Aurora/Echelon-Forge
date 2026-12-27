@@ -16,6 +16,7 @@ from .clone import (
     _clone_scenario_value,
 )
 from .common import _mtime_ns, REPO_ROOT
+from .dependency_facts import ScenarioDependencyFact, dependency_digest, semantic_json_digest
 from .group_composition import expand_group_composition
 from .layout_template import _compile_world_layout_template, _extract_ils_beacons
 from .merge import _compile_merged_scenario_data
@@ -40,9 +41,11 @@ from .waypoint_cache import (
     _normalize_runtime_mission_command,
     materialize_runtime_waypoint_cache,
 )
+from .world_resource import ingest_selected_world_bundle, scenario_data_from_world_bundle
 from ..environment_substrate.scenario_ingestion import (
     ingest_projection_setup_payloads_into_scenario,
 )
+from ..world_resources import CompiledWorldBundle
 
 
 @dataclass(frozen=True)
@@ -50,11 +53,11 @@ class ScenarioDependency:
     """Owner observation of one source occurrence or existence prerequisite."""
 
     path: str
-    role: Literal["source", "import", "existence"]
+    role: Literal["source", "import", "resource", "existence"]
     mtime_ns: int | None = None
 
     def __post_init__(self) -> None:
-        if self.role not in ("source", "import", "existence"):
+        if self.role not in ("source", "import", "resource", "existence"):
             raise ValueError("unknown scenario dependency role")
         if self.role == "existence":
             if self.mtime_ns is not None:
@@ -74,6 +77,7 @@ class CompiledScenario:
     zone_count: int
     entity_count: int
     semantic_digest: str = ""
+    semantic_dependency_facts: tuple[ScenarioDependencyFact, ...] = ()
 
     @property
     def imported_files(self) -> tuple[str, ...]:
@@ -176,29 +180,59 @@ class ScenarioCompiler:
     def compile_data(cls, scenario_data: dict[str, Any], *, source_path: str | None = None) -> CompiledScenario:
         if not isinstance(scenario_data, dict):
             raise TypeError("scenario_data must be a dict")
+        # Detach caller-owned data before validation and compilation. A
+        # diagnostic source_path is retained for existing callers, but it is
+        # not treated as proof that this in-memory payload came from that file.
+        snapshot = _clone_scenario_value(scenario_data)
         return cls._compile_from_data(
-            scenario_data,
+            snapshot,
             source_path=os.path.abspath(source_path) if source_path else "<inline>",
         )
 
     @classmethod
     def _compile_from_path(cls, abs_path: str) -> CompiledScenario:
-        with open(abs_path, "r", encoding="utf-8") as handle:
-            raw = json.load(handle)
+        canonical_path = str(Path(abs_path).resolve())
+        with open(canonical_path, "rb") as handle:
+            raw_bytes = handle.read()
+        raw = json.loads(raw_bytes.decode("utf-8"))
         if not isinstance(raw, dict):
             raise ValueError(f"Scenario file must contain a JSON object: {abs_path}")
-        return cls._compile_from_data(raw, source_path=abs_path)
+        content_digest, digest_profile = dependency_digest(canonical_path, raw_bytes, raw)
+        return cls._compile_from_data(
+            raw,
+            source_path=abs_path,
+            source_dependency_fact=ScenarioDependencyFact(
+                abs_path,
+                "source",
+                content_digest,
+                digest_profile,
+                canonical_path,
+                semantic_json_digest(raw),
+            ),
+        )
 
     @classmethod
-    def _compile_from_data(cls, raw_scenario_data: dict[str, Any], *, source_path: str) -> CompiledScenario:
+    def _compile_from_data(
+        cls,
+        raw_scenario_data: dict[str, Any],
+        *,
+        source_path: str,
+        source_dependency_fact: ScenarioDependencyFact | None = None,
+    ) -> CompiledScenario:
         validate_scenario_compiler_shape(
             raw_scenario_data,
             source_path=source_path,
         )
-        merged, imported_occurrences, warnings = _compile_merged_scenario_data(
+        (
+            merged,
+            imported_occurrences,
+            warnings,
+            imported_dependency_facts,
+        ) = _compile_merged_scenario_data(
             raw_scenario_data,
             project_root=REPO_ROOT,
         )
+        merged, resource_snapshots = ingest_selected_world_bundle(merged, project_root=REPO_ROOT)
         ingestion = ingest_projection_setup_payloads_into_scenario(merged)
         if not ingestion.valid:
             message = ingestion.errors[0] if ingestion.errors else ingestion.rejection_reason
@@ -253,11 +287,21 @@ class ScenarioCompiler:
         # Timestamp observation stays in the original post-compilation phase,
         # independently for every occurrence, including repeated source paths.
         dependencies: list[ScenarioDependency] = []
+        semantic_dependency_facts: list[ScenarioDependencyFact] = list(imported_dependency_facts)
         if source_path != "<inline>":
             dependencies.append(ScenarioDependency(source_path, "source", _mtime_ns(source_path)))
+            if source_dependency_fact is not None:
+                if source_dependency_fact.path != source_path or source_dependency_fact.role != "source":
+                    raise ValueError("source dependency fact does not match compiled source")
+                semantic_dependency_facts.insert(0, source_dependency_fact)
         for occurrence in imported_occurrences:
             path = occurrence.target.key.local_id
             dependencies.append(ScenarioDependency(path, "import", _mtime_ns(path)))
+        for snapshot in resource_snapshots:
+            path = str(snapshot.path)
+            dependencies.append(ScenarioDependency(path, "resource", _mtime_ns(path)))
+            digest, profile = dependency_digest(path, snapshot.data, json.loads(snapshot.data))
+            semantic_dependency_facts.append(ScenarioDependencyFact(path, "resource", digest, profile))
         dependencies.extend(
             ScenarioDependency(path, "existence")
             for path in dict.fromkeys(dependency_existence_paths)
@@ -274,7 +318,19 @@ class ScenarioCompiler:
             zone_count=len(zones),
             entity_count=len(entities),
             semantic_digest=_scenario_semantic_digest(merged),
+            semantic_dependency_facts=tuple(semantic_dependency_facts),
         )
+
+
+def compile_world_bundle_scenario(
+    bundle: CompiledWorldBundle,
+    *,
+    scenario_data: dict[str, Any] | None = None,
+    source_path: str | None = None,
+) -> CompiledScenario:
+    """Run ordinary ScenarioCompiler admission for one exact bundle instance."""
+    data = scenario_data_from_world_bundle(bundle, scenario_data=scenario_data)
+    return ScenarioCompiler.compile_data(data, source_path=source_path)
 
 
 # Cached compiled metadata may own nanobind-backed runtime DTOs.  Release the
@@ -292,5 +348,7 @@ __all__ = [
     "CompiledScenarioRuntimeMetadata",
     "CompiledScenario",
     "ScenarioDependency",
+    "ScenarioDependencyFact",
     "ScenarioCompiler",
+    "compile_world_bundle_scenario",
 ]

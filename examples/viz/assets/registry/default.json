@@ -1,6 +1,7 @@
 {
   "name": "default",
   "description": "Visualization assets for the unified viz app. Fixed-wing and DDG-51 visuals use attributed models; the T-AKE auxiliary uses the existing procedural ship visual.",
+  "resource_mode": "strict",
   "entries": [
     {
       "id": "air_f16_default",
@@ -24,7 +25,14 @@
         "scale": 1.65,
         "yaw_correction_deg": 0.0,
         "waterline_offset_m": 0.0,
-        "chase_offset": [0.0, 30.0, 80.0]
+        "chase_offset": [0.0, 30.0, 80.0],
+        "resource": {
+          "descriptor_path": "air_f16_default.presentation-resource.json",
+          "body_path": "../../web_viz/static/assets/air/f16_c_falcon_carlos_maciel/f16_c_falcon_carlos_maciel.glb",
+          "descriptor_pin": {"profile": "raw-file-sha256.v1", "digest": "7eac725bf15d54ecff0beb4e0849e481b471eda0f8fc6960814d9804c635fe84"},
+          "key": {"namespace": "ef.viz", "local_id": "air_f16_default", "exact_version": "1"},
+          "owner_ref": "examples.viz"
+        }
       },
       "show_in_2d_as": "aircraft",
       "realism_note": "CC-BY-4.0 visualization asset by Carlos.Maciel from Sketchfab; used as the default F-16 visual candidate after archiving the older FlightGear GPLv2 candidate.",
@@ -52,7 +60,14 @@
         "scale": 1.0,
         "yaw_correction_deg": 0.0,
         "waterline_offset_m": 0.0,
-        "chase_offset": [0.0, 24.0, 70.0]
+        "chase_offset": [0.0, 24.0, 70.0],
+        "resource": {
+          "descriptor_path": "uav_mq9_reaper_game_ready.presentation-resource.json",
+          "body_path": "../../web_viz/static/assets/uav/mq9_reaper_game_ready_aesthetic_modeler.glb",
+          "descriptor_pin": {"profile": "raw-file-sha256.v1", "digest": "917b2d79ea313956a88bc5b1694ddb977ea08f3579d5fff54879ac373bd62a59"},
+          "key": {"namespace": "ef.viz", "local_id": "uav_mq9_reaper_game_ready", "exact_version": "1"},
+          "owner_ref": "examples.viz"
+        }
       },
       "show_in_2d_as": "aircraft",
       "realism_note": "CC BY visualization asset by The Aesthetic Modeler from Sketchfab; suitable as an MQ-9/MALE UAV visual surrogate.",
@@ -85,7 +100,14 @@
         "scale": 1.0,
         "yaw_correction_deg": 0.0,
         "waterline_offset_m": 0.0,
-        "chase_offset": [0.0, 12.0, 42.0]
+        "chase_offset": [0.0, 12.0, 42.0],
+        "resource": {
+          "descriptor_path": "uav_shahed136_red_surrogate.presentation-resource.json",
+          "body_path": "../../web_viz/static/assets/uav/shahed_136_faintastic18.glb",
+          "descriptor_pin": {"profile": "raw-file-sha256.v1", "digest": "12eab27cf7c6ad2c8aa7affac87baa34f2e769e6066506deb1d60fbecd359c15"},
+          "key": {"namespace": "ef.viz", "local_id": "uav_shahed136_red_surrogate", "exact_version": "1"},
+          "owner_ref": "examples.viz"
+        }
       },
       "show_in_2d_as": "aircraft",
       "realism_note": "CC BY visualization asset by faintastic18 from Sketchfab; used as a red-force Shahed-136/Geran-style UAV visual surrogate.",
@@ -108,7 +130,14 @@
         "scale": 1.0,
         "yaw_correction_deg": 180.0,
         "waterline_offset_m": 0.0,
-        "chase_offset": [0.0, 8.0, 24.0]
+        "chase_offset": [0.0, 8.0, 24.0],
+        "resource": {
+          "descriptor_path": "missile_aim120_blue_default.presentation-resource.json",
+          "body_path": "../../web_viz/static/assets/missiles/aim120_amraam_rickslash.glb",
+          "descriptor_pin": {"profile": "raw-file-sha256.v1", "digest": "c2f346b673b90cff98920669fde92e2f9fde4a1d720a5df5c7157009a95fabbf"},
+          "key": {"namespace": "ef.viz", "local_id": "missile_aim120_blue_default", "exact_version": "1"},
+          "owner_ref": "examples.viz"
+        }
       },
       "show_in_2d_as": "missile",
       "realism_note": "CC-BY-4.0 visualization asset by RickSlash from Sketchfab; used as the blue/default BVR missile visual.",
@@ -131,7 +160,14 @@
         "scale": 1.0,
         "yaw_correction_deg": 180.0,
         "waterline_offset_m": 0.0,
-        "chase_offset": [0.0, 8.0, 24.0]
+        "chase_offset": [0.0, 8.0, 24.0],
+        "resource": {
+          "descriptor_path": "missile_r77_red_default.presentation-resource.json",
+          "body_path": "../../web_viz/static/assets/missiles/r77_mustafa_garip.glb",
+          "descriptor_pin": {"profile": "raw-file-sha256.v1", "digest": "d16bfe541ee91440d2c6d01e88d82de2d422c33d8b215ca71e35ce7a9db1aac3"},
+          "key": {"namespace": "ef.viz", "local_id": "missile_r77_red_default", "exact_version": "1"},
+          "owner_ref": "examples.viz"
+        }
       },
       "show_in_2d_as": "missile",
       "realism_note": "CC-BY-4.0 visualization asset by Mustafa.Garip from Sketchfab; used as the red/opposing BVR missile visual.",
@@ -166,7 +202,14 @@
         "fallback_super_beam_m": 16.0,
         "fallback_super_height_m": 18.0,
         "fallback_super_offset_x_m": -8.0,
-        "fallback_super_offset_y_m": 18.0
+        "fallback_super_offset_y_m": 18.0,
+        "resource": {
+          "descriptor_path": "naval_ddg51_flight_i.presentation-resource.json",
+          "body_path": "../../web_viz/static/assets/naval/ddg51.glb",
+          "descriptor_pin": {"profile": "raw-file-sha256.v1", "digest": "f2b334aeaa5289b806627c0ac6d1e410869ea3c6d22b15ae3574268967ba0ab3"},
+          "key": {"namespace": "ef.viz", "local_id": "naval_ddg51_flight_i", "exact_version": "1"},
+          "owner_ref": "examples.viz"
+        }
       },
       "show_in_2d_as": "ship",
       "show_sensor_ring": true,

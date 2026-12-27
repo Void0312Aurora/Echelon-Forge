@@ -533,6 +533,50 @@ def test_external_inputs_cover_required_ports() -> None:
     assert graph.valid
 
 
+@pytest.mark.parametrize("clock", ["window", "per_tick", "per_second"])
+def test_cadence_does_not_manufacture_private_state_or_feedback_storage(clock):
+    source = replace(_sensor(), clock=clock, stateful=False)
+    graph = compile_mechanism_graph("sampling", {"sample": source}, ())
+    assert graph.valid
+    composite = compose_graph_as_mechanism(
+        graph, mechanism_id="sampling.composite", version="1", inputs=(), outputs=source.outputs,
+        output_bindings={port.name: f"sample.{port.name}" for port in source.outputs},
+    )
+    assert not composite.stateful
+    assert composite.delay_windows == 0
+    # Changing cadence changes authoring evidence, never grants state storage.
+    assert graph.identity_digest != compile_mechanism_graph(
+        "sampling", {"sample": replace(source, stateful=True)}, (),
+    ).identity_digest
+
+
+def test_per_second_stateless_feedback_still_requires_actual_state_owner():
+    node = MechanismSpec(
+        "algebra", "1", inputs=(PortSpec("in", "Scalar.v1"),),
+        outputs=(PortSpec("out", "Scalar.v1"),), clock="per_second", delay_windows=1,
+    )
+    graph = compile_mechanism_graph(
+        "feedback", {"source": node},
+        (GraphEdge("source", "out", "source", "in", delayed=True, delay_windows=1, state_owner="source"),),
+    )
+    assert not graph.valid
+    assert "mechanism.delayed_edge_state_owner_not_stateful" in {item.code for item in graph.diagnostics}
+
+
+def test_stateless_reference_authoring_does_not_reseal_frozen_native_identity():
+    from python.mechanisms.reference_physics import graph_identity_json, room_temperature_graph
+
+    original = room_temperature_graph()
+    nodes = dict(original.nodes)
+    nodes["sample_environment"] = replace(nodes["sample_environment"], stateful=False)
+    candidate = compile_mechanism_graph(original.graph_id, nodes, original.edges,
+                                        external_inputs=original.external_inputs)
+    assert candidate.valid
+    assert candidate.identity_digest != original.identity_digest
+    assert '"stateful":false' in graph_identity_json(candidate)
+    assert room_temperature_graph().identity_digest == original.identity_digest
+
+
 def test_typed_endpoint_binding_and_slot_diagnostics_keep_owner_phase_order() -> None:
     node = MechanismSpec(
         "node", "1",

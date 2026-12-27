@@ -64,7 +64,7 @@ for (const platform of ['T-AKE-1_USNS_Lewis_and_Clark', 'TAKE', 'LEWIS_AND_CLARK
 }
 const ddg = resolveAssetEntry({ type: 'Ship', platform_type: 'DDG-51', service_profile: 'Navy' });
 assert.equal(ddg.id, 'naval_ddg51_flight_i');
-assert.equal(ddg.visual.asset_path, '/static/assets/naval/ddg51.glb');
+assert.equal(ddg.visual.asset_path, '/api/viz/presentation/3c145961043ecae949818ab30fcf3973ec9f01e0bac045305d8a7d5e1094bab7.glb');
 assert.equal(ddg.visual.yaw_correction_deg, 180);
 assert.equal(ddg.visual.waterline_offset_m, 0.5);
 assert.equal(resolveAssetEntry({ type: 'Ship', platform_type: 'unmatched' }), null);

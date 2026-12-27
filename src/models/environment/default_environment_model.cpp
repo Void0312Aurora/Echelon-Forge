@@ -53,6 +53,8 @@ using environment::TerrainRasterData;
 namespace frozen = environment::eastern_plain;
 
 struct RasterGrid {
+    IEnvironmentModel::TerrainRasterLayout layout =
+        IEnvironmentModel::TerrainRasterLayout::RowMajor;
     Vec3 origin;       // Bottom-Left Corner (Min X, Min Y)
     double resolution; // Meters per cell
     double step_x = 0.0;
@@ -133,6 +135,12 @@ struct RasterGrid {
     double cell_step_x() const { return step_x != 0.0 ? step_x : resolution; }
     double cell_step_y() const { return step_y != 0.0 ? step_y : resolution; }
 
+    std::size_t storage_index(std::size_t col, std::size_t row) const {
+        return layout == IEnvironmentModel::TerrainRasterLayout::RowMajor
+                   ? row * static_cast<std::size_t>(width) + col
+                   : col * static_cast<std::size_t>(height) + row;
+    }
+
     // The cell containing (x, y). Every raster lookup (surface, elevation,
     // landcover, slope) resolves through this one cell definition.
     bool cell_for(double x, double y, long long &col, long long &row) const {
@@ -144,6 +152,11 @@ struct RasterGrid {
         }
         const double col_f = (x - origin.x) / sx;
         const double row_f = (y - origin.y) / sy;
+        if (!std::isfinite(col_f) || !std::isfinite(row_f) || col_f <= -0.5 || row_f <= -0.5 ||
+            col_f >= static_cast<double>(width) - 0.5 ||
+            row_f >= static_cast<double>(height) - 0.5) {
+            return false;
+        }
         col = static_cast<long long>(std::llround(col_f));
         row = static_cast<long long>(std::llround(row_f));
         return col >= 0 && row >= 0 && col < width && row < height &&
@@ -155,8 +168,7 @@ struct RasterGrid {
         long long col = 0;
         long long row = 0;
         if (!cell_for(x, y, col, row)) return false;
-        index = static_cast<std::size_t>(row) * static_cast<std::size_t>(width) +
-                static_cast<std::size_t>(col);
+        index = storage_index(static_cast<std::size_t>(col), static_cast<std::size_t>(row));
         return index < static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
     }
 
@@ -194,9 +206,8 @@ struct RasterGrid {
             return false;
         }
         const auto at = [this](long long sample_col, long long sample_row) {
-            return elevation[static_cast<std::size_t>(sample_row) *
-                                 static_cast<std::size_t>(width) +
-                             static_cast<std::size_t>(sample_col)];
+            return elevation[storage_index(static_cast<std::size_t>(sample_col),
+                                           static_cast<std::size_t>(sample_row))];
         };
         // Rows advance by the signed `step_y`, so this is dz/dy in the world frame.
         east_gradient =
@@ -506,6 +517,9 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
     MaritimeState maritime_state_{};
     geodesy::GeodeticAnchor geodetic_anchor_ = geodesy::kDefaultGeodeticAnchor;
     bool flat_terrain_ = false;
+    std::shared_ptr<const void> elevation_epoch_ = std::make_shared<const int>(0);
+    std::uint64_t elevation_revision_ = 0;
+    std::uint64_t elevation_representation_revision_ = 0;
 
 #ifdef EF_ENVIRONMENT_TESTING
     friend class environment::DefaultEnvironmentTestAccess;
@@ -555,6 +569,8 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
             // No member of the active raster changes on any failed candidate.
             raster_layer_ = std::move(candidate);
             flat_terrain_ = false;
+            ++elevation_revision_;
+            ++elevation_representation_revision_;
             return true;
         } catch (const std::bad_alloc &) {
             return false;
@@ -621,6 +637,49 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         if (speed_mps < 0.0) speed_mps = 0.0;
         data.wind_velocity = {ux * speed_mps, uy * speed_mps, 0.0};
         return data;
+    }
+
+    std::optional<runtime::state::StateSourceReference>
+    terrain_elevation_source_reference() const override {
+        std::string representation = "default_environment.terrain.gaussian.binary64";
+        if (flat_terrain_) {
+            representation = "default_environment.terrain.flat.binary64";
+        } else if (raster_layer_.metric_source_raster) {
+            representation = raster_layer_.layout == TerrainRasterLayout::RowMajor
+                                 ? "default_environment.terrain.metric_raster.row_major"
+                                 : "default_environment.terrain.metric_raster.column_major";
+        }
+        return runtime::state::StateSourceReference{runtime::state::StateKind::Field,
+                                                    "environment.terrain.elevation",
+                                                    elevation_revision_,
+                                                    std::move(representation),
+                                                    elevation_representation_revision_,
+                                                    elevation_epoch_};
+    }
+
+    bool set_terrain_raster_layout(TerrainRasterLayout layout) override {
+        if ((layout != TerrainRasterLayout::RowMajor &&
+             layout != TerrainRasterLayout::ColumnMajor) ||
+            !raster_layer_.metric_source_raster || flat_terrain_) {
+            return false;
+        }
+        if (layout == raster_layer_.layout) return true;
+        // Allocate and populate all candidate arrays before publishing any of
+        // them. Existing geometry, feature overlays and admission pins survive.
+        auto candidate = raster_layer_;
+        candidate.layout = layout;
+        for (int row = 0; row < raster_layer_.height; ++row) {
+            for (int col = 0; col < raster_layer_.width; ++col) {
+                const auto from = raster_layer_.storage_index(col, row);
+                const auto to = candidate.storage_index(col, row);
+                candidate.data[to] = raster_layer_.data[from];
+                candidate.elevation[to] = raster_layer_.elevation[from];
+                candidate.landcover[to] = raster_layer_.landcover[from];
+            }
+        }
+        raster_layer_ = std::move(candidate);
+        ++elevation_representation_revision_;
+        return true;
     }
 
     double get_terrain_elevation(double x, double y) override {
@@ -1173,10 +1232,18 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
             key = "flat";
         }
         if (key == "legacy" || key == "hill" || key == "gaussian_hill" || key == "mountain") {
+            if (flat_terrain_) {
+                ++elevation_revision_;
+                ++elevation_representation_revision_;
+            }
             flat_terrain_ = false;
             return;
         }
         if (key == "flat") {
+            if (!flat_terrain_) {
+                ++elevation_revision_;
+                ++elevation_representation_revision_;
+            }
             flat_terrain_ = true;
             return;
         }
@@ -1219,6 +1286,11 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
     MaritimeState get_maritime_state() const override { return maritime_state_; }
 
     void set_geodetic_anchor(const geodesy::GeodeticAnchor &anchor) override {
+        if (geodetic_anchor_.latitude_deg != anchor.latitude_deg ||
+            geodetic_anchor_.longitude_deg != anchor.longitude_deg ||
+            geodetic_anchor_.height_m != anchor.height_m) {
+            ++elevation_revision_;
+        }
         geodetic_anchor_ = anchor;
     }
 
@@ -1296,7 +1368,11 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         sun_azimuth_deg_ = settings.sun_azimuth_deg;
         sun_elevation_deg_ = settings.sun_elevation_deg;
         maritime_state_ = settings.maritime_state;
-        geodetic_anchor_ = settings.geodetic_anchor;
+        set_geodetic_anchor(settings.geodetic_anchor);
+        if (flat_terrain_ != settings.flat_terrain) {
+            ++elevation_revision_;
+            ++elevation_representation_revision_;
+        }
         flat_terrain_ = settings.flat_terrain;
         zones_ = std::move(zones);
         return true;
@@ -1319,8 +1395,11 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         out->raster.width = raster_layer_.width;
         out->raster.height = raster_layer_.height;
         out->raster.surface_codes.reserve(raster_layer_.data.size());
-        for (const auto surface : raster_layer_.data) {
-            out->raster.surface_codes.push_back(static_cast<std::uint8_t>(surface));
+        for (int row = 0; row < raster_layer_.height; ++row) {
+            for (int col = 0; col < raster_layer_.width; ++col) {
+                const auto surface = raster_layer_.data[raster_layer_.storage_index(col, row)];
+                out->raster.surface_codes.push_back(static_cast<std::uint8_t>(surface));
+            }
         }
         out->zones.reserve(zones_.size());
         for (const auto &zone : zones_) {

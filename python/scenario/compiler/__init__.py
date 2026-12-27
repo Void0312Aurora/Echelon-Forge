@@ -102,6 +102,7 @@ from .reward_metadata import (
     WaypointModeRewardConfig,
 )
 from .service import CompiledScenario, ScenarioCompiler, ScenarioDependency
+from .dependency_facts import ScenarioDependencyFact
 from .waypoint_cache import (
     _compile_normalized_waypoint_templates,
     _compile_waypoint_template_route_ref_ids,
@@ -212,5 +213,6 @@ __all__ = [
     "_build_lnav_runtime_config",
     "CompiledScenario",
     "ScenarioDependency",
+    "ScenarioDependencyFact",
     "ScenarioCompiler",
 ]

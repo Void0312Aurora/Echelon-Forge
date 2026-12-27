@@ -62,6 +62,18 @@ barrier; a delayed edge names a positive delay window and its source node as
 the state owner, whose declared state window covers that edge. These checks
 do not prove numerical calibration or timestep invariance.
 
+Numerical cadence and retained state are independent: a `per_second` sampler
+or algebraic transform may declare `stateful=False`. Cadence alone no longer
+requires a fictitious persistent-state declaration. Delayed feedback continues
+to require a stateful source and sufficient explicit source-owned delay windows;
+this is not automatic integration or a new scheduler. Existing serialized
+graphs are not re-encoded. In particular the native reference v1 graph identities
+retain their historical `stateful=True` workspace annotation and exact pins;
+their `clock_policy.state_scope` / `persistent_state_shards` distinguish scratch
+from the publisher's actual future-affecting state. A new authored stateless
+variant has a different identity and does not acquire native admission through
+the old v1 pin. General lifecycle/State-owner mapping remains a separate task.
+
 ## Compatibility and recursion
 
 Connections require compatible schema versions, units, frames, freshness and
