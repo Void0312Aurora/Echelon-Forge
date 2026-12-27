@@ -624,6 +624,44 @@ proves the scoped checkpoint/model/DecisionRuntime/native consumer seam;
 trained checkpoint quality, production release admission, broader
 typed observation migration and complete Air matrix execution remain open.
 
+## Maintained Air resource consumer
+
+The existing selectable Air entry
+`python.rl.runtime.air_policy.create_air_execution_policy_agent` now normally
+uses `verify_checkpoint_resource` followed by the existing
+`PolicyRuntimeBinding.from_checkpoint_resource` and maintained registry factory.
+The Air release independently selects
+`examples/policies/air_execution_scripted.checkpoint.v1.json` with raw SHA-256
+`366b828a476d2cee6912d30db2baf08117968ba2679581e4e5d6679bed8ebb12` as well as
+the existing body identity and full `PolicyCheckpoint` metadata. The endpoint
+owner supplies the same `AgentBinding`, action authorizer and domain projection;
+neither static resource grants authority. Candidate metadata cannot choose its
+expected pin or owner. The loader receives the verified immutable body, and
+each selection constructs an independent controller instance.
+
+Supplying `descriptor` permits an identical relocated snapshot, not a new
+selection. Missing/corrupt metadata, a coordinated descriptor/body reissue,
+wrong compatibility or body bytes fail before model construction. The explicitly
+supported `legacy_body_only=True` route keeps the former raw-artifact contract
+and does not require a descriptor file; combining it with a descriptor is
+rejected. That path cannot prove descriptor-aware member selection. Existing
+registry defaults and other Gym consumers are unchanged. Resource reload is
+fresh construction, not controller private-state transfer; SB3 and arbitrary
+trained checkpoints are not adopted by this change.
+
+The [actual consumer inventory](../../examples/policies/README.md#actual-consumer-inventory-and-remaining-adoption)
+names default/opt-in and legacy call points, the still-unmigrated Gym/scripted and
+trained SB3 owners, their required member/sidecar and continuation gates. CMake
+installs only this scripted descriptor/body pair at its source-equivalent path;
+installed-resource verification is separate from native execution proof. UA1/3/6/7
+and AG6/7 are not completed by a selectable factory or a package file alone.
+
+The real native two-world parity test below exercises both selections with the
+same admitted observations, actions and live authorization negatives. Separate
+resource-adoption tests exercise both independent pins, factory non-entry on
+rejection, missing metadata, and independent bindings/controllers. The historic
+timings below remain historical measurements, not new resource-path timings.
+
 ## Historical qualification evidence: bounded consumers (2026-12-03)
 
 The opt-in production-facing selection entry is
