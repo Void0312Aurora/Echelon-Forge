@@ -30,6 +30,7 @@ __all__ = [
     "encode_presentation_resource",
     "parse_presentation_resource",
     "verify_presentation_resource",
+    "verify_selected_presentation_resource",
 ]
 
 
@@ -253,6 +254,41 @@ def verify_presentation_resource(
     if not matches_raw_bytes(data, sha256=pin.digest, size=resource.size_bytes):
         raise ValueError("resource byte identity or size mismatch")
     return VerifiedPresentationResource(resource=resource, data=data)
+
+
+def verify_selected_presentation_resource(
+    descriptor_bytes: bytes,
+    data: bytes,
+    *,
+    expected_descriptor_pin: ContentPin,
+    expected_key: DeclarationKey,
+    expected_owner_ref: str,
+    expected_media_type: str,
+    expected_format_version: str,
+) -> VerifiedPresentationResource:
+    """Consume independently selected metadata and the exact retained body.
+
+    The selecting owner supplies the descriptor pin separately from candidate
+    metadata. The existing trusted-descriptor verifier still owns body and
+    compatibility checks; this boundary adds no locator or domain admission.
+    """
+    if type(descriptor_bytes) is not bytes:
+        raise ValueError("descriptor must be immutable bytes")
+    if (
+        not isinstance(expected_descriptor_pin, ContentPin)
+        or expected_descriptor_pin.profile != _PROFILE
+        or _DIGEST.fullmatch(expected_descriptor_pin.digest) is None
+    ):
+        raise ValueError("expected_descriptor_pin must use raw-file-sha256.v1")
+    if not matches_raw_bytes(descriptor_bytes, sha256=expected_descriptor_pin.digest):
+        raise ValueError("presentation descriptor identity mismatch")
+    resource = parse_presentation_resource(descriptor_bytes)
+    return verify_presentation_resource(
+        resource, data, expected_key=expected_key,
+        expected_owner_ref=expected_owner_ref,
+        expected_media_type=expected_media_type,
+        expected_format_version=expected_format_version,
+    )
 
 
 def _descriptor_fields(resource: PresentationResource) -> dict:

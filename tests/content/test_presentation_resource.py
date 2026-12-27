@@ -14,6 +14,7 @@ from python.composition.declarations import ContentPin, Declaration, Declaration
 from python.content.presentation_resource import (
     parse_presentation_resource,
     verify_presentation_resource,
+    verify_selected_presentation_resource,
 )
 
 # Inert test bytes deliberately contain CRLF, LF, NUL and non-UTF-8.
@@ -67,6 +68,44 @@ def _descriptor(data: bytes = _DATA) -> dict:
 
 def _group(document: dict, group: str) -> dict:
     return document[group] if group else document
+
+
+def test_strict_selection_retains_the_identical_verified_immutable_body():
+    descriptor = json.dumps(_descriptor()).encode("utf-8")
+    selected = verify_selected_presentation_resource(
+        descriptor, _DATA,
+        expected_descriptor_pin=ContentPin("raw-file-sha256.v1", hashlib.sha256(descriptor).hexdigest()),
+        **_SELECTION,
+    )
+    assert selected.data is _DATA
+    assert selected.resource.declaration.key == _KEY
+
+
+@pytest.mark.parametrize("change", ["coordinated", "spelling", "profile", "owner", "format", "missing"])
+def test_strict_selection_rejects_metadata_reissue_and_wrong_independent_expectations(change):
+    document = _descriptor()
+    expected = json.dumps(document).encode("utf-8")
+    descriptor, data = expected, _DATA
+    selection = dict(_SELECTION)
+    pin = ContentPin("raw-file-sha256.v1", hashlib.sha256(expected).hexdigest())
+    if change == "coordinated":
+        data += b"replacement"
+        descriptor = json.dumps(_descriptor(data)).encode("utf-8")
+    elif change == "spelling":
+        descriptor += b" "
+    elif change == "profile":
+        pin = ContentPin("different-profile", pin.digest)
+    elif change == "owner":
+        selection["expected_owner_ref"] = "different.owner"
+    elif change == "format":
+        selection["expected_format_version"] = "3.0"
+    else:
+        del document["provenance"]
+        descriptor = json.dumps(document).encode("utf-8")
+    with pytest.raises(ValueError):
+        verify_selected_presentation_resource(
+            descriptor, data, expected_descriptor_pin=pin, **selection,
+        )
 
 
 @pytest.mark.parametrize("as_bytes", [False, True], ids=["text", "utf8-bytes"])

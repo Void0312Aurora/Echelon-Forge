@@ -1,8 +1,9 @@
 # Static presentation resource (v1)
 
 This Content-owned contract verifies one explicitly selected visual asset's
-metadata and raw bytes. It is an opt-in preflight for authoring/import tools;
-the actual product still owns file selection, format validation, import,
+metadata and raw bytes. Its trusted-descriptor preflight remains available for
+authoring/import tools; a strict consumer can additionally pin the selected
+descriptor independently. The actual product owns file selection, format validation, import,
 rendering, and license/provenance decisions.
 
 ## Descriptor
@@ -41,6 +42,17 @@ declared size. Success returns `VerifiedPresentationResource` containing
 the resource and the identical byte object, allowing the actual consumer to
 use the verified data without fetching it again. Invalid input or mismatch
 raises `ValueError`.
+
+`verify_selected_presentation_resource(descriptor_bytes, data, *,
+expected_descriptor_pin, expected_key, expected_owner_ref, expected_media_type,
+expected_format_version)` checks the independently selected descriptor raw-byte
+pin before parsing, then calls the same existing identity/body/compatibility
+verifier. A same-key/version reissue of both descriptor and body does not match
+the earlier selection. The returned immutable body is used directly rather than
+reopening a path. The descriptor pin establishes selected content identity, not
+publisher trust, rights or simulation authority. The trusted-descriptor API and
+CLI retain their original opt-in semantics and cannot claim this independent
+descriptor selection by themselves.
 
 The declared compatibility is only a comparison of exact metadata. It does
 not parse or validate a GLB, guarantee renderer compatibility, grant execution
@@ -102,3 +114,35 @@ expectations and checks the returned descriptor against the selected body.
 The authoring command reads the body once and never opens the source reference;
 the result is a measurement of the chosen bytes, not proof of their derivation
 or provenance trust.
+
+## Actual Viz consumption
+
+The unified Viz product's default asset registry explicitly selects strict
+resources for its six shipped GLBs. Registry choices include independent
+descriptor pins, exact keys/versions and owners; body and descriptor locators are
+resolved from the selected registry, never from a competing current-directory
+file. The registry remains a trusted owner selection, not signed remote input.
+Descriptors repeat the existing attribution inventory without granting rights
+or improving incomplete source/conversion history. Existing source licenses
+still govern redistribution; MQ-9/Shahed attribution does not invent a CC-BY
+version that is absent from the retained evidence.
+
+Viz validates its supported GLB-2 embedded-only dependency profile and retains
+the checked bytes with the registry snapshot. The HTTP route
+`/api/viz/presentation/<body-digest>.glb` serves those same bytes to the actual
+Three.js `GLTFLoader`; it never reopens a mutable file. Unknown digests return
+404, and missing, mismatched or unsupported selected resources fail registry
+loading rather than silently selecting another model. URI-bearing images or
+buffers and unsupported decoder/other extensions are rejected even when the
+body pin is valid. The format check is not mesh decoding: the existing renderer
+still owns import, materials, geometry and visual fallbacks, not simulation
+truth. The browser test imports all six snapshots with the shipped decoder.
+
+Registry replacement is explicit: a successful load replaces the active
+snapshot, failed loading leaves the earlier snapshot installed. Only currently
+selected bodies are served; existing responses and frontend-cached meshes are
+not retroactively revoked. An explicit `resource_mode: developer_preview`
+(also the compatibility default for old registries without that field) retains
+legacy locator/discovery behavior without resource-integrity claims. Procedural
+visuals have no selected file. This adds no asset store, downloader, packaging
+service, generic scene graph or authority over World geometry.
