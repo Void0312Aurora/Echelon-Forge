@@ -55,51 +55,23 @@ selected contract handler initializes its native runtime at execution time.
 
 ## 1. Five CI Lanes
 
-CI execution is selected by the smoke impact decision, workflow commands and
-configured CTest labels. Inspect those sources when auditing CI; no separate
-per-test scheduling or dependency catalogue is maintained. Existing GitHub
-check display names remain compatible:
+The workflow files are the source of truth; this section explains how they fit
+together.
 
-| Lane | Workflow / Job | GitHub check display name | Runner | CTest Label | What It Gates |
+| Lane | Workflow job | GitHub check | Runner | CTest label | What it checks |
 | --- | --- | --- | --- | --- | --- |
-| `fast` | `.github/workflows/ci-smoke.yml` / `fast` | `fast / native labels and runner metadata` | `ubuntu-latest` | `-L fast` | Fast native C++ tests; an empty CTest selection fails. |
-| `qualification` | `.github/workflows/ci-smoke.yml` / `windows-native-qualification`, `windows-wheel-qualification`, `windows-qualification` | `qualification / Windows native and contracts`, `qualification / Windows production wheel`, `qualification / Windows native` (aggregate) | Two `windows-latest` workers; `ubuntu-latest` aggregate | `-L qualification` | Windows native build (MSVC, Visual Studio x64 generator), qualification CTest suite, Authority/producer/fault tests, combined binding lifecycle and registry checks, and an independent production-wheel install/direct-import, owned-branch and capability/lifecycle check. Both workers must succeed for the existing aggregate check to pass. |
-| `release` | `.github/workflows/ci-smoke.yml` / `build-and-test` | `release / Linux facade and wheel` | `ubuntu-latest` | `-L release` | Full Linux native build (`ef_core`, `ef_facade`, `ef_py`, `ef_test`), `ef_test_all`, `ci_smoke_suite.json`, `ci_contract_suite.json`, combined binding lifecycle and registry checks, and facade wheel packaging with installed capability/lifecycle probes. |
-| `nightly` | `.github/workflows/coverage-baseline.yml` / `coverage-baseline` | `nightly / coverage baseline` | `ubuntu-latest` | `-L nightly` plus the aggregate/core/JSON selection below | Instrumented Python + C++ coverage baseline via `tools/runners/measure_test_coverage.py`. |
-| `research` | `.github/workflows/ci-cuda-compile.yml` / `cuda-compile` | `research / CUDA compile` | `ubuntu-latest` | (`research`, compile-only) | CUDA device-surface compile & link (`-DEF_ENABLE_CUDA_EXPERIMENTS=ON`). Runtime CUDA tests run on GPU hosts. |
+| `fast` | `ci-smoke.yml` / `fast` | `fast / native labels and runner metadata` | Linux | `fast` | Quick native C++ tests. |
+| `qualification` | `ci-smoke.yml` / `windows-native-qualification`, `windows-wheel-qualification` | `qualification / Windows native and contracts`, `qualification / Windows production wheel`; `qualification / Windows native` needs both | Windows | `qualification` | MSVC build with the Visual Studio generator, qualification tests, Authority, producer and fault tests, binding lifecycle; separately, a production wheel built, installed and used outside the checkout. |
+| `release` | `ci-smoke.yml` / `linux-native-release`, `linux-wheel-release` | `release / Linux native and contracts`, `release / Linux production wheel`; `release / Linux facade and wheel` needs both | Linux | `release` | Full native build and `ef_test_all`, the smoke, contract and authoring suites, binding lifecycle; separately, the production wheel. |
+| `nightly` | `coverage-baseline.yml` / `coverage-baseline` | `nightly / coverage baseline` | Linux | `nightly` | Instrumented Python and C++ coverage. Runs nightly and on main, not on pull requests. |
+| `research` | `ci-cuda-compile.yml` / `cuda-compile` | `research / CUDA compile` | Linux | none | Compiles and links the CUDA code when anything under `src/` or `cmake/` changes. Running it needs a GPU host. |
 
-The additional `native-kernel` job in the smoke workflow checks the standalone
-[foundation](<../../../native/kernel/README.md>) on Windows/MSVC and Linux/GCC,
-with JSON both off and on, including a real outside-tree source consumer and
-reason-matched include/link negatives. It supplements the five application lanes;
-it is not Runtime production migration or full application qualification.
-The core rows also build the explicit shared declaration/graph contract probe
-and run the source-only composition tests. JSON rows build a separate read-only
-`JsonCursor` path/integer-identity probe and run their declared intersections. Neither probe
-falls back to an application build artifact or establishes Python deepcopy or
-native mutable-path behavior.
+Every CTest call uses `--no-tests=error`, so an empty selection fails.
 
-Each matrix job retains `checkout.txt`, its separate JUnit reports and a
-`kernel-build-evidence.json` configure record for the dependency-free core,
-behavioral tests, outside-tree source consumer and selected conformance probe.
-The record uses the existing generated kernel boundary/compile-options manifests,
-CMake File API configured include/link groups, compiler identity, observed pinned
-Git revisions and local generated install-rule counts. C++ compiler ID/version
-are required for Kernel identity; unavailable optional auxiliary toolchain
-fields (e.g. a Windows resource compiler) are recorded as `null`. Known
-source/build roots are replaced by public relative labels; external paths and arbitrary flag values
-are omitted. It does not publish raw compiler commands, full caches, or environment
-data. Configured properties/link fragments are not execution receipts: read the
-actual build steps and individual JUnit outcomes (including expected-failure
-probes) separately. Missing generated evidence fails collection, including on a
-previously successful row. A failed/cancelled row can retain partial evidence;
-its missing configurations and failures do not qualify it. Missing-key
-diagnostics identify only allowlisted generated-record schema fields, never
-arbitrary keys or paths.
-
-The standalone matrix remains the independent Linux/Windows × JSON-off/on
-foundation check. Dedicated sanitizer or extra kernel coverage trends may be
-considered separately for optional/nightly use, not additional routine PR gates.
+`native-kernel` also builds the standalone
+[kernel](<../../../native/kernel/README.md>) on Linux and Windows, with JSON on
+and off. It runs the kernel tests, a consumer project copied outside the
+repository, and the contract probes shared with Python.
 
 Core rows require the independent builtin-only Node identity oracle (no npm
 install or production-JavaScript import). Outside CI, absent Node skips only the
@@ -117,312 +89,70 @@ package or install is needed.
 
 ### Ordinary PR selection and evidence
 
-When comparing CI cost, distinguish summed elapsed job time from end-to-end
-workflow time. Parallel jobs overlap, so their elapsed times can sum to much
-more than a contributor waits. Report the exact run and scope, distinguish
-queue time from execution time, and note runner allocation and cache effects
-when comparing runs. Summed job time is not a billing estimate; a deliberately
-unselected job has not been verified.
+`tools/runners/ci_impact.py` picks the jobs:
 
-`ci-smoke.yml` selects an exact tested candidate with the stdlib
-`python -B -m tools.runners.ci_impact plan` entry point. The initial reduction is
-intentionally narrow: in-place regular-file edits to the audited human-facing
-navigation, overview, engineering guide and composition implementation references.
-The scope is defined in that selector. Its owner audit found no maintained
-machine consumer of those document contents; the full source archive inventory
-still observes tracked document bytes. Protected specialized material and every
-normative standard retain full smoke, even edits under apparent historical
-headings (for example, both Runtime Composition Baseline evidence sections also
-contain current acceptance requirements). Machine-read or pinned inputs,
-packaging/build/CI, code and test changes, additions, deletions, moves, type/mode
-changes, mixed or unclassifiable changes also retain full smoke. No
-file-extension-wide exclusion is used. Revisit this footprint if actual
-document consumers change. Owner prose review is still necessary; it is not a
-machine proof that a standard change is safely non-normative.
+- **Only the documents listed in `PROSE_PATHS` were edited:** a check of links,
+  code fences and whitespace. This takes about a minute and qualifies nothing else.
+- **Anything else:** the full smoke. That includes added, deleted or moved pages,
+  and documents not on the list. Before listing a page, check that no build,
+  test or runtime code reads it.
 
-The `smoke / impact decision` job records the event, base/head, actual tested
-merge commit/tree, reason and selected jobs. Both the merge-base-to-PR-head and
-base-to-tested-merge comparisons must positively establish prose eligibility;
-missing comparison history retains full smoke, and mismatched merge identity
-fails the decision. A fresh ordinary prose-only PR uses `smoke / focused
-documentation`: UTF-8 decoding, bounded inline/reference repository-path link
-checks, balanced code fences and Git diff whitespace checks. External URLs,
-heading anchors and fenced examples are not evaluated by the link check. The
-owner must still review navigation, semantic/contract accuracy and executable
-instructions against real code/workflow consumers. A passing scope never
-qualifies a Native build, distribution archive, wheel, coverage, or CUDA work
-which was not executed.
+The order is:
 
-The **`smoke / source preflight`** job is a required source-integrity
-prerequisite for every non-prose smoke scope, including affected manual native
-scopes. It runs the existing repository-wide Ruff gate, changed-file
-clang-format gate (same exact PR base-to-tested-merge or push-before-to-commit
-comparison; unavailable stable base is reported as before), Runtime generated
-artifact check without site dependencies, independent Node authority oracle
-and the existing source-only static pytest selection in a clean checkout with
-no configured application build. System compiler/CMake/Ninja utilities remain
-available for source-level probes. The canonical source archive can be produced
-concurrently; the standalone Kernel matrix, Fast, Windows native and wheel,
-and Linux release workers require successful preflight. These are unchanged
-validation obligations on a passing preflight. A failed, cancelled or skipped
-selected preflight fails aggregate validation, including when its dependent
-workers cannot start; it is not a reduced successful scope. Prose-only
-selection still runs only the focused documentation checks and aggregate.
-The preflight uploads `source-preflight-results` with exact checkout/tree
-identity and `static-checks.xml` when available; the Linux release worker
-retains its own identity, configured static and behavioral JUnit reports and
-independent archive/install evidence in `release-verification-results`.
+1. `smoke / impact decision` selects the jobs.
+2. `smoke / source preflight` runs Ruff, clang-format on changed files, the
+   generated-artifact check, the Node oracle and the source-only tests. Nothing
+   is compiled until it passes. The source archive is built alongside it.
+3. The native and wheel jobs run in parallel. Both wheel jobs build from the same
+   verified source archive, never from the native job's output.
+4. `smoke / selected validation` passes only if every selected job passed. Its
+   summary names the tested commit and lists the jobs that were not selected.
 
-`smoke / selected validation` requires all selected jobs and their existing
-prerequisites to succeed, and records unselected jobs as not evaluated. The
-four independent kernel rows retain their existing results and require a
-completion record in each existing verification artifact tied to the tested
-commit/tree. The row writes this record only after the generated evidence
-collector and all preceding required steps succeed; the artifact upload still
-retains partial evidence on failure. Missing, skipped, failed or cancelled
-selected jobs do not satisfy the aggregate. A skipped check alone is not acceptance of that lane. The overall
-result is smoke-only; the Coverage workflow independently uses the same
-integrated-push selector below and CUDA triggers remain unchanged. No
-branch-rule/required-context migration is implied by this check.
+A pull request tests its merge with main. If main or the pull request moves
+before the run ends, the first or last step fails and asks for a new run: update
+the branch, because re-running the old one tests the old merge. A new push, a
+retarget or a return to draft cancels the running check.
 
-Draft conversion cancels the active PR smoke run; ready, synchronization and
-PR edits (including retargeting the base) establish a fresh candidate. Title/body
-edits also revalidate because a skipped same-context check must not override a
-failed result. Both selection and aggregation require current read-only GitHub
-PR metadata (open, not draft, exact repository, target branch, base/head SHA)
-and live base/head/merge refs matching the event and tested commit. Checking
-only the former base ref would miss retargeting when both branches point to
-identical commits. Unavailable or inconsistent metadata or refs fail the
-decision/gate; the two jobs use only ephemeral contents/pull-request read
-permissions. A base advance after a result completes does not make that
-historical result current. A main advance may not itself emit a
-smoke-triggering event: the owner must refresh the candidate (for example,
-synchronize/update the branch or convert to draft and back to ready) and
-require its actual aggregate before acceptance. Retrying an old stale run is
-insufficient. These read-only checks do not lock refs or change repository merge
-settings.
+Each job uploads its JUnit reports as an artifact, also when it fails.
 
 ### Integrated main selection and full regression
 
-For ordinary updates to main/master, the decision compares the actual push
-`before` commit against the exact checked-out `after` commit/tree, including all
-commits in the update. It never substitutes previous PR evidence or a truncated
-file list. Only a nonempty net in-place text change within the same audited
-human-facing footprint selects focused documentation. A new/deleted/forced
-ref, missing comparison, non-ancestor base, shallow history, mixed or other
-unclassified change retains full smoke (a mismatched tested SHA fails).
-The focused check uses complete history for multi-commit comparisons.
+A push to main uses the same rule, comparing with the previous push. Coverage on
+main is skipped only for a documents-only push. Runs on main never cancel each
+other.
 
-The separate Coverage workflow retains its PR skip and existing push trigger;
-for a push it computes the same decision with the shared selector, and skips
-its instrumented build only on positively identified prose. An unavailable
-comparison retains full coverage; a decision failure is not a passing coverage
-result. Nightly scheduled coverage and manual coverage remain full. Full smoke
-also runs weekly (Sunday 04:37 UTC) and is available on demand with `scope=all`;
-partial manual dispatch proves only that scope. Release/milestone qualification
-continues to require explicit full validation of the exact revision.
+A full smoke also runs every Sunday at 04:37 UTC. Release and milestone checks
+need a full run of the exact commit.
 
-Concurrent PR updates still cancel stale PR work. Non-PR smoke and coverage
-runs are isolated per run so a subsequent prose push cannot cancel an earlier
-full code-change, scheduled, or manual qualification. This can increase work
-for successive full pushes; do not treat a later prose check as qualification
-of a previous unverified candidate.
+To run part of the smoke on a branch, dispatch `ci-smoke.yml` with a scope. A
+partial scope qualifies only what it ran.
 
-For a Windows-only qualification follow-up, dispatch `ci-smoke.yml` at the
-corrected branch with `scope=windows-qualification`. This runs the common
-source preflight first, then the native and production-wheel Windows jobs
-independently, in parallel when runners are available, followed by the aggregate
-check. Both jobs have separate 40-minute budgets; the aggregate reports success only if both jobs succeed. The wheel
-keeps its clean build and installed consumer; it does not reuse native build
-artifacts. The kernel matrix, fast and Linux release jobs are skipped. Use
-`scope=kernel-and-configured-tests` for changes to the kernel consumer or configured
-CTest validation: it runs the four kernel matrix jobs and the existing Linux
-release job that owns the configured inventory and regression tests, while
-skipping fast and Windows qualification. The default `scope=all` retains the full
-manual workflow; ordinary PRs and main pushes follow their respective candidate
-selection rules above. Re-running an old failed job tests its original commit, not
-a new fix; record the selected ref and actual run head when validating a
-corrected commit.
+| Scope | Runs, after the preflight and source archive |
+| --- | --- |
+| `all` | Everything |
+| `windows-qualification` | Both Windows jobs |
+| `linux-release` | Both Linux jobs |
+| `kernel-and-configured-tests` | The kernel matrix and both Linux jobs |
 
-### Explicit Windows build performance experiments
+### Compiler cache
 
-Manual `scope=windows-qualification` can additionally set
-`windows_build_parallelism=2|3|4`. The default remains 2 for all ordinary CI
-and manual runs; this input is not a new routine scheduling or compiler policy.
-Each clean manual run measures actual configure/build and wheel build phases in
-`windows-configure.json`, `windows-native-build.json` and
-`windows-wheel-build.json` in the existing verification artifacts. Reports
-include return code, elapsed time, actual CMake configuration, commit/tree,
-runner image and requested worker count, logical CPUs, peak sampled **system-wide**
-physical memory use and average/peak sampled system CPU activity (not per-process
-RAM or exact process CPU accounting). Use the same commit/toolchain and repeated
-cold runs with 2, 3 and 4 workers; compare elapsed job/phase times, memory, CPU,
-queue delay and failures before proposing a routine default change. Normal
-Visual Studio native and standard isolated-wheel paths are preserved.
+The four native and wheel jobs reuse compiled objects through
+[ccache](https://ccache.dev), stored in the Actions cache. Only object files are
+kept: every job still configures, links and tests in an empty build directory.
 
-The separately opt-in `windows_build_generator=ninja` uses x64 MSVC with Ninja
-Multi-Config for the native build (maintaining Release output/configuration
-layout) and Ninja for the independently built canonical sdist wheel. The native
-Ninja control and cache trial both configure only Release and explicitly use
-Release for CMake compiler checks; this avoids unrelated Debug/PDB-producing
-try-compiles without changing the Release target inventory or tests.
-`windows_compiler_cache=true` requires that explicit experimental generator
-and manual scope. A no-cache Ninja run is available to distinguish generator
-effects from cache effects. **A successful Ninja experiment is not evidence of
-Visual Studio generator qualification**; the jobs report distinct
-`experiment / Windows MSVC Ninja` check names. The same full Windows test and
-installed-consumer checks still execute, but ordinary native qualification
-continues to use MSVC/Visual Studio. No alternate generator is selected by
-PR/main/schedule or full-default manual dispatch.
+- **What counts as unchanged:** ccache compares the preprocessed source, the
+  compiler flags and the content of the compiler. Editing a header recompiles
+  every file that includes it.
+- **Where entries come from:** the newest cache of the same job, from this pull
+  request or from main. A pull request cannot write to main's cache.
+- **Windows:** MSBuild has no compiler-launcher setting, so
+  `.github/actions/windows-ccache` puts ccache in `CLToolPath` under the name
+  `cl.exe`. If that setup fails, the job builds without a cache.
+- **Building from scratch:** the Sunday run does not use the cache. For a manual
+  run, turn off `compiler_cache`.
 
-For each cache-enabled worker, the pinned SHA256-verified MSVC sccache binary
-must first demonstrate cold misses, warm hits after deleting the entire fixture
-build directory, and dependency rebuilding after editing the shared C/C++
-header *without* deleting the warm build directory. English diagnostics are
-requested, but a locale setting alone is not proof against the existing
-localized `/showIncludes`/Ninja replay defect. This executable test uses the
-actual selected generator and fails closed if cached dependencies do not rebuild
-correctly; no relaxed dependency checks or automatic fallback mask the failure.
-The pinned launcher is assigned through explicit CMake definitions (including
-scikit-build-core's PEP 517 settings for the wheel), not environment variables
-that leak into CMake try-compiles. The fixture includes an intentionally failing
-feature probe and demands zero launcher requests during both configure phases;
-native product configure must also show zero requests. Expected platform
-probe failures must not distort product-cache statistics. The receipt also
-checks actual configured compilers/generator/launcher and meaningful,
-error-free real-product cache counters. Native and wheel compiler caches are
-separate, preprocessor direct mode must be reported disabled by the cache
-server, and only their compiler-cache
-directories are retained via Actions cache. No build/dependency tree, archive,
-wheel, or qualification result is restored. The wheel still builds from the
-verified archive, installs independently, and runs unchanged receipt and
-consumer tests.
-
-For a performance analysis, run the same commit/parallelism with Ninja and
-`windows_compiler_cache=false`, then cache-enabled cold and warm runs (inspect
-restore logs and actual hit/miss evidence; do not assume an initial cold cache).
-Repeat with a localized edit and a shared-header edit; verify no changed input
-is accepted from stale cache. Compare the two workers separately. Record runner,
-compiler/toolchain and dependency identity plus the current job and consumer
-results. A green experiment is not approval to turn it on for normal CI or
-supported Visual Studio builds.
-
-### Linux compiler-cache qualification and controlled rollout
-
-For an affected Linux release-only follow-up or compiler performance
-experiment, use a manual `scope=linux-release`. This selects the existing
-canonical source archive, source preflight and Linux release worker plus the impact
-and result checks; the standalone Kernel matrix, Fast and Windows lanes are not
-evaluated. It is **not** full qualification or a way to narrow an ordinary
-PR/main push. Other manual scopes retain their previous native validation
-obligations, and default `scope=all` still requires full qualification.
-
-Two independent Boolean inputs, both false by default, are accepted only
-with `scope=linux-release`:
-
-- `compiler_cache`: the existing experimental Linux checkout compiler
-  launcher, including the configured native test build.
-- `wheel_compiler_cache`: the isolated production wheel built by pip from
-  the verified canonical source archive. The wheel build tree, wheelhouse,
-  and installed-consumer environment remain clean and independent of the
-  checkout build. The launcher is passed to the PEP 517 backend using
-  `CMAKE_ARGS` to select the fingerprinted GCC driver pair; verify the
-  resulting CMake configuration and product source compilation, not just
-  a successful compiler identification probe.
-
-Each enabled build runs an isolated GCC/C/C++ CMake/Ninja probe. A clean
-cold build must miss twice, a clean warm build must hit twice, a localized
-source change committed to a temporary Git repository must hit the unchanged
-translation unit and miss the changed one, and shared-header and compiler-flag
-changes must miss both. The resulting executables must behave as expected.
-Direct mode, dependency mode, inode metadata acceleration and relaxed
-checks are disabled; compiler identity is checked by content and preprocessing
-is rerun. On ccache 4.x before 4.12, the second preprocessing pass is
-explicitly enabled and verified; starting with 4.12 that pass is mandatory,
-so the removed setting is not supplied. Directory/option hashing stays strict and no remote ccache storage
-or prefix command is allowed. The actual product build must also show
-cacheable compilation under the selected launcher. Only compiler-cache
-entries are retained: no configuration, build tree, dependency checkout, source
-archive, wheel, or test result is restored.
-
-The versioned key separates checkout, wheel, instrumented coverage and CUDA
-host profiles. Its policy fingerprint binds runner image/architecture,
-compiler and toolchain bytes/version, Python ABI, strict configuration,
-and tracked Git build-control files (not untracked CMake outputs from
-earlier builds). The exact candidate SHA is appended to a configuration
-prefix, whose compatible earlier snapshots may seed a new revision. Ordinary
-PRs use the normal `pull_request` cache scope: they may restore trusted
-base/default-branch snapshots but their saved entries are scoped to the PR
-merge ref and are not a seed for the main branch or other PRs. Main pushes and
-scheduled runs can seed the main scope. Save only after successful build and
-verification. A failed ordinary restore is logged and its directory discarded
-before compiling; a manual cache experiment cannot treat a cache-service
-error as a successful trial.
-
-After independently accepting hosted evidence for each profile, maintainers
-can enable `EF_LINUX_CHECKOUT_COMPILER_CACHE=true` and/or
-`EF_LINUX_WHEEL_COMPILER_CACHE=true` as repository Actions variables. Both
-are opt-in; missing/false variables keep existing ordinary PR/main behavior,
-and manual trials still follow their explicit inputs. No scheduling, tests,
-test selection, archive identity, or installed-wheel checks are reduced.
-
-For each profile, first compare a non-cache control with a cold enabled run
-and a clean warm run at the same reviewed revision. Confirm the cold run's
-restore receipt (a prefix hit is not cold; use a new namespace or remove the
-specific experiment snapshot before claiming a cold run). Then run at a new
-revision changing a localized implementation and at a subsequent revision
-changing a shared header; use the same configuration prefix and check the
-restored key, actual hit/miss counts and unchanged build configuration.
-First confirm the non-cache comparison used the same compiler driver pair,
-toolchain, ABI and build configuration. Compare compile duration, total Linux
-job duration (including probe, restore/save), retained test outcomes, wheel
-identity receipts and the installed-consumer behavior. Do not infer qualification or speedup from
-fixture results or a same-revision warm hit alone. The checkout and wheel
-`*-probe.json`, `*-restore.json`, `*-stats.tsv` and `*-build.json` files
-are retained with Linux verification artifacts. Wheel counters include
-configure-time calls, so the wheel build receipt also measures product
-sources separately via ccache's statistics log.
-
-Coverage and CUDA remain separate explicit experiments, not routinely
-enabled. Dispatch `coverage-baseline.yml` with `compiler_cache=true` for the
-Debug/instrumented GCC build. The probe checks `.gcno` restoration, executable
-link/run, fresh `.gcda` generation and gcov results on every phase; verify the
-actual coverage notes and the maintained full coverage reports/tests before
-accepting rollout. Dispatch `ci-cuda-compile.yml` with
-`host_compiler_cache=true` to test the pinned GCC host C/C++ toolchain only.
-The NVCC path is deliberately not cached; this trial still performs all
-existing CUDA device compile and native test-target link checks (no device
-runtime execution on the hosted CPU runner). CUDA provisioning uses the
-Ubuntu archive's same toolkit/development packages and matching GCC 12
-drivers, with APT recommendations disabled (profiling/debugging/GUI and
-documentation are not required for compile/link). The log compares the
-default and required-only dependency plans, records the actual download
-and installed package identities, and times provisioning separately.
-Installation is bounded to 45 minutes within a 70-minute job; the extra
-budget is for the existing compile and link gates, not a substitute for
-measuring provisioning improvement. A device-cache trial requires its
-own NVCC/toolkit/architecture/ABI namespace, actual device compilation
-counters and cold/warm/cross-revision source/header-change validation, in
-addition to the existing compile/link checks. Host-only evidence cannot
-establish device-cache correctness. Separate coverage and CUDA evidence
-artifacts record the profile's probes, build counters and restore identity.
-The existing MSVC/Ninja localized dependency-replay limitation documented
-in the root CMake configuration requires separate Windows evidence.
-
-The explicit Linux release and Windows qualification manual scopes additionally
-retain `configured-impact-evidence.json` from the configured CMake File API
-and CTest inventory. It records the actual declared tracked source ownership,
-build-target dependencies, and directly associated test executable targets for
-that exact checkout/configuration. It does not retain command arguments or
-absolute runner paths. Generated/external/untracked sources and unresolved
-relationships are made distinguishable, not interpreted as unaffected.
-This is an audit input, not a second dependency registry or a selector: declared
-sources do not include the complete preprocessor/header dependency closure,
-CMake build-order edges do not establish distribution/runtime consumer closure,
-and a configuration does not qualify other platforms. Compare configuration
-evidence and complementary compiler dependency/consumer evidence before
-proposing any localized Native scheduling reduction. No routine PR/main
-validation reduction is activated by these manual evidence scopes.
+The build steps print the hit rate. If a result looks wrong only with the cache,
+compare it with a manual run that has the cache off.
 
 ## 2. Maintained Test and Check Entry Points
 
@@ -562,8 +292,15 @@ verify the applicable installed-package contracts from outside the checkout.
 The smoke suite exercises the inventory itself using small synthetic archives.
 A dedicated Linux job builds one canonical source archive with the real
 backend, verifies it, and publishes its unchanged bytes and Git/SHA-256 receipt
-in the same workflow run. Both full-checkout packaging lanes consume that
-artifact and repeat the strict inventory through the staging driver:
+in the same workflow run. The producer requires a clean tracked Git tree and
+materializes the selected revision's regular Git blobs and modes into a fresh
+stage outside the checkout before invoking the backend; no ignored or untracked
+worktree files, checkout filters, or Git archive export transformations enter
+that input. Unreadable or unsupported objects fail the producer, and the
+existing production inventory must still pass on the backend's output. Direct
+backend or `python -m build` calls in a working tree are not the qualified
+producer. Both full-checkout packaging lanes consume the canonical artifact
+and repeat the strict inventory through the staging driver:
 
 ```bash
 python -m tests.architecture.build_system.repository_only_sdist_probe /path/to/source.tar.gz --revision <commit>
@@ -760,7 +497,10 @@ New-Item -ItemType Directory -Force verification-results | Out-Null
 
 `EF_FETCHCONTENT_REVALIDATE_PINS=OFF` requires CMake 3.27 or newer; CI uses it to
 avoid repeated updates of unchanged pins. On older supported CMake versions omit
-that option. Source/diagnostic bindings are used for these native tests; the
+that option. CI also sets `EF_KERNEL_SHALLOW_FETCH=ON`, which
+downloads only the pinned JSON and doctest commits; see
+[Kernel dependency acquisition](../../../native/kernel/README.md).
+Source/diagnostic bindings are used for these native tests; the
 production facade-only wheel is a distinct build mode, not a substitute.
 
 The parallel `windows-wheel-qualification` job builds that production wheel

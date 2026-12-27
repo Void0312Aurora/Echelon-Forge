@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Callable, ClassVar, Mapping
 
-from python.composition.declarations import _insert_unique, _lookup
+from python.composition.declarations import _insert_unique
 from python.tasking_contracts.common.runtime_contract import ScenarioLoaderRuntime
 
 
@@ -579,7 +579,7 @@ def resolve_execution_mode(name: str, **kwargs: Any) -> ExecutionModePlugin:
     Raises ``ValueError`` when *name* has not been registered (fail-fast).
     """
     try:
-        factory = _lookup(_execution_mode_registry, name)
+        factory = _execution_mode_registry[name]
     except KeyError:
         factory = None
     if factory is None:

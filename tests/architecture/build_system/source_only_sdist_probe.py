@@ -144,13 +144,13 @@ def run_installed_probe(wheel: Path, receipt: Path) -> dict[str, object]:
         if report.get("production_archive_scope") != "passed":
             raise ValueError("installed production sources require a passing production archive scope")
         actual_members = set()
-        for prefix in ("python", "gym_envs", "examples/config", "scenarios"):
+        for prefix in ("python", "gym_envs", "examples/config", "examples/policies", "scenarios"):
             actual_members.update(
                 path.relative_to(root).as_posix() for path in (root / prefix).rglob("*")
                 if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
             )
         expected_members = {name for name in production if name.startswith((
-            "python/", "gym_envs/", "examples/config/", "scenarios/",
+            "python/", "gym_envs/", "examples/config/", "examples/policies/", "scenarios/",
         ))}
         if actual_members != expected_members:
             raise ValueError("installed production source/resource inventory differs from wheel receipt")

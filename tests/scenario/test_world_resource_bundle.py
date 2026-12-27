@@ -21,7 +21,8 @@ from python.scenario.environment_substrate import (
     EnvironmentTileScheme, build_deterministic_environment_fixture, default_environment_catalog_descriptors,
 )
 from python.scenario.world_resources import (
-    RAW_PROFILE, WorldDefinition, WorldResourceInput, compile_world_resources, read_compiled_world_bundle,
+    RAW_PROFILE, WorldDefinition, WorldResourceInput, _pin, _recipe_pin, compile_world_resources,
+    read_compiled_world_bundle,
 )
 
 
@@ -202,6 +203,55 @@ def test_independently_pinned_historical_manifest_requires_complete_product_edge
     expected = replace(bundle.declaration, content_pin=ContentPin(RAW_PROFILE, manifest.sha256))
     with pytest.raises(ValueError, match="product_input_inventory_mismatch"):
         read_compiled_world_bundle(manifest, [row.snapshot for row in bundle.products], expected=expected)
+
+
+def _republish_without(bundle, prefix, dropped):
+    """Consistently omit selections from every record while keeping the product bytes."""
+    kept = tuple(ref for ref in bundle.definition.references
+                 if not (ref.slot.startswith(prefix) and (dropped == "all" or ref.slot == dropped)))
+    assert len(kept) < len(bundle.definition.references)
+    definition = replace(bundle.definition, references=kept)
+    metadata = json.loads(bundle.manifest.data)
+    slots = {ref.slot for ref in kept}
+    metadata["definition"] = definition.to_metadata()
+    metadata["definition_pin"] = _pin(definition.content_pin)
+    metadata["sources"] = [row for row in metadata["sources"] if row["slot"] in slots]
+    selections = {row["slot"]: row for row in metadata["sources"]}
+    options = {"environment_manifest": {}, "zone_projection": {"profile_id": definition.projection_profile_id},
+               "derived_products": {"profile_id": definition.projection_profile_id,
+                                    "kinds": list(definition.derived_product_kinds)}}
+    for row in metadata["products"]:
+        if row["role"].startswith("prefab:"):
+            continue
+        row["input_pins"] = [item for item in row["input_pins"] if item["slot"] == "manifest" or item["slot"] in slots]
+        inputs = tuple((item["slot"], ContentPin(**item["pin"])) for item in row["input_pins"])
+        row["recipe_pin"] = _pin(_recipe_pin(row["role"], inputs, options[row["role"]],
+                                             metadata["build_record"]["producer_sources"], selections))
+    manifest = RawFileSnapshot(Path("incomplete-publication.json"), encode_codepoint_finite_json_bytes(metadata))
+    return manifest, replace(bundle.declaration, content_pin=ContentPin(RAW_PROFILE, manifest.sha256))
+
+
+@pytest.mark.parametrize("dropped", [
+    "all", "catalog:catalog:deterministic_hardstand_surface", "catalog:catalog:deterministic_village_house",
+])
+def test_historical_reader_rejects_consistently_omitted_catalogs_like_a_clean_build(dropped):
+    bundle = _bundle()
+    manifest, expected = _republish_without(bundle, "catalog:", dropped)
+    with pytest.raises(ValueError, match="catalog_prerequisite_mismatch"):
+        read_compiled_world_bundle(manifest, [row.snapshot for row in bundle.products], expected=expected)
+    selected = tuple(row for row in _resources() if not (row.declaration.kind == "environment.catalog" and (
+        dropped == "all" or dropped == "catalog:" + row.declaration.key.local_id)))
+    with pytest.raises(ValueError, match="catalog_prerequisite_mismatch"):
+        _bundle(selected)
+
+
+def test_historical_reader_rejects_consistently_omitted_profile():
+    bundle = _bundle()
+    manifest, expected = _republish_without(bundle, "profile:", "all")
+    with pytest.raises(ValueError, match="profile_prerequisite_mismatch"):
+        read_compiled_world_bundle(manifest, [row.snapshot for row in bundle.products], expected=expected)
+    with pytest.raises(ValueError, match="unknown_projection_profile"):
+        _bundle(tuple(row for row in _resources() if row.declaration.kind != "environment.projection_profile"))
 
 
 def test_manifest_generation_cannot_omit_object_source_evidence():

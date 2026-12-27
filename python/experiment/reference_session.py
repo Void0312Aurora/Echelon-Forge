@@ -23,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Hashable, Mapping, Protocol
 
-from python.composition.declarations import _insert_unique, _lookup
+from python.composition.declarations import _insert_unique
 from python.experiment.contracts import BranchRef
 from python.experiment.contracts import SessionSpec
 from python.experiment.contracts import SnapshotRef
@@ -261,7 +261,7 @@ class ReferenceSession:
         if not isinstance(branch, BranchRef):
             raise SessionError("unknown branch for this session")
         try:
-            return _lookup(self._branches, branch.digest)
+            return self._branches[branch.digest]
         except KeyError:
             raise SessionError("unknown branch for this session") from None
 

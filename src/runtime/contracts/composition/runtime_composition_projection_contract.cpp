@@ -1,5 +1,6 @@
 #include "runtime/contracts/runtime_composition_projection_contract.h"
 #include "runtime/contracts/composition/value_primitives.h"
+#include "runtime/contracts/json_ingress.h"
 
 #include "echelon_forge/kernel/hash.h"
 #include "echelon_forge/kernel/json.h"
@@ -318,7 +319,7 @@ validate_runtime_composition_projection_json(std::string_view request_json,
     ProjectionValidationResult result;
     // Keep all three documents alive for every cursor borrow. Kernel rejects
     // decoded duplicate names before any owner canonical DOM is materialized.
-    auto request_document = kernel::parse_json(request_json);
+    auto request_document = parse_bounded_json(request_json);
     if (!request_document) {
         add_issue(result, "projection.input_error",
                   request_document.error().code == "kernel.json.duplicate_key"
@@ -327,7 +328,7 @@ validate_runtime_composition_projection_json(std::string_view request_json,
                   request_document.error().detail);
         return result;
     }
-    auto lock_document = kernel::parse_json(lock_json);
+    auto lock_document = parse_bounded_json(lock_json);
     if (!lock_document) {
         add_issue(result, "projection.input_error",
                   lock_document.error().code == "kernel.json.duplicate_key"
@@ -336,7 +337,7 @@ validate_runtime_composition_projection_json(std::string_view request_json,
                   lock_document.error().detail);
         return result;
     }
-    auto authority_document = kernel::parse_json(authority_registry_json);
+    auto authority_document = parse_bounded_json(authority_registry_json);
     if (!authority_document) {
         add_issue(result, "projection.input_error",
                   authority_document.error().code == "kernel.json.duplicate_key"

@@ -1,18 +1,17 @@
 # Current Engine Capabilities
 
-Status: `2026-06-01` multi-domain maintenance note.
+Reviewed against the source on 2026-12-24.
 
-Echelon Forge has a simulation kernel based on **ECS (flecs)**. The air/execution
-path remains the most mature runtime and training surface, while naval has
-maintained pre-fire tasking/contact evidence plus bounded weapon-release and
-engagement-event hooks. Ground has static command/tasking owners plus bounded native single-infantry movement, explicit Arnis terrain sampling, tracked-hostile rifle-fire and shared damage probes. The description below
-is based on the current repository implementation; it is not a release claim
-for complete naval or ground combat runtime.
+Echelon Forge has a simulation kernel based on **ECS (flecs)**. Air/execution is
+the most mature domain; the [domain maturity matrix](../../domains/status_and_roadmap.md)
+lists what each domain supports.
 
 ## 1) Core Capabilities (What It Can Do Now)
 
 ### A. Fixed-Step Simulation Loop + Reproducibility
-- Advances the world with a fixed `dt` (default 60Hz), supports reset seed for reproducible experiments.
+- Advances the world with a fixed `dt` (default 60Hz), supports explicit reset seed for reproducible experiments. See the
+  [native kernel](../../../src/core/engine/simulation_kernel.h) and
+  [seed contract checks](../../../tests/scenario/test_batch_seed_contract.py).
 - The system pipeline has a clear order: command chain / action mapping / lag / control / motion integration / sensors / damage / EW / logistics, etc.
 
 ### B. Unit Assembly (Database -> Components)
@@ -39,28 +38,40 @@ for complete naval or ground combat runtime.
 
 ### D. Environment (Basic Version)
 - Atmosphere: temperature / pressure / density / wind (simplified ISA)
-- Terrain / surface: SurfaceType such as runway / taxiway / soft earth / water, providing friction and runway heading information
+- Terrain / surface: SurfaceType such as runway / taxiway / soft earth / water, providing friction and runway heading information.
+- The [terrain interface](../../../src/core/interfaces/environment_model.h)
+  also has a bounded measured-terrain query documented in the
+  [bare-earth LOS owner package](../../systems/environment/work/active/terrain_line_of_sight_v1/README.md).
+  There is no general terrain importer.
 
 ### E. Perception / Engagement (Basic Version)
 - Sensor system: scanning and track memory, accesses `SensorModel`
 - Weapons / guidance / damage / EW / data link: basic systems, components, and
   engagement evidence exports exist, suitable for bounded expansion of tactical
   layer training.
-- Naval support is currently pre-fire/tasking/contact oriented with bounded
-  weapon-release and engagement-event evidence hooks; do not infer complete
-  naval weapon-outcome authority from these entries.
-- Ground has C++ command/tasking components, bounded `GroundInfantryMovement`, terrain-cost samples, rifle-fire and shared damage probes. It does not yet provide production Ground `WorldBatch`, general sensing, routes, suppression, logistics or full land combat.
+- Naval has several working vertical slices but no complete maritime runtime.
+- Ground is an early foundation: it has no production `WorldBatch`, general
+  sensing or routing.
 
-## 2) Key Limitations (The Most Sensitive Part for "Training Going Astray")
+## 2) Key Limitations
 
-- **Flight dynamics are still a simplified point-mass/envelope model**: no full 6DoF, lift/angle of attack/stability derivatives, etc.; some paths are "kinematically written as speed," requiring constraints like energy conservation / thrust-drag ratio to reduce the exploration space.
-- **Logistics and throttle consistency still need to be strengthened**: fuel consumption currently approximates "throttle" via actions, and is not fully consistent with the autopilot's target speed control.
-- **Environment/terrain is still procedurally simplified**: suitable for early RL training, but still far from real airports/terrain.
+- The [air runtime](../../../src/systems/domains/air/README.md) models aerodynamic
+  state, forces, moments and propulsion, with separate translational and
+  [rotational integration](../../../src/systems/physics/rotational_system.h). It
+  has not been validated against real aircraft.
+- [Logistics](../../../src/systems/systems/logistics_system.h) derives fuel use from
+  propulsion readouts and updates mass; [tests](../../../src/tests/test_propulsion_logistics.cpp)
+  cover selected cases only.
+- The default environment is simplified, and measured terrain covers only the
+  retained fixtures.
 
-## 3) Interface with RL (Ready-Made)
+## 3) Maintained consumer route and raw-source interface
 
-- `ef_py.SimulationKernel.set_action(...)`: normalized autopilot actions (turn/accel/climb)
-- `ef_py.SimulationKernel.set_stick_command(...)`: direct stick commands (roll/pitch/throttle/gear)
+Consumers, with or without RL, go through the typed
+[RuntimeFacade](../../../src/runtime/facade/README.md).
+`ef_py.SimulationKernel.set_action(...)` and `set_stick_command(...)` exist only in
+source builds, not in the production wheel; see the
+[binding build modes](../../../src/interfaces/python/README.md).
 
-For a more detailed physics-engine inventory, see
+For the physical component and runtime implementation inventory, see
 [Physics Engine Inventory](physics_engine_inventory.md).
