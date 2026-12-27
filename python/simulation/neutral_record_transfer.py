@@ -207,12 +207,14 @@ def _resolve_endpoint(
     ):
         raise NeutralRecordTransferError("neutral_record.endpoint_unsupported")
     try:
-        agent = endpoint.roster.agent(
+        agent = endpoint.roster.independent_member(
             endpoint.member,
             expected_checkpoint_descriptor_pin=endpoint.descriptor_pin,
             expected_checkpoint_artifact_pin=endpoint.artifact_pin,
         )
     except DecisionRuntimeMemberReferenceError as exc:
+        if exc.code == "decision_runtime.member_transition_unsupported":
+            raise NeutralRecordTransferError("neutral_record.owner_unsupported") from exc
         raise NeutralRecordTransferError("neutral_record.member_rejected", exc.code) from exc
     binding = agent.model
     if (
