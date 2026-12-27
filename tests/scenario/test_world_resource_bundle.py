@@ -15,7 +15,8 @@ from python.composition.byte_facts import RawFileSnapshot
 from python.composition.declarations import ContentPin, Declaration, DeclarationError, DeclarationKey
 from python.composition.identity import encode_codepoint_finite_json_bytes
 from python.composition.references import ExplicitReference
-from python.scenario.compiler.world_resource import compile_world_bundle_scenario, scenario_data_from_world_bundle
+from python.scenario.compiler.service import compile_world_bundle_scenario
+from python.scenario.compiler.world_resource import scenario_data_from_world_bundle
 from python.scenario.environment_substrate import (
     EnvironmentGeneratorEvidenceRef, EnvironmentGeneratorRequest, EnvironmentRegionExtent,
     EnvironmentTileScheme, build_deterministic_environment_fixture, default_environment_catalog_descriptors,
