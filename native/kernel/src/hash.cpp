@@ -1,11 +1,12 @@
 #include "echelon_forge/kernel/hash.h"
 
+#include <algorithm>
 #include <array>
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace echelon_forge::kernel {
 
@@ -30,23 +31,15 @@ std::string sha256_hex(std::string_view input) {
         0x510e527fU, 0x9b05688cU, 0x1f83d9abU, 0x5be0cd19U,
     };
 
-    std::vector<std::uint8_t> bytes(input.begin(), input.end());
-    const std::uint64_t bit_length = static_cast<std::uint64_t>(bytes.size()) * 8U;
-    bytes.push_back(0x80U);
-    while ((bytes.size() % 64U) != 56U)
-        bytes.push_back(0U);
-    for (int shift = 56; shift >= 0; shift -= 8) {
-        bytes.push_back(static_cast<std::uint8_t>((bit_length >> shift) & 0xffU));
-    }
-
-    for (std::size_t offset = 0; offset < bytes.size(); offset += 64U) {
+    const auto compress = [&](const char *block) {
+        const auto byte = [block](std::size_t index) {
+            return static_cast<std::uint32_t>(static_cast<std::uint8_t>(block[index]));
+        };
         std::array<std::uint32_t, 64> words{};
         for (std::size_t index = 0; index < 16U; ++index) {
-            const std::size_t base = offset + index * 4U;
-            words[index] = (static_cast<std::uint32_t>(bytes[base]) << 24U) |
-                           (static_cast<std::uint32_t>(bytes[base + 1U]) << 16U) |
-                           (static_cast<std::uint32_t>(bytes[base + 2U]) << 8U) |
-                           static_cast<std::uint32_t>(bytes[base + 3U]);
+            const std::size_t base = index * 4U;
+            words[index] = (byte(base) << 24U) | (byte(base + 1U) << 16U) |
+                           (byte(base + 2U) << 8U) | byte(base + 3U);
         }
         for (std::size_t index = 16U; index < words.size(); ++index) {
             const std::uint32_t sigma0 = std::rotr(words[index - 15U], 7) ^
@@ -83,6 +76,25 @@ std::string sha256_hex(std::string_view input) {
         state[5] += f;
         state[6] += g;
         state[7] += h;
+    };
+
+    // Full blocks are read in place. Only the tail is copied, beside its padding
+    // and length, which need a second block when fewer than nine bytes remain.
+    const std::size_t tail_size = input.size() % 64U;
+    const std::size_t tail_offset = input.size() - tail_size;
+    for (std::size_t offset = 0; offset < tail_offset; offset += 64U) {
+        compress(input.data() + offset);
+    }
+    std::array<char, 128> tail{};
+    std::copy_n(input.data() + tail_offset, tail_size, tail.begin());
+    tail[tail_size] = '\x80';
+    const std::size_t padded_size = tail_size < 56U ? 64U : 128U;
+    const std::uint64_t bit_length = static_cast<std::uint64_t>(input.size()) * 8U;
+    for (std::size_t index = 0; index < 8U; ++index) {
+        tail[padded_size - 1U - index] = static_cast<char>((bit_length >> (index * 8U)) & 0xffU);
+    }
+    for (std::size_t offset = 0; offset < padded_size; offset += 64U) {
+        compress(tail.data() + offset);
     }
 
     constexpr std::string_view digits = "0123456789abcdef";

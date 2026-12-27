@@ -4,6 +4,16 @@ Language: English (`README.md`) | [简体中文](README.zh.md)
 
 Echelon Forge is a multi-domain C++ ECS simulation platform (`flecs`) with a typed `RuntimeFacade`, `nanobind` Python bindings (`ef_py`), scenario compilation, and an optional RL / policy research layer.
 
+**Project status: active pre-release development.** Evaluate EF from a source
+checkout. Architecture, APIs and data formats still change between revisions,
+and there is no supported release yet; the
+[Releases](https://github.com/Void0312Aurora/Echelon-Forge/releases) page holds
+review evidence only.
+
+- **Understand EF:** [Architecture overview](docs/architecture/overview.md), [domain maturity](docs/domains/status_and_roadmap.md), and [project direction and RFCs](docs/README.md#project-direction-and-rfcs).
+- **Evaluate or integrate:** [Quick start](#quick-start-build--test), [availability and support boundaries](docs/architecture/overview.md#5-availability-and-support-boundaries), and [change notes](CHANGELOG.md).
+- **Discuss or contribute:** [Discussions](https://github.com/Void0312Aurora/Echelon-Forge/discussions) for questions and ideas; [issue forms](https://github.com/Void0312Aurora/Echelon-Forge/issues/new/choose) for defects and scoped requests. Development is [owner-led](CONTRIBUTING.md#current-collaboration-model); obtain scope confirmation before a substantial external PR. Report sensitive issues via the [security policy](SECURITY.md).
+
 ## Core Capabilities
 
 - **Authoritative CPU ECS Engine (`src/core/`, `src/systems/`, `src/models/`, `src/content/`):** Fixed-step deterministic C++ runtime (`SimulationKernel`, `WorldBatchRuntime`), pure world/scenario state serialization (`native_world_state_codec`), aerodynamics/flight control, radar/RWR/EW, passive sonar, weapon guidance & lethality, damage/control-surface coupling.
@@ -35,13 +45,19 @@ Read the full one-page architecture reference in **[docs/architecture/overview.m
 
 ## Quick Start: Build & Test
 
-Run from the repository root with CMake, a C++20 toolchain, and the repository
-virtual environment (`.venv`). These commands build the source bindings and run
-the aggregate native test; they are not the complete CI or Windows Qualification
-lane. See the [Testing & CI Guide](docs/guides/engineering/testing_and_ci.md) for full
-target lists, Python smoke/contracts, source-only checks, and coverage.
+```bash
+git clone https://github.com/Void0312Aurora/Echelon-Forge.git
+cd Echelon-Forge
+```
 
-### Linux / macOS
+Linux and Windows are tested in CI; macOS is not. You need Internet access for
+the dependencies, but no GPU, training packages, checkpoint or extra data.
+On a 4-core Linux machine a first build and test takes about 10 minutes.
+
+### Linux
+
+Install Git, Python 3.11 or newer with `venv` and development headers, CMake
+3.20 or newer, Ninja and a C++20 compiler.
 
 ```bash
 python3 -m venv .venv
@@ -54,12 +70,15 @@ cmake -S . -B build-workshop -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DPython_FIND_VIRTUALENV=ONLY
 cmake --build build-workshop --target ef_py ef_test --parallel 2
 ctest --test-dir build-workshop -R '^ef_test_all$' --output-on-failure --no-tests=error
+
+export CMO_BUILD_DIR="$PWD/build-workshop"
+python -m pytest -q tests/runtime/facade/test_runtime_facade_core.py::RuntimeFacadeCoreTests::test_explicit_scenario_provider_runs_empty_native_batch_lifecycle
 ```
 
 ### Windows (PowerShell)
 
-Use an x64 MSVC Developer PowerShell with Visual Studio 2022 / Build Tools,
-the Desktop development with C++ workload, Windows SDK, and CMake installed.
+In an x64 Developer PowerShell for Visual Studio 2022 with the "Desktop
+development with C++" workload, a Windows SDK, CMake, Git and Python 3.12:
 
 ```powershell
 py -3.12 -m venv .venv
@@ -71,7 +90,41 @@ cmake -S . -B build-local-win -G "Visual Studio 17 2022" -A x64 `
   "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
 cmake --build build-local-win --config Release --target ef_py ef_test --parallel 2
 ctest --test-dir build-local-win -C Release -R '^ef_test_all$' --output-on-failure --no-tests=error
+
+$env:CMO_BUILD_DIR = (Resolve-Path build-local-win).Path
+& $python -m pytest -q tests/runtime/facade/test_runtime_facade_core.py::RuntimeFacadeCoreTests::test_explicit_scenario_provider_runs_empty_native_batch_lifecycle
 ```
+
+Both the `ctest` run and the final `1 passed` must succeed; a skipped test means
+the binding was not found. In that case check that `CMO_BUILD_DIR` points to the
+build directory and that `ef_py` was built for the `.venv` interpreter
+([Linux](tools/maintenance/cmo_env.sh) and [Windows](tools/maintenance/cmo_env.ps1)
+helpers can validate this). More targets and troubleshooting are in the
+[Testing & CI Guide](docs/guides/engineering/testing_and_ci.md).
+
+### See it run
+
+In the same shell, run a scripted F-16 engagement against one non-maneuvering
+target. It needs no trained model and prints JSON; `release_executed_steps` lists
+the steps where a missile was fired.
+
+```bash
+python tools/diagnostics/air_combat_scripted_demo.py
+```
+
+To watch a recorded carrier-group scenario in the browser, start the viewer, open
+<http://localhost:5000> and press **START**. The viewer listens on all network
+interfaces, so run it on a trusted network.
+
+```bash
+python -m pip install flask flask-socketio
+python examples/viz/run_viz.py --profile examples/viz/profiles/naval_csg_s0_ford_vs_fujian_replay.json
+```
+
+On Windows, use `& $python` instead of `python`. More sources and controls are in
+the [viewer guide](docs/operations/howto/visualization_guide.md).
+
+To use only the standalone C++ foundation, see [native Kernel](native/kernel/README.md).
 
 Optional dependency groups in `pyproject.toml`: `.[test]`, `.[rl]` (Gymnasium, Stable-Baselines3, PyTorch), `.[train]` (+ TensorBoard), `.[world-model]`, `.[dev]`.
 
@@ -79,21 +132,14 @@ Optional dependency groups in `pyproject.toml`: `.[test]`, `.[rl]` (Gymnasium, S
 
 ## Common Workflows
 
-### No-RL Air Simulation Demo
-
-```bash
-source tools/maintenance/cmo_env.sh
-cmo_python python/simulation/air/demo.py
-```
+These Bash examples need a finished source build. On Windows, run the same Python
+commands through `tools/maintenance/cmo_env.ps1`.
 
 ### RL Training & Policy Evaluation
 
-Install the training dependencies (including TensorBoard) described in
-[requirements](requirements/README.md) first; `cmo_env_validate_rl` alone does not
-validate every training extra. The frozen leader example below requires its
-configured execution-policy checkpoint, which is not shipped in this repository.
-Supply that artifact before running; this is not a self-contained smoke test.
-Evaluation likewise requires a model at the explicit `--model` path.
+Install the training packages in [requirements](requirements/README.md) first.
+The training example needs an execution-policy checkpoint and the evaluation a
+model file; neither is shipped in this repository.
 
 ```bash
 source tools/maintenance/cmo_env.sh
@@ -113,9 +159,12 @@ cmo_python tools/eval/policy_execution_eval.py \
   --episodes 8
 ```
 
-### Benchmarks, CSG Replay & Architecture Guards
+### Benchmarks & Architecture Guards
+
+The benchmark needs the RL packages; the architecture checks do not.
 
 ```bash
+source tools/maintenance/cmo_env.sh
 cmo_python tools/diagnostics/benchmark.py --family world_batch_vec_env --n-envs 8 --steps 128
 cmo_python -m pytest tests/architecture/information_state -q
 ```
@@ -128,7 +177,7 @@ cmo_python -m pytest tests/architecture/information_state -q
 - [scenarios/](scenarios/README.md) — Maintained scenario definitions (`takeoff`, `cruise`, `landing`, `combined`, `air_combat`, `naval`, `ground`).
 - [examples/](examples/README.md) — Active/frozen training configs, unit/weapon/sensor databases, web visualization (`examples/viz/`).
 - [tests/](tests/README.md) — Native/Python smoke suites, JSON contract specs, focused architecture guards.
-- [tools/](tools/README.md) — Evaluators (`eval/`), benchmarks & demos (`diagnostics/`), suite/contract runners (`runners/`), Arnis terrain tooling (`environment/`), env helpers (`maintenance/`).
+- [tools/](tools/README.md) — Evaluators (`eval/`), benchmarks & demos (`diagnostics/`), suite/contract runners (`runners/`), env helpers (`maintenance/`).
 - [docs/](docs/README.md) — Living architecture overview, domain roadmap, CI/testing guide, technical standards & ADRs.
 
 ## Living Documentation

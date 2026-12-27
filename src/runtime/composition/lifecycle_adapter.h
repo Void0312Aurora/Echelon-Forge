@@ -90,6 +90,22 @@ class RuntimeComposition {
                        : echelon_forge::kernel::BorrowedService<T>{};
     }
 
+    // As root_service(), with the Runtime diagnostic for a failed lookup.
+    template <typename T>
+    [[nodiscard]] echelon_forge::kernel::Result<echelon_forge::kernel::BorrowedService<T>>
+    require_root_service(std::string_view provider_id, std::string_view service_key) const {
+        using Lookup = echelon_forge::kernel::Result<echelon_forge::kernel::BorrowedService<T>>;
+        const auto owner = impl_;
+        auto lock = lock_operation(owner);
+        const auto session = borrow_session();
+        if (!session) {
+            return Lookup::failure(runtime_error(kErrorRuntimeShutdown, std::string(provider_id),
+                                                 "composition runtime is stopped"));
+        }
+        auto found = session->require_root_service<T>(provider_id, service_key);
+        return found ? std::move(found) : Lookup::failure(runtime_lifecycle_error(found.error()));
+    }
+
     [[nodiscard]] echelon_forge::kernel::Status
     rebuild_scope(composition_contracts::CompositionScope scope, std::string_view barrier);
     [[nodiscard]] echelon_forge::kernel::Status

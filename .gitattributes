@@ -61,3 +61,7 @@ scenarios/naval/csg/csg_s0_ford_mirror_v1.json -text
 # Launch-decision provenance inputs are hashed as canonical Git LF blobs.
 examples/config/training/active/air_combat/*.json -text
 tests/fixtures/launch_decision_reorg/v2/canonical_provenance_v1.json -text
+
+# Third-party license texts keep their upstream bytes.
+licenses/native/*.txt -text whitespace=-blank-at-eol,-blank-at-eof
+examples/viz/web_viz/static/vendor/socketio/LICENSES.txt -text whitespace=-blank-at-eol,-blank-at-eof

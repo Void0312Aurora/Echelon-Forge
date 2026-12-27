@@ -13,10 +13,11 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 
 from tests.architecture.build_system.repository_only_sdist_probe import verify_production_archive_scope
 from tests.architecture.composition.authoring_owner_consumer import REPOSITORY_ONLY_RESOURCES
-from tools.architecture.source_distribution_inventory import _git, _relative_parts
+from tools.architecture.source_distribution_inventory import _git, _relative_parts, _tracked_files
 
 
 def extract_verified_source(
@@ -50,6 +51,47 @@ def extract_verified_source(
     return roots[0], inventory
 
 
+def _materialize_revision(root: Path, revision: str, destination: Path) -> None:
+    """Write the raw Git blobs of one revision; the archive inventory re-verifies them.
+
+    Reading blobs avoids untracked files, checkout filters and export attributes.
+    """
+    tracked = _tracked_files(root, revision)
+    batch = subprocess.run(
+        ["git", "-C", str(root), "cat-file", "--batch"], check=True, stdout=subprocess.PIPE,
+        input="".join(f"{oid}\n" for oid, _ in tracked.values()).encode("ascii"),
+    ).stdout
+    offset = 0
+    for name, (oid, executable) in tracked.items():
+        start = batch.index(b"\n", offset) + 1
+        found, kind, size = batch[offset:start].split()
+        if (found.decode("ascii"), kind) != (oid, b"blob"):
+            raise ValueError(f"cannot read Git blob {oid} for {name!r}")
+        path = destination.joinpath(*_relative_parts(name))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("xb") as stream:
+            stream.write(batch[start:start + int(size)])
+        path.chmod(0o755 if executable else 0o644)
+        offset = start + int(size) + 1
+
+
+def _build_from_revision(root: Path, revision: str, stage: Path) -> Path:
+    archives = stage / "archive"
+    archives.mkdir()
+    with tempfile.TemporaryDirectory(prefix="source-input-", dir=stage) as temp:
+        source = Path(temp) / "source"
+        _materialize_revision(root, revision, source)
+        subprocess.run(
+            [sys.executable, "-I", "-B", "-c",
+             "from scikit_build_core.build import build_sdist; import sys; print(build_sdist(sys.argv[1]))",
+             str(archives)], cwd=source, check=True,
+        )
+    candidates = list(archives.glob("*.tar.gz"))
+    if len(candidates) != 1:
+        raise ValueError("backend must build exactly one source distribution")
+    return candidates[0]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[3])
@@ -64,7 +106,7 @@ def main() -> int:
     root = args.root.resolve(strict=True)
     revision = _git(root, "rev-parse", "HEAD").decode("ascii").strip()
     tree = _git(root, "rev-parse", "HEAD^{tree}").decode("ascii").strip()
-    if _git(root, "diff", "--name-only", "HEAD"):
+    if _git(root, "status", "--porcelain=v1", "--untracked-files=no"):
         raise ValueError("source staging requires the selected clean tracked Git tree")
     expected_archive_sha256 = None
     if args.source_archive is not None:
@@ -86,17 +128,7 @@ def main() -> int:
     outside = stage / "outside"
     outside.mkdir()
     if args.source_archive is None:
-        archives = stage / "archive"
-        archives.mkdir()
-        subprocess.run(
-            [sys.executable, "-I", "-B", "-c",
-             "from scikit_build_core.build import build_sdist; import sys; print(build_sdist(sys.argv[1]))",
-             str(archives)], cwd=root, check=True,
-        )
-        candidates = list(archives.glob("*.tar.gz"))
-        if len(candidates) != 1:
-            raise ValueError("backend must build exactly one source distribution")
-        archive = candidates[0]
+        archive = _build_from_revision(root, revision, stage)
     source, inventory = extract_verified_source(
         root, archive, stage / "extracted", revision, REPOSITORY_ONLY_RESOURCES,
         expected_archive_sha256=expected_archive_sha256,

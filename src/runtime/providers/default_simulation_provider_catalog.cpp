@@ -585,29 +585,38 @@ struct DefaultSimulationComposition::Impl {
     explicit Impl(composition::RuntimeComposition runtime_value)
         : runtime(std::move(runtime_value)) {}
 
-    [[nodiscard]] bool refresh_handles() {
+    // Borrow every required root service, or name the first one that is missing.
+    [[nodiscard]] substrate::Status refresh_handles() {
         std::lock_guard lock(lifecycle_mutex);
-        environment_model = runtime.root_service<IEnvironmentModel>(
-            kEnvironmentProviderId, contracts::kServiceEnvironmentModel);
-        unit_factory = runtime.root_service<IUnitFactory>(kUnitFactoryProviderId,
-                                                          contracts::kServiceUnitFactory);
-        effects_model = runtime.root_service<IEffectsModel>(kEffectsProviderId,
-                                                            contracts::kServiceEffectsModel);
-        sensor_model =
-            runtime.root_service<ISensorModel>(kSensorProviderId, contracts::kServiceSensorModel);
-        acoustic_model = runtime.root_service<IAcousticModel>(kAcousticProviderId,
-                                                              contracts::kServiceAcousticModel);
-        control_model = runtime.root_service<IControlModel>(kControlProviderId,
-                                                            contracts::kServiceControlModel);
-        guidance_model = runtime.root_service<IGuidanceModel>(kGuidanceProviderId,
-                                                              contracts::kServiceGuidanceModel);
-        engagement_event_store = runtime.root_service<IEngagementEventStore>(
-            kEventStoreProviderId, contracts::kServiceEngagementEventStore);
-        weapon_release_service = runtime.root_service<IWeaponReleaseService>(
-            kWeaponReleaseProviderId, contracts::kServiceWeaponRelease);
-        return environment_model && unit_factory && effects_model && sensor_model &&
-               acoustic_model && control_model && guidance_model && engagement_event_store &&
-               weapon_release_service;
+        auto status = substrate::Status::success();
+        const auto refresh = [&]<typename Service>(substrate::BorrowedService<Service> &handle,
+                                                   std::string_view provider_id,
+                                                   std::string_view service_key) {
+            if (!status) {
+                return;
+            }
+            auto found = runtime.require_root_service<Service>(provider_id, service_key);
+            if (found) {
+                handle = std::move(found).value();
+            } else {
+                const auto &issue = found.error();
+                status = substrate::Status::failure(composition::runtime_error(
+                    composition::kErrorServiceUnavailable, std::string(provider_id),
+                    "required root service " + std::string(service_key) +
+                        " is unavailable: " + issue.code + ": " + issue.detail));
+            }
+        };
+        refresh(environment_model, kEnvironmentProviderId, contracts::kServiceEnvironmentModel);
+        refresh(unit_factory, kUnitFactoryProviderId, contracts::kServiceUnitFactory);
+        refresh(effects_model, kEffectsProviderId, contracts::kServiceEffectsModel);
+        refresh(sensor_model, kSensorProviderId, contracts::kServiceSensorModel);
+        refresh(acoustic_model, kAcousticProviderId, contracts::kServiceAcousticModel);
+        refresh(control_model, kControlProviderId, contracts::kServiceControlModel);
+        refresh(guidance_model, kGuidanceProviderId, contracts::kServiceGuidanceModel);
+        refresh(engagement_event_store, kEventStoreProviderId,
+                contracts::kServiceEngagementEventStore);
+        refresh(weapon_release_service, kWeaponReleaseProviderId, contracts::kServiceWeaponRelease);
+        return status;
     }
 
     composition::RuntimeComposition runtime;
@@ -735,13 +744,11 @@ substrate::Status DefaultSimulationComposition::rebuild_world(std::string_view b
     if (!status) {
         return status;
     }
-    if (!impl_->refresh_handles()) {
+    status = impl_->refresh_handles();
+    if (!status) {
         impl_->runtime.stop();
-        return substrate::Status::failure(composition::runtime_error(
-            composition::kErrorServiceUnavailable, std::string(contracts::kScopeWorld),
-            "rebuilt default composition did not expose every required root service"));
     }
-    return substrate::Status::success();
+    return status;
 }
 
 void DefaultSimulationComposition::stop() noexcept {
@@ -779,11 +786,10 @@ DefaultSimulationCompositionResult build_default_simulation_composition_impl(
     }
 
     auto impl = std::make_unique<DefaultSimulationComposition::Impl>(std::move(realized).value());
-    if (!impl->refresh_handles()) {
+    auto handles = impl->refresh_handles();
+    if (!handles) {
         impl->runtime.stop();
-        return DefaultSimulationCompositionResult::failure(composition::runtime_error(
-            composition::kErrorServiceUnavailable, "builtin.default_compatibility",
-            "realized default composition did not expose every required root service"));
+        return DefaultSimulationCompositionResult::failure(handles.error());
     }
     return DefaultSimulationCompositionResult::success(
         std::unique_ptr<DefaultSimulationComposition>(
