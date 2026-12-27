@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 from typing import Any
 
 from python.composition.declarations import Declaration, DeclarationIndex, DeclarationKey
 from python.composition.references import BoundReference, ExplicitReference, register_bound
 
 from .clone import _clone_scenario_value
+from .dependency_facts import ScenarioDependencyFact, dependency_digest
 from .validation import validate_scenario_compiler_shape
 
 
@@ -33,13 +35,19 @@ def _compile_merged_scenario_data(
     raw_scenario_data: dict[str, Any],
     *,
     project_root: str,
-) -> tuple[dict[str, Any], tuple[BoundReference, ...], tuple[str, ...]]:
+) -> tuple[
+    dict[str, Any],
+    tuple[BoundReference, ...],
+    tuple[str, ...],
+    tuple[ScenarioDependencyFact, ...],
+]:
     merged = _clone_scenario_value(raw_scenario_data)
     # Expanded output is valid compiler input. Keep provenance in the compiled
     # dependency list, while consuming the directives that materialized it.
     imports = merged.pop("imports", None)
     sources = DeclarationIndex()
     imported_occurrences: list[BoundReference] = []
+    semantic_dependency_facts: list[ScenarioDependencyFact] = []
     warnings: list[str] = []
 
     if isinstance(imports, list):
@@ -67,8 +75,10 @@ def _compile_merged_scenario_data(
             ).references[0]
             full_path = bound.target.key.local_id
 
-            with open(full_path, "r", encoding="utf-8") as handle:
-                prefab = json.load(handle)
+            canonical_path = str(Path(full_path).resolve())
+            with open(canonical_path, "rb") as handle:
+                raw_prefab = handle.read()
+            prefab = json.loads(raw_prefab.decode("utf-8"))
             if not isinstance(prefab, dict):
                 raise ValueError(
                     f"Imported scenario prefab must contain a JSON object: {full_path}"
@@ -81,8 +91,23 @@ def _compile_merged_scenario_data(
 
             _merge_prefab_data(merged, prefab)
             imported_occurrences.append(bound)
+            content_digest, digest_profile = dependency_digest(canonical_path, raw_prefab, prefab)
+            semantic_dependency_facts.append(
+                ScenarioDependencyFact(
+                    full_path,
+                    "import",
+                    content_digest,
+                    digest_profile,
+                    canonical_path,
+                )
+            )
 
-    return merged, tuple(imported_occurrences), tuple(warnings)
+    return (
+        merged,
+        tuple(imported_occurrences),
+        tuple(warnings),
+        tuple(semantic_dependency_facts),
+    )
 
 
 __all__ = [

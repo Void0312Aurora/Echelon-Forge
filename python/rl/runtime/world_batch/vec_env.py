@@ -63,6 +63,7 @@ from python.scenario.runtime import (
     load_compiled_scenario_for_setup_target,
 )
 from python.scenario.compiler import (
+    CompiledScenario,
     ScenarioCompiler,
     extract_declared_scenario_composition_options,
 )
@@ -162,6 +163,7 @@ class WorldBatchVecEnv(
         air_combat_post_launch_assessment_gamma: float = 0.999,
         air_combat_post_launch_assessment_blue_throttle: float = 0.65,
         scripted_tasking_runtime: bool | None = None,
+        compiled_scenario: CompiledScenario | None = None,
     ):
         if render_mode not in (None,):
             raise ValueError("WorldBatchVecEnv currently only supports render_mode=None.")
@@ -244,7 +246,18 @@ class WorldBatchVecEnv(
                 os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "examples", "config", "database")
             )
         )
-        self._compiled_scenario = ScenarioCompiler.compile_path(self.scenario_path)
+        if compiled_scenario is None:
+            self._compiled_scenario = ScenarioCompiler.compile_path(self.scenario_path)
+        else:
+            if not isinstance(compiled_scenario, CompiledScenario):
+                raise TypeError("compiled_scenario must be a CompiledScenario")
+            if os.path.realpath(compiled_scenario.source_path) != os.path.realpath(self.scenario_path):
+                raise ValueError("compiled_scenario source does not match scenario_path")
+            if not compiled_scenario.is_fresh():
+                raise ValueError("admitted compiled_scenario is stale before runtime construction")
+            # Never recompile an admitted path. The same detached runtime DTOs
+            # are used by the actual owner during subsequent setup/reset.
+            self._compiled_scenario = compiled_scenario
         declared_domain, declared_phase = extract_declared_scenario_composition_options(
             self._compiled_scenario.merged_scenario_data
         )
