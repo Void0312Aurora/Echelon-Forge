@@ -86,8 +86,9 @@ class MechanismSpec:
         for ports, side in ((self.inputs, "input"), (self.outputs, "output")):
             if len({port.name for port in ports}) != len(ports):
                 raise ValueError(f"duplicate {side} port name")
-        if self.clock == "per_second" and not self.stateful:
-            raise ValueError("per_second mechanism must declare stateful=True")
+        # Numerical cadence does not imply future-affecting private state.
+        # A per-second sampler/algebra may be stateless; delayed edges still
+        # require their explicitly declared source-owned retained state below.
         for name in ("implementation_ref", "backend_ref"):
             value = getattr(self, name)
             if not isinstance(value, str) or not value.strip():
