@@ -597,3 +597,89 @@ def test_one_air_roster_can_route_execution_engagement_and_ew_roles() -> None:
         assert second[ew_id].report.action_source == DECISION_RUNTIME_ACTION_HELD
     finally:
         roster.close()
+
+
+def test_air_host_input_and_automation_share_admission_actions_and_real_native_outcome():
+    ensure_repo_imports()
+    import ef_py
+
+    from python.rl.runtime.air_policy import (
+        AIR_EXECUTION_ARTIFACT, AIR_EXECUTION_CHECKPOINT, create_air_execution_input_agent,
+        create_air_execution_policy_agent,
+    )
+    from python.simulation.air.observation import build_air_scripted_observation
+
+    facade, refs = _native_policy_worlds()
+    source_outputs = []
+    visible_fields = []
+    grants = {"open": True}
+
+    def authorize(_action, context, _dt):
+        return grants["open"] and context["authority_scope"] == "platform_control"
+
+    def read_input(observation, context, dt):
+        visible_fields.append(set(observation))
+        assert "world_truth_secret" not in observation
+        assert "policy_checkpoint_sha256" not in context
+        return source_outputs[-1]
+
+    automated = create_air_execution_policy_agent(
+        policy_id=AIR_EXECUTION_CHECKPOINT.policy_id, artifact=AIR_EXECUTION_ARTIFACT.read_bytes(),
+        action_authorizer=authorize, instrument_state=lambda: facade.get_instrument_states_batch([refs[0]])[0],
+    )
+    host_input = create_air_execution_input_agent(
+        policy_id="owner.operator-input.v1", read_input=read_input, action_authorizer=authorize,
+        instrument_state=lambda: facade.get_instrument_states_batch([refs[1]])[0],
+    )
+    controller = automated.model.model
+    decide = controller.decide
+
+    def capture(**kwargs):
+        value = decide(**kwargs)
+        source_outputs.append(value.copy())
+        return value
+
+    controller.decide = capture
+
+    def observe(index):
+        raw = build_air_scripted_observation(
+            facade.get_agent_observations_batch([refs[index]])[0],
+            facade.get_instrument_states_batch([refs[index]])[0],
+        )
+        return {name: raw[name].tolist() for name in ("instruments", "mission")}
+
+    try:
+        for owner in (automated, host_input):
+            owner.reset(context={"observation": observe(0), "phase_name": "stable_flight"}, episode_seed=23)
+        for index in range(12):
+            now = index * 0.05
+            automatic_action = automated.step(observation=observe(0), clock_s=now,
+                                              context={"phase_name": "stable_flight"}).action
+            supplied = {**observe(1), "world_truth_secret": [999]}
+            input_action = host_input.step(observation=supplied, clock_s=now).action
+            assert {name: getattr(automatic_action, name) for name in dir(automatic_action)
+                    if not name.startswith("_") and not callable(getattr(automatic_action, name))} == {
+                        name: getattr(input_action, name) for name in dir(input_action)
+                        if not name.startswith("_") and not callable(getattr(input_action, name))}
+            assignments = []
+            for reference, action in zip(refs, (automatic_action, input_action)):
+                assignment = ef_py.WorldPilotActionAssignment()
+                assignment.world_index, assignment.entity_id = reference.world_index, reference.entity_id
+                assignment.action = action
+                assignments.append(assignment)
+            facade.set_pilot_actions_batch(assignments)
+            facade.step_batch()
+            assert _native_policy_state(facade, refs[0]) == _native_policy_state(facade, refs[1])
+        assert visible_fields and all(fields == {"instruments", "mission"} for fields in visible_fields)
+        grants["open"] = False
+        before = [_native_policy_state(facade, reference) for reference in refs]
+        for owner in (automated, host_input):
+            with pytest.raises(ValueError, match="owner_rejected"):
+                owner.step(observation=observe(0), clock_s=1)
+            with pytest.raises(ValueError, match="field_value_missing"):
+                owner.step(observation={"mission": [0, 0, 0, 0]}, clock_s=1)
+        assert [_native_policy_state(facade, reference) for reference in refs] == before
+        assert host_input.model.policy.checkpoint is None
+    finally:
+        automated.close()
+        host_input.close()

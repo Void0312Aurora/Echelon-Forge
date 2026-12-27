@@ -8,6 +8,7 @@ Live authorization is mandatory and supplied by the existing endpoint owner.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable
 
@@ -72,6 +73,10 @@ def admit_air_execution_policy(policy: PolicyDescriptor, *, checkpoint: PolicyCh
     """Owner evidence is independent of caller-supplied implementation metadata."""
     if checkpoint != AIR_EXECUTION_CHECKPOINT:
         raise ValueError("air.policy.checkpoint_provenance_unverified")
+    return _admit_air_execution_contract(policy, checkpoint=checkpoint)
+
+
+def _admit_air_execution_contract(policy: PolicyDescriptor, *, checkpoint: PolicyCheckpoint | None):
     view = maintained_observation_view_spec()
     return admit_policy(
         policy,
@@ -81,6 +86,24 @@ def admit_air_execution_policy(policy: PolicyDescriptor, *, checkpoint: PolicyCh
         action_dimensions={"air.takeoff4": 4}, action_timings={"air.takeoff4": "window"},
         checkpoint=checkpoint, observation_view=view,
         observation_view_admitter=admit_typed_observation_view_spec,
+    )
+
+
+def _air_binding_options(action_authorizer, instrument_state):
+    if not callable(action_authorizer) or not callable(instrument_state):
+        raise TypeError("Air policy requires owner authorization and instrument callbacks")
+    space = make_action_space("takeoff4")
+    return dict(
+        bounds=tuple(zip(map(float, space.low), map(float, space.high))), timing="window",
+        observation_projector=lambda values, _sources: {
+            field.name: np.asarray(value, dtype=np.float32)
+            for field, value in zip(AIR_EXECUTION_FIELDS, values)
+        },
+        action_values=lambda action: action.tolist() if isinstance(action, np.ndarray) else action,
+        action_authorizer=action_authorizer,
+        action_projector=lambda action: build_pilot_action(
+            action, action_mode="takeoff4", instrument_state=instrument_state(),
+        ),
     )
 
 
@@ -116,8 +139,7 @@ def create_air_execution_policy_agent(
         raise ValueError("air.policy.registration_not_admitted")
     if policy_id != policy.policy_id:
         raise ValueError("air.policy.profile_mismatch")
-    if not callable(action_authorizer) or not callable(instrument_state):
-        raise TypeError("Air policy requires owner authorization and instrument callbacks")
+    binding_options = _air_binding_options(action_authorizer, instrument_state)
     admission = admit_air_execution_policy(policy, checkpoint=checkpoint)
     if type(legacy_body_only) is not bool:
         raise TypeError("air.policy.legacy_body_only_must_be_boolean")
@@ -136,19 +158,7 @@ def create_air_execution_policy_agent(
             statuses=frozenset({"maintained"}), action_dim=config["action_dim"], dt=config["dt"],
         )
 
-    space = make_action_space("takeoff4")
-    binding_options = dict(
-        owner_loader=load_owner,
-        bounds=tuple(zip(map(float, space.low), map(float, space.high))), timing="window",
-        observation_projector=lambda values, _sources: {
-            field.name: np.asarray(value, dtype=np.float32)
-            for field, value in zip(AIR_EXECUTION_FIELDS, values)
-        },
-        action_values=lambda action: action.tolist(), action_authorizer=action_authorizer,
-        action_projector=lambda action: build_pilot_action(
-            action, action_mode="takeoff4", instrument_state=instrument_state(),
-        ),
-    )
+    binding_options["owner_loader"] = load_owner
     if legacy_body_only:
         bound = PolicyRuntimeBinding.from_checkpoint_artifact(
             policy, admission, artifact, **binding_options,
@@ -165,3 +175,56 @@ def create_air_execution_policy_agent(
             expected_binding=AIR_EXECUTION_BINDING, **binding_options,
         )
     return DecisionRuntimeAgent(spec, bound)
+
+
+class _AirDecisionInput:
+    """Host-owned decision input through the same admitted Policy protocol."""
+
+    def __init__(self, read_input):
+        self._read_input = read_input
+        self._closed = False
+
+    def reset(self, *, context):
+        if self._closed:
+            raise RuntimeError("air.policy.input_closed")
+
+    def decide(self, *, observation, context, dt):
+        if self._closed:
+            raise RuntimeError("air.policy.input_closed")
+        # Never pass the caller's extra raw fields: only the contract projection
+        # provided to this model by the existing PolicyRuntimeBinding.
+        # Validate original types and precision at the binding before the
+        # existing native projector performs its float32 conversion. Coercing
+        # here would turn bool/text into numbers or round an out-of-bounds
+        # binary64 value back into the admitted interval.
+        return self._read_input(observation, context, dt)
+
+    def close(self):
+        self._closed = True
+
+
+def create_air_execution_input_agent(
+    *, policy_id: str, read_input: Callable[[Any, Any, float], Any],
+    action_authorizer: Callable[[Any, Any, float], Any], instrument_state: Callable[[], Any],
+) -> DecisionRuntimeAgent:
+    """Admit deterministic host/human input without a separate privileged lane.
+
+    The host owns its input source. This function does not read a UI, establish
+    user identity or rights, or present the scripted checkpoint as human input
+    provenance. Observation/action contracts, bounds, current endpoint admission
+    and native submission are identical to the maintained execution profile.
+    The input provider's private state has no continuation/transfer contract.
+    """
+    if not isinstance(policy_id, str) or not policy_id.strip():
+        raise ValueError("air.policy.input_identity_required")
+    if not all(callable(value) for value in (read_input, action_authorizer, instrument_state)):
+        raise TypeError("Air input policy requires input, authorization and instrument callbacks")
+    policy = replace(air_execution_policy_descriptor(), policy_id=policy_id, checkpoint=None)
+    admission = _admit_air_execution_contract(policy, checkpoint=None)
+    bound = PolicyRuntimeBinding(
+        policy, admission, _AirDecisionInput(read_input),
+        **_air_binding_options(action_authorizer, instrument_state),
+    )
+    return DecisionRuntimeAgent(DecisionRuntimeAgentSpec(
+        "air:execution", policy_id, "air", "autopilot_controller", authority_scope="platform_control",
+    ), bound)

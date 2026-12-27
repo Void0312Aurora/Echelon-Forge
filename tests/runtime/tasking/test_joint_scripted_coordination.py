@@ -410,3 +410,198 @@ def test_joint_command_link_rejects_support_only_edges() -> None:
         assert link.pending == ()
     finally:
         link.close()
+
+
+def _consumer(**options):
+    return ScriptedJointRuntimeConsumer(
+        ScriptedJointTaskGraph.from_mapping(_graph()),
+        registries={"air": AIR_SCRIPTED_MODEL_REGISTRY, "naval": NAVAL_SCRIPTED_MODEL_REGISTRY,
+                    "joint": JOINT_SCRIPTED_MODEL_REGISTRY},
+        factory_kwargs_by_node={"air:lead": {"action_dim": 17, "dt": 0.05}, "naval:screen": {"action_dim": 3}},
+        **options,
+    )
+
+
+def _intent():
+    return ScriptedJointCoordinationIntent(
+        "joint:director", _graph()["graph_id"], 17, "support", ("air:lead",), 0, "test:0", "available", "task_graph_coordination",
+    )
+
+
+def test_joint_authorized_disconnected_and_reachable_unauthorized_are_distinct():
+    from dataclasses import replace
+
+    consumer = _consumer(transport_edges=(("joint:director", "naval:screen"),))
+    try:
+        with pytest.raises(ValueError, match="undeclared transport edge"):
+            consumer.route_intent(_intent(), clock_s=0)
+        with pytest.raises(ValueError, match="command edge"):
+            consumer.route_intent(replace(_intent(), target_node_ids=("naval:screen",)), clock_s=0)
+        assert consumer.command_link.pending == ()
+        # Transport receipt alone is not execution or domain admission.
+        report = consumer.command_link.send(source_node_id="joint:director", target_node_id="naval:screen",
+                                            payload=b"not-a-command-grant", clock_s=0)
+        assert consumer.command_link.deliver(clock_s=0) == (report,)
+        assert consumer.graph.allows_command("joint:director", "air:lead")
+        assert not consumer.graph.allows_command("joint:director", "naval:screen")
+    finally:
+        consumer.close()
+
+
+def test_current_owner_rechecks_scope_at_issue_delivery_and_inbox_consumption(monkeypatch):
+    allowed = {"open": True}
+    consumer = _consumer(command_authorizer=lambda _s, _t, _p, _now: allowed["open"])
+    observations = {"air:lead": {"instruments": np.zeros(31, dtype=np.float32),
+                                 "mission": np.asarray([1, 90, 1000, 120], dtype=np.float32)},
+                    "naval:screen": None, "joint:director": {}}
+    received = []
+    model = consumer.roster.agent("air:lead").model
+    decide = model.decide
+
+    def witness(*, observation, context, dt):
+        received.append(tuple(context.get("joint_command_inbox", ())))
+        return decide(observation=observation, context=context, dt=dt)
+
+    monkeypatch.setattr(model, "decide", witness)
+    try:
+        consumer.reset(context_by_node={"air:lead": {"observation": observations["air:lead"], "phase_name": "scramble"}})
+        consumer.step(observations=observations, clock_s=0)
+        consumer.route_intent(_intent(), clock_s=0.1, delay_s=0.1)
+        consumer.step(observations=observations, clock_s=0.2)
+        assert consumer.pending_command_inboxes
+        checkpoint = consumer.command_link.snapshot()
+        allowed["open"] = False
+        consumer.step(observations=observations, clock_s=1)
+        assert received[-1] == ()
+        assert consumer.command_rejections[-1].reason == "command_scope_rejected"
+        assert consumer.pending_command_inboxes == {}
+        # A transport checkpoint does not include/revive command grants.
+        consumer.command_link.restore(checkpoint)
+        with pytest.raises(ValueError, match="command edge"):
+            consumer.route_intent(_intent(), clock_s=1)
+        with pytest.raises(TypeError, match="state_transfer_unsupported"):
+            consumer.snapshot()
+    finally:
+        consumer.close()
+
+
+def test_joint_transport_fork_preserves_actual_adapter_and_graph_without_model_state():
+    original = ScriptedJointCommandLink(ScriptedJointTaskGraph.from_mapping(_graph()))
+    queued = original.send(source_node_id="joint:director", target_node_id="air:lead", payload=_intent(), clock_s=0, delay_s=1)
+    child = original.fork()
+    assert type(child) is ScriptedJointCommandLink
+    assert child.graph is original.graph
+    assert child.deliver(clock_s=1) == (queued,)
+    assert original.pending == (queued,)
+
+
+@pytest.mark.parametrize("failure", ["authority", "transport"])
+def test_joint_preflights_all_targets_before_publishing_any(failure):
+    from dataclasses import replace
+
+    graph_data = _graph()
+    graph_data["authority_edges"][1] = {
+        "parent_node_id": "joint:director", "child_node_id": "naval:screen", "relationship": "commands",
+    }
+    consumer = ScriptedJointRuntimeConsumer(
+        ScriptedJointTaskGraph.from_mapping(graph_data),
+        registries={"air": AIR_SCRIPTED_MODEL_REGISTRY, "naval": NAVAL_SCRIPTED_MODEL_REGISTRY,
+                    "joint": JOINT_SCRIPTED_MODEL_REGISTRY},
+        factory_kwargs_by_node={"air:lead": {"action_dim": 17}, "naval:screen": {"action_dim": 3}},
+        transport_edges=(("joint:director", "air:lead"),) if failure == "transport" else None,
+        command_authorizer=(lambda _s, target, _p, _now: target != "naval:screen") if failure == "authority" else None,
+    )
+    try:
+        with pytest.raises(ValueError):
+            consumer.route_intent(replace(_intent(), target_node_ids=("air:lead", "naval:screen")), clock_s=1)
+        assert consumer.command_link.pending == consumer.command_link.receipts == ()
+        assert consumer.route_intent(_intent(), clock_s=0)[0].sequence == 1
+    finally:
+        consumer.close()
+
+
+def test_joint_revocation_before_delivery_is_distinct_from_transport_delivery(monkeypatch):
+    consumer = _consumer(command_authorizer=lambda _s, _t, _p, now: now < 0.5)
+    observation = {"instruments": np.zeros(31, dtype=np.float32),
+                   "mission": np.asarray([1, 90, 1000, 120], dtype=np.float32)}
+    received = []
+    model = consumer.roster.agent("air:lead").model
+    decide = model.decide
+
+    def witness(*, observation, context, dt):
+        received.extend(context.get("joint_command_inbox", ()))
+        return decide(observation=observation, context=context, dt=dt)
+
+    monkeypatch.setattr(model, "decide", witness)
+    try:
+        consumer.reset(context_by_node={"air:lead": {"observation": observation}})
+        envelope = consumer.route_intent(_intent(), clock_s=0, delay_s=1)[0]
+        consumer.step(observations={"air:lead": observation, "naval:screen": None, "joint:director": {}}, clock_s=1)
+        assert consumer.last_delivered_commands == (envelope,)
+        assert consumer.command_link.counts == {"queued": 1, "delivered": 1}
+        assert consumer.command_rejections[-1].envelope == envelope
+        assert consumer.command_rejections[-1].reason == "command_scope_rejected"
+        assert not received
+    finally:
+        consumer.close()
+
+
+@pytest.mark.parametrize("reason", ["authority", "expiry", "transport"])
+def test_reused_caller_context_cannot_republish_consumed_or_invalid_inboxes(monkeypatch, reason):
+    allowed = {"value": True}
+    consumer = _consumer(command_authorizer=lambda *_: allowed["value"])
+    observation = {"instruments": np.zeros(31, dtype=np.float32),
+                   "mission": np.asarray([1, 90, 1000, 120], dtype=np.float32)}
+    observations = {"air:lead": observation, "naval:screen": None, "joint:director": {}}
+    external = []
+    contexts = {"air:lead": {"joint_command_inbox": external},
+                "naval:screen": {"joint_command_inbox": external}}
+    received = []
+    model = consumer.roster.agent("air:lead").model
+    decide = model.decide
+
+    def witness(*, observation, context, dt):
+        received.append(context["joint_command_inbox"])
+        return decide(observation=observation, context=context, dt=dt)
+
+    monkeypatch.setattr(model, "decide", witness)
+    try:
+        consumer.reset(context_by_node={"air:lead": {"observation": observation}})
+        first = consumer.route_intent(_intent(), clock_s=0, ttl_s=0.5)[0]
+        consumer.step(observations=observations, context_by_node=contexts, clock_s=0)
+        assert received == [(first,)]
+        assert external == []
+        assert consumer.pending_command_inboxes == {}
+        # Next command arrives between decisions, but is invalidated before
+        # the real model's next decision. Caller context is reused unchanged.
+        second = consumer.route_intent(_intent(), clock_s=0.1, ttl_s=0.5 if reason == "expiry" else 5)[0]
+        consumer.step(observations=observations, context_by_node=contexts, clock_s=0.1)
+        if reason == "authority":
+            allowed["value"] = False
+        elif reason == "transport":
+            consumer.command_link.set_edge_available("joint:director", "air:lead", available=False, clock_s=0.2)
+        consumer.step(observations=observations, context_by_node=contexts, clock_s=1)
+        assert received[-1] == ()
+        assert consumer.command_rejections[-1].envelope == second
+        assert external == []
+        assert contexts["naval:screen"]["joint_command_inbox"] == []
+    finally:
+        consumer.close()
+
+
+def test_external_envelope_inbox_is_rejected_before_transport_mutation():
+    consumer = _consumer()
+    try:
+        envelope = consumer.route_intent(_intent(), clock_s=0, delay_s=1)[0]
+        contexts = {"air:lead": {"joint_command_inbox": [envelope]}}
+        with pytest.raises(ValueError, match="owner-reserved"):
+            consumer.step(observations={}, context_by_node=contexts, clock_s=1)
+        assert consumer.command_link.pending == (envelope,)
+        assert consumer.last_delivered_commands == ()
+        assert contexts["air:lead"]["joint_command_inbox"] == [envelope]
+        # A bad context did not advance the owner clock or drain the queue.
+        assert consumer.route_intent(_intent(), clock_s=0)[0].sequence == 2
+        with pytest.raises(ValueError, match="owner-reserved"):
+            consumer.reset(context_by_node=contexts)
+    finally:
+        consumer.close()

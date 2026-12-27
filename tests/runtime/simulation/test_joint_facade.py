@@ -201,3 +201,97 @@ def test_joint_graph_routes_opaque_intent_to_air_and_naval_facade_commands() -> 
     finally:
         consumer.close()
         backend.close()
+
+
+def test_joint_facade_rechecks_current_command_scope_before_actual_native_submission():
+    from python.tasking_contracts.common.command_link import ScriptedCommandLink
+
+    backend = FacadeBatchBackend(database_path=DATABASE, setup_factory=_setup)
+    grant = {"open": True}
+    built = []
+
+    def builder(envelope):
+        built.append(envelope)
+        return _air_command(envelope)
+
+    try:
+        snapshot = backend.reset()
+        key = snapshot.entity_keys[0]
+        link = ScriptedCommandLink(active_node_ids=("joint:director", "air:lead"),
+                                   command_edges=(("joint:director", "air:lead"),))
+        queued = link.send(source_node_id="joint:director", target_node_id="air:lead", payload=b"intent",
+                           clock_s=0, delay_s=0.2, ttl_s=1)
+        router = JointFacadeCommandRouter(
+            backend, entity_key_by_node={"air:lead": key}, command_builder_by_node={"air:lead": builder},
+            task_graph=_graph(), command_authorizer=lambda _s, _t, _p, _now: grant["open"],
+        )
+        before = backend.read_command_chain()["mission_commands"][0].shared_core.command_code
+        for now, error in ((None, "current clock"), (0.1, "not yet due"), (1, "expired")):
+            with pytest.raises(ValueError, match=error):
+                router.route((queued,), clock_s=now)
+        delivered = link.deliver(clock_s=0.2)
+        grant["open"] = False
+        with pytest.raises(ValueError, match="scope rejected"):
+            router.route(delivered, clock_s=0.2)
+        assert not built
+        assert backend.read_command_chain()["mission_commands"][0].shared_core.command_code == before
+        grant["open"] = True
+        assert router.route(delivered, clock_s=0.2) == ("air:lead",)
+        assert built == [queued]
+        assert backend.read_command_chain()["mission_commands"][0].shared_core.command_code == 2
+    finally:
+        backend.close()
+
+
+def test_joint_facade_builder_cannot_publish_after_owner_revocation():
+    from python.tasking_contracts.common.command_link import CommandLinkEnvelope
+
+    backend = FacadeBatchBackend(database_path=DATABASE, setup_factory=_setup)
+    grant = {"open": True}
+
+    def builder(envelope):
+        grant["open"] = False
+        return _air_command(envelope)
+
+    try:
+        snapshot = backend.reset()
+        router = JointFacadeCommandRouter(
+            backend, entity_key_by_node={"air:lead": snapshot.entity_keys[0]},
+            command_builder_by_node={"air:lead": builder}, task_graph=_graph(),
+            command_authorizer=lambda _s, _t, _p, _now: grant["open"],
+        )
+        before = backend.read_command_chain()["mission_commands"][0].shared_core.command_code
+        envelope = CommandLinkEnvelope(1, "joint:director", "air:lead", 0, 0, b"intent", 1)
+        with pytest.raises(ValueError, match="scope rejected"):
+            router.route((envelope,), clock_s=0)
+        assert backend.read_command_chain()["mission_commands"][0].shared_core.command_code == before
+    finally:
+        backend.close()
+
+
+def test_fractional_link_due_boundary_routes_to_actual_native_owner():
+    from python.tasking_contracts.common.command_link import ScriptedCommandLink
+
+    backend = FacadeBatchBackend(database_path=DATABASE, setup_factory=_setup)
+    try:
+        snapshot = backend.reset()
+        link = ScriptedCommandLink(active_node_ids=("joint:director", "air:lead"),
+                                  command_edges=(("joint:director", "air:lead"),))
+        envelope = link.send(source_node_id="joint:director", target_node_id="air:lead", payload=b"intent",
+                             clock_s=0.1, delay_s=0.2, ttl_s=1)
+        router = JointFacadeCommandRouter(
+            backend, entity_key_by_node={"air:lead": snapshot.entity_keys[0]},
+            command_builder_by_node={"air:lead": _air_command}, task_graph=_graph(),
+            command_authorizer=lambda *_: True,
+        )
+        with pytest.raises(ValueError, match="not yet due"):
+            router.route((envelope,), clock_s=0.3 - 1e-10)
+        assert link.deliver(clock_s=0.3 - 1e-10) == ()
+        delivered = link.deliver(clock_s=0.3)
+        assert delivered == (envelope,)
+        assert router.route(delivered, clock_s=0.3) == ("air:lead",)
+        assert backend.read_command_chain()["mission_commands"][0].shared_core.command_code == 2
+        with pytest.raises(ValueError, match="expired"):
+            router.route(delivered, clock_s=1.1)
+    finally:
+        backend.close()
