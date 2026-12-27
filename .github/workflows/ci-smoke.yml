@@ -846,6 +846,25 @@ jobs:
         run: |
           ./.venv/bin/python tools/runners/run_pytest_suite.py --suite tests/smoke/ci_authoring_qualification_suite.json --pytest-args -ra -m 'not static_check' --junitxml=verification-results/authoring-qualification.xml
 
+      # PyTorch is a large download, so ordinary checks skip the tests that need
+      # it. The weekly and manual runs install the CPU build and run them.
+      - name: Run tests that need the training extras
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          CMO_BUILD_DIR: build-workshop
+        run: |
+          ./.venv/bin/python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          ./.venv/bin/python -m pip install stable-baselines3 -c requirements/constraints-smoke.txt
+          # A broken install must fail here, not turn into skipped tests.
+          ./.venv/bin/python -c "import torch, stable_baselines3"
+          ./.venv/bin/python -m pytest -q -ra --junitxml=verification-results/training-extras.xml \
+            tests/training/test_entrypoint_exit_status.py \
+            tests/training/test_ground_infantry_curriculum_stages.py \
+            tests/training/test_ground_infantry_native_probe.py \
+            tests/training/test_initial_curriculum_stage.py \
+            tests/training/test_training_input_lock.py \
+            tests/training/test_world_model_transforms_and_cli.py
+
       - name: Run JSON contract smoke tests
         run: |
           source tools/maintenance/cmo_env.sh
