@@ -24,13 +24,9 @@ Design (G4 / G2):
   read (same function/attribute, same argument, same order) the consumer did
   before migration. It is a pure mechanical relocation of the leaf read into a
   layer-tagged owner: no defaults, no coercions, no control flow are added or
-  removed here, so numeric results stay bit-for-bit identical. Where two
-  consumers' original reads differed even in a guard's coercion, the view keeps
-  both variants instead of unifying them: :func:`target_track` preserves the
-  mission-observation guard (``int(target_id) <= 0``) and
-  :func:`naval_target_track` preserves the naval reward surface's guard
-  (``target_id <= 0``, no coercion), which diverge on non-int inputs (conversion
-  count, exception propagation, boundary results). The consumers keep their own
+  removed here, so numeric results stay bit-for-bit identical. Mission
+  observation and the naval reward surface share :func:`target_track`; both hand
+  it an ``int`` target id (#429). The consumers keep their own
   ``None`` guards, ``try``/``except`` and ``int()``/``float()`` coercions at the
   call site.
 * **No import-time binding (monkeypatch-safe).** The view never captures a bound
@@ -104,14 +100,9 @@ def rwr_warnings(truth: Any) -> Any:
     return getattr(truth, "rwr_warnings", [])
 
 
-def _find_target_track(truth: Any, target_id: Any, *, coerce_guard: bool) -> Any | None:
-    """Shared Track State lookup over ``truth.contacts`` (#429)."""
-    if truth is None:
-        return None
-    if coerce_guard:
-        if int(target_id) <= 0:
-            return None
-    elif target_id <= 0:
+def target_track(truth: Any, target_id: int) -> Any | None:
+    """Track State: return the ``truth.contacts`` track matching ``int(target_id)``, else None."""
+    if truth is None or int(target_id) <= 0:
         return None
     for track in getattr(truth, "contacts", []) or []:
         try:
@@ -120,16 +111,6 @@ def _find_target_track(truth: Any, target_id: Any, *, coerce_guard: bool) -> Any
         except (AttributeError, TypeError, ValueError):
             continue
     return None
-
-
-def target_track(truth: Any, target_id: int) -> Any | None:
-    """Track State: return the ``truth.contacts`` track matching ``int(target_id)``, else None."""
-    return _find_target_track(truth, target_id, coerce_guard=True)
-
-
-def naval_target_track(truth: Any, target_id: int) -> Any | None:
-    """Track State (uncoerced-guard compatibility alias): return matching track from ``truth.contacts``."""
-    return _find_target_track(truth, target_id, coerce_guard=False)
 
 
 # --- Shared Tactical Picture: support-unit reads ------------------------------
@@ -191,7 +172,6 @@ __all__ = [
     "contacts",
     "debug_aircraft_damage_state",
     "debug_ground_contact_state",
-    "naval_target_track",
     "own_missiles_remaining",
     "own_ship_attr",
     "own_ship_field",

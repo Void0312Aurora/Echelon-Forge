@@ -18,9 +18,14 @@
 #include <flecs.h>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
+#include <iostream>
 #include <string>
 #include <vector>
 
@@ -63,6 +68,43 @@ SystemTrack make_confirmed_local_track(std::uint64_t id, double current_time) {
     tr.last_local_update_time = current_time;
     tr.last_datalink_update_time = -1.0;
     return tr;
+}
+
+struct LinkField {
+    flecs::world world;
+    std::vector<flecs::entity> nodes;
+};
+
+// Nodes at 100 m altitude on a square grid, alternating between two networks. The radio
+// horizon (about 82 km) limits delivery whenever max_range_km is larger, so a very large
+// range forces the full peer scan while the delivered reports stay the same.
+void fill_link_field(LinkField &field, int count, double spacing_m, double max_range_km,
+                     double track_time_s) {
+    runtime::systems::register_default_component_contributions(field.world);
+    register_data_link_system(field.world);
+    Sensor sensor{};
+    sensor.scan_period = 1.0;
+    sensor.track_memory_s = 10.0;
+    DataLink link{};
+    link.active = true;
+    link.max_range_km = max_range_km;
+    link.max_reports_per_update = 1 << 20;
+    const int side = static_cast<int>(std::ceil(std::sqrt(count)));
+    for (int i = 0; i < count; ++i) {
+        link.network_id = 1 + (i / side + i % side) % 2;
+        TrackDatabase db{};
+        db.tracks.push_back(
+            make_confirmed_local_track(static_cast<std::uint64_t>(100000 + i), track_time_s));
+        field.nodes.push_back(
+            field.world.entity()
+                .set<Alliance>({Side::Blue})
+                .set<Transform>({(i % side) * spacing_m, (i / side) * spacing_m, 100.0, 0, 0, 0})
+                .set<DataLink>(link)
+                .set<ContactList>({})
+                .set<TrackDatabase>(db)
+                .set<Sensor>(sensor)
+                .set<CommQueue>({}));
+    }
 }
 
 } // namespace
@@ -264,6 +306,63 @@ TEST_SUITE("data_link_c2_ew") {
         }
         for (const auto &e : cluster_a_net2) {
             CHECK(e.get<CommQueue>()->inbox.empty());
+        }
+    }
+
+    TEST_CASE("DataLink spatial index delivers the same reports as a full peer scan") {
+        LinkField indexed;
+        LinkField full_scan;
+        fill_link_field(indexed, 400, 20000.0, 100.0, 1.0);
+        fill_link_field(full_scan, 400, 20000.0, 1.0e6, 1.0);
+        indexed.world.progress(1.0);
+        full_scan.world.progress(1.0);
+
+        std::size_t delivered = 0;
+        for (std::size_t i = 0; i < indexed.nodes.size(); ++i) {
+            CAPTURE(i);
+            const auto &a = indexed.nodes[i].get<CommQueue>()->inbox;
+            const auto &b = full_scan.nodes[i].get<CommQueue>()->inbox;
+            REQUIRE(a.size() == b.size());
+            for (std::size_t k = 0; k < a.size(); ++k) {
+                CHECK(a[k].track_ref == b[k].track_ref); // Same content in the same order.
+            }
+            delivered += a.size();
+        }
+        CHECK(delivered > indexed.nodes.size());
+        CHECK(delivered < indexed.nodes.size() * (indexed.nodes.size() - 1) / 4);
+    }
+
+    // Manual measurement, not a gate:
+    //   ef_test --no-skip --test-case="DataLink scaling benchmark"
+    TEST_CASE("DataLink scaling benchmark" * doctest::skip()) {
+        std::cout << "nodes  layout      peer lookup  median ms  reports\n";
+        for (const int count : {100, 200, 400, 800, 1600, 3200}) {
+            for (const bool dense : {false, true}) {
+                for (const bool full_scan : {false, true}) {
+                    std::vector<double> ms;
+                    std::size_t delivered = 0;
+                    for (int repeat = 0; repeat < 5; ++repeat) {
+                        LinkField field;
+                        // Dense: the whole force fits inside a 60 km square.
+                        const double spacing_m = dense ? 60000.0 / std::sqrt(count) : 20000.0;
+                        fill_link_field(field, count, spacing_m, full_scan ? 1.0e6 : 100.0, 1.0);
+                        const auto start = std::chrono::steady_clock::now();
+                        field.world.progress(1.0);
+                        ms.push_back(std::chrono::duration<double, std::milli>(
+                                         std::chrono::steady_clock::now() - start)
+                                         .count());
+                        delivered = 0;
+                        for (const auto &node : field.nodes) {
+                            delivered += node.get<CommQueue>()->inbox.size();
+                        }
+                    }
+                    std::sort(ms.begin(), ms.end());
+                    std::cout << std::setw(5) << count << (dense ? "  dense     " : "  spread out")
+                              << (full_scan ? "  full scan  " : "  indexed    ") << std::fixed
+                              << std::setprecision(2) << std::setw(9) << ms[2] << std::setw(9)
+                              << delivered << '\n';
+                }
+            }
         }
     }
 

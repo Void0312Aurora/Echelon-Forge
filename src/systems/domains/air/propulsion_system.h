@@ -209,6 +209,16 @@ inline void advance_propulsion_state(Propulsion &propulsion, const EngineTuning 
         propulsion.afterburner_active ? tuning.tsfc_ab_kg_per_nh : tuning.tsfc_mil_kg_per_nh;
 }
 
+// Regression limits, not engine data (#456). They sit just above what the default
+// EngineTuning already does (idle to MIL reaches 90% in 10.1 to 11.0 s, MIL to full
+// afterburner in 2.4 to 3.0 s), so passing them says the response has not changed, not
+// that it matches a real engine.
+//
+// For comparison, the F-16 engine model in NASA TP-1538 (fig. 66) and NASA/TM-2003-212145
+// (pp. 31-32) reaches 90% of the idle-to-MIL step in about 3.9 s, and 14 CFR 33.73(b)
+// gives civil turbine engines 5 s from flight idle to 95% of rated takeoff thrust. A
+// platform that needs a comparable response can set tau_spool_up_s and tau_thrust_lag_s
+// in its engine tuning.
 struct PropulsionTransientResponseTargets {
     double mil_rise_time_10_90_max_s = 10.0;
     double mil_time_to_90_pct_max_s = 11.5;
