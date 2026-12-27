@@ -186,6 +186,29 @@ def test_shipped_profile_uses_owner_registry_with_colliding_cwd(tmp_path, monkey
     assert load_asset_registry(preview["asset_registry"])["resource_mode"] == "developer_preview"
 
 
+def test_listed_registries_load_the_file_they_name_from_any_cwd(tmp_path, monkeypatch):
+    shipped = list_asset_registries()
+    assert "examples/viz/assets/registry/default.json" in [row["path"] for row in shipped]
+    collision = tmp_path / "examples/viz/assets/registry/default.json"
+    collision.parent.mkdir(parents=True)
+    collision.write_text(
+        '{"name":"my-local-preview","resource_mode":"developer_preview","entries":[]}', encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    # The shipped list belongs to the repository, not to a same-named local tree.
+    assert list_asset_registries() == shipped
+    for row in shipped:
+        loaded = load_asset_registry(row["path"])
+        assert (loaded["path"], loaded["name"]) == (row["path"], row["name"])
+    # A custom root may be relative, but what it advertises is not.
+    (custom,) = list_asset_registries(["examples/viz/assets/registry"])
+    assert custom["path"] == str(collision)
+    monkeypatch.chdir(tmp_path.parent)
+    loaded = load_asset_registry(custom["path"])
+    assert (loaded["path"], loaded["name"]) == (custom["path"], "my-local-preview")
+    assert loaded["resource_mode"] == "developer_preview"
+
+
 def test_registry_replacement_same_path_name_and_count_has_new_snapshot(tmp_path):
     path, _, _ = _selection(tmp_path)
     first = load_asset_registry(str(path))
@@ -205,6 +228,32 @@ def test_registry_rejects_duplicate_selection_fields(tmp_path):
     ), encoding="utf-8")
     with pytest.raises(ValueError):
         load_asset_registry(str(path))
+
+
+def test_server_lists_the_active_custom_registry_under_its_loaded_path(tmp_path, monkeypatch):
+    from python.runtime_bootstrap import ensure_repo_imports
+
+    ensure_repo_imports()
+    from examples.viz.app.server import build_arg_parser, create_app
+
+    monkeypatch.chdir(tmp_path)
+    app, _, manager = create_app(build_arg_parser().parse_args([]))
+    client = app.test_client()
+
+    def rows():
+        return {row["path"]: row["name"] for row in client.get("/api/viz/asset_registries").json["asset_registries"]}
+
+    shipped = rows()
+    assert manager.asset_registry["path"] in shipped
+    path, _, _ = _selection(tmp_path)
+    manager.load_asset_registry_only(str(path))
+    active = client.get("/api/viz/assets").json["asset_registry"]
+    assert rows() == {**shipped, active["path"]: active["name"]}
+    # Selecting the advertised row again loads the same registry.
+    manager.load_asset_registry_only(active["path"])
+    assert manager.asset_registry["snapshot_id"] == active["snapshot_id"]
+    manager.clear_profile_selection()
+    assert rows() == shipped
 
 
 def test_real_server_and_manager_handoff_delivers_same_body_without_native_session(tmp_path):

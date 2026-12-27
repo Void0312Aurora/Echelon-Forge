@@ -1,7 +1,7 @@
 """Static wheel integrity and exact installed source/resource qualification.
 
-The production check covers all four installed source/resource roots, two native
-artifacts and backend metadata. Import/runtime behavior remains a separate probe.
+The production check covers all four installed source/resource roots, the two scripted
+Air policy files, two native artifacts and backend metadata. Import/runtime behavior remains a separate probe.
 """
 from __future__ import annotations
 
@@ -19,6 +19,13 @@ import zipfile
 from tests.architecture.composition.authoring_owner_consumer import REPOSITORY_ONLY_RESOURCES
 from tests.architecture.build_system.repository_only_sdist_probe import verify_production_archive_scope
 from tools.architecture.source_distribution_inventory import _digest, _git, _relative_parts
+
+# Keep in sync with the exact two-file install rule in CMakeLists.txt. The rest
+# of examples/policies stays repository-only.
+INSTALLED_POLICY_RESOURCES = (
+    "examples/policies/air_execution_scripted.checkpoint.v1.json",
+    "examples/policies/air_execution_scripted.v1.json",
+)
 
 
 def inspect_record(archive: zipfile.ZipFile) -> dict[str, tuple[str, int]]:
@@ -128,6 +135,10 @@ def verify_production_wheel(
     report = verify_common_source(root, wheel, revision, excluded)
     commit = report["revision"]
     source_roots = ("python/", "gym_envs/", "examples/config/", "scenarios/")
+
+    def installed_source(name: str) -> bool:
+        return name.startswith(source_roots) or name in INSTALLED_POLICY_RESOURCES
+
     entries = _git(root, "ls-tree", "-r", "-z", commit).split(b"\0")
     expected = {}
     for entry in entries:
@@ -136,7 +147,7 @@ def verify_production_wheel(
         metadata, raw_path = entry.split(b"\t", 1)
         mode, kind, oid = metadata.decode("ascii").split()
         path = raw_path.decode("utf-8")
-        if (path.startswith(source_roots) and path not in excluded) or path == "LICENSE":
+        if (installed_source(path) and path not in excluded) or path == "LICENSE":
             if kind != "blob" or mode not in {"100644", "100755"}:
                 raise ValueError(f"unsupported installed source entry: {path}")
             expected[path] = oid
@@ -146,7 +157,7 @@ def verify_production_wheel(
         inventory = inspect_record(archive)
         records = [name for name in archive.namelist() if name.endswith(".dist-info/RECORD")]
     metadata_root = records[0].rsplit("/", 1)[0]
-    actual_source = {name for name in inventory if name.startswith(source_roots)}
+    actual_source = {name for name in inventory if installed_source(name)}
     expected_source = set(expected) - {"LICENSE"}
     if actual_source != expected_source:
         raise ValueError(f"wheel installed source/resource inventory mismatch: {sorted(actual_source ^ expected_source)}")

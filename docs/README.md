@@ -9,10 +9,21 @@ evidence remain where their owners and real consumers need them.
 
 ## Start Here (2026-12 Living Core Docs)
 
-1. **[Architecture Overview](architecture/overview.md)** — C++/Python runtime topology, build targets, live architecture invariants, and layer ownership.
+1. **[Architecture Overview](architecture/overview.md)** — C++/Python runtime topology, build targets, live architecture invariants, layer ownership, and [availability and support boundaries](architecture/overview.md#5-availability-and-support-boundaries).
 2. **[Domain Maturity & Roadmap](domains/status_and_roadmap.md)** — Honest capability matrix across Air, Naval/CSG, Ground, Joint, Viz, and GPU, plus next engineering directions.
 3. **[Testing & CI Guide](guides/engineering/testing_and_ci.md)** — Dependency setup, complete Windows Qualification, focused checks, and coverage boundaries.
 4. **[Code Navigation](reference/architecture/code_navigation.md)** — Developer question to implementation owner and existing verification.
+5. **[Source evaluation](../README.md#quick-start-build--test)** — First build and run, without training packages; see also the [change notes](../CHANGELOG.md).
+6. **[Contribution policy](../CONTRIBUTING.md)** — Open an issue before a larger PR; report sensitive problems through the [security policy](../SECURITY.md).
+
+## Project Direction and RFCs
+
+Long-term work is tracked in these issues. They can progress in parallel and are
+not milestones or delivery dates.
+
+- **World and runtime architecture:** [World and Dynamics (#545)](https://github.com/Void0312Aurora/Echelon-Forge/issues/545), [Agency, Command, Communication and Information (#549)](https://github.com/Void0312Aurora/Echelon-Forge/issues/549), and [Asset Architecture (#564)](https://github.com/Void0312Aurora/Echelon-Forge/issues/564).
+- **Foundation and developer access:** [general-purpose Consumer SDK (#636)](https://github.com/Void0312Aurora/Echelon-Forge/issues/636); the current C++ foundation is the [native Kernel](../native/kernel/README.md).
+- **Engineering assurance:** [CI change-impact scheduling (#606)](https://github.com/Void0312Aurora/Echelon-Forge/issues/606), [external component adoption (#631)](https://github.com/Void0312Aurora/Echelon-Forge/issues/631), and [community readiness (#647)](https://github.com/Void0312Aurora/Echelon-Forge/issues/647).
 
 ## General Engineering by Document Type
 
@@ -22,7 +33,7 @@ evidence remain where their owners and real consumers need them.
 | Specifications | [Release and dependencies](specifications/engineering/release_and_dependency_policy.md) ([中文](specifications/engineering/release_and_dependency_policy.zh.md)), [worktree and path policy](specifications/engineering/worktree_and_path_policy.md) ([中文](specifications/engineering/worktree_and_path_policy.zh.md)), [binding registration order](specifications/python/binding_registration_order.md) ([中文](specifications/python/binding_registration_order.zh.md); proposed) |
 | Decisions | [Policy observation/action admission (#238)](decisions/policy_observation_action_contract_adr.md) ([中文](decisions/policy_observation_action_contract_adr.zh.md); accepted) |
 | Reference | [Code navigation by developer task](reference/architecture/code_navigation.md) ([中文](reference/architecture/code_navigation.zh.md)), [composition implementation reference](reference/architecture/composition_migration.md) ([中文](reference/architecture/composition_migration.zh.md)) |
-| Guides | [Testing and CI](guides/engineering/testing_and_ci.md), [worktree setup and repair](guides/engineering/worktree_setup_and_repair.md) ([中文](guides/engineering/worktree_setup_and_repair.zh.md)) |
+| Guides | [Testing and CI](guides/engineering/testing_and_ci.md), [release preparation](guides/engineering/release_preparation.md) ([中文](guides/engineering/release_preparation.zh.md)), [worktree setup and repair](guides/engineering/worktree_setup_and_repair.md) ([中文](guides/engineering/worktree_setup_and_repair.zh.md)) |
 
 Types come first and topics second. Add tutorials or explanations only for an
 independent reader task; do not create empty categories, duplicate standards, or

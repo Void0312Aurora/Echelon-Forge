@@ -1,16 +1,16 @@
 # 当前引擎能力说明
 
-状态：`2026-06-01` 多域维护说明。
+已于 2026-12-24 对照源码复核。
 
-Echelon Forge 当前拥有一个基于 **ECS（flecs）** 的仿真内核。air/execution
-路径仍是最成熟的 runtime 与训练表面；naval 已有 pre-fire tasking/contact
-证据以及受限的 weapon-release 和 engagement-event hook。ground 已有静态 command/tasking owner，以及受限的原生单兵移动、显式 Arnis 地形采样、要求敌方跟踪目标的步枪直射和共享毁伤探针。
-下面描述以当前仓库实现为准，但不等于声明完整 naval 或 ground combat runtime 已经成熟。
+Echelon Forge 当前拥有一个基于 **ECS（flecs）** 的仿真内核。Air/execution 是最成熟的领域，
+各领域支持的内容见[领域成熟度矩阵](../../domains/status_and_roadmap.md)。
 
 ## 1) 核心能力（现在能做什么）
 
 ### A. 固定步长仿真循环 + 可复现性
-- 固定 `dt` 推进世界（默认 60Hz），支持 reset seed 复现实验。
+- 固定 `dt` 推进世界（默认 60Hz），支持显式 reset seed 复现实验。
+  参见[原生内核](../../../src/core/engine/simulation_kernel.h)及
+  [seed 契约检查](../../../tests/scenario/test_batch_seed_contract.py)。
 - 系统管线有明确顺序：指令链/动作映射/滞后/控制/运动积分/传感器/伤害/EW/后勤等。
 
 ### B. 单位装配（数据库 -> 组件）
@@ -34,26 +34,31 @@ Echelon Forge 当前拥有一个基于 **ECS（flecs）** 的仿真内核。air/
 
 ### D. 环境（基础版）
 - 大气：温度/气压/密度/风（ISA 简化）
-- 地形/地表：跑道/滑行道/软土/水域等 SurfaceType，提供摩擦与跑道航向信息
+- 地形/地表：跑道/滑行道/软土/水域等 SurfaceType，提供摩擦与跑道航向信息。
+- [地形接口](../../../src/core/interfaces/environment_model.h) 还具有有界的实测地形查询，
+  参见[裸地通视责任包](../../systems/environment/work/active/terrain_line_of_sight_v1/README.md)。
+  目前没有通用的地形导入器。
 
 ### E. 感知/交战（基础版）
 - 传感器系统：扫描与 track 记忆、接入 `SensorModel`
 - 武器/制导/伤害/EW/数据链：存在基础系统、组件与 engagement evidence export，
   适合在有边界的前提下扩展战术层训练。
-- naval 当前以 pre-fire/tasking/contact 为主，并带有受限的 weapon-release 与
-  engagement-event evidence hook；不要由此推断已有完整 naval weapon-outcome
-  authority。
-- Ground 已有 C++ command/tasking 组件、受限 `GroundInfantryMovement`、局部地形代价采样、步枪直射和共享毁伤探针；尚无生产级 Ground `WorldBatch`、通用感知、路径规划、压制、后勤或完整陆战能力。
+- Naval 已有若干可运行的纵向切片，但没有完整的海上仿真运行时。
+- Ground 仍是早期基础，没有生产级 `WorldBatch`、通用感知或路径规划。
 
-## 2) 关键局限（对“训练学歪”最敏感的部分）
+## 2) 关键局限
 
-- **飞行动力学仍然是简化点质量/包线模型**：没有完整 6DoF、升力/迎角/稳定性导数等；部分路径属于“运动学写速度”，需要用能量守恒/推阻比等约束来缩小可探索空间。
-- **后勤与节流一致性仍需加强**：燃油消耗目前用动作近似“油门”，与 autopilot 的目标速度控制并不完全一致。
-- **环境/地形仍是程序化简化**：适合 RL 初期训练，但距离真实机场/地形仍有差距。
+- [Air 运行时](../../../src/systems/domains/air/README.md)包含气动状态、力、力矩与推进，平动积分与
+  [转动积分](../../../src/systems/physics/rotational_system.h)相互独立；尚未对照真实飞机验证。
+- [后勤系统](../../../src/systems/systems/logistics_system.h)根据推进读数计算燃油消耗并更新质量，
+  [测试](../../../src/tests/test_propulsion_logistics.cpp)只覆盖部分案例。
+- 默认环境是简化模型，实测地形仅限保留的 fixture。
 
-## 3) 与 RL 的接口（现成）
+## 3) 维护中的消费端路径与原始源码接口
 
-- `ef_py.SimulationKernel.set_action(...)`：归一化 autopilot 动作（turn/accel/climb）
-- `ef_py.SimulationKernel.set_stick_command(...)`：直接杆舵（roll/pitch/throttle/gear）
+无论是否使用 RL，消费端都通过强类型 [RuntimeFacade](../../../src/runtime/facade/README.md) 调用。
+`ef_py.SimulationKernel.set_action(...)` 和 `set_stick_command(...)` 只存在于源码构建，
+不在生产 wheel 中，见[绑定构建模式](../../../src/interfaces/python/README.zh.md)。
 
-更详细的”物理引擎基础清单”见：[物理引擎基础清单](physics_engine_inventory.zh.md)。
+物理组件和运行时实现清单参见
+[物理引擎基础清单](physics_engine_inventory.zh.md)。
