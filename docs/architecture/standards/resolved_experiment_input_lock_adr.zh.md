@@ -29,12 +29,15 @@ content/platform/force/mechanism/policy 引用、版本、evaluation protocol �
 realized scheduler identity 和 RunReceipt/status。experiment 层不重算或替代这些 native hash。
 
 规范化 identity 使用逻辑 ID、版本、规范化 JSON 和依赖闭包；键顺序及 import 遍历不应改变语义。
-ScenarioCompiler 在 owner 读取边界捕获每个 source/import occurrence 的摘要，并保持历史依赖 profile：
+ScenarioCompiler 在 owner 读取边界捕获每个 source/import/selected-resource occurrence 的摘要，并保持历史依赖 profile：
 按读入时 canonical target 的后缀选择历史 profile：`.json` 为语义摘要，其他后缀为原始字节摘要。
 occurrence 拼写/角色与 canonical identity 分开保留；同一 canonical target 的一致事实合并投影，
 摘要或 profile 冲突则报错，不覆盖旧行。root `ScenarioRef` 仍表示语义 JSON，即使 `.json`
 别名指向其他后缀；root 语义摘要与 target-profile 依赖摘要都来自同一次实际读取。
 lock 投影使用这些不可变事实，不重新打开可变路径。
+普通选定 World bundle 路径将实际 manifest/product snapshot 记录为 `resource` occurrence，
+沿用同一 lock digest profile；独立选择的 bundle raw pin 另存为 scenario provenance，
+资源解释和 native admission 仍由既有 owner 负责。
 `compile_data` 的 `source_path` 仍是诊断 provenance，不会伪造文件读取事实；严格投影拒绝 inline
 或仅有标签的 root。资源缺失/过期、编译事实不完整、schema 不支持和 native identity 不匹配时禁止声称完全可比。
 失败或 state-unknown 批次必须与成功样本隔离；声明式 composition 不等同于 Flecs realized topology。首个证明采用
