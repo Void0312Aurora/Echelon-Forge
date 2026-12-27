@@ -109,12 +109,6 @@ def _entity_position(sim: Any, entity_id: int) -> tuple[float, float] | None:
     return float(pos[0]), float(pos[1])
 
 
-def _target_track(truth: Any, target_id: int) -> Any | None:
-    # Naval guard variant (target_id <= 0, uncoerced) -- distinct from the
-    # mission-observation variant; see observation_view.naval_target_track.
-    return observation_view.naval_target_track(truth, target_id)
-
-
 def _support_entity_ids(loader: Any) -> list[int]:
     agent_id = int(getattr(loader, "agent_id", 0) or 0)
     out: list[int] = []
@@ -139,7 +133,7 @@ def _support_has_target_track(sim: Any, support_ids: list[int], target_id: int) 
             obs = observation_view.support_agent_observation(sim, int(entity_id))
         except (AttributeError, RuntimeError, TypeError, ValueError):
             continue
-        if _target_track(obs, target_id) is not None:
+        if observation_view.target_track(obs, target_id) is not None:
             return True
     return False
 
@@ -152,7 +146,7 @@ def _support_has_shared_target_track(sim: Any, support_ids: list[int], target_id
             obs = observation_view.support_agent_observation(sim, int(entity_id))
         except (AttributeError, RuntimeError, TypeError, ValueError):
             continue
-        track = _target_track(obs, target_id)
+        track = observation_view.target_track(obs, target_id)
         if track is None:
             continue
         try:
@@ -321,7 +315,7 @@ def apply_naval_reward_surface(
     _merge_naval_terms(rb, action_terms)
 
     target_id = int(getattr(loader, "primary_target_id", 0) or 0)
-    target_track = _target_track(truth, target_id)
+    target_track = observation_view.target_track(truth, target_id)
     contact_seen = target_track is not None
     support_ids = _support_entity_ids(loader)
     shared_seen = _support_has_target_track(sim, support_ids, target_id)
