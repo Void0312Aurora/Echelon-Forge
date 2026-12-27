@@ -19,7 +19,9 @@ version bumps, changed invariants, touched governance boundaries
 (fail-closed paths, display/adjudication separation, engine authority).
 For changes that materially affect module ownership, dependency boundaries,
 new abstractions, or generic migrations, note the owning module, reuse check,
-and migration closure (routine local changes do not need a design report). -->
+and migration closure (routine local changes do not need a design report).
+For a user-visible break, say who is affected, what changes and how to migrate
+(see CONTRIBUTING.md's compatibility lifecycle). -->
 
 ## Validation
 
@@ -30,5 +32,6 @@ validation. -->
 ## Risks and residual items
 
 <!-- Known limitations shipped on purpose, accepted residual risks (candidates
-for the review-boundaries register), follow-up work deferred with rationale.
+for the existing review-boundaries register), follow-up work deferred with rationale.
+For a compatibility bridge, say when it can be removed.
 An empty section means "none known", not "not considered". -->

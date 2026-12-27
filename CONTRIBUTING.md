@@ -113,6 +113,22 @@ backward-compatibility promise merely by existing. The default for obsolete
 internal generic infrastructure is coordinated migration and deletion, not
 preservation through forwarding shims.
 
+EF is pre-release: a visible symbol, CMake target, version string or passing test
+is not a compatibility promise. What each kind of interface promises:
+
+- **Internal and diagnostic:** nothing outside the repository.
+- **Same-build** ([Kernel targets](native/kernel/README.md),
+  [RuntimeFacade](src/runtime/facade/README.md)): works for code built from the
+  same revision, not across versions.
+- **Experimental or preview:** may change at any time within its stated scope.
+- **Versioned external or persisted formats:** keep the support range their owner
+  documents, for example the
+  [detached identity artifact reader](python/runtime_contracts/README.md#public-identity-projection-p3-b-maintained-detached-v1-contract)
+  and the [spectator frame reader](docs/architecture/standards/spectator_presentation_boundary_adr.md).
+
+A general public SDK is still being designed in
+[#636](https://github.com/Void0312Aurora/Echelon-Forge/issues/636).
+
 - **Retain compatibility only for concrete obligations:** Preserve supported
   public or external contracts, persisted-data/checkpoint readers, intentional
   interface adapters/facades, explicit optional-dependency support, and bounded
@@ -133,6 +149,10 @@ preservation through forwarding shims.
   documentation, and delete it once the condition is met. Do not add a
   permanent compatibility ledger, automated deprecation framework, or numerical
   deletion quota.
+
+When a change breaks a documented command, artifact, format or known consumer,
+say in the PR who is affected, what changes and how to migrate (or that there is
+no migration). Coordinated internal migrations need no extra note.
 
 ## Semantic naming
 
