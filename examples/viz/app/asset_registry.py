@@ -26,6 +26,20 @@ def _to_rel_if_possible(path: str) -> str:
     return rel
 
 
+def _registry_locator(abs_path: str) -> str:
+    """Return the one spelling of a registry that lists, loads and selects it.
+
+    Shipped registries keep their repository-relative name, which the loader
+    resolves from the repository. Every other registry is named by its absolute
+    path, so the working directory never decides which file a locator means.
+    """
+    path = Path(os.path.abspath(abs_path))
+    for root in DEFAULT_ASSET_REGISTRY_ROOTS:
+        if path.is_relative_to(REPO_ROOT / root):
+            return path.relative_to(REPO_ROOT).as_posix()
+    return str(path)
+
+
 def _resolve_registry_path(path: str | None = None, *, owner_root: Path | None = None) -> str:
     ref = str(path or DEFAULT_ASSET_REGISTRY_PATH).strip()
     if not ref:
@@ -55,7 +69,9 @@ def _resolve_registry_path(path: str | None = None, *, owner_root: Path | None =
 
 def list_asset_registries(roots: Iterable[str] | None = None) -> list[dict]:
     found: list[dict] = []
-    for root in list(roots or DEFAULT_ASSET_REGISTRY_ROOTS):
+    # Shipped roots belong to the repository; only explicit custom roots may be
+    # given relative to the working directory.
+    for root in list(roots or (str(REPO_ROOT / root) for root in DEFAULT_ASSET_REGISTRY_ROOTS)):
         abs_root = os.path.abspath(root)
         if not os.path.isdir(abs_root):
             continue
@@ -73,7 +89,7 @@ def list_asset_registries(roots: Iterable[str] | None = None) -> list[dict]:
                         raise ValueError("registry root is not a JSON object")
                     found.append(
                         {
-                            "path": _to_rel_if_possible(abs_path),
+                            "path": _registry_locator(abs_path),
                             "name": str(data.get("name") or os.path.splitext(filename)[0]).strip(),
                             "description": str(data.get("description") or "").strip(),
                             "valid": True,
@@ -82,7 +98,7 @@ def list_asset_registries(roots: Iterable[str] | None = None) -> list[dict]:
                 except Exception as exc:
                     found.append(
                         {
-                            "path": _to_rel_if_possible(abs_path),
+                            "path": _registry_locator(abs_path),
                             "name": os.path.splitext(filename)[0],
                             "description": f"INVALID REGISTRY: {exc}",
                             "valid": False,
@@ -189,7 +205,7 @@ def load_asset_registry(path: str | None = None) -> dict:
             assets[selected.resource.declaration.content_pin.digest] = selected
 
     return LoadedAssetRegistry({
-        "path": _to_rel_if_possible(abs_path),
+        "path": _registry_locator(abs_path),
         "name": str(data.get("name") or "default").strip(),
         "description": str(data.get("description") or "").strip(),
         "resource_mode": mode,

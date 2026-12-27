@@ -52,7 +52,15 @@ class SessionManager:
         return list_viz_profiles()
 
     def list_asset_registries(self) -> list[dict]:
-        return list_asset_registries()
+        registries = list_asset_registries()
+        # A custom registry outside the shipped root stays selectable while it is active.
+        current = self.asset_registry
+        if all(row["path"] != current["path"] for row in registries):
+            registries.append({
+                "path": current["path"], "name": current["name"],
+                "description": current["description"], "valid": True,
+            })
+        return registries
 
     def presentation_asset(self, digest: str):
         # One registry pointer selects both metadata and its retained snapshots.
