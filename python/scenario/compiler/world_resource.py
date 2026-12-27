@@ -9,15 +9,12 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
-from typing import Any, TYPE_CHECKING
+from typing import Any
 
 from python.composition.byte_facts import read_raw_file_snapshot
 from python.composition.declarations import ContentPin, Declaration, DeclarationKey
 from python.composition.identity import reject_duplicate_json_pairs
 from python.scenario.resource_paths import portable_resource_path, resolve_resource_child
-
-if TYPE_CHECKING:
-    from .service import CompiledScenario
 
 from ..world_resources import CompiledWorldBundle, read_compiled_world_bundle
 from .merge import _merge_prefab_data
@@ -82,19 +79,6 @@ def scenario_data_from_world_bundle(
     return result
 
 
-def compile_world_bundle_scenario(
-    bundle: CompiledWorldBundle,
-    *,
-    scenario_data: dict[str, Any] | None = None,
-    source_path: str | None = None,
-) -> CompiledScenario:
-    """Run ordinary ScenarioCompiler admission for one exact bundle instance."""
-    from .service import ScenarioCompiler
-
-    data = scenario_data_from_world_bundle(bundle, scenario_data=scenario_data)
-    return ScenarioCompiler.compile_data(data, source_path=source_path)
-
-
 def ingest_selected_world_bundle(scenario_data: dict, *, project_root: str):
     """Read an explicit ordinary Scenario selection once, with no discovery.
 
@@ -128,4 +112,4 @@ def ingest_selected_world_bundle(scenario_data: dict, *, project_root: str):
     return result, tuple(snapshots)
 
 
-__all__ = ["compile_world_bundle_scenario", "scenario_data_from_world_bundle"]
+__all__ = ["ingest_selected_world_bundle", "scenario_data_from_world_bundle"]

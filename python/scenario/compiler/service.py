@@ -41,9 +41,11 @@ from .waypoint_cache import (
     _normalize_runtime_mission_command,
     materialize_runtime_waypoint_cache,
 )
+from .world_resource import ingest_selected_world_bundle, scenario_data_from_world_bundle
 from ..environment_substrate.scenario_ingestion import (
     ingest_projection_setup_payloads_into_scenario,
 )
+from ..world_resources import CompiledWorldBundle
 
 
 @dataclass(frozen=True)
@@ -230,8 +232,6 @@ class ScenarioCompiler:
             raw_scenario_data,
             project_root=REPO_ROOT,
         )
-        from .world_resource import ingest_selected_world_bundle
-
         merged, resource_snapshots = ingest_selected_world_bundle(merged, project_root=REPO_ROOT)
         ingestion = ingest_projection_setup_payloads_into_scenario(merged)
         if not ingestion.valid:
@@ -322,6 +322,17 @@ class ScenarioCompiler:
         )
 
 
+def compile_world_bundle_scenario(
+    bundle: CompiledWorldBundle,
+    *,
+    scenario_data: dict[str, Any] | None = None,
+    source_path: str | None = None,
+) -> CompiledScenario:
+    """Run ordinary ScenarioCompiler admission for one exact bundle instance."""
+    data = scenario_data_from_world_bundle(bundle, scenario_data=scenario_data)
+    return ScenarioCompiler.compile_data(data, source_path=source_path)
+
+
 # Cached compiled metadata may own nanobind-backed runtime DTOs.  Release the
 # cache while extension types are still alive instead of relying on arbitrary
 # interpreter module-destruction order.
@@ -339,4 +350,5 @@ __all__ = [
     "ScenarioDependency",
     "ScenarioDependencyFact",
     "ScenarioCompiler",
+    "compile_world_bundle_scenario",
 ]
