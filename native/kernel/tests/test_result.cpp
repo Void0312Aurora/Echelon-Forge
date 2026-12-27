@@ -12,7 +12,7 @@ namespace kernel = echelon_forge::kernel;
 
 namespace {
 struct ThrowingCopy {
-    explicit ThrowingCopy(int number) : number(number) {}
+    explicit ThrowingCopy(int value) : number(value) {}
     ThrowingCopy(const ThrowingCopy &) { throw std::runtime_error("copy failed"); }
     ThrowingCopy(ThrowingCopy &&) noexcept = default;
     int number;

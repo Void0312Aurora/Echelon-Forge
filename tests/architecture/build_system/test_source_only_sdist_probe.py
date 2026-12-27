@@ -174,6 +174,9 @@ def _production_receipt(fixture: tuple[Path, Path, Path, Path]) -> tuple[Path, P
     data = root / "examples/config/database/sample.json"
     data.parent.mkdir(parents=True)
     data.write_bytes(b'{"units":[]}\n')
+    policy = root / "examples/policies/sample.json"
+    policy.parent.mkdir(parents=True)
+    policy.write_bytes(b'{"version":1}\n')
     report = json.loads(receipt.read_text(encoding="utf-8"))
     report.update({
         "production_archive_scope": "passed",
@@ -181,7 +184,8 @@ def _production_receipt(fixture: tuple[Path, Path, Path, Path]) -> tuple[Path, P
             **{path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
                for path in (root / "python").rglob("*")
                if path.is_file() and "__pycache__" not in path.parts},
-            data.relative_to(root).as_posix(): hashlib.sha256(data.read_bytes()).hexdigest(),
+            **{path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+               for path in (data, policy)},
         },
         "native_artifacts": {},
     })
@@ -198,7 +202,7 @@ def test_installed_mode_verifies_complete_production_members_when_supplied(
     assert json.loads(result.stdout)["verified_installed_production_source_members"] > 1
 
 
-@pytest.mark.parametrize("change", ["modify", "omit", "extra"])
+@pytest.mark.parametrize("change", ["modify", "omit", "extra", "extra-policy"])
 def test_installed_mode_rejects_production_resource_drift(
     extracted_root: Path, installed_fixture: tuple[Path, Path, Path, Path], change: str,
 ) -> None:
@@ -207,6 +211,8 @@ def test_installed_mode_rejects_production_resource_drift(
         data.write_bytes(b"changed")
     elif change == "omit":
         data.unlink()
+    elif change == "extra-policy":
+        (data.parents[2] / "policies/extra.json").write_bytes(b"extra")
     else:
         (data.parent / "extra.json").write_bytes(b"extra")
     result = _run_installed(extracted_root, installed_fixture)

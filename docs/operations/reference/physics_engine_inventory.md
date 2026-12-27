@@ -1,6 +1,7 @@
 # Physics Engine Inventory (Implemented)
 
-> Goal: Organize the **already existing and actually effective** "physics/flight dynamics" foundations in the repository by module, provide corresponding code entry points, and facilitate future integration with RL training, gradually replacing reward-hacking learning.
+> The implemented physics and flight-dynamics parts and where their code lives.
+> Reviewed against the source on 2026-12-24.
 
 ---
 
@@ -78,7 +79,8 @@ Entry:
 - `Mass`: `empty/fuel/stores` and `get_total_kg()` (control model can read total weight)
 - `Propulsion`: `mil/AB thrust` + state
 - `FuelSystem`: fuel quantity, flow rate, AB status (updated by LogisticsSystem)
-- `MassProperties`: empty weight, current total weight, `drag_index` (currently used to store "drag index", but reference area etc. still hardcoded)
+- `MassProperties`: empty and total mass, `base_drag_index`, `current_drag_index`,
+  reference area, span and chord, loaded from content with default fallbacks.
 
 Entry:
 - `src/components/physics/dynamics.h`
@@ -115,26 +117,23 @@ Entry:
 
 ### 4.1 ControlSystem: Feeds Commands to ControlModel
 
-- Priority: `MovementCommand(use_stick_control=true)` (direct stick) takes precedence over `LaggedCommand` (autopilot targets).
+- ControlSystem passes the entity to a replaceable control model, which reads the
+  current PilotAction/MissionCommand state.
 
 Entry:
 - `src/systems/domains/air/control_system.h`
 
-### 4.2 DefaultControlModel: Two Dynamics Paths
+### 4.2 DefaultControlModel: control paths and owning systems
 
-> This is the core of whether "physics actually takes effect": which control path an aircraft follows determines whether unrealistic trajectories appear (e.g., nearly vertical climb with almost no forward speed).
-
-1) **Stick Control Path (closer to "dynamics")**  
-   - Reads `Mass/Propulsion/LandingGear`, computes thrust, drag, simple gravity terms, updates velocity vector  
-   - Both ground and airborne branches exist (takeoff environment `F16TakeoffEnv` uses this path)
-
-2) **Autopilot Target Path (RTS/point-mass/kinematics oriented)**  
-   - Targets come from `ActionMapping -> MovementCommand -> CommandLag`  
-   - Historically had the vulnerability of "allocating almost all velocity to vz, vx≈0" (already fixed via climb angle/vertical speed command generation)
-   - Currently includes drag and simplified energy terms, but still needs to further use "energy conservation/thrust-to-weight ratio/drag" to genuinely limit climb and acceleration (this is also the focus for subsequent training integration)
+The default control model has a stick path and an autopilot-target path. The
+aerodynamic, propulsion and integration systems then advance the physical state.
 
 Entry:
+
 - `src/models/domains/air/default_control_model.cpp`
+- `src/systems/domains/air/README.md`
+- `src/systems/physics/rotational_system.h`
+- `src/systems/physics/leapfrog_system.h`
 
 ---
 
@@ -158,16 +157,15 @@ Entry:
 
 ---
 
-## 6) Python / RL Interface Entry Points (APIs Actually Used in Current Training)
+## 6) Python / RL Interface Entry Points
 
-### 6.1 ef_py Interface (Gym Environment Invocation)
+### 6.1 Source binding and RuntimeFacade
 
-- `set_action(entity_id, turn, accel, climb, fire, ...)`: goes through autopilot target chain
-- `set_stick_command(entity_id, roll, pitch, throttle, gear_down)`: goes through stick path
-- `set_command(entity_id, heading, speed, alt)`: directly sets MovementCommand target
-
-Entry:
-- `src/interfaces/python/python_module.cpp`
+Consumers use the typed [RuntimeFacade](../../../src/runtime/facade/README.md).
+`SimulationKernel.set_action`, `set_stick_command` and `set_command`
+(`src/interfaces/python/bindings_core_kernel_maintained.cpp`) exist only in source
+builds, not in the production wheel; see the
+[binding build modes](../../../src/interfaces/python/README.md).
 
 ### 6.2 Training Environments (Current Usage)
 
@@ -193,10 +191,13 @@ Entry:
 
 ---
 
-## 7) Current Gaps (Most Critical for Training)
+## 7) Model limitations
 
-1) **Autopilot branch still leans toward "kinematics writing velocity"**: Drag/energy terms exist, but need to be tied to "climb/acceleration allocation" to avoid reward-driven unrealistic maneuvers.
-2) **Stick branch dynamics are highly simplified**: Currently no explicit lift/angle-of-attack model; velocity vector roughly follows aircraft heading, leading to the simplification that "pitch = directly changes flight path".
-3) **Inconsistency between logistics/fuel and thrust/throttle**: Current fuel consumption approximates "throttle" using `ActionCommand.accel_cmd`, which is inconsistent with the autopilot's `target_speed` logic.
-
-These gaps determine that "rewards/penalties" can easily be exploited; therefore it is more recommended to embed physical constraints (energy conservation, envelope, ground contact rules) into the control model, so that learning can only explore within reasonable trajectory space.
+- The [air systems](../../../src/systems/domains/air/README.md) model aerodynamic
+  state, forces, moments and propulsion, checked by
+  [aerodynamic tests](../../../src/tests/test_aero_physics_common.cpp).
+- [Logistics](../../../src/systems/systems/logistics_system.h) derives fuel use from
+  propulsion readouts, checked by
+  [propulsion and logistics tests](../../../src/tests/test_propulsion_logistics.cpp).
+- These tests cover selected cases. They do not validate the flight model against
+  real aircraft. Next steps are in the [domain roadmap](../../domains/status_and_roadmap.md).

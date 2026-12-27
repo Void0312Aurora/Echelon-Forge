@@ -174,6 +174,10 @@ def test_training_without_a_lock_keeps_existing_path():
 
 @pytest.mark.parametrize("edit", [False, True])
 def test_factory_hands_admitted_compilation_to_actual_native_runtime(tmp_path, monkeypatch, edit):
+    # The real training factory needs the optional training extras. The
+    # lightweight lanes deliberately install only the core test dependencies.
+    pytest.importorskip("torch")
+    pytest.importorskip("stable_baselines3")
     import os
 
     from python.training import vec_env_factory

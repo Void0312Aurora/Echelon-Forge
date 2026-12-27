@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
 
-from python.composition.declarations import _insert_unique, _lookup
+from python.composition.declarations import _insert_unique
 
 @runtime_checkable
 class SimulationBatchBackend(Protocol):
@@ -169,7 +169,7 @@ def _resolve_backend(backend_id: str) -> SimulationBackendRegistration:
     if not key:
         raise ValueError("simulation backend_id must be non-empty")
     try:
-        registration = _lookup(_REGISTRATIONS, key)
+        registration = _REGISTRATIONS[key]
     except KeyError:
         registration = None
     if registration is None and key == "facade_batch":

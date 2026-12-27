@@ -8,7 +8,8 @@ Canonical: `docs/specifications/engineering/release_and_dependency_policy.md`
 Owner: `engineering/release`
 Last verified: `2026-08-07`
 
-Status: verified baseline for dependency and release governance.
+Status: verified baseline for dependency and release governance. The date above
+records the historical baseline, not qualification of a later candidate.
 
 This policy defines the minimum release governance surface for Echelon Forge.
 Release engineering owns the cross-repository gate; individual content owners
@@ -94,10 +95,20 @@ A release candidate must not be published until the release owner records:
 - asset provenance review for redistributed files, including generated,
   downloaded, converted, or extracted assets.
 
-The repository currently lacks a canonical CHANGELOG and a dedicated release
-checklist document. That is a release-governance gap, not a reason to publish
-without release notes. Until those files exist, the release owner must create an
-equivalent release-note and checklist packet before tagging.
+The [release preparation checklist](../../guides/engineering/release_preparation.md)
+gives the steps. A missing or failed required check stops publication.
+
+## Delivery Channels
+
+- `main` is the development line. It honors the
+  [compatibility lifecycle](../../../CONTRIBUTING.md#compatibility-lifecycle) and
+  promises nothing more.
+- A development snapshot or preview passes the gate above, with its files,
+  platforms and limits stated. It is not a stable or long-term-support release.
+- A stable release or support period needs a separate maintainer decision.
+- Existing GitHub Releases are historical review evidence, not software releases.
+
+Only the owner publishes. Merging, tagging or passing CI does not.
 
 ## Third-Party And Asset Gate
 
