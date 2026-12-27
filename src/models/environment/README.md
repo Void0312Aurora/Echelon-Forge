@@ -21,3 +21,57 @@ movement, sensing, fires, or damage runtime.
 ## Migration Notes
 
 Environment state components belong to `components/basic` or a more specific directory; environment computation models belong to this directory.
+
+## Effective elevation source and storage layout
+
+The default provider issues an optional `terrain_elevation_source_reference()`
+for its existing **effective scalar elevation**. The fixed semantic label is
+`environment.terrain.elevation`; a weak provider epoch distinguishes actual
+instances, and logical publication and storage-representation revisions are
+separate. The native readout additionally scopes this source to the kernel's
+current World epoch. The same small source-fact contract is consumed by the
+ordinary-room entity reader; comparison of detached facts alone is not a live
+owner check, access grant, content digest, or persistent identity service.
+
+An already admitted metric raster supports exact row-major/column-major
+permutation through `set_terrain_raster_layout`. All three cell arrays move
+together; geometry, cell sizes, pins, feature overlays and numerical queries are
+unchanged. A successful layout change advances only the representation revision.
+Returning to an old layout does not revive an old revision. A complete successful
+raster replacement is a new logical publication, even for equal input; switching
+the effective analytic profile or geodetic frame also retires old logical facts.
+Wind, surface-only zones and companion field overlays do not change elevation.
+Failed input validation changes neither revision nor active data. This operation
+does not admit another source population, resample a grid, change numerical
+resolution, implement AMR, or define independently owned partitions.
+
+Existing height, slope and ground-query consumers use the permuted storage;
+snapshot surface codes retain their row-major contract. Raw paired terrain-point
+queries retain their existing explicit coverage/source semantics. The effective
+scalar readout retains the historical off-raster analytic fallback and makes no
+datum-aware paired-surface, passability or richer `query_terrain` claim. Rich
+optional query seams remain unavailable. Loaded raster/overlay settings export
+and native resource reconstruction remain unsupported rather than dropping them
+from a child World.
+
+### Admission and evidence boundary
+
+The ordinary `RuntimeFacade` setup path currently admits analytic terrain
+profiles, not a metric raster. Its public layout selector therefore returns
+`false` without changing source facts on those profiles. The ordinary binding
+tests exercise analytic setup, owner/World isolation and retirement, read-only
+values and this unsupported conversion outcome. They are not positive raster
+admission evidence.
+
+The positive raster/overlay conversion case in
+[`test_environment_fixture_transactions.cpp`](../../tests/test_environment_fixture_transactions.cpp)
+loads the exact frozen population through `world_raw_quarantine`; the all-cell,
+slope and row-major snapshot case in
+[`test_environment_terrain_point.cpp`](../../tests/test_environment_terrain_point.cpp)
+uses Environment's source-test access. These establish native owner conversion,
+not an ordinary facade importer. The existing
+[Ground/Arnis promotion boundary](../../../docs/architecture/work/issues/rfc458_native_reference_implementation.md#490-follow-up-decision-the-complete-query-loop-is-native-probe-only)
+is unchanged. An owner-approved typed metric-resource setup request, backend
+admission, atomic publication/failure behavior and ordinary facade consumer
+qualification must precede a positive public raster claim; exposing a fixture
+loader or bypassing unsupported transfer is not that implementation.

@@ -1,4 +1,5 @@
 #include "core/engine/simulation_kernel.h"
+#include "core/engine/world_batch_runtime.h"
 #include "core/engine/testing/simulation_kernel_terrain_test_access.h"
 #include "models/environment/default_environment_resources.h"
 #include "models/environment/eastern_plain_fixture_data.h"
@@ -104,6 +105,47 @@ void check_same_state(const GroundState &expected, SimulationKernel &kernel) {
 } // namespace
 
 TEST_SUITE("environment_fixture_transactions") {
+    TEST_CASE("native field readout scopes storage conversions and existing ground consumers") {
+        WorldBatchRuntime runtime(2);
+        auto &kernel = runtime.world_raw_quarantine(0);
+        REQUIRE(kernel.load_eastern_plain_terrain_fixture(eastern_root().string()));
+        REQUIRE(kernel.load_eastern_plain_field_overlay(eastern_root().string()));
+        const auto initial = runtime.read_terrain_elevation(0, 0.0, 0.0);
+        const auto other = runtime.read_terrain_elevation(1, 0.0, 0.0);
+        CHECK(initial.source().state_id() == other.source().state_id());
+        CHECK_FALSE(initial.source().same_state_instance(other.source()));
+        CHECK(runtime.terrain_elevation_readout_is_current(initial));
+        const auto ground = observe(kernel);
+        const auto slope = kernel.get_ground_slope_deg(0.0, 0.0);
+        using Layout = IEnvironmentModel::TerrainRasterLayout;
+        REQUIRE(runtime.set_terrain_raster_layout(0, Layout::ColumnMajor));
+        const auto column = runtime.read_terrain_elevation(0, 0.0, 0.0);
+        CHECK(initial.source().same_logical_revision(column.source()));
+        CHECK(initial.elevation_m() == column.elevation_m());
+        CHECK_FALSE(runtime.terrain_elevation_readout_is_current(initial));
+        CHECK(runtime.terrain_elevation_readout_is_current(column));
+        CHECK(runtime.terrain_elevation_readout_is_current(other));
+        CHECK(observe(kernel).terrain == ground.terrain);
+        CHECK(observe(kernel).field == ground.field);
+        CHECK(observe(kernel).transition == ground.transition);
+        CHECK(kernel.get_ground_slope_deg(0.0, 0.0) == slope);
+        REQUIRE(runtime.set_terrain_raster_layout(0, Layout::RowMajor));
+        CHECK_FALSE(runtime.terrain_elevation_readout_is_current(initial));
+        // Returning to the old layout must not resurrect an old revision.
+        const auto row = runtime.read_terrain_elevation(0, 0.0, 0.0);
+        CHECK(row.source().same_logical_revision(initial.source()));
+        CHECK_FALSE(row.source().same_current_source(initial.source()));
+        runtime.reset_world(0);
+        const auto reset = runtime.read_terrain_elevation(0, 0.0, 0.0);
+        CHECK_FALSE(reset.source().same_state_instance(row.source()));
+        CHECK_FALSE(runtime.terrain_elevation_readout_is_current(row));
+        CHECK(runtime.terrain_elevation_readout_is_current(other));
+        WorldBatchRuntime foreign(1);
+        CHECK_FALSE(foreign.terrain_elevation_readout_is_current(reset));
+        kernel.shutdown();
+        CHECK_THROWS_AS((void)runtime.read_terrain_elevation(0, 0.0, 0.0), std::logic_error);
+    }
+
     TEST_CASE("fixed terrain and held overlay remain separate success-only commits") {
         SimulationKernel kernel;
         const auto root = eastern_root().string();

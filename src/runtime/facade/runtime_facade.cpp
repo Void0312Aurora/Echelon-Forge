@@ -192,6 +192,23 @@ bool RuntimeFacade::room_temperature_readout_is_current(
     return runtime_ && runtime_->room_temperature_readout_is_current(readout);
 }
 
+runtime::environment::TerrainElevationReadout
+RuntimeFacade::read_terrain_elevation(std::size_t world_index, double x_m, double y_m) const {
+    if (!runtime_) throw std::logic_error("terrain elevation source facade is unavailable");
+    return runtime_->read_terrain_elevation(world_index, x_m, y_m);
+}
+
+bool RuntimeFacade::terrain_elevation_readout_is_current(
+    const runtime::environment::TerrainElevationReadout &readout) const {
+    return runtime_ && runtime_->terrain_elevation_readout_is_current(readout);
+}
+
+bool RuntimeFacade::set_terrain_raster_layout(std::size_t world_index,
+                                              runtime::environment::TerrainRasterLayout layout) {
+    if (!runtime_) throw std::logic_error("terrain elevation source facade is unavailable");
+    return runtime_->set_terrain_raster_layout(world_index, layout);
+}
+
 echelon_forge::runtime_contracts::v1::RuntimeIncarnationRef
 RuntimeFacade::runtime_incarnation_ref() const {
     if (!runtime_ || !identity_) {

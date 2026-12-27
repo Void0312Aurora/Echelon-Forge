@@ -644,6 +644,33 @@ bool WorldBatchRuntime::room_temperature_readout_is_current(
     return current && current->same_current_source(readout);
 }
 
+runtime::environment::TerrainElevationReadout
+WorldBatchRuntime::read_terrain_elevation(std::size_t world_index, double x_m, double y_m) const {
+    ensure_batch_healthy();
+    const auto source =
+        checked_world(world_index).capture_terrain_elevation_readout(world_index, x_m, y_m);
+    if (!source) {
+        throw std::invalid_argument("terrain elevation source is unavailable");
+    }
+    return *source;
+}
+
+bool WorldBatchRuntime::terrain_elevation_readout_is_current(
+    const runtime::environment::TerrainElevationReadout &readout) const {
+    ensure_batch_healthy();
+    if (readout.world_index() >= world_count()) return false;
+    const auto current =
+        checked_world(static_cast<std::size_t>(readout.world_index()))
+            .capture_terrain_elevation_readout(readout.world_index(), readout.x_m(), readout.y_m());
+    return current && current->same_current_source(readout);
+}
+
+bool WorldBatchRuntime::set_terrain_raster_layout(std::size_t world_index,
+                                                  IEnvironmentModel::TerrainRasterLayout layout) {
+    ensure_batch_healthy();
+    return checked_world(world_index).set_terrain_raster_layout(layout);
+}
+
 bool WorldBatchRuntime::try_get_entity_kinematics(const WorldEntityRef &ref,
                                                   WorldEntityKinematics *state) const {
     ensure_batch_healthy();

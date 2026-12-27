@@ -153,6 +153,35 @@ results, general execution admission and reference-world transfer remain
 unsupported. A public shape alone does not prove currentness, authority,
 publication, transfer or a release ABI.
 
+## Owner-scoped State source readouts
+
+The ordinary-room temperature and effective terrain elevation readouts share
+the internal `StateSourceReference` fact vocabulary: semantic kind/label,
+logical revision, representation label/revision and weak actual-owner scope.
+It is not another public identity family or a persistent representation codec.
+Bindings issue read-only copies without constructors. Only the corresponding
+live facade method checks currentness; matching detached facts is not access
+to state or proof of present validity.
+
+`read_terrain_elevation(world_index, x_m, y_m)` captures the existing scalar
+effective elevation under the native composition operation lock. It rejects
+nonfinite coordinates, missing/unimplemented providers, failed/stopped owners
+and unfinished native pipelines. Reset, destructive restore, recreation and
+shrink/regrow retire the enclosing World scope. Independent worlds and native
+owners can use the same local semantic label without sharing an instance.
+Historical values remain readable after retirement. Existing off-raster
+analytic fallback semantics are retained: this is not a measured paired terrain
+sample or a declaration of datum, coverage, coherent surface or move permission.
+
+`set_terrain_raster_layout` selects only an exact supported storage permutation
+of an already admitted metric raster, not a new source or numerical resolution.
+The Environment owner publishes it after preparing all arrays and advances the
+representation revision without changing logical elevation. Returning to the
+previous layout does not make an old readout current. Unsupported backends or
+analytic-only sources return false. Rich Environment queries and raster-backed
+native state transfer are not admitted by this readout. Caller-serialized
+operation scope, not a retained lease or transactional read/write API, applies.
+
 ## Native snapshot expectations (#545 W1/W5)
 
 The maintained native C++/Python CPU facade and its native branches expose an optional

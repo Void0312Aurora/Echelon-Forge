@@ -510,6 +510,21 @@ bool SimulationKernel::load_eastern_plain_field_overlay(const std::string &fixtu
     return false;
 }
 
+bool SimulationKernel::set_terrain_raster_layout(IEnvironmentModel::TerrainRasterLayout layout) {
+    auto composition_lock = acquire_composition_operation();
+    ensure_active("set_terrain_raster_layout");
+    if (IEnvironmentModel *model = environment_model()) {
+        const auto before = model->terrain_elevation_source_reference();
+        if (!model->set_terrain_raster_layout(layout)) return false;
+        const auto after = model->terrain_elevation_source_reference();
+        if (!before || !after || !before->same_current_source(*after)) {
+            world_state_mutated_ = true;
+        }
+        return true;
+    }
+    return false;
+}
+
 std::array<double, 5> SimulationKernel::get_ground_terrain_observation(double x, double y) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("get_ground_terrain_observation");
@@ -807,6 +822,28 @@ SimulationKernel::capture_room_temperature_readout(const WorldEntityRef &ref) co
         interval,
         native_snapshot_incarnation_,
     };
+}
+
+std::optional<runtime::environment::TerrainElevationReadout>
+SimulationKernel::capture_terrain_elevation_readout(std::uint64_t world_index, double x_m,
+                                                    double y_m) const {
+    auto operation_lock = acquire_composition_operation();
+    ensure_active("capture_terrain_elevation_readout");
+    if (!std::isfinite(x_m) || !std::isfinite(y_m)) {
+        throw std::invalid_argument("terrain elevation readout requires finite coordinates");
+    }
+    if (!native_snapshot_incarnation_ || exact_stage_trace_frame_active_ || ecs.is_readonly() ||
+        ecs.is_deferred()) {
+        return std::nullopt;
+    }
+    auto *model = environment_model();
+    if (model == nullptr) return std::nullopt;
+    const auto source = model->terrain_elevation_source_reference();
+    if (!source) return std::nullopt;
+    const double elevation = model->get_terrain_elevation(x_m, y_m);
+    if (!std::isfinite(elevation)) return std::nullopt;
+    return runtime::environment::TerrainElevationReadout{
+        world_index, source->within_scope(native_snapshot_incarnation_), x_m, y_m, elevation};
 }
 
 double SimulationKernel::get_time_step() const {

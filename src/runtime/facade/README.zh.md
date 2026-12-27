@@ -141,6 +141,29 @@ Python 还公开同一现有 guarded fork，返回原生结果的只读 status/d
 不引入新的历史 restore 或调度能力，不扩大原有 profile/resource admission。重新导出有额外验证开销，不构成新的
 性能资格声明。
 
+## Owner-scoped State source readout
+
+Ordinary-room temperature 与 effective terrain elevation readout 共用内部
+`StateSourceReference` fact：semantic kind/label、logical revision、representation
+label/revision 和 weak actual-owner scope。这不是新的 public identity family 或持久
+representation codec。Binding 发行无构造器的只读副本，只有对应 live facade 方法
+核验 currentness；detached fact 匹配不授予 state access，也不证明当前有效。
+
+`read_terrain_elevation(world_index, x_m, y_m)` 在 native composition operation lock
+内读取既有 scalar effective elevation；nonfinite coordinate、缺失或未实现的 provider、
+failed/stopped owner 和 unfinished native pipeline 均失败。Reset、destructive restore、
+recreation 和 shrink/regrow 退休 enclosing World scope。独立 World/native owner 可使用
+同一 local semantic label 而不共享 instance。Historical value 仍可读取。保留原有
+off-raster analytic fallback，不声明 measured paired sample、datum、coverage、coherent
+surface 或 move permission。
+
+`set_terrain_raster_layout` 只选择已准入 metric raster 的精确 storage permutation，
+不是新 source 或 numerical resolution。Environment owner 准备全部 array 后发布，
+仅推进 representation revision，不改变 logical elevation；回到旧 layout 不复活旧
+readout。Unsupported backend 或 analytic-only source 返回 false。Rich Environment
+query、raster-backed native transfer 未因此准入。适用 caller-serialized operation
+scope，而非 retained lease 或 transactional read/write API。
+
 ## 生成 detail 布局
 
 `detail/` 下生成的 facade X-macro 列表分为 `batch`、`runtime` 与 `window`。

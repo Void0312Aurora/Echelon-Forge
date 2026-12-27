@@ -104,6 +104,12 @@ class WorldBatchRuntime {
     read_room_temperature(const WorldEntityRef &ref, const std::string &unit) const;
     [[nodiscard]] bool room_temperature_readout_is_current(
         const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
+    [[nodiscard]] runtime::environment::TerrainElevationReadout
+    read_terrain_elevation(std::size_t world_index, double x_m, double y_m) const;
+    [[nodiscard]] bool terrain_elevation_readout_is_current(
+        const runtime::environment::TerrainElevationReadout &readout) const;
+    bool set_terrain_raster_layout(std::size_t world_index,
+                                   IEnvironmentModel::TerrainRasterLayout layout);
     bool try_get_entity_kinematics(const WorldEntityRef &ref, WorldEntityKinematics *state) const;
     bool try_set_entity_kinematics(const WorldEntityRef &ref, const WorldEntityKinematics &state);
     RecentEngagementEvents export_recent_engagement_events(size_t world_index) const;
