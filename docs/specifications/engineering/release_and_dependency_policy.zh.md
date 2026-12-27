@@ -9,7 +9,7 @@ Canonical: `docs/specifications/engineering/release_and_dependency_policy.md`
 Owner: `engineering/release`
 Last verified: `2026-08-07`
 
-状态：已核验的依赖与发布治理基线。
+状态：已核验的依赖与发布治理基线。以上日期记录历史基线，而非之后某个候选版本的资格验证。
 
 本政策定义 Echelon Forge 最小发布治理面。发布工程负责跨仓门禁，各内容 owner 提供
 各自的版本语义、有界声明和验收证据；本政策不表示某次检出已经 release-ready。
@@ -80,9 +80,16 @@ release candidate 发布前，release owner 必须记录：
 - 第三方包、源码、模型、媒体、场景和留存产物许可证审查；
 - 对再分发文件的资产 provenance 审查，包括生成、下载、转换或解包资产。
 
-仓库当前缺少 canonical `CHANGELOG` 和专用 release checklist 文档。这是发布治理缺口，
-不是跳过 release notes 的理由。在这些文件出现前，release owner 必须先创建等价的
-release-note 与 checklist packet，再切 tag。
+具体步骤见[发布准备检查清单](../../guides/engineering/release_preparation.zh.md)。必需检查缺失或失败时不得发布。
+
+## 分发渠道
+
+- `main` 是开发主线，遵循[兼容性生命周期](../../../CONTRIBUTING.md#compatibility-lifecycle)，除此之外不作承诺。
+- 开发快照或预览须通过上述门禁，并写明文件、平台和限制；它不是稳定版或长期支持版本。
+- 稳定版或支持期限需要 maintainer 另行决定。
+- 现有的 GitHub Releases 是历史评审证据，不是软件发行版。
+
+只有 owner 可以发布；合并代码、打 tag 或 CI 通过都不等于发布。
 
 ## 第三方与资产门禁
 

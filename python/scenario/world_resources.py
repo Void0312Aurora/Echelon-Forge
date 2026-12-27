@@ -307,6 +307,19 @@ class CompiledWorldBundle:
         source_labels = {slot.removeprefix("source:") for slot in source_by_slot if slot.startswith("source:")}
         if _source_inventory(manifest_value, manifest=True) != source_labels:
             raise ValueError("world_resource.source_prerequisite_missing")
+        # The retained manifest, not the publication's own bookkeeping, says which
+        # catalogs and profiles the products were built from.
+        catalog_ids = {slot.removeprefix("catalog:") for slot in source_by_slot if slot.startswith("catalog:")}
+        if (set(manifest_value.get("catalogs", ())) != catalog_ids
+                or any(row.get("catalog_ref") not in catalog_ids for row in manifest_value.get("objects", ()))):
+            raise ValueError("world_resource.catalog_prerequisite_mismatch")
+        profile_ids = {slot.removeprefix("profile:") for slot in source_by_slot if slot.startswith("profile:")}
+        retained_profiles = {row["profile_id"] for row in manifest_value.get("projection_profiles", ())}
+        # A generated manifest carries exactly the selected profiles; a stored one may bring its own.
+        generated = source_by_slot["environment"]["kind"] == "environment.generator_request"
+        if ((generated and retained_profiles != profile_ids)
+                or self.definition.projection_profile_id not in retained_profiles | profile_ids):
+            raise ValueError("world_resource.profile_prerequisite_mismatch")
         producers = build_record["producer_sources"]
         if not isinstance(producers, dict) or not producers or any(
             not isinstance(key, str) or not isinstance(pin, str) or len(pin) != 64

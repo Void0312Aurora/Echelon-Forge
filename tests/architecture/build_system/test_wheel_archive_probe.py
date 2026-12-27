@@ -17,11 +17,12 @@ from tests.architecture.build_system import repository_only_sdist_probe
 from tests.architecture.build_system.sdist_wheel_stage import extract_verified_source
 from tests.architecture.composition.authoring_owner_consumer import _linux_backend_paths
 from tests.architecture.build_system.wheel_archive_probe import (
-    inspect_record, verify_common_source, verify_production_wheel,
+    INSTALLED_POLICY_RESOURCES, inspect_record, verify_common_source, verify_production_wheel,
 )
 
 
 RECORD = "sample-1.dist-info/RECORD"
+REPOSITORY_ONLY_POLICY = "examples/policies/air_basic_mission_linear.py"
 
 
 def _record(files: dict[str, bytes]) -> str:
@@ -138,6 +139,8 @@ def production_source(source: tuple[Path, dict[str, bytes]]) -> tuple[Path, dict
         "gym_envs/reader.py": b"VALUE = 8\n",
         "examples/config/database/sample.json": b'{"units":[]}\n',
         "scenarios/test/sample.json": b'{"entities":[]}\n',
+        **{name: b'{"version":1}\n' for name in INSTALLED_POLICY_RESOURCES},
+        REPOSITORY_ONLY_POLICY: b"repository example\n",
     }
     for name, raw in added.items():
         path = repo / name
@@ -149,7 +152,7 @@ def production_source(source: tuple[Path, dict[str, bytes]]) -> tuple[Path, dict
          "-c", "commit.gpgsign=false", "commit", "-qm", "production resources"], check=True,
     )
     return repo, {
-        **files, **{name: raw for name, raw in added.items() if name != "LICENSE"},
+        **files, **{name: raw for name, raw in added.items() if name not in {"LICENSE", REPOSITORY_ONLY_POLICY}},
         "sample-1.dist-info/licenses/LICENSE": added["LICENSE"],
         "sample-1.dist-info/METADATA": b"Name: cmo\nVersion: 0.2.0\n",
         "sample-1.dist-info/WHEEL": b"Wheel-Version: 1.0\n",
@@ -177,6 +180,7 @@ def test_production_inventory_covers_every_installed_source_and_resource(
     "python/scenario/reader.py", "gym_envs/reader.py",
     "python/simulation/composition/contracts/sample.json",
     "examples/config/database/sample.json", "scenarios/test/sample.json",
+    *INSTALLED_POLICY_RESOURCES,
 ])
 @pytest.mark.parametrize("operation", ["omit", "change"])
 def test_production_inventory_rejects_owner_or_resource_drift(
@@ -195,7 +199,7 @@ def test_production_inventory_rejects_owner_or_resource_drift(
 
 @pytest.mark.parametrize("member", [
     "tools/environment/arnis/reader.py", "ef_py_diagnostics.cpython-311-x86_64-linux-gnu.so",
-    "lib/libef_core.a", "tests/fixtures/terrain.bin",
+    "lib/libef_core.a", "tests/fixtures/terrain.bin", REPOSITORY_ONLY_POLICY,
 ])
 def test_production_inventory_rejects_unpromised_members(
     production_source: tuple[Path, dict[str, bytes]], tmp_path: Path, member: str,

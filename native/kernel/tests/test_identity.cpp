@@ -13,6 +13,49 @@
 namespace kernel = echelon_forge::kernel;
 
 TEST_SUITE("kernel_integer_identity") {
+    TEST_CASE("integer profile escapes only JSON metacharacters and C0 controls") {
+        const auto canonical = [](const std::string &json) {
+            const auto document = kernel::parse_json(json);
+            REQUIRE(document);
+            const auto encoded = kernel::canonical_json_integer_utf16(document.value().root());
+            REQUIRE(encoded);
+            return encoded.value();
+        };
+        constexpr std::string_view digits = "0123456789abcdef";
+        for (unsigned value = 0; value < 0x20U; ++value) {
+            const auto hex = std::string("\\u00") + digits[value >> 4U] + digits[value & 0xfU];
+            std::string expected = hex;
+            switch (value) {
+            case '\b':
+                expected = "\\b";
+                break;
+            case '\t':
+                expected = "\\t";
+                break;
+            case '\n':
+                expected = "\\n";
+                break;
+            case '\f':
+                expected = "\\f";
+                break;
+            case '\r':
+                expected = "\\r";
+                break;
+            default:
+                break;
+            }
+            CAPTURE(value);
+            // Alone, and between bytes that are copied verbatim, as name and value.
+            CHECK(canonical("\"" + hex + "\"") == "\"" + expected + "\"");
+            CHECK(canonical("{\"a" + hex + "b\":\"" + hex + "c" + hex + "\"}") ==
+                  "{\"a" + expected + "b\":\"" + expected + "c" + expected + "\"}");
+        }
+        CHECK(canonical(R"("\u0022\u005c\u002f\/")") == R"("\"\\//")");
+        // DEL, C1 controls and the JavaScript line separators stay literal UTF-8.
+        CHECK(canonical(R"("\u007f\u0080\u2028\u2029")") ==
+              "\"\x7f\xc2\x80\xe2\x80\xa8\xe2\x80\xa9\"");
+    }
+
     TEST_CASE("UTF16 sort keys preserve scalar boundaries empty text NUL and no normalization") {
         struct ScalarCase {
             std::string_view utf8;
@@ -166,5 +209,15 @@ TEST_SUITE("kernel_integer_identity") {
         const auto negative_zero = kernel::parse_json("-0");
         REQUIRE(negative_zero);
         CHECK(kernel::canonical_json_integer_utf16(negative_zero.value().root()).value() == "0");
+    }
+
+    TEST_CASE("structural BOM acceptance does not establish an owner token profile") {
+        const auto document = kernel::parse_json(std::string("\xEF\xBB\xBF") + R"({"n":-0})");
+        REQUIRE(document);
+        const auto canonical = kernel::canonical_json_integer_utf16(document.value().root());
+        REQUIRE(canonical);
+        CHECK(canonical.value() == R"({"n":0})");
+        // The cursor records the value, not whether the owner rejected source BOM/-0.
+        CHECK(kernel::read_int64(document.value().root().member("n").value()).value() == 0);
     }
 }

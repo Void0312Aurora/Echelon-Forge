@@ -94,7 +94,33 @@ validation evidence:
 - `python/testing/` — reusable JSON contract runner implementation (`python/testing/contracts/`).
 - `gym_envs/` — `observation_view.py` (declared G4 truth-read owner), `scenario_loader/`, `leader_env.py`, environment wrappers.
 
-## 5. Where to Go Next
+## 5. Availability and Support Boundaries
+
+EF is pre-release. The words used for maturity mean:
+
+- **Proposed:** a design, not an implementation.
+- **Experimental:** a limited development or research path.
+- **Implemented, bounded:** works and is tested within the stated scope.
+- **Qualified:** a full CI run passed for one named revision and platform.
+- **Released:** published with a support commitment. Nothing is released yet.
+
+Domain status is in the [domain roadmap](../domains/status_and_roadmap.md). The
+platform layers, as reviewed on 2026-12-24:
+
+| Platform layer | What exists | Limits |
+| --- | --- | --- |
+| C++ foundation | [Kernel targets and contracts](../../native/kernel/README.md) with a [source consumer](../../native/kernel/consumer/) and [tests](../../native/kernel/tests/) | Built from source; not an installed SDK and no ABI across releases. |
+| Composition, Runtime and owner identity | [Composition producer](../../python/simulation/composition/README.md), [RuntimeFacade](../../src/runtime/facade/README.md), [public identity contracts](../../src/runtime/contracts/README.md); [composition](../../tests/architecture/composition/) and [identity](../../tests/runtime/bindings/test_runtime_public_owner_identity.py) tests | Same build only; no generic entity access, long-lived leases or cross-process use. Wider design: [#545](https://github.com/Void0312Aurora/Echelon-Forge/issues/545), [#549](https://github.com/Void0312Aurora/Echelon-Forge/issues/549). |
+| Scenario, content and resources | [ScenarioCompiler](../../python/scenario/compiler/service.py), [environment substrate](../../python/scenario/environment_substrate/), [content](../../python/content/); [scenario](../../tests/scenario/) and [content](../../tests/content/) tests | No general world generation or asset distribution. Wider design: [#545](https://github.com/Void0312Aurora/Echelon-Forge/issues/545), [#564](https://github.com/Void0312Aurora/Echelon-Forge/issues/564). |
+| Consumers and bindings | [Non-RL facade backend](../../python/simulation/facade_batch.py) with [tests](../../tests/runtime/simulation/test_facade_batch_backend.py), [binding modes](../../src/interfaces/python/README.md), optional RL consumers | No general SDK yet ([#636](https://github.com/Void0312Aurora/Echelon-Forge/issues/636)). Raw source and diagnostic bindings are not in the production wheel; `RuntimeCapabilities` covers backend and fidelity only. |
+| Source and wheel packages | [Package configuration](../../pyproject.toml), [archive and install probes](../../tests/architecture/build_system/), [CI](../../.github/workflows/ci-smoke.yml) | Built and tested in CI on Linux and Windows, not published. See the [release policy](../specifications/engineering/release_and_dependency_policy.md). |
+| Experiment and training | [Experiment definitions and sessions](../../python/experiment/), [training](../../python/training/README.md); [tests](../../tests/experiment/) | No durable execution service. The external native candidate is [unsupported](../guides/engineering/testing_and_ci.md#external-native-candidate-specifications). Training packages and inputs are installed separately. |
+| Tooling and verification | [Tools](../../tools/README.md), [tests](../../tests/README.md), [CI lanes](../guides/engineering/testing_and_ci.md) | A focused pass does not qualify the whole platform. |
+
+What each interface kind promises is in the
+[compatibility lifecycle](../../CONTRIBUTING.md#compatibility-lifecycle).
+
+## 6. Where to Go Next
 
 - Specialized contracts & proposals: [docs/architecture/standards/README.md](standards/README.md); general engineering and accepted decisions: [documentation map](../README.md)
 - Information-state truth-leak reference inventory (documentation, not a live test authority): [docs/architecture/reference/information_state_truth_leak_inventory.md](reference/information_state_truth_leak_inventory.md)
