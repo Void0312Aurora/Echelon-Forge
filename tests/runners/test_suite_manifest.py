@@ -144,7 +144,7 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
     # mentioned only by an artifact name, comment, or a different workflow.
     for job, next_job in (
         ("windows-native-qualification", "windows-wheel-qualification"),
-        ("build-and-test", None),
+        ("linux-native-release", "linux-wheel-release"),
     ):
         job_source = workflow.split(f"\n  {job}:\n", 1)[1]
         if next_job is not None:
@@ -200,7 +200,7 @@ def test_authoring_wheel_consumer_is_selected_after_install_on_both_platforms() 
     workflow = (repo_root / ".github/workflows/ci-smoke.yml").read_text(encoding="utf-8")
     for job, next_job in (
         ("windows-wheel-qualification", "windows-qualification"),
-        ("build-and-test", None),
+        ("linux-wheel-release", "build-and-test"),
     ):
         job_source = workflow.split(f"\n  {job}:\n", 1)[1]
         if next_job is not None:
@@ -224,7 +224,7 @@ def test_both_platform_wheels_build_the_verified_extracted_source_archive() -> N
     workflow = (repo_root / ".github/workflows/ci-smoke.yml").read_text(encoding="utf-8")
     for job, next_job in (
         ("windows-wheel-qualification", "windows-qualification"),
-        ("build-and-test", None),
+        ("linux-wheel-release", "build-and-test"),
     ):
         source = workflow.split(f"\n  {job}:\n", 1)[1]
         if next_job:
@@ -252,7 +252,7 @@ def test_source_archive_producer_covers_all_consumer_dispatch_scopes() -> None:
     for scope in ("all", "windows-qualification", "kernel-and-configured-tests", "linux-release"):
         selected = selected_jobs(scope)
         assert "source-archive" in selected
-        assert {"windows-wheel-qualification", "build-and-test"}.intersection(selected)
+        assert {"windows-wheel-qualification", "linux-wheel-release"}.intersection(selected)
     assert "tests.architecture.build_system.sdist_wheel_stage" in source
     assert "actions/upload-artifact@v4" in source
     assert "name: verified-source-archive" in source

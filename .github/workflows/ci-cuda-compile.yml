@@ -10,8 +10,8 @@ name: ci-cuda-compile
 #     cuda_resident_lifecycle / _replay / _full_window would fail at
 #     cudaGetDeviceCount. Runtime validation remains a GPU-host responsibility.
 #
-# Triggers are path-scoped rather than every-PR: the lane only has something to
-# say when CUDA sources, the CUDA CMake wiring, or this workflow change.
+# The CUDA targets include headers from all over src/, so any change there or in
+# the CMake files runs this lane.
 
 on:
   push:
@@ -19,11 +19,10 @@ on:
       - main
       - master
     paths:
-      - "src/gpu/**"
-      - "src/runtime/facade/internal/cuda_resident/**"
-      - "src/runtime/contracts/cuda_resident_*"
-      - "src/tests/test_cuda_resident_*"
+      - "src/**"
+      - "cmake/**"
       - "CMakeLists.txt"
+      - ".github/workflows/ci-cuda-compile.yml"
   pull_request:
     types:
       - opened
@@ -32,23 +31,29 @@ on:
       - ready_for_review
       - converted_to_draft
     paths:
-      - "src/gpu/**"
-      - "src/runtime/facade/internal/cuda_resident/**"
-      - "src/runtime/contracts/cuda_resident_*"
-      - "src/tests/test_cuda_resident_*"
+      - "src/**"
+      - "cmake/**"
       - "CMakeLists.txt"
+      - ".github/workflows/ci-cuda-compile.yml"
   workflow_dispatch:
 
 concurrency:
   group: ci-cuda-compile-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+env:
+  # Give up on a download that stops for 30 seconds; CMake then tries again.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
+
 jobs:
   cuda-compile:
     name: research / CUDA compile
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Bound package acquisition separately so the compile/link gates have a
+    # real time budget even on a slow archive mirror.
+    timeout-minutes: 70
 
     steps:
       - name: Checkout
@@ -67,17 +72,45 @@ jobs:
       # pinned to the same gcc-12: CUDA links add gcc-12's library directory,
       # so objects built by the runner's newer default g++ would link against
       # an older libstdc++ and fail on symbols it does not provide.
+      # This is a compile/link lane, not a GPU workstation: do not request the
+      # recommended profilers, GUI tools, debugger or toolkit documentation.
+      # Retain apt's complete Depends closure and the identical compiler/toolkit
+      # package names; no third-party repository, prebuilt outputs or shortcuts.
       - name: Install build tools and CUDA toolkit
+        timeout-minutes: 45
+        env:
+          LC_ALL: C
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build \
-            gcc-12 g++-12 nvidia-cuda-toolkit
+          set -euo pipefail
+          packages=(build-essential cmake ninja-build gcc-12 g++-12 nvidia-cuda-toolkit)
+          acquire=(-o Acquire::Retries=3 -o Acquire::http::Timeout=120 -o Acquire::https::Timeout=120)
+          sudo apt-get "${acquire[@]}" update
+
+          # Compare the exact runner's dependency plans before downloading.
+          # Keep the package lists and size/timing output in the job log.
+          plan_dir="$(mktemp -d)"
+          apt-get -s install "${packages[@]}" > "$plan_dir/default"
+          apt-get -s --no-install-recommends install "${packages[@]}" > "$plan_dir/required"
+          for plan in default required; do
+            awk '/^Inst / {print $2}' "$plan_dir/$plan" | sort -u > "$plan_dir/$plan-packages"
+            echo "$plan package count: $(wc -l < "$plan_dir/$plan-packages")"
+          done
+          echo "Packages omitted by disabling recommendations:"
+          comm -23 "$plan_dir/default-packages" "$plan_dir/required-packages"
+          echo "Packages selected by the required-only dependency solver:"
+          cat "$plan_dir/required-packages"
+          rm -rf "$plan_dir"
+
+          time sudo apt-get "${acquire[@]}" install -y --no-install-recommends "${packages[@]}"
 
       - name: Record toolchain identity
         run: |
+          set -euo pipefail
           nvcc --version
-          g++-12 --version | head -1
-          cmake --version | head -1
+          gcc-12 --version | sed -n '1p'
+          g++-12 --version | sed -n '1p'
+          cmake --version | sed -n '1p'
+          dpkg-query -W build-essential cmake ninja-build gcc-12 g++-12 nvidia-cuda-toolkit nvidia-cuda-dev
 
       # CMAKE_CUDA_ARCHITECTURES has no project default. Architecture 86 keeps
       # an Ampere device-code target in compile coverage.
@@ -92,6 +125,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DEF_ENABLE_CUDA_RESIDENT_BACKEND=ON \
             -DEF_ENABLE_CUDA_EXPERIMENTS=ON \
+            -DEF_KERNEL_SHALLOW_FETCH=ON \
             -DCMAKE_CUDA_ARCHITECTURES=86 \
             -DCMAKE_C_COMPILER=gcc-12 \
             -DCMAKE_CXX_COMPILER=g++-12 \

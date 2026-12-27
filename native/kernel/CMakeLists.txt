@@ -37,7 +37,7 @@ set_target_properties(ef_kernel PROPERTIES
     CXX_EXTENSIONS OFF
     POSITION_INDEPENDENT_CODE ON
 )
-ef_enable_project_warnings(ef_kernel)
+ef_enable_project_warnings(ef_kernel SHADOW)
 
 if (EF_KERNEL_WITH_JSON)
     ef_make_kernel_dependency_available(nlohmann_json)
@@ -50,7 +50,7 @@ if (EF_KERNEL_WITH_JSON)
         CXX_EXTENSIONS OFF
         POSITION_INDEPENDENT_CODE ON
     )
-    ef_enable_project_warnings(ef_kernel_json)
+    ef_enable_project_warnings(ef_kernel_json SHADOW)
 endif()
 
 # Evaluate after parent target mutations, not from source-text expectations.
@@ -102,14 +102,14 @@ if (EF_KERNEL_BUILD_TESTS AND BUILD_TESTING)
         tests/test_lifecycle.cpp
     )
     target_link_libraries(ef_kernel_test PRIVATE EchelonForge::kernel doctest::doctest)
-    ef_enable_project_warnings(ef_kernel_test)
+    ef_enable_project_warnings(ef_kernel_test SHADOW)
     add_test(NAME kernel_core COMMAND ef_kernel_test)
     set_tests_properties(kernel_core PROPERTIES LABELS "fast;nightly;native;kernel")
 
     if (EF_KERNEL_WITH_JSON)
         add_executable(ef_kernel_json_test tests/test_main.cpp tests/test_json.cpp tests/test_identity.cpp)
         target_link_libraries(ef_kernel_json_test PRIVATE EchelonForge::kernel_json doctest::doctest)
-        ef_enable_project_warnings(ef_kernel_json_test)
+        ef_enable_project_warnings(ef_kernel_json_test SHADOW)
         add_test(NAME kernel_json COMMAND ef_kernel_json_test)
         set_tests_properties(kernel_json PROPERTIES LABELS "fast;nightly;native;kernel")
     endif()

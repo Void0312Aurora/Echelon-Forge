@@ -26,6 +26,11 @@ concurrency:
   group: coverage-baseline-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # Give up on a download that stops for 30 seconds; CMake then tries again.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
+
 jobs:
   impact:
     name: coverage / impact decision
@@ -87,6 +92,7 @@ jobs:
           cmake -S . -B build-coverage -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug \
             -DBUILD_TESTING=ON -DEF_KERNEL_BUILD_TESTS=ON -DEF_KERNEL_WITH_JSON=ON \
+            -DEF_KERNEL_SHALLOW_FETCH=ON \
             -DPython_EXECUTABLE="${GITHUB_WORKSPACE}/.venv/bin/python" \
             -DCMAKE_C_FLAGS="--coverage -O0 -g" \
             -DCMAKE_CXX_FLAGS="--coverage -O0 -g" \
@@ -94,8 +100,7 @@ jobs:
             -DCMAKE_SHARED_LINKER_FLAGS="--coverage"
 
       - name: Build instrumented targets
-        run: |
-          cmake --build build-coverage --target ef_core ef_py ef_test ef_kernel_test ef_kernel_json_test -j2
+        run: cmake --build build-coverage --target ef_core ef_py ef_test ef_kernel_test ef_kernel_json_test -j2
 
       - name: Run C++ tests for gcov data
         run: |

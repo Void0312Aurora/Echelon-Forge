@@ -48,6 +48,36 @@ TEST_SUITE("resource file bytes") {
         CHECK_FALSE(echelon_forge::kernel::is_resolved_resource_child(root, temporary.path));
     }
 
+    TEST_CASE("resolved resource child handles trailing separators and filesystem roots") {
+        TemporaryDirectory temporary;
+        const auto root = std::filesystem::weakly_canonical(temporary.path);
+        const auto trailing_root = root / "";
+        const auto child = root / "sample.bin";
+        CHECK_FALSE(echelon_forge::kernel::is_resolved_resource_child(root, trailing_root));
+        CHECK_FALSE(echelon_forge::kernel::is_resolved_resource_child(trailing_root, root));
+        CHECK_FALSE(
+            echelon_forge::kernel::is_resolved_resource_child(trailing_root, trailing_root));
+        CHECK(echelon_forge::kernel::is_resolved_resource_child(trailing_root, child));
+        CHECK(echelon_forge::kernel::is_resolved_resource_child(root, child / ""));
+        const auto filesystem_root = root.root_path();
+        REQUIRE_FALSE(filesystem_root.empty());
+        CHECK(echelon_forge::kernel::is_resolved_resource_child(filesystem_root,
+                                                                filesystem_root / "sample.bin"));
+        CHECK_FALSE(
+            echelon_forge::kernel::is_resolved_resource_child(filesystem_root, filesystem_root));
+        CHECK_FALSE(echelon_forge::kernel::is_resolved_resource_child({}, child));
+#ifdef _WIN32
+        CHECK(echelon_forge::kernel::is_resolved_resource_child("C:/", "C:/sample.bin"));
+        CHECK_FALSE(echelon_forge::kernel::is_resolved_resource_child("C:/", "D:/sample.bin"));
+        CHECK(echelon_forge::kernel::is_resolved_resource_child("//server/share/",
+                                                                "//server/share/sample.bin"));
+        CHECK_FALSE(
+            echelon_forge::kernel::is_resolved_resource_child("//server/share", "//server/share/"));
+#else
+        CHECK(echelon_forge::kernel::is_resolved_resource_child("/", "/sample.bin"));
+#endif
+    }
+
     TEST_CASE("size checked read preserves exact owned binary bytes") {
         TemporaryDirectory temporary;
         const auto path = temporary.path / "sample.bin";
