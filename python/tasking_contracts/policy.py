@@ -671,6 +671,7 @@ class PolicyRuntimeBinding:
     def _decide_for_assignment(
         self, *, observation: Any, context: Any, dt: float,
         check_assignment: Callable[[], None],
+        on_owner_call: Callable[[], None],
     ) -> Any:
         """Use the existing scheduled owner fence between binding callbacks."""
         decide = self.decide
@@ -678,15 +679,18 @@ class PolicyRuntimeBinding:
             # Preserve an explicit public method override as an opaque owner
             # call. Its internals remain outside this binding's fence; the
             # scheduler still checks its entry epoch before/after the call.
+            on_owner_call()
             return decide(observation=observation, context=context, dt=dt)
         return self._decide_impl(
             observation=observation, context=context, dt=dt,
             check_assignment=check_assignment,
+            on_owner_call=on_owner_call,
         )
 
     def _decide_impl(
         self, *, observation: Any, context: Any, dt: float,
         check_assignment: Callable[[], None] | None = None,
+        on_owner_call: Callable[[], None] | None = None,
     ) -> Any:
         self._require_open()
         self._lifecycle_used = True
@@ -695,6 +699,7 @@ class PolicyRuntimeBinding:
             return self._decide_owner_impl(
                 observation=observation, context=context, dt=dt,
                 check_assignment=check_assignment,
+                on_owner_call=on_owner_call,
             )
         finally:
             self._decision_depth -= 1
@@ -702,6 +707,7 @@ class PolicyRuntimeBinding:
     def _decide_owner_impl(
         self, *, observation: Any, context: Any, dt: float,
         check_assignment: Callable[[], None] | None,
+        on_owner_call: Callable[[], None] | None,
     ) -> Any:
         def check_source_context() -> None:
             if check_assignment is not None:
@@ -725,6 +731,10 @@ class PolicyRuntimeBinding:
                 check_assignment()
 
         check_input_and_assignment()
+        # Static input rejection has not entered a projector/model. Beyond
+        # this point even an observation projector can advance opaque state.
+        if on_owner_call is not None:
+            on_owner_call()
         owner_observation = self._observation_projector(projected, sources)
         check_input_and_assignment()
         model_context = dict(context) if isinstance(context, Mapping) else {}
@@ -755,12 +765,26 @@ class PolicyRuntimeBinding:
                 }
             )
         check_input_and_assignment()
+        # Preserve scheduler labels for the action gate even if the model
+        # annotates its context. Restore is a separate owner operation.
+        for name in ("continuation_restore", "decision_clock_s", "decision_observation_version"):
+            model_context.pop(name, None)
         action = self.model.decide(
             observation=owner_observation,
-            context=model_context,
+            context=dict(model_context),
             dt=dt,
         )
         check_input_and_assignment()
+        self._validate_owner_action(action, model_context, dt, check_input_and_assignment)
+        output = self._action_projector(action)
+        check_input_and_assignment()
+        return output
+
+    def _validate_owner_action(
+        self, action: Any, model_context: Mapping[str, Any], dt: float,
+        check_input_and_assignment: Callable[[], None],
+    ) -> None:
+        """Check the model output and current owner authority before projection."""
         action_values = self._action_values(action)
         check_input_and_assignment()
         errors = validate_policy_action(
@@ -794,9 +818,6 @@ class PolicyRuntimeBinding:
             if owner_errors:
                 raise ValueError(";".join(owner_errors))
         check_input_and_assignment()
-        output = self._action_projector(action)
-        check_input_and_assignment()
-        return output
 
     def close(self) -> None:
         # A failed disposal is still terminal and propagated to the caller.

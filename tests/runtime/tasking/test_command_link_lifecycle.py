@@ -159,6 +159,34 @@ def test_explicit_transport_is_independent_of_legacy_command_edges():
     assert link.counts == {"queued": 1, "delivered": 1}
 
 
+def test_non_tree_transport_relation_allows_cycles_and_multiple_sources_without_transitive_routes():
+    link = ScriptedCommandLink(
+        active_node_ids=("lead", "reserve", "wing", "remote"),
+        command_edges=(("lead", "wing"),),
+        transport_edges=(("lead", "wing"), ("reserve", "wing"), ("wing", "lead"), ("wing", "remote")),
+    )
+    try:
+        # Valid domain cycles/multiple incoming edges are not recursive build
+        # dependencies or a single-parent tree. Delivery interprets no payload.
+        first = link.send(source_node_id="lead", target_node_id="wing", payload=b"a", clock_s=0, delay_s=0.2)
+        sibling = link.send(source_node_id="reserve", target_node_id="wing", payload=b"b", clock_s=0, delay_s=0.2)
+        reverse = link.send(source_node_id="wing", target_node_id="lead", payload=b"report", clock_s=0, delay_s=0.2)
+        with pytest.raises(ValueError, match="undeclared transport edge"):
+            link.send(source_node_id="lead", target_node_id="remote", payload=b"no implicit relay", clock_s=0)
+        assert link.pending == (first, sibling, reverse)
+        link.set_edge_available("lead", "wing", available=False, clock_s=0.1)
+        assert link.pending == (sibling, reverse)
+        assert link.deliver(clock_s=0.2) == (sibling, reverse)
+        assert link.counts == {"queued": 3, "cancelled": 1, "delivered": 2}
+        # Recovery is availability publication, not retransmission or a grant.
+        link.set_edge_available("lead", "wing", available=True, clock_s=0.2)
+        assert link.deliver(clock_s=0.2) == ()
+        fresh = link.send(source_node_id="lead", target_node_id="wing", payload=b"fresh", clock_s=0.2)
+        assert link.deliver(clock_s=0.2) == (fresh,)
+    finally:
+        link.close()
+
+
 def test_edge_failure_and_recovery_preserve_unrelated_traffic():
     link = _link()
     _send(link, delay_s=1)
@@ -172,6 +200,52 @@ def test_edge_failure_and_recovery_preserve_unrelated_traffic():
     fresh = _send(link, clock_s=1)
     assert link.deliver(clock_s=1) == (fresh,)
     assert link.counts == {"queued": 3, "cancelled": 1, "delivered": 2}
+
+
+def test_topology_preflight_accepts_unavailable_declared_edge_without_recovering_it():
+    link = _link()
+    link.set_edge_available("lead", "wing", available=False, clock_s=0)
+    state = link.snapshot()
+    link.require_declared_transport_edge("lead", "wing")
+    with pytest.raises(ValueError, match="unavailable"):
+        link.require_route("lead", "wing")
+    with pytest.raises(ValueError, match="undeclared command edge"):
+        link.require_declared_transport_edge("wing", "lead")
+    assert link.pending == link.receipts == () and link.counts == {}
+    link.restore(state)
+    with pytest.raises(ValueError, match="unavailable"):
+        link.require_route("lead", "wing")
+    link.close()
+    with pytest.raises(RuntimeError, match="closed"):
+        link.require_declared_transport_edge("lead", "wing")
+
+
+def test_published_envelopes_and_receipts_have_no_shared_writable_field_dictionary():
+    from dataclasses import FrozenInstanceError
+
+    source = _link()
+    sent = _send(source, delay_s=3)
+    history = source.snapshot()
+    child = source.fork()
+    restored = _link()
+    try:
+        for value, name, replacement in (
+            (sent, "deliver_at_s", 0), (source.receipts[0], "outcome", "delivered"),
+            (child.pending[0], "sequence", 99), (child.receipts[0], "clock_s", 7),
+        ):
+            with pytest.raises(TypeError):
+                vars(value)[name] = replacement
+            with pytest.raises(FrozenInstanceError):
+                setattr(value, name, replacement)
+        restored.restore(history)
+        for link in (source, child, restored):
+            assert link.deliver(clock_s=0) == ()
+            assert link.receipts[0].outcome == "queued" and link.receipts[0].clock_s == 0
+            item, = link.deliver(clock_s=3)
+            assert item == sent and item.sequence == 1 and item.deliver_at_s == 3
+    finally:
+        for link in (source, child, restored):
+            link.close()
 
 
 def test_transport_checkpoint_replays_rng_queue_expiry_and_receipts_independently():
@@ -291,3 +365,302 @@ def test_checkpoint_supports_closed_frozen_field_slots():
     fork = link.fork()
     assert fork.deliver(clock_s=0) == (envelope,)
     assert link.pending == (envelope,)
+
+
+def _transport_state(link):
+    return link.snapshot()._state
+
+
+def test_edge_writer_scopes_are_exclusive_and_batch_cancel_keeps_unrelated_traffic():
+    link = ScriptedCommandLink(active_node_ids=("lead", "wing", "reserve"), command_edges=(),
+        transport_edges=(("lead", "wing"), ("wing", "lead"), ("reserve", "wing")))
+    edges = (("lead", "wing"), ("wing", "lead"))
+    writer = link.bind_edge_availability_writer("range", edges)
+    sibling = link.bind_edge_availability_writer("independent", (("reserve", "wing"),))
+    assert writer.writer_id == "range" and writer.edges == tuple(sorted(edges))
+    sent = [link.send(source_node_id=source, target_node_id=target, payload=(source,),
+                     clock_s=0, delay_s=1) for source, target in (*edges, ("reserve", "wing"))]
+    before = _transport_state(link)
+    with pytest.raises(ValueError, match="edge_writer_overlap"):
+        link.bind_edge_availability_writer("conflict", (("reserve", "wing"), edges[0]))
+    with pytest.raises(ValueError, match="edge_writer_overlap"):
+        link.set_edge_available(*edges[0], available=False, clock_s=0.1)
+    assert _transport_state(link) == before
+    link.commit_edge_availability(writer, availability_by_edge=dict.fromkeys(edges, False), clock_s=0.1)
+    assert link.pending == (sent[2],)
+    assert [row.sequence for row in link.receipts[-2:]] == [sent[0].sequence, sent[1].sequence]
+    assert link.counts == {"queued": 3, "cancelled": 2}
+    link.commit_edge_availability(sibling, availability_by_edge={("reserve", "wing"): True}, clock_s=0.1)
+    link.commit_edge_availability(writer, availability_by_edge=dict.fromkeys(edges, True), clock_s=0.2)
+    assert link.deliver(clock_s=1) == (sent[2],)
+    # Recovery changes neither topology nor current Agency/command admission.
+    with pytest.raises(ValueError, match="undeclared"):
+        link.require_route("lead", "reserve")
+    assert link.fork()._command_edges == frozenset()
+
+
+@pytest.mark.parametrize("fault", ["missing", "extra", "bool", "nan", "backwards", "foreign", "wrong_kind"])
+def test_invalid_edge_batch_keeps_every_transport_value_and_writer(fault):
+    link = _link()
+    edges = (("lead", "wing"), ("reserve", "wing"))
+    writer = link.bind_edge_availability_writer("range", edges)
+    _send(link, clock_s=1, delay_s=1)
+    before = _transport_state(link)
+    candidate, clock, selected = dict.fromkeys(edges, False), 1.5, writer
+    foreign = _link()
+    if fault == "missing":
+        candidate.pop(edges[1])
+    elif fault == "extra":
+        candidate[("wing", "lead")] = False
+    elif fault == "bool":
+        candidate[edges[1]] = 0
+    elif fault == "nan":
+        clock = float("nan")
+    elif fault == "backwards":
+        clock = 0.5
+    elif fault == "foreign":
+        selected = foreign.bind_edge_availability_writer("foreign", edges)
+    else:
+        selected = before
+    with pytest.raises((TypeError, ValueError)):
+        link.commit_edge_availability(selected, availability_by_edge=candidate, clock_s=clock)
+    assert _transport_state(link) == before
+    link.commit_edge_availability(writer, availability_by_edge=dict.fromkeys(edges, False), clock_s=1)
+    assert link.pending == () and link.counts == {"queued": 1, "cancelled": 1}
+
+
+@pytest.mark.parametrize("label,edges", [("", (("lead", "wing"),)), (1, (("lead", "wing"),)),
+    ("range", ()), ("range", (("lead", "wing"), ("lead", "wing"))),
+    ("range", (["lead", "wing"],)), ("range", (("wing", "lead"),))])
+def test_bad_writer_selection_publishes_no_reservations_or_state(label, edges):
+    link = _link()
+    before = _transport_state(link)
+    with pytest.raises(ValueError):
+        link.bind_edge_availability_writer(label, edges)
+    assert _transport_state(link) == before
+    writer = link.bind_edge_availability_writer("valid", (("lead", "wing"),))
+    link.commit_edge_availability(writer, availability_by_edge={("lead", "wing"): True}, clock_s=0)
+
+
+@pytest.mark.parametrize("transition", ["reset", "restore", "close", "writer_close"])
+def test_edge_writer_is_retired_by_owner_lifecycle_even_for_equal_values(transition):
+    link = _link()
+    edges = (("lead", "wing"),)
+    writer = link.bind_edge_availability_writer("range", edges)
+    checkpoint = link.snapshot()
+    if transition == "writer_close":
+        writer.close()
+    elif transition == "restore":
+        link.restore(checkpoint)
+    else:
+        getattr(link, transition)()
+    before = _transport_state(link) if transition != "close" else None
+    with pytest.raises((RuntimeError, ValueError), match="closed|not_current"):
+        link.commit_edge_availability(writer, availability_by_edge={edges[0]: False}, clock_s=0)
+    if transition != "close":
+        assert _transport_state(link) == before
+        replacement = link.bind_edge_availability_writer("replacement", edges)
+        writer.close()  # A retired writer cannot release a replacement's scope.
+        with pytest.raises(ValueError, match="overlap"):
+            link.set_edge_available(*edges[0], available=True, clock_s=0)
+        link.commit_edge_availability(replacement, availability_by_edge={edges[0]: False}, clock_s=0)
+
+
+def test_writer_release_and_history_do_not_retain_owner_or_restore_authority():
+    import gc
+    from weakref import ref
+
+    link = _link()
+    edge = ("lead", "wing")
+    writer = link.bind_edge_availability_writer("range", (edge,))
+    link.commit_edge_availability(writer, availability_by_edge={edge: False}, clock_s=0)
+    checkpoint = link.snapshot()
+    child = link.fork()
+    before = _transport_state(link)
+    # Only values transfer. The independent receiver can bind fresh authority.
+    fresh = child.bind_edge_availability_writer("receiver", (edge,))
+    with pytest.raises(ValueError, match="not_current"):
+        child.commit_edge_availability(writer, availability_by_edge={edge: True}, clock_s=0)
+    child.commit_edge_availability(fresh, availability_by_edge={edge: True}, clock_s=0)
+    assert _transport_state(link) == before
+    writer_ref = ref(writer)
+    del writer
+    gc.collect()
+    assert writer_ref() is None
+    with pytest.raises(ValueError, match="unavailable"):
+        link.require_route(*edge)  # Reservation release does not recover the edge.
+    link.set_edge_available(*edge, available=True, clock_s=0)
+    writer = link.bind_edge_availability_writer("not-owner-lifetime", (edge,))
+    owner_ref = ref(link)
+    del link
+    gc.collect()
+    assert owner_ref() is None
+    writer.close()
+    child.restore(checkpoint)
+    with pytest.raises(ValueError, match="not_current"):
+        child.commit_edge_availability(fresh, availability_by_edge={edge: True}, clock_s=0)
+
+
+def test_writer_is_owner_issued_immutable_and_not_serializable():
+    import copy
+    import pickle
+
+    from python.tasking_contracts.common.command_link import CommandLinkEdgeWriter
+
+    with pytest.raises(TypeError, match="owner_issued"):
+        CommandLinkEdgeWriter()
+    owner = _link()
+    writer = owner.bind_edge_availability_writer("range", (("lead", "wing"),))
+    with pytest.raises(AttributeError, match="immutable"):
+        writer._edges = ()
+    for operation in (copy.copy, copy.deepcopy, pickle.dumps):
+        with pytest.raises(TypeError, match="not_transferable"):
+            operation(writer)
+
+
+def test_input_conversion_rechecks_writer_after_reentrant_retirement():
+    link = _link()
+    edge = ("lead", "wing")
+    writer = link.bind_edge_availability_writer("range", (edge,))
+    before = _transport_state(link)
+
+    class RetiringClock:
+        def __float__(self):
+            writer.close()
+            return 0.0
+
+    with pytest.raises(ValueError, match="not_current"):
+        link.commit_edge_availability(writer, availability_by_edge={edge: False}, clock_s=RetiringClock())
+    assert _transport_state(link) == before
+    link.set_edge_available(*edge, available=True, clock_s=0)
+
+
+def test_overlap_binding_and_failed_restore_preserve_existing_and_free_scopes():
+    link = _link()
+    first, free = ("lead", "wing"), ("reserve", "wing")
+    writer = link.bind_edge_availability_writer("first", (first,))
+    before = _transport_state(link)
+    with pytest.raises(ValueError, match="overlap"):
+        link.bind_edge_availability_writer("partial", (free, first))
+    sibling = link.bind_edge_availability_writer("still-free", (free,))
+    wrong = ScriptedCommandLink(active_node_ids=("lead", "wing"), command_edges=(first,)).snapshot()
+    with pytest.raises(ValueError, match="owner_mismatch"):
+        link.restore(wrong)
+    assert _transport_state(link) == before
+    link.commit_edge_availability(writer, availability_by_edge={first: False}, clock_s=0)
+    link.commit_edge_availability(sibling, availability_by_edge={free: True}, clock_s=0)
+
+
+def test_noop_batch_keeps_receipts_and_unrelated_pending_and_sibling_writer():
+    link = _link()
+    first, free = ("lead", "wing"), ("reserve", "wing")
+    writer = link.bind_edge_availability_writer("first", (first,))
+    sibling = link.bind_edge_availability_writer("sibling", (free,))
+    queued = _send(link, delay_s=1)
+    before = _transport_state(link)
+    link.commit_edge_availability(sibling, availability_by_edge={free: True}, clock_s=0)
+    assert _transport_state(link) == before
+    link.commit_edge_availability(writer, availability_by_edge={first: True}, clock_s=0)
+    assert _transport_state(link) == before and link.pending == (queued,)
+
+
+def _relay_link(**options):
+    return ScriptedCommandLink(
+        active_node_ids=("lead", "relay", "wing", "reserve"), command_edges=(("lead", "wing"),),
+        transport_edges=(("lead", "relay"), ("relay", "wing"), ("lead", "reserve"), ("reserve", "wing")),
+        transport_routes=options.pop("transport_routes", {("lead", "wing"): ("lead", "relay", "wing")}),
+        **options,
+    )
+
+
+def test_explicit_relay_preserves_ultimate_sender_payload_and_one_end_to_end_receipt():
+    routes = {("lead", "wing"): ("lead", "relay", "wing")}
+    link = _relay_link(transport_routes=routes)
+    routes.clear()  # Host mapping is not live topology.
+    selected = link.transport_routes
+    with pytest.raises(TypeError):
+        selected[("lead", "wing")] = ("lead", "reserve", "wing")
+    with pytest.raises(ValueError, match="undeclared transport edge"):
+        link.require_declared_transport_edge("lead", "wing")
+    with pytest.raises(ValueError, match="undeclared transport edge"):
+        link.bind_edge_availability_writer("not-a-hop", (("lead", "wing"),))
+    sent = _send(link, delay_s=0.2)
+    assert link.deliver(clock_s=0.1) == ()
+    assert link.deliver(clock_s=0.2) == (sent,)
+    assert (sent.source_node_id, sent.target_node_id, sent.payload) == ("lead", "wing", ("opaque",))
+    assert [(r.source_node_id, r.target_node_id, r.outcome) for r in link.receipts] == [
+        ("lead", "wing", "queued"), ("lead", "wing", "delivered"),
+    ]
+    assert link.transport_routes == selected and link.counts == {"queued": 1, "delivered": 1}
+
+
+@pytest.mark.parametrize("routes", [
+    {("lead", "wing"): ("lead", "relay")},
+    {("lead", "wing"): ("lead", "relay", "lead", "wing")},
+    {("lead", "wing"): ("lead", "unknown", "wing")},
+    {("lead", "wing"): ("lead", "wing", "relay")},
+    {("lead", "wing"): ("lead", "relay", "reserve", "wing")},
+    {("lead", "wing"): ["lead", "relay", "wing"]},
+    {("lead", "relay"): ("lead", "reserve", "relay")},
+    {"lead": ("lead", "relay", "wing")},
+])
+def test_explicit_relay_rejects_ambiguous_cyclic_or_undeclared_paths(routes):
+    with pytest.raises(ValueError, match="relay"):
+        _relay_link(transport_routes=routes)
+
+
+@pytest.mark.parametrize("failure", ["first_hop", "last_hop", "relay"])
+def test_relay_outage_cancels_only_affected_queued_work_and_recovery_needs_new_send(failure):
+    link = _relay_link()
+    lost = _send(link, delay_s=1)
+    unaffected = link.send(source_node_id="reserve", target_node_id="wing", payload=b"independent", clock_s=0, delay_s=1)
+    if failure == "relay":
+        link.set_node_available("relay", available=False, clock_s=0.1)
+    else:
+        edge = ("lead", "relay") if failure == "first_hop" else ("relay", "wing")
+        writer = link.bind_edge_availability_writer("hop-owner", (edge,))
+        link.commit_edge_availability(writer, availability_by_edge={edge: False}, clock_s=0.1)
+    assert link.pending == (unaffected,)
+    assert link.receipts[-1].sequence == lost.sequence and link.receipts[-1].outcome == "cancelled"
+    before = link.snapshot()._state
+    with pytest.raises((KeyError, ValueError), match="active graph nodes|unavailable"):
+        _send(link, clock_s=0.1)
+    assert link.snapshot()._state == before  # No sequence/clock/RNG advancement.
+    assert link.deliver(clock_s=1) == (unaffected,)
+    if failure == "relay":
+        link.set_node_available("relay", available=True, clock_s=1)
+    else:
+        link.commit_edge_availability(writer, availability_by_edge={edge: True}, clock_s=1)
+    assert link.deliver(clock_s=1) == ()
+    fresh = _send(link, clock_s=1)
+    assert link.deliver(clock_s=1) == (fresh,)
+    assert link.transport_routes == {("lead", "wing"): ("lead", "relay", "wing")}
+
+
+def test_relay_checkpoint_fork_restore_and_reset_keep_exact_routes_rng_and_expiry():
+    link = _relay_link(seed=19)
+    _send(link, delay_s=0.2, ttl_s=0.2)
+    checkpoint = link.snapshot()
+    child = link.fork()
+
+    def run(owner):
+        for index in range(20):
+            owner.send(source_node_id="lead", target_node_id="wing", payload=(index,),
+                       clock_s=0.1, delay_s=0.1, drop_prob=0.5)
+        return owner.deliver(clock_s=0.2), owner.receipts, owner.counts
+
+    expected = run(link)
+    assert expected[2]["expired"] == 1 and 0 < expected[2]["dropped"] < 20
+    assert run(child) == expected
+    link.restore(checkpoint)
+    assert run(link) == expected
+    wrong = _relay_link(transport_routes={("lead", "wing"): ("lead", "reserve", "wing")})
+    before = wrong.snapshot()._state
+    with pytest.raises(ValueError, match="owner_mismatch"):
+        wrong.restore(checkpoint)
+    assert wrong.snapshot()._state == before
+    child.set_edge_available("relay", "wing", available=False, clock_s=0.2)
+    link.require_route("lead", "wing")
+    child.reset()
+    assert child.transport_routes == link.transport_routes and child.pending == ()
+    child.require_route("lead", "wing")

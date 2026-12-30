@@ -146,6 +146,116 @@ def test_stage_write_failure_never_mutates_output_tree(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("fault", ["short", "different", "extra"])
+def test_staging_must_match_the_entire_selected_body_before_install(tmp_path, monkeypatch, existing, fault):
+    root = tmp_path / "products"
+    if existing:
+        root.mkdir()
+        (root / "first").write_bytes(b"prior")
+    write = Path.write_bytes
+    body = b"a" * (1024 * 1024) + b"b"
+
+    def damaged(path, raw):
+        if path.name != "second":
+            return write(path, raw)
+        if fault == "short":
+            return write(path, raw[:-1])
+        write(path, raw[:-1] + b"c" if fault == "different" else raw + b"c")
+        return len(raw)
+
+    monkeypatch.setattr(Path, "write_bytes", damaged)
+    with pytest.raises(OSError, match="staged artifact.*second"):
+        publication.publish_products(root, {"first": b"new", "nested/second": body})
+    if existing:
+        assert {p.name: p.read_bytes() for p in root.iterdir()} == {"first": b"prior"}
+    else:
+        assert not root.exists()
+    _assert_no_staging(tmp_path)
+
+
+def test_publication_uses_one_detached_selection_for_staging_and_replacement(tmp_path, monkeypatch):
+    (tmp_path / "second").write_bytes(b"old")
+    products = {"first": b"one", "second": b"two"}
+    write = Path.write_bytes
+
+    def update_source_selection(path, data):
+        if path.name == "first":
+            products["second"] = b"old"
+        return write(path, data)
+
+    monkeypatch.setattr(Path, "write_bytes", update_source_selection)
+    publication.publish_products(tmp_path, products)
+    assert (tmp_path / "first").read_bytes() == b"one"
+    assert (tmp_path / "second").read_bytes() == b"two"
+    _assert_no_staging(tmp_path)
+
+
+def test_later_write_cannot_invalidate_an_earlier_staged_product(tmp_path, monkeypatch):
+    root = tmp_path / "handoff"
+    write = Path.write_bytes
+
+    def alter_first(path, data):
+        if path.name == "last":
+            write(path.parent / "first", b"unexpected")
+        return write(path, data)
+
+    monkeypatch.setattr(Path, "write_bytes", alter_first)
+    with pytest.raises(OSError, match="staged artifact.*first"):
+        publication.publish_products(root, {"first": b"", "last": b"last"})
+    assert not root.exists()
+    _assert_no_staging(tmp_path)
+
+
+@pytest.mark.parametrize("installed", [False, True])
+def test_cleanup_error_identifies_which_generation_is_installed(tmp_path, monkeypatch, installed):
+    root = tmp_path / "handoff"
+    root.mkdir()
+    target = root / "record"
+    target.write_bytes(b"prior")
+
+    def fail_cleanup(path):
+        raise OSError("simulated cleanup failure")
+
+    with monkeypatch.context() as fault:
+        fault.setattr(publication.shutil, "rmtree", fail_cleanup)
+        if not installed:
+            fault.setattr(Path, "write_bytes", lambda path, data: 0)
+        outcome = "publication completed" if installed else "outputs restored"
+        with pytest.raises(OSError, match=outcome + ".*staging cleanup failed") as error:
+            publication.publish_products(root, {"record": b"current"})
+    recovery, = root.glob(".runtime-artifacts-*")
+    assert str(recovery) in str(error.value)
+    assert target.read_bytes() == (b"current" if installed else b"prior")
+
+
+def test_producer_keeps_executing_source_inventory_separate_from_handoff(tmp_path, monkeypatch, capsys):
+    from python.simulation.composition.package_provenance import SOURCE_INVENTORY_PATHS
+
+    source = tmp_path / "source"
+    for name in SOURCE_INVENTORY_PATHS:
+        path = source / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes((cli.REPO_ROOT / name).read_bytes())
+    output = source / "out"
+    output.mkdir()
+    publisher = source / "tools/maintenance/artifact_publication.py"
+    target = output / "producer_metadata.json"
+    try:
+        target.hardlink_to(publisher)
+    except OSError:
+        pytest.skip("Hard links are unavailable on this filesystem")
+    descriptor = cli.RESOURCE_ROOT / "packages/default-compatibility.package.json"
+    options = ["produce", "--package", str(descriptor), "--repo-root", str(cli.REPO_ROOT)]
+    monkeypatch.setattr(cli, "REPO_ROOT", source)
+    assert cli.main([*options, "--out", str(tmp_path / "independent")]) == 0
+    capsys.readouterr()
+    assert cli.main([*options, "--out", str(output)]) == 1
+    report = capsys.readouterr()
+    assert not report.out and "alias selected input" in report.err
+    assert list(output.iterdir()) == [target] and target.samefile(publisher)
+
+
 def test_missing_root_final_rename_failure_removes_new_ancestors(tmp_path, monkeypatch):
     root = tmp_path / "first" / "second" / "out"
     replace = os.replace

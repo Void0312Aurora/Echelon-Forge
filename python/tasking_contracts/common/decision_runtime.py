@@ -79,7 +79,11 @@ class DecisionRuntimeAgentSpec:
 
 @dataclass(frozen=True)
 class DecisionRuntimeReport:
-    """Algorithm-neutral report envelope; domain payloads remain owner-defined."""
+    """Keep this poll's input separate from the decision producing its action.
+
+    ``observation_version`` is the poll label even during a hold. The decision
+    pair records the last actual decision, not input freshness or a grant.
+    """
 
     agent_id: str
     policy_id: str
@@ -89,6 +93,8 @@ class DecisionRuntimeReport:
     dt_s: float
     decision_index: int
     observation_version: str
+    decision_clock_s: float
+    decision_observation_version: str
     action_source: str
     communication_state: str
     runtime_status: str
@@ -139,6 +145,11 @@ class DecisionRuntimeAgent:
             raise TypeError("decision runtime agent model must implement reset/decide/close")
         if isinstance(model, PolicyRuntimeBinding):
             model.validate_agent_binding(role_id=spec.role_id, authority_scope=spec.authority_scope)
+            if spec.policy_id != model.policy.policy_id:
+                raise ValueError("policy.runtime_assignment_policy_mismatch")
+            period = model.policy.decision_period_s
+            if period is not None and period != spec.decision_period_s:
+                raise ValueError("policy.runtime_assignment_cadence_mismatch")
         self._spec = spec
         self._model = model
         self._has_admitted_binding = isinstance(model, PolicyRuntimeBinding)
@@ -153,6 +164,7 @@ class DecisionRuntimeAgent:
         self.reset_index = 0
         self._last_clock_s: float | None = None
         self._last_decision_clock_s: float | None = None
+        self._last_decision_observation_version: str | None = None
         self._next_decision_s: float = 0.0
         self._last_action: Any = None
         self._has_action = False
@@ -185,6 +197,11 @@ class DecisionRuntimeAgent:
             raise TypeError("decision_runtime.assignment_state_transfer_unsupported")
         return super().__reduce_ex__(protocol)
 
+    def __setstate__(self, state) -> None:
+        self.__dict__.update(state)
+        # Never relabel a legacy unbound cache using a newer poll.
+        self.__dict__.setdefault("_last_decision_observation_version", None)
+
     @property
     def replay_identity(self) -> str:
         seed = "none" if self.episode_seed is None else str(self.episode_seed)
@@ -209,6 +226,7 @@ class DecisionRuntimeAgent:
             self._member_reset_epoch = None
             if self._has_admitted_binding:
                 self._last_action = None
+                self._last_decision_observation_version = None
                 self._has_action = False
 
     def _mark_binding_closed(self) -> None:
@@ -216,6 +234,7 @@ class DecisionRuntimeAgent:
         self._status = DECISION_RUNTIME_STATUS_CLOSED
         self._member_reset_epoch = None
         self._last_action = None
+        self._last_decision_observation_version = None
         self._has_action = False
 
     def _sync_closed_binding(self) -> bool:
@@ -287,6 +306,7 @@ class DecisionRuntimeAgent:
         self._last_decision_clock_s = None
         self._next_decision_s = 0.0
         self._last_action = None
+        self._last_decision_observation_version = None
         self._has_action = False
         self._decision_index = 0
         base_context = dict(context) if isinstance(context, Mapping) else {}
@@ -319,6 +339,9 @@ class DecisionRuntimeAgent:
         context: Any = None,
         force_decide: bool = False,
     ) -> DecisionRuntimeStep:
+        if (self._has_admitted_binding and self._member_step_depth
+                and self.status == DECISION_RUNTIME_STATUS_RUNNING):
+            raise RuntimeError("policy.runtime_assignment_step_in_progress")
         self._member_step_depth += 1
         try:
             return self._step_impl(
@@ -383,6 +406,12 @@ class DecisionRuntimeAgent:
                 }
             )
             self._require_step_assignment(step_epoch)
+            owner_entered = False
+
+            def mark_owner_call() -> None:
+                nonlocal owner_entered
+                owner_entered = True
+
             try:
                 if self._has_admitted_binding:
                     action = self.model._decide_for_assignment(
@@ -390,6 +419,7 @@ class DecisionRuntimeAgent:
                         context=model_context,
                         dt=decision_dt,
                         check_assignment=lambda: self._require_step_assignment(step_epoch),
+                        on_owner_call=mark_owner_call,
                     )
                 else:
                     action = self.model.decide(
@@ -397,6 +427,16 @@ class DecisionRuntimeAgent:
                         context=model_context,
                         dt=decision_dt,
                     )
+            except BaseException:
+                # An admitted owner may have advanced private model/input state
+                # before validation or projection fails. No action was published,
+                # but rollback is not known. Retire only the entry assignment;
+                # never poison a separately completed callback-time reset.
+                if (self._has_admitted_binding and owner_entered
+                        and self._member_reset_epoch is step_epoch
+                        and self._status == DECISION_RUNTIME_STATUS_RUNNING):
+                    self.status = DECISION_RUNTIME_STATUS_READY
+                raise
             finally:
                 binding_closed = self._sync_binding_lifecycle()
             if binding_closed:
@@ -404,6 +444,7 @@ class DecisionRuntimeAgent:
             self._require_step_assignment(step_epoch)
             self._last_action = action
             self._last_decision_clock_s = now
+            self._last_decision_observation_version = observation_key
             self._has_action = True
             self._decision_index += 1
             self._next_decision_s = now + self.spec.decision_period_s
@@ -420,6 +461,8 @@ class DecisionRuntimeAgent:
             raise RuntimeError(f"decision runtime agent is not running: {self.status}")
         self._require_step_assignment(step_epoch)
 
+        if self._last_decision_clock_s is None or self._last_decision_observation_version is None:
+            raise RuntimeError("decision_runtime.held_output_origin_unavailable")
         report = DecisionRuntimeReport(
             agent_id=self.spec.agent_id,
             policy_id=self.spec.policy_id,
@@ -429,6 +472,8 @@ class DecisionRuntimeAgent:
             dt_s=dt,
             decision_index=self._decision_index,
             observation_version=observation_key,
+            decision_clock_s=self._last_decision_clock_s,
+            decision_observation_version=self._last_decision_observation_version,
             action_source=source,
             communication_state=self.spec.communication_state,
             runtime_status=self.status,

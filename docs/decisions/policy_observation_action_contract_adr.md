@@ -239,6 +239,31 @@ synchronization, rollback of model side effects or recall of values previously
 returned. The standalone binding does not acquire a reset-before-use
 requirement, and legacy non-binding schedulers retain their behavior.
 
+Admitted scheduler construction also checks its selected Policy identity and,
+when the descriptor declares one, exact decision cadence before registering the
+assignment. An unspecified descriptor cadence leaves selection with the existing
+scheduler. This does not equate Policy cadence with the native physical step.
+Synchronous recursive `step` on the same admitted scheduler is rejected before
+a second model invocation; it is not concurrent execution support.
+
+Static input rejection before entering a projector/model leaves that assignment
+available for a corrected request. Once an opaque observation projector, model,
+action extractor, authorizer or output projector has been entered, a propagated
+failure leaves private state unknown rather than rolled back. The scheduler
+retires that entry assignment and its held output, propagates the original error,
+and requires a completed reset before retry or continuation. A callback-time
+completed new scheduler reset remains a distinct assignment and is not retired
+by the old call's failure. Terminal close still takes precedence. Standalone
+bindings and legacy unbound schedulers retain their explicit owner behavior.
+
+`DecisionRuntimeReport.clock_s` and `observation_version` describe the current
+poll. `decision_clock_s` and `decision_observation_version` identify the decision
+that produced the returned action. A hold changes the poll, not that origin.
+A forced decision can replace the origin at the same clock. A held action without
+its original observation label cannot borrow the latest poll's label. After an
+admitted owner failure the assignment returns to `READY` and must be reset;
+its old output cannot be reused. These report fields are not a restore API.
+
 The existing owner classes distinguish state as follows:
 
 | State | Owner and disposition |
