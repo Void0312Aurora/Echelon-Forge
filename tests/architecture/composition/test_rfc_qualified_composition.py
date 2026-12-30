@@ -620,6 +620,52 @@ def test_scenario_dependency_change_invalidates_owner_snapshot(tmp_path):
         project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
 
 
+def test_same_mtime_dependency_replacement_invalidates_retained_product(tmp_path):
+    prefab = tmp_path / "prefab.json"
+    prefab.write_text('{"meta": {"label": "A"}}', encoding="utf-8")
+    source = tmp_path / "scenario.json"
+    source.write_text(
+        json.dumps(
+            {
+                "entities": [],
+                "imports": [{"file": str(prefab)}, {"file": str(prefab)}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    compiled = ScenarioCompiler.compile_path(str(source))
+    source_mtime = source.stat().st_mtime_ns
+    prefab_mtime = prefab.stat().st_mtime_ns
+
+    # Keep both selected files at their original timestamps.  The retained
+    # product must still reject a changed source byte/semantic value.
+    source.write_text(
+        json.dumps(
+            {
+                "entities": [{"name": "changed-source"}],
+                "imports": [{"file": str(prefab)}, {"file": str(prefab)}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    os.utime(source, ns=(source.stat().st_atime_ns, source_mtime))
+    os.utime(prefab, ns=(prefab.stat().st_atime_ns, prefab_mtime))
+    assert not compiled.is_fresh()
+    with pytest.raises(InputLockError, match="dependencies_stale"):
+        project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+
+    # Re-admit the replacement, then exercise the repeated-import facts: a
+    # second replacement with the same mtime must invalidate that retained
+    # product as well, without rereading it into the old compiled object.
+    ScenarioCompiler.clear_cache()
+    refreshed = ScenarioCompiler.compile_path(str(source))
+    prefab.write_text('{"meta": {"label": "changed-prefab"}}', encoding="utf-8")
+    os.utime(prefab, ns=(prefab.stat().st_atime_ns, prefab_mtime))
+    assert not refreshed.is_fresh()
+    with pytest.raises(InputLockError, match="dependencies_stale"):
+        project_compiled_scenario_dependencies(refreshed, repo_root=tmp_path)
+
+
 def test_two_policy_implementations_share_owned_air_catalogue_and_native_action():
     fields = tuple(FieldSpec(**row) for row in mission_observation_basic_field_catalogue())
     assert [field.name for field in fields] == mission_observation_field_names("basic")
@@ -659,12 +705,11 @@ def test_two_policy_implementations_share_owned_air_catalogue_and_native_action(
     bounds = tuple(zip(map(float, space.low), map(float, space.high)))
     assert space.shape == (action.dimension,)
     outputs = []
-    for category, model_id in (("scripted", "a"), ("community.stand_in", "b")):
-        kind = category
+    for policy_id, label in (("a", "scripted"), ("b", "community.stand_in")):
+        policy = PolicyDescriptor(policy_id, "1", observation, action, metadata={"algorithm": label})
         spec = DecisionRuntimeAgentSpec(
-            model_id, model_id, "air", "pilot", authority_scope="platform_control"
+            "pilot-1", policy_id, "air", "pilot", authority_scope="platform_control"
         )
-        policy = PolicyDescriptor(category, "1", observation, action)
         admission = admit_policy(
             policy, binding,
             field_catalogue={f.name: f for f in fields},
@@ -674,7 +719,8 @@ def test_two_policy_implementations_share_owned_air_catalogue_and_native_action(
             action_timings={action.interface_ref: "window"},
         )
         assert admission.admitted
-        implementation = registry.create_for(domain="air", role_id="pilot", policy_id=model_id)
+        selection = dict(domain=spec.domain, role_id=spec.role_id, policy_id=policy_id, policy_version=policy.version)
+        implementation = registry.create_for(**selection)
         implementation.reset(context=None)
         values = implementation.decide(observation=(1, 2, 0, 8), context=None, dt=0.05)
         assert not validate_policy_action(policy, values, bounds=bounds, timing="window")
@@ -682,15 +728,21 @@ def test_two_policy_implementations_share_owned_air_catalogue_and_native_action(
         outputs.append((native.stick_pitch, native.stick_roll, native.rudder, native.throttle))
         implementation.close()
         assert implementation.closed
-        migrated = registry.create_for(domain="air", role_id="pilot", policy_id=model_id)
-        runtime = DecisionRuntimeAgent(spec, PolicyRuntimeBinding(
+        migrated = registry.create_for(**selection)
+        admitted = PolicyRuntimeBinding(
             policy, admission, migrated, bounds=bounds, timing="window",
             action_projector=lambda values: build_pilot_action(values, action_mode="takeoff4"),
-        ))
+        )
+        # An implementation label is not the admitted Policy identity.
+        with pytest.raises(ValueError, match="policy.runtime_assignment_policy_mismatch"):
+            DecisionRuntimeAgent(replace(spec, policy_id=label), admitted)
+        runtime = DecisionRuntimeAgent(spec, admitted)
         runtime.reset()
-        projected = runtime.step(
+        step = runtime.step(
             observation=dict(zip((field.name for field in fields), (1, 2, 0, 8))), clock_s=0.05,
-        ).action
+        )
+        assert (step.report.agent_id, step.report.policy_id) == ("pilot-1", policy_id)
+        projected = step.action
         assert (projected.stick_pitch, projected.stick_roll, projected.rudder, projected.throttle) == outputs[-1]
         runtime.close()
         assert migrated.closed

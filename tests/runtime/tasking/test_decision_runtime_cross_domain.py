@@ -29,6 +29,7 @@ from python.tasking_contracts.common.decision_runtime import (
     DECISION_RUNTIME_ACTION_HELD,
     DecisionRuntimeAgent,
     DecisionRuntimeAgentSpec,
+    DecisionRuntimeMemberReferenceError,
     DecisionRuntimeRoster,
 )
 from python.tasking_contracts.policy import (
@@ -73,6 +74,57 @@ def _native_policy_state(facade, ref):
                        if not name.startswith("_")
                        and isinstance(getattr(packet, name), (int, float, bool, str))})
     return result
+
+
+def test_admitted_air_held_cadence_uses_actual_native_clock_while_physics_keeps_advancing():
+    ensure_repo_imports()
+    import ef_py
+    from python.rl.runtime.air_policy import (
+        AIR_EXECUTION_ARTIFACT, create_air_execution_policy_agent,
+    )
+    from python.simulation.air.observation import build_air_scripted_observation
+
+    facade, (ref, _) = _native_policy_worlds()
+    decisions = []
+    runtime = create_air_execution_policy_agent(
+        policy_id=AIR_SCRIPTED_EXECUTION_MODEL_ID, artifact=AIR_EXECUTION_ARTIFACT.read_bytes(),
+        decision_period_s=0.2,
+        action_authorizer=lambda _a, context, dt: decisions.append((context["clock_s"], dt)) or True,
+        instrument_state=lambda: facade.get_instrument_states_batch([ref])[0],
+    )
+    native = facade.get_agent_observations_batch([ref])[0]
+    observation = build_air_scripted_observation(native, facade.get_instrument_states_batch([ref])[0])
+    runtime.reset(context={"observation": observation, "phase_name": "stable_flight"}, episode_seed=23)
+    clocks, reports, held_action = [], [], None
+    try:
+        for _ in range(12):
+            native = facade.get_agent_observations_batch([ref])[0]
+            clock = float(native.sim_time)
+            observation = build_air_scripted_observation(native, facade.get_instrument_states_batch([ref])[0])
+            result = runtime.step(
+                observation={name: observation[name].tolist() for name in ("instruments", "mission")},
+                clock_s=clock, context={"phase_name": "stable_flight"},
+            )
+            clocks.append(clock)
+            reports.append(result.report)
+            if result.report.action_source == DECISION_RUNTIME_ACTION_HELD:
+                assert result.action is held_action
+            held_action = result.action
+            assignment = ef_py.WorldPilotActionAssignment()
+            assignment.world_index, assignment.entity_id, assignment.action = 0, ref.entity_id, result.action
+            facade.set_pilot_actions_batch([assignment])
+            facade.step_batch()
+            after = facade.get_agent_observations_batch([ref])[0]
+            assert after.sim_time > native.sim_time
+            assert (after.x, after.y, after.z) != (native.x, native.y, native.z)
+        assert clocks[0] == 0 and all(a < b for a, b in zip(clocks, clocks[1:]))
+        assert len(decisions) == 3
+        assert sum(r.action_source == DECISION_RUNTIME_ACTION_HELD for r in reports) == 9
+        assert decisions[0] == (0, 0)
+        assert all(dt >= 0.2 for _, dt in decisions[1:])
+        assert [r.decision_index for r in reports if r.action_source == DECISION_RUNTIME_ACTION_DECIDED] == [1, 2, 3]
+    finally:
+        runtime.close()
 
 
 @pytest.mark.parametrize("legacy_body_only", [False, True], ids=["selected-resource", "legacy-body"])
@@ -212,11 +264,15 @@ def test_selectable_air_policy_native_parity_overhead_and_fail_closed(monkeypatc
             with pytest.raises(ValueError, match="field_(value_missing|shape_mismatch)"):
                 runtime.step(observation=invalid, clock_s=2)
         for key, value in (("open", False), ("scope", "mission_command"), ("expires", -1)):
+            runtime.reset(context={"observation": obs, "phase_name": "stable_flight"}, episode_seed=23)
             original = grants[key]
             grants[key] = value
             with pytest.raises(ValueError, match="action_forbidden"):
                 runtime.step(observation=visible, clock_s=2)
             grants[key] = original
+            with pytest.raises(RuntimeError, match="must be reset"):
+                runtime.step(observation=visible, clock_s=2)
+        runtime.reset(context={"observation": obs, "phase_name": "stable_flight"}, episode_seed=23)
         monkeypatch.setattr(runtime.model.model, "decide", lambda **_kwargs: np.asarray([2, 0, 0, 1]))
         with pytest.raises(ValueError, match="action_out_of_bounds"):
             runtime.step(observation=visible, clock_s=2)
@@ -352,7 +408,7 @@ def test_maintained_models_preserve_policy_migration_parity_and_live_authorizati
         "agent", model_id, domain, role, decision_period_s=1, authority_scope=scope,
     )
     policy = PolicyDescriptor(
-        f"qualification.{domain}", "1",
+        model_id, "1",
         ObservationContract(f"{domain}.qualification", 1, 0, required=fields),
         ActionContract(f"{domain}.qualification.action", 1, 0, dimension, scope),
     )
@@ -674,12 +730,241 @@ def test_air_host_input_and_automation_share_admission_actions_and_real_native_o
         grants["open"] = False
         before = [_native_policy_state(facade, reference) for reference in refs]
         for owner in (automated, host_input):
-            with pytest.raises(ValueError, match="owner_rejected"):
-                owner.step(observation=observe(0), clock_s=1)
             with pytest.raises(ValueError, match="field_value_missing"):
                 owner.step(observation={"mission": [0, 0, 0, 0]}, clock_s=1)
+            with pytest.raises(ValueError, match="owner_rejected"):
+                owner.step(observation=observe(0), clock_s=1)
+            with pytest.raises(RuntimeError, match="must be reset"):
+                owner.step(observation=observe(0), clock_s=1)
         assert [_native_policy_state(facade, reference) for reference in refs] == before
         assert host_input.model.policy.checkpoint is None
     finally:
         automated.close()
         host_input.close()
+
+
+@pytest.mark.parametrize("withdraw", [False, True], ids=["return-to-script", "withdraw-during-input"])
+def test_periodic_air_roster_switches_actual_resource_and_host_input_at_held_boundary(withdraw):
+    ensure_repo_imports()
+    import ef_py
+
+    from python.rl.runtime.air_continuation import capture_air_policy_checkpoint
+    from python.rl.runtime.air_input import AirExecutionInputRecorder
+    from python.rl.runtime.air_policy import (
+        AIR_EXECUTION_ARTIFACT, create_air_execution_input_agent, create_air_execution_policy_agent,
+    )
+    from python.simulation.air.observation import build_air_scripted_observation
+
+    facade, (ref, _) = _native_policy_worlds()
+    allowed = True
+    checks = []
+    period = 0.2
+
+    def authorize(_action, context, dt):
+        checks.append((context["policy_id"], context["clock_s"], dt, allowed))
+        return allowed and context["authority_scope"] == "platform_control"
+
+    def instruments():
+        return facade.get_instrument_states_batch([ref])[0]
+
+    def observe():
+        native = facade.get_agent_observations_batch([ref])[0]
+        raw = build_air_scripted_observation(native, instruments())
+        return native.sim_time, {name: raw[name].tolist() for name in ("instruments", "mission")}
+
+    def script():
+        return create_air_execution_policy_agent(
+            policy_id=AIR_SCRIPTED_EXECUTION_MODEL_ID, artifact=AIR_EXECUTION_ARTIFACT.read_bytes(),
+            action_authorizer=authorize, instrument_state=instruments, decision_period_s=period,
+        )
+
+    def submit(result):
+        assert allowed and result.report.action_source == DECISION_RUNTIME_ACTION_DECIDED
+        item = ef_py.WorldPilotActionAssignment()
+        item.world_index, item.entity_id, item.action = ref.world_index, ref.entity_id, result.action
+        facade.set_pilot_actions_batch([item])
+        facade.step_batch()
+
+    def read_input(observation, context, dt):
+        nonlocal allowed
+        assert set(observation) == {"mission", "instruments"} and dt == 0
+        assert "policy_checkpoint_sha256" not in context and context["agent_id"] == "air:execution"
+        allowed = not withdraw
+        return (0.0, 0.0, 0.0, 0.5)
+
+    recorder = AirExecutionInputRecorder(source_id="selected-host", read_input=read_input)
+
+    def host(cadence):
+        return create_air_execution_input_agent(
+            policy_id="host-input", read_input=recorder, action_authorizer=authorize,
+            instrument_state=instruments, decision_period_s=cadence,
+        )
+
+    first = script()
+    roster = DecisionRuntimeRoster([first])
+    try:
+        start, observation = observe()
+        first.reset(context={"observation": observation, "phase_name": "stable_flight"}, episode_seed=23)
+        previous = roster.capture_member("air:execution")
+        initial = first.step(observation=observation, clock_s=start, context={"phase_name": "stable_flight"})
+        submit(initial)
+        now, observation = observe()
+        assert start < now < start + period
+        held = first.step(observation=observation, clock_s=now)
+        assert held.report.action_source == DECISION_RUNTIME_ACTION_HELD and held.action is initial.action
+        capture_air_policy_checkpoint(roster, previous)
+        before = _native_policy_state(facade, ref)
+        wrong = host(0.0)
+        try:
+            with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_replacement_incompatible"):
+                roster.replace_member(previous, wrong)
+            assert roster.agent(previous) is first and not recorder.receipts
+        finally:
+            wrong.close()
+        operator = host(period)
+        roster.replace_member(previous, operator)
+        with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_stale"):
+            capture_air_policy_checkpoint(roster, previous)
+        assert first.status == "closed" and operator.status == "ready"
+        operator.reset(episode_seed=23)
+        current = roster.capture_member("air:execution")
+        with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_resource_unsupported"):
+            capture_air_policy_checkpoint(roster, current)
+        assert _native_policy_state(facade, ref) == before and not recorder.receipts
+        request = dict(observation={**observation, "world_truth_secret": [999]}, clock_s=now)
+        if withdraw:
+            with pytest.raises(ValueError, match="owner_rejected"):
+                roster.agent(current).step(**request)
+            assert checks[-1] == ("host-input", now, 0, False) and len(recorder.receipts) == 1
+            assert operator.status == "ready" and _native_policy_state(facade, ref) == before
+            with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_not_live"):
+                roster.agent(current)
+            return
+        decision = roster.agent(current).step(**request)
+        assert decision.report.decision_index == 1 and decision.report.dt_s == 0
+        assert decision.action is not held.action and decision.action.throttle == 0.5
+        assert checks[-1] == ("host-input", now, 0, True)
+        submit(decision)
+        later, observation = observe()
+        assert now < later < now + period
+        again = operator.step(observation=observation, clock_s=later)
+        assert again.report.action_source == DECISION_RUNTIME_ACTION_HELD and again.action is decision.action
+        assert len(recorder.receipts) == 1 and len(checks) == 2
+        fresh = script()
+        roster.replace_member(current, fresh)
+        assert operator.status == "closed" and fresh.status == "ready"
+        fresh.reset(context={"observation": observation, "phase_name": "stable_flight"}, episode_seed=23)
+        replacement = roster.capture_member("air:execution")
+        result = roster.agent(replacement).step(observation=observation, clock_s=later,
+                                                context={"phase_name": "stable_flight"})
+        assert result.report.decision_index == 1 and result.report.dt_s == 0
+        assert checks[-1] == (AIR_SCRIPTED_EXECUTION_MODEL_ID, later, 0, True)
+        capture_air_policy_checkpoint(roster, replacement)
+        submit(result)
+        assert observe()[0] > later and len(recorder.receipts) == 1
+        with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_stale"):
+            roster.agent(previous)  # Same scripted identity and reset index, different epoch.
+    finally:
+        roster.close()
+
+
+def test_air_recorded_callback_replay_reproduces_actual_native_trajectory_with_fresh_rights():
+    ensure_repo_imports()
+    import ef_py
+
+    from python.rl.runtime.air_input import AirExecutionInputRecorder, AirExecutionInputReplay
+    from python.rl.runtime.air_policy import (
+        AIR_EXECUTION_ARTIFACT, AIR_EXECUTION_CHECKPOINT, create_air_execution_input_agent,
+        create_air_execution_policy_agent,
+    )
+    from python.simulation.air.observation import build_air_scripted_observation
+
+    def observe(facade, ref):
+        raw = build_air_scripted_observation(facade.get_agent_observations_batch([ref])[0],
+                                           facade.get_instrument_states_batch([ref])[0])
+        return {name: raw[name].tolist() for name in ("instruments", "mission")}
+
+    def step_native(facade, refs, actions):
+        assignments = []
+        for ref, action in zip(refs, actions):
+            assignment = ef_py.WorldPilotActionAssignment()
+            assignment.world_index, assignment.entity_id, assignment.action = ref.world_index, ref.entity_id, action
+            assignments.append(assignment)
+        facade.set_pilot_actions_batch(assignments)
+        facade.step_batch()
+
+    facade, refs = _native_policy_worlds()
+    values = []
+    recorder = AirExecutionInputRecorder(source_id="host:recorded-control", read_input=lambda *_: values[-1])
+    automated = create_air_execution_policy_agent(
+        policy_id=AIR_EXECUTION_CHECKPOINT.policy_id, artifact=AIR_EXECUTION_ARTIFACT.read_bytes(),
+        action_authorizer=lambda *_: True, instrument_state=lambda: facade.get_instrument_states_batch([refs[0]])[0],
+    )
+    live = create_air_execution_input_agent(
+        policy_id="host-input", read_input=recorder, action_authorizer=lambda *_: True,
+        instrument_state=lambda: facade.get_instrument_states_batch([refs[1]])[0],
+    )
+    controller = automated.model.model
+    decide = controller.decide
+
+    def capture(**options):
+        value = decide(**options)
+        values.append(value.copy())
+        return value
+
+    controller.decide = capture
+    expected = []
+    try:
+        automated.reset(context={"observation": observe(facade, refs[0]), "phase_name": "stable_flight"}, episode_seed=23)
+        live.reset(episode_seed=23)
+        for index in range(12):
+            now = index * 0.05
+            action = automated.step(observation=observe(facade, refs[0]), clock_s=now,
+                                    context={"phase_name": "stable_flight"}).action
+            supplied = live.step(observation={**observe(facade, refs[1]), "hidden": [999]},
+                                 clock_s=now, observation_version=f"obs:{index}").action
+            step_native(facade, refs, (action, supplied))
+            assert _native_policy_state(facade, refs[0]) == _native_policy_state(facade, refs[1])
+            expected.append(_native_policy_state(facade, refs[1]))
+    finally:
+        automated.close()
+        live.close()
+    assert len(recorder.receipts) == 12
+
+    destination, new_refs = _native_policy_worlds()
+    replay = AirExecutionInputReplay(recorder.receipts, source_id="host:recorded-control")
+    rights = {"open": True}
+    calls = []
+    restored_input = create_air_execution_input_agent(
+        policy_id="host-input", read_input=replay,
+        action_authorizer=lambda *_: calls.append(rights["open"]) or rights["open"],
+        instrument_state=lambda: destination.get_instrument_states_batch([new_refs[0]])[0],
+    )
+    try:
+        restored_input.reset(episode_seed=23)
+        for index in range(12):
+            result = restored_input.step(observation=observe(destination, new_refs[0]), clock_s=index * 0.05,
+                                         observation_version=f"obs:{index}")
+            assert result.report.action_source == "decided"
+            step_native(destination, new_refs[:1], (result.action,))
+            assert _native_policy_state(destination, new_refs[0]) == expected[index]
+        assert calls == [True] * 12 and replay.consumed == 12
+    finally:
+        restored_input.close()
+
+    # Same evidence in another freshly selected owner confers no current rights.
+    denied_facade, denied_refs = _native_policy_worlds()
+    denied_replay = AirExecutionInputReplay(recorder.receipts, source_id="host:recorded-control")
+    denied = create_air_execution_input_agent(
+        policy_id="host-input", read_input=denied_replay, action_authorizer=lambda *_: False,
+        instrument_state=lambda: pytest.fail("revoked input reached native projection"),
+    )
+    try:
+        denied.reset(episode_seed=23)
+        before = _native_policy_state(denied_facade, denied_refs[0])
+        with pytest.raises(ValueError, match="owner_rejected"):
+            denied.step(observation=observe(denied_facade, denied_refs[0]), clock_s=0, observation_version="obs:0")
+        assert denied_replay.consumed == 1
+        assert _native_policy_state(denied_facade, denied_refs[0]) == before
+    finally:
+        denied.close()

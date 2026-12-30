@@ -174,6 +174,54 @@ def test_facade_batch_requires_reset_and_rejects_invalid_roster() -> None:
         backend.close()
 
 
+def test_air_private_checkpoint_drives_equal_native_future_without_reloading_configuration() -> None:
+    from python.simulation.air.action import build_pilot_action
+
+    backends = [create_single_backend(
+        backend_id="facade_batch", database_path=DATABASE, setup_factory=_setup,
+    ) for _ in range(2)]
+    models = [AirScriptedExecutionModel(action_dim=17, dt=0.05) for _ in backends]
+    try:
+        for backend, model in zip(backends, models):
+            backend.seed(17)
+            backend.reset()
+            model.reset(context={"observation": backend.air_scripted_observations()[0]})
+
+        def advance(backend, model):
+            observation = backend.air_scripted_observations()[0]
+            action = model.decide(observation=observation, context={"phase_name": "stable_flight"}, dt=0.05)
+            lead_key, wing_key = backend.entity_keys
+            packet = backend.step({lead_key: build_pilot_action(action), wing_key: _action(0.25)})
+            return action, tuple(
+                {name: getattr(value, name) for name in dir(value)
+                 if not name.startswith("_") and isinstance(getattr(value, name), (int, float, bool, str))}
+                for value in (*packet.observations, *packet.instruments)
+            )
+
+        # Evolve two genuinely independent native owners to the same boundary.
+        for _ in range(5):
+            first_action, first_state = advance(backends[0], models[0])
+            second_action, second_state = advance(backends[1], models[1])
+            assert np.array_equal(first_action, second_action)
+            assert first_state == second_state
+
+        checkpoint = models[0].snapshot()
+        resumed = AirScriptedExecutionModel(action_dim=17, dt=0.05)
+        resumed.restore(checkpoint)
+        models[1].close()
+        models[1] = resumed
+        for _ in range(8):
+            first_action, first_state = advance(backends[0], models[0])
+            second_action, second_state = advance(backends[1], models[1])
+            assert np.array_equal(first_action, second_action)
+            assert first_state == second_state
+    finally:
+        for model in models:
+            model.close()
+        for backend in backends:
+            backend.close()
+
+
 def test_facade_batch_seed_derives_one_seed_per_world() -> None:
     backend = create_single_backend(
         backend_id="facade_batch",
