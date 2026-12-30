@@ -2499,23 +2499,9 @@ bool parse_unit_json(
     return true;
 }
 
-bool load_file(const std::string &path, std::vector<UnitDefinition> &out_definitions,
-               std::string *error,
-               const VulnerabilityEvidenceDescriptorMap *vulnerability_descriptors = nullptr) {
-    std::ifstream file(path);
-    if (!file.is_open()) {
-        if (error) *error = "Failed to open unit definition file: " + path;
-        return false;
-    }
-
-    nlohmann::json root;
-    try {
-        file >> root;
-    } catch (const std::exception &ex) {
-        if (error) *error = std::string("Failed to parse JSON: ") + ex.what();
-        return false;
-    }
-
+bool parse_unit_document(const nlohmann::json &root, std::vector<UnitDefinition> &out_definitions,
+                         std::string *error,
+                         const VulnerabilityEvidenceDescriptorMap *vulnerability_descriptors) {
     // Support both single object and array "units"
     // Case 1: Root is array (legacy units_demo.json structure inside "units" key)
     if (root.contains("units") && root["units"].is_array()) {
@@ -2544,6 +2530,151 @@ bool load_file(const std::string &path, std::vector<UnitDefinition> &out_definit
     }
 
     return true;
+}
+
+bool load_file(const std::string &path, std::vector<UnitDefinition> &out_definitions,
+               std::string *error,
+               const VulnerabilityEvidenceDescriptorMap *vulnerability_descriptors = nullptr) {
+    std::ifstream file(path);
+    if (!file.is_open()) {
+        if (error) *error = "Failed to open unit definition file: " + path;
+        return false;
+    }
+
+    nlohmann::json root;
+    try {
+        file >> root;
+    } catch (const std::exception &ex) {
+        if (error) *error = std::string("Failed to parse JSON: ") + ex.what();
+        return false;
+    }
+
+    return parse_unit_document(root, out_definitions, error, vulnerability_descriptors);
+}
+
+void parse_vulnerability_evidence_descriptor(const nlohmann::json &root,
+                                             VulnerabilityEvidenceDescriptor &descriptor) {
+    descriptor.dataset_id = root.value("dataset_id", "");
+    descriptor.schema_version = root.value("schema_version", "");
+    descriptor.target_type = root.value("target_type", "");
+    descriptor.weapon_family = normalize_warhead_family(root.value("weapon_family", ""));
+    descriptor.aspect_bucket = root.value("aspect_bucket", "");
+    descriptor.closure_bucket = root.value("closure_bucket", "");
+    descriptor.miss_distance_bucket = root.value("miss_distance_bucket", "");
+    descriptor.calibration_status = root.value("calibration_status", descriptor.calibration_status);
+    descriptor.source_kind = root.value("source_kind", "");
+    descriptor.source_ref = root.value("source_ref", "");
+    descriptor.validation_artifact_ref = root.value("validation_artifact_ref", "");
+    if (root.contains("validation_manifest") && root["validation_manifest"].is_object()) {
+        const auto &manifest = root["validation_manifest"];
+        descriptor.validation_manifest_schema_version = manifest.value("schema_version", "");
+        descriptor.validation_status =
+            manifest.value("validation_status", descriptor.validation_status);
+        descriptor.validation_artifact_sha256 = manifest.value("validation_artifact_sha256", "");
+        descriptor.validated_surrogate_model_ref =
+            manifest.value("validated_surrogate_model_ref", "");
+        descriptor.validation_benchmark_ref = manifest.value("validation_benchmark_ref", "");
+        descriptor.validation_metrics_ref = manifest.value("validation_metrics_ref", "");
+        descriptor.validation_acceptance_criteria_ref =
+            manifest.value("validation_acceptance_criteria_ref", "");
+        if (manifest.contains("validation_scope") && manifest["validation_scope"].is_object()) {
+            const auto &scope = manifest["validation_scope"];
+            descriptor.validation_scope_target_type = scope.value("target_type", "");
+            descriptor.validation_scope_weapon_family =
+                normalize_warhead_family(scope.value("weapon_family", ""));
+            descriptor.validation_scope_aspect_bucket = scope.value("aspect_bucket", "");
+            descriptor.validation_scope_closure_bucket = scope.value("closure_bucket", "");
+            descriptor.validation_scope_miss_distance_bucket =
+                scope.value("miss_distance_bucket", "");
+        }
+    }
+    descriptor.provenance = root.value("provenance", "");
+    descriptor.effect_scale_authority = root.value("effect_scale_authority", false);
+    descriptor.component_failure_probability_authority =
+        root.value("component_failure_probability_authority", false);
+    descriptor.pk_authority = root.value("pk_authority", false);
+    descriptor.deterministic_fuze_authority = false;
+    if (root.contains("rows") && root["rows"].is_array()) {
+        for (const auto &row_json : root["rows"]) {
+            if (!row_json.is_object()) {
+                continue;
+            }
+            AircraftVulnerabilityEvidenceRow row{};
+            row.row_id = row_json.value("row_id", "");
+            row.source_ref = row_json.value("source_ref", "");
+            row.provenance = row_json.value("provenance", "");
+            row.weapon_family =
+                normalize_warhead_family(row_json.value("weapon_family", descriptor.weapon_family));
+            row.aspect_bucket = row_json.value("aspect_bucket", descriptor.aspect_bucket);
+            row.closure_bucket = row_json.value("closure_bucket", descriptor.closure_bucket);
+            row.miss_distance_bucket =
+                row_json.value("miss_distance_bucket", descriptor.miss_distance_bucket);
+            row.component_name = row_json.value("component_name", "");
+            row.component_system = row_json.value("component_system", "");
+            row.component_redundancy_group_id = row_json.value("component_redundancy_group_id", "");
+            row.family_scale = row_json.value("family_scale", row.family_scale);
+            row.aspect_scale = row_json.value("aspect_scale", row.aspect_scale);
+            row.closure_scale = row_json.value("closure_scale", row.closure_scale);
+            row.miss_distance_scale =
+                row_json.value("miss_distance_scale", row.miss_distance_scale);
+            row.effect_scale = row_json.value("effect_scale", row.effect_scale);
+            if (row_json.contains("component_failure_probability") &&
+                row_json["component_failure_probability"].is_number()) {
+                row.has_component_failure_probability = true;
+                row.component_failure_probability =
+                    row_json["component_failure_probability"].get<double>();
+            }
+            parse_optional_evidence_row_number(row_json, "min_fragment_energy_j",
+                                               &row.has_min_fragment_energy_j,
+                                               &row.min_fragment_energy_j);
+            parse_optional_evidence_row_number(row_json, "max_fragment_energy_j",
+                                               &row.has_max_fragment_energy_j,
+                                               &row.max_fragment_energy_j);
+            parse_optional_evidence_row_number(row_json, "min_fragment_areal_density_per_m2",
+                                               &row.has_min_fragment_areal_density_per_m2,
+                                               &row.min_fragment_areal_density_per_m2);
+            parse_optional_evidence_row_number(row_json, "max_fragment_areal_density_per_m2",
+                                               &row.has_max_fragment_areal_density_per_m2,
+                                               &row.max_fragment_areal_density_per_m2);
+            parse_optional_evidence_row_number(row_json, "min_penetration_margin",
+                                               &row.has_min_penetration_margin,
+                                               &row.min_penetration_margin);
+            parse_optional_evidence_row_number(row_json, "max_penetration_margin",
+                                               &row.has_max_penetration_margin,
+                                               &row.max_penetration_margin);
+            parse_optional_evidence_row_number(row_json, "min_blast_overpressure_kpa",
+                                               &row.has_min_blast_overpressure_kpa,
+                                               &row.min_blast_overpressure_kpa);
+            parse_optional_evidence_row_number(row_json, "max_blast_overpressure_kpa",
+                                               &row.has_max_blast_overpressure_kpa,
+                                               &row.max_blast_overpressure_kpa);
+            parse_optional_evidence_row_number(row_json, "min_blast_impulse_kpa_ms",
+                                               &row.has_min_blast_impulse_kpa_ms,
+                                               &row.min_blast_impulse_kpa_ms);
+            parse_optional_evidence_row_number(row_json, "max_blast_impulse_kpa_ms",
+                                               &row.has_max_blast_impulse_kpa_ms,
+                                               &row.max_blast_impulse_kpa_ms);
+            parse_optional_evidence_row_number(row_json, "min_blast_scaled_distance_m_kg13",
+                                               &row.has_min_blast_scaled_distance_m_kg13,
+                                               &row.min_blast_scaled_distance_m_kg13);
+            parse_optional_evidence_row_number(row_json, "max_blast_scaled_distance_m_kg13",
+                                               &row.has_max_blast_scaled_distance_m_kg13,
+                                               &row.max_blast_scaled_distance_m_kg13);
+            parse_optional_evidence_row_number(row_json, "min_rod_cut_margin",
+                                               &row.has_min_rod_cut_margin,
+                                               &row.min_rod_cut_margin);
+            parse_optional_evidence_row_number(row_json, "max_rod_cut_margin",
+                                               &row.has_max_rod_cut_margin,
+                                               &row.max_rod_cut_margin);
+            parse_optional_evidence_row_number(row_json, "min_surface_incidence_cos",
+                                               &row.has_min_surface_incidence_cos,
+                                               &row.min_surface_incidence_cos);
+            parse_optional_evidence_row_number(row_json, "max_surface_incidence_cos",
+                                               &row.has_max_surface_incidence_cos,
+                                               &row.max_surface_incidence_cos);
+            descriptor.rows.push_back(row);
+        }
+    }
 }
 
 VulnerabilityEvidenceDescriptorMap
@@ -2592,136 +2723,7 @@ load_vulnerability_evidence_descriptors(const std::string &root_path, bool *succ
                 return {};
             }
             VulnerabilityEvidenceDescriptor descriptor{};
-            descriptor.dataset_id = root.value("dataset_id", "");
-            descriptor.schema_version = root.value("schema_version", "");
-            descriptor.target_type = root.value("target_type", "");
-            descriptor.weapon_family = normalize_warhead_family(root.value("weapon_family", ""));
-            descriptor.aspect_bucket = root.value("aspect_bucket", "");
-            descriptor.closure_bucket = root.value("closure_bucket", "");
-            descriptor.miss_distance_bucket = root.value("miss_distance_bucket", "");
-            descriptor.calibration_status =
-                root.value("calibration_status", descriptor.calibration_status);
-            descriptor.source_kind = root.value("source_kind", "");
-            descriptor.source_ref = root.value("source_ref", "");
-            descriptor.validation_artifact_ref = root.value("validation_artifact_ref", "");
-            if (root.contains("validation_manifest") && root["validation_manifest"].is_object()) {
-                const auto &manifest = root["validation_manifest"];
-                descriptor.validation_manifest_schema_version =
-                    manifest.value("schema_version", "");
-                descriptor.validation_status =
-                    manifest.value("validation_status", descriptor.validation_status);
-                descriptor.validation_artifact_sha256 =
-                    manifest.value("validation_artifact_sha256", "");
-                descriptor.validated_surrogate_model_ref =
-                    manifest.value("validated_surrogate_model_ref", "");
-                descriptor.validation_benchmark_ref =
-                    manifest.value("validation_benchmark_ref", "");
-                descriptor.validation_metrics_ref = manifest.value("validation_metrics_ref", "");
-                descriptor.validation_acceptance_criteria_ref =
-                    manifest.value("validation_acceptance_criteria_ref", "");
-                if (manifest.contains("validation_scope") &&
-                    manifest["validation_scope"].is_object()) {
-                    const auto &scope = manifest["validation_scope"];
-                    descriptor.validation_scope_target_type = scope.value("target_type", "");
-                    descriptor.validation_scope_weapon_family =
-                        normalize_warhead_family(scope.value("weapon_family", ""));
-                    descriptor.validation_scope_aspect_bucket = scope.value("aspect_bucket", "");
-                    descriptor.validation_scope_closure_bucket = scope.value("closure_bucket", "");
-                    descriptor.validation_scope_miss_distance_bucket =
-                        scope.value("miss_distance_bucket", "");
-                }
-            }
-            descriptor.provenance = root.value("provenance", "");
-            descriptor.effect_scale_authority = root.value("effect_scale_authority", false);
-            descriptor.component_failure_probability_authority =
-                root.value("component_failure_probability_authority", false);
-            descriptor.pk_authority = root.value("pk_authority", false);
-            descriptor.deterministic_fuze_authority = false;
-            if (root.contains("rows") && root["rows"].is_array()) {
-                for (const auto &row_json : root["rows"]) {
-                    if (!row_json.is_object()) {
-                        continue;
-                    }
-                    AircraftVulnerabilityEvidenceRow row{};
-                    row.row_id = row_json.value("row_id", "");
-                    row.source_ref = row_json.value("source_ref", "");
-                    row.provenance = row_json.value("provenance", "");
-                    row.weapon_family = normalize_warhead_family(
-                        row_json.value("weapon_family", descriptor.weapon_family));
-                    row.aspect_bucket = row_json.value("aspect_bucket", descriptor.aspect_bucket);
-                    row.closure_bucket =
-                        row_json.value("closure_bucket", descriptor.closure_bucket);
-                    row.miss_distance_bucket =
-                        row_json.value("miss_distance_bucket", descriptor.miss_distance_bucket);
-                    row.component_name = row_json.value("component_name", "");
-                    row.component_system = row_json.value("component_system", "");
-                    row.component_redundancy_group_id =
-                        row_json.value("component_redundancy_group_id", "");
-                    row.family_scale = row_json.value("family_scale", row.family_scale);
-                    row.aspect_scale = row_json.value("aspect_scale", row.aspect_scale);
-                    row.closure_scale = row_json.value("closure_scale", row.closure_scale);
-                    row.miss_distance_scale =
-                        row_json.value("miss_distance_scale", row.miss_distance_scale);
-                    row.effect_scale = row_json.value("effect_scale", row.effect_scale);
-                    if (row_json.contains("component_failure_probability") &&
-                        row_json["component_failure_probability"].is_number()) {
-                        row.has_component_failure_probability = true;
-                        row.component_failure_probability =
-                            row_json["component_failure_probability"].get<double>();
-                    }
-                    parse_optional_evidence_row_number(row_json, "min_fragment_energy_j",
-                                                       &row.has_min_fragment_energy_j,
-                                                       &row.min_fragment_energy_j);
-                    parse_optional_evidence_row_number(row_json, "max_fragment_energy_j",
-                                                       &row.has_max_fragment_energy_j,
-                                                       &row.max_fragment_energy_j);
-                    parse_optional_evidence_row_number(row_json,
-                                                       "min_fragment_areal_density_per_m2",
-                                                       &row.has_min_fragment_areal_density_per_m2,
-                                                       &row.min_fragment_areal_density_per_m2);
-                    parse_optional_evidence_row_number(row_json,
-                                                       "max_fragment_areal_density_per_m2",
-                                                       &row.has_max_fragment_areal_density_per_m2,
-                                                       &row.max_fragment_areal_density_per_m2);
-                    parse_optional_evidence_row_number(row_json, "min_penetration_margin",
-                                                       &row.has_min_penetration_margin,
-                                                       &row.min_penetration_margin);
-                    parse_optional_evidence_row_number(row_json, "max_penetration_margin",
-                                                       &row.has_max_penetration_margin,
-                                                       &row.max_penetration_margin);
-                    parse_optional_evidence_row_number(row_json, "min_blast_overpressure_kpa",
-                                                       &row.has_min_blast_overpressure_kpa,
-                                                       &row.min_blast_overpressure_kpa);
-                    parse_optional_evidence_row_number(row_json, "max_blast_overpressure_kpa",
-                                                       &row.has_max_blast_overpressure_kpa,
-                                                       &row.max_blast_overpressure_kpa);
-                    parse_optional_evidence_row_number(row_json, "min_blast_impulse_kpa_ms",
-                                                       &row.has_min_blast_impulse_kpa_ms,
-                                                       &row.min_blast_impulse_kpa_ms);
-                    parse_optional_evidence_row_number(row_json, "max_blast_impulse_kpa_ms",
-                                                       &row.has_max_blast_impulse_kpa_ms,
-                                                       &row.max_blast_impulse_kpa_ms);
-                    parse_optional_evidence_row_number(row_json, "min_blast_scaled_distance_m_kg13",
-                                                       &row.has_min_blast_scaled_distance_m_kg13,
-                                                       &row.min_blast_scaled_distance_m_kg13);
-                    parse_optional_evidence_row_number(row_json, "max_blast_scaled_distance_m_kg13",
-                                                       &row.has_max_blast_scaled_distance_m_kg13,
-                                                       &row.max_blast_scaled_distance_m_kg13);
-                    parse_optional_evidence_row_number(row_json, "min_rod_cut_margin",
-                                                       &row.has_min_rod_cut_margin,
-                                                       &row.min_rod_cut_margin);
-                    parse_optional_evidence_row_number(row_json, "max_rod_cut_margin",
-                                                       &row.has_max_rod_cut_margin,
-                                                       &row.max_rod_cut_margin);
-                    parse_optional_evidence_row_number(row_json, "min_surface_incidence_cos",
-                                                       &row.has_min_surface_incidence_cos,
-                                                       &row.min_surface_incidence_cos);
-                    parse_optional_evidence_row_number(row_json, "max_surface_incidence_cos",
-                                                       &row.has_max_surface_incidence_cos,
-                                                       &row.max_surface_incidence_cos);
-                    descriptor.rows.push_back(row);
-                }
-            }
+            parse_vulnerability_evidence_descriptor(root, descriptor);
             if (descriptor.dataset_id.empty() || descriptor.target_type.empty()) {
                 if (success) {
                     *success = false;
