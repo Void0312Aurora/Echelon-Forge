@@ -3,11 +3,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from python.composition.identity import encode_codepoint_finite_json_bytes
 from python.scenario.normalization import clone_scenario_value
 
 from ._resource_index import _ResourceIndex
-from .manifest import EnvironmentManifest
-from .projection import project_manifest_to_world_zone_projection
+from .manifest import EnvironmentManifest, EnvironmentObject
+from .projection import (
+    EnvironmentProjectionEvidence, EnvironmentProjectionResult, ProjectedWorldZone,
+    _project_object, _projection_profile, project_manifest_to_world_zone_projection,
+)
+from .validation import validate_environment_manifest
 
 
 ENVIRONMENT_SUBSTRATE_PROJECTION_SETUP_CONTRACT_VERSION = (
@@ -75,6 +80,72 @@ def _failure(reason: str, message: str) -> EnvironmentProjectionSetupResult:
     )
 
 
+def _zone_fields(zone: ProjectedWorldZone) -> dict[str, Any]:
+    fields = zone.to_metadata()
+    del fields["source_object_id"]
+    return fields
+
+
+def _zone_evidence(
+    manifest: EnvironmentManifest, source_object: EnvironmentObject, evidence: EnvironmentProjectionEvidence,
+) -> dict[str, Any]:
+    return {
+        "source_manifest_id": manifest.manifest_id,
+        "source_object_id": source_object.object_id,
+        "catalog_ref": source_object.catalog_ref,
+        "profile_id": evidence.profile_id,
+        "target": evidence.target,
+        "branch_membership": [
+            membership.to_metadata()
+            for membership in source_object.branch_membership
+        ],
+        "layer_membership": list(source_object.layer_membership),
+        "component_ids": [
+            component.component_id for component in source_object.components
+        ],
+        "object_provenance": clone_scenario_value(source_object.provenance),
+        "no_held_capability_release": True,
+    }
+
+
+def read_retained_zone_projection(
+    manifest: EnvironmentManifest, profile_id: str, payload: dict[str, Any],
+) -> tuple[ProjectedWorldZone, ...]:
+    """Check each retained row against its selected object, in manifest order.
+
+    A v1 setup requires at least one projected object. Its profile must be
+    present in the validated manifest (including when supplied by a generator).
+    Do not look up producer inputs or substitute a newly generated setup.
+    """
+    profile = _projection_profile(manifest, profile_id)
+    rows = payload.get("zones")
+    if (not validate_environment_manifest(manifest).valid or profile is None or profile.target != "world_zone_definition"
+            or not isinstance(rows, list) or not rows):
+        raise ValueError("environment_substrate.retained_projection_invalid")
+    sources = tuple(item for item in manifest.objects if profile_id in item.projection_profile_ids)
+    if len(rows) != len(sources):
+        raise ValueError("environment_substrate.retained_zone_inventory_mismatch")
+    evidence = EnvironmentProjectionEvidence(
+        profile_id, profile.target, tuple(item.object_id for item in sources), (), profile.geometry_simplification,
+    )
+    zones = []
+    dropped: set[str] = set()
+    for row, source in zip(rows, sources, strict=True):
+        zone = _project_object(source, profile, dropped)
+        if (isinstance(zone, EnvironmentProjectionResult) or dropped
+                or zone.surface not in WORLD_ZONE_DEFINITION_SURFACE_CODES
+                or encode_codepoint_finite_json_bytes(row) != encode_codepoint_finite_json_bytes(_zone_fields(zone))):
+            raise ValueError("environment_substrate.retained_zone_mismatch")
+        zones.append(zone)
+    expected = EnvironmentProjectionSetupPayload(
+        manifest.manifest_id, profile_id, profile.target, tuple(rows),
+        tuple(_zone_evidence(manifest, item, evidence) for item in sources), evidence.to_metadata(),
+    )
+    if encode_codepoint_finite_json_bytes(payload) != encode_codepoint_finite_json_bytes(expected.to_metadata()):
+        raise ValueError("environment_substrate.retained_projection_evidence_mismatch")
+    return tuple(zones)
+
+
 def build_world_zone_projection_setup_payload(
     manifest: EnvironmentManifest,
     *,
@@ -129,36 +200,8 @@ def build_world_zone_projection_setup_payload(
                 "environment_substrate_projection_provenance_required",
                 f"source object {zone.source_object_id!r} is not present in manifest",
             )
-        zones.append(
-            {
-                "name": zone.name,
-                "x": float(zone.x),
-                "y": float(zone.y),
-                "width": float(zone.width),
-                "length": float(zone.length),
-                "heading": float(zone.heading),
-                "surface": zone.surface,
-            }
-        )
-        zone_evidence.append(
-            {
-                "source_manifest_id": manifest.manifest_id,
-                "source_object_id": source_object.object_id,
-                "catalog_ref": source_object.catalog_ref,
-                "profile_id": projection.evidence.profile_id,
-                "target": projection.evidence.target,
-                "branch_membership": [
-                    membership.to_metadata()
-                    for membership in source_object.branch_membership
-                ],
-                "layer_membership": list(source_object.layer_membership),
-                "component_ids": [
-                    component.component_id for component in source_object.components
-                ],
-                "object_provenance": clone_scenario_value(source_object.provenance),
-                "no_held_capability_release": True,
-            }
-        )
+        zones.append(_zone_fields(zone))
+        zone_evidence.append(_zone_evidence(manifest, source_object, projection.evidence))
 
     payload = EnvironmentProjectionSetupPayload(
         manifest_id=manifest.manifest_id,
@@ -183,4 +226,5 @@ __all__ = [
     "EnvironmentProjectionSetupPayload",
     "EnvironmentProjectionSetupResult",
     "build_world_zone_projection_setup_payload",
+    "read_retained_zone_projection",
 ]
