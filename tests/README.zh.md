@@ -10,9 +10,23 @@
 
 ## 当前结构
 
+- `scenario/test_world_resource_bundle.py` 验证普通场景的固定 Eastern 地形选择，不装载伴随
+  元数据层。在 `ef_test` 与 `ef_composition_evidence_test` 中选择 `--test-case="held overlay history*"`，
+  验证单独加载的固定元数据、原文件缺失、精确字节摘要、独立入口拒绝、目录重试、观察发布
+  时效和恢复后的实际推进。
+
 - `composition/`
   - 纯源码共同值、声明/引用、依赖图、固定 overlay、existing-only 路径和命名身份契约。`native/` 是独立的 standalone Kernel 源码消费者；native 差分测试显式指定已构建 probe，不回退到无关的仓库构建。Windows/Linux core Kernel CI 行要求独立 builtin-only Node 身份 oracle，并绕过原生扩展测试 bootstrap 执行完整纯源码目录；JSON 行另建显式只读路径/整数身份消费者，不暗示 native 可变路径、完整 binary64 writer 或 Python deepcopy 合同。
 - `runtime/`
+  - [舰船安装探针](runtime/bindings/ship_motion_install_probe.py)通过普通门面验证已发行配置、
+    海况响应和独立 World 步长，不直接访问内核。门面源码测试还复用其中的内建站位用例：
+    恢复互相引用的两行后，本地 ID 顺序反转，逻辑源标签不变。跨 World 写入者必须被拒绝，
+    独立写入后继续推进三步并逐步比较。旧式可变数据库不作为迁移来源。
+  - [事件历史探针](runtime/bindings/event_history_install_probe.py)使用内建定义推进真实窗口，
+    退役源端后检查两次独立恢复及下一步的数据包和追踪关联。[源码测试](runtime/engagement/test_live_engagement_event_capture.py)
+    复用此探针，旧数据库夹具只验证导出。两个 wheel 作业在安装可选依赖前以 `-I -B` 执行。
+    `ef_test` 和 `ef_composition_evidence_test` 的 `--test-case="event history*"` 验证原生记录器
+    的延续及拒绝路径。14 个列表中有 13 个覆盖了非空生产路径，不含 `training_projection_events`。
   - 按能力域与共享 surface 分组的运行时契约测试，位于 `air_combat/`、`bindings/`、`core/`、`engagement/`、`execution/`、`facade/`、`ground/`、`link/`、`mission/`、`multi_agent/`、`naval/` 和 `navigation/` 下。
 - `architecture/`
   - 聚焦结构与行为不变量，通过语义子目录标出 owner：`build_system/`、
@@ -28,6 +42,10 @@
 - `training/`
   - 训练 bootstrap/CLI 契约、active-entry gate、诊断回调契约和确定性的
     fault-localization probe。
+  - `test_training_input_lock.py` 覆盖轻量准入及带训练依赖的实际工作进程；
+    `test_sb3_checkpoint_loading.py` 用本地训练模型检查保存、加载、预测和更新。
+    `runtime/bindings/sb3_policy_install_probe.py` 在源码树外核对安装来源，
+    通过随包场景训练执行模型，替换 ZIP 后由已锁定的 Leader 推进原生步，并验证新调用拒绝替换。
 - `policy/`
   - 策略路由、执行策略 surface、辅助训练更新、事件时序标签、
     grouped-stopping loss、引导和控制配置回归测试。

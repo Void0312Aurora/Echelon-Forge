@@ -10,6 +10,26 @@
 
 ## Current Structure
 
+- `scenario/test_world_resource_bundle.py` also covers the selected Eastern
+  metric-terrain closure through ordinary World/Scenario/native Environment
+  admission: retained opaque bytes/raw read facts, clean/incremental parity,
+  independent native reads/layout/reset and complete selected native branch,
+  frame/selection failures
+  and native rejection cleanup. It does not select a second logical Field or
+  expand the fixed population, Ground runtime or nonadmitting RL setup route.
+  Native `environment_fixture_transactions` and `NativeSnapshotExpectation`
+  suites cover paired settings/terrain failure atomicity, independent restored
+  owners and checkpoint/future parity. Select `--test-case="held overlay history*"`
+  in `ef_test` and `ef_composition_evidence_test` for independently loaded
+  Eastern metadata, missing original files, exact byte pins, standalone
+  rejection, catalog retry, publication freshness and subsequent native steps.
+  Ordinary bundle setup never enables the metadata layer.
+- `scenario/test_world_group_prefabs.py` verifies retained CSG group bytes through
+  the existing World/Scenario consumers: clean/incremental Environment reuse,
+  recursive ordinary import facts, exact bundle reads versus existence-only OOB
+  prerequisites, identity/frame/conflict failures, and actual native transit
+  station publication with an independent World left unchanged. This is not a
+  generic relation importer, exact research-source pack or new command authority.
 - `composition/`
   - Source-only common value, declaration/reference, dependency-graph, fixed
     overlay, existing-path and named identity contracts.
@@ -27,10 +47,180 @@
     under `air_combat/`, `bindings/`, `core/`, `engagement/`, `execution/`,
     `facade/`, `ground/`, `link/`, `mission/`, `multi_agent/`, `naval/`, and
     `navigation/`.
+  - `runtime/bindings/test_unit_catalog_admission.py` exercises real native
+    exact-manifest setup, typed closure, retention/failure and the neutral provider
+    in light authoring. `unit_catalog_install_probe.py` is a separate `-I -B`
+    installed-wheel consumer of the existing shipped airbase definition, selected
+    by both platform wheel jobs. Native doctests select
+    `--test-suite=unit_catalog_admission`; resource-backed transfer remains open.
   - `air_combat/weapon_guidance_realism/` intentionally uses five
     `test_*.py` unittest wrappers around capability mixins. See
     `runtime/air_combat/weapon_guidance_realism/README.md` before changing its
     collection pattern or promoting it into a suite.
+  - [Event history](runtime/bindings/event_history_install_probe.py) drives a real
+    built-in window, retires its source, then checks packet and trace ancestry
+    across two independent restores and their next step. The [source suite](runtime/engagement/test_live_engagement_event_capture.py)
+    shares this probe; legacy database fixtures test export only. Both wheel
+    jobs select it with `-I -B` before optional dependencies. In `ef_test` and
+    `ef_composition_evidence_test`, `--test-case="event history*"` covers
+    native recorder continuity and refusal. The schema includes 14 lists;
+    13 have nonempty producer coverage, not `training_projection_events`.
+  - `runtime/bindings/air_policy_install_probe.py` is a separate isolated
+    production-wheel consumer, selected on Windows and Linux after installation
+    of the existing NumPy/Gymnasium extras. It verifies both installed Air
+    release-pinned files against the wheel, constructs the actual maintained
+    controller, rejects changed bytes without retiring that loaded instance,
+    and submits actions through the installed native facade. It also checks the
+    selected Air controller/scheduler checkpoint against an independent restored
+     binding, built-in native observation publication/currentness and actual
+      installed scripted Joint model/scheduler/queue/delivered-inbox continuation.
+      Native Air completion also reaches a selected role-field Policy view through
+      reverse transport/current Agency information access; revocation prevents a
+      later model call. It is not
+    a trained-weight or full qualification claim. It also executes an accepted
+    finite Air navigation task after link/endpoint/grant loss and stops at its
+    exclusive task deadline. Source/native coverage lives in
+    `runtime/simulation/test_joint_air_tasking.py`, including rehost/succession,
+    reset, replacement, cancellation and closed-owner fences. The probe also
+    selects an independent Agency receiver for same-native execution handoff
+    and exercises a separate built-in World checkpoint with an unconsumed
+    replacement and delayed report. The new link restores no command rights.
+    The probe selects immediate native execution before capture. Separately,
+    `runtime/facade/test_runtime_facade_native_branch.py` retains the built-in
+    Aircraft's default native delay across restore, without resubmission.
+    Source/native tests cover host-prefix replay, retained catalogs, two receivers,
+    wind, deadlines, report epochs, relay outages, RNG, stale delivery cursors,
+    exact inbox selections and failed admission cleanup. Report and Policy tests
+    in `runtime/tasking/test_joint_agency_lifecycle.py` and
+    `runtime/tasking/test_air_report_observation.py` cover nested read-only fields,
+    contact count without disclosure, malformed records, publisher selection
+    despite shared sources, admission clocks and current access. The live Agency
+    owner is not copyable. The installed Joint probe and lifecycle tests also
+    exercise withdrawal, identical reissue and independent succession choices.
+  - `runtime/simulation/test_joint_organization_replay.py` composes the ten bounded
+    organization outcomes in one native non-engaging scene and compares recorded
+    events and final observations across both orders of live commander Policy
+    replacement. Role mismatch preserves the current member; revocation of either
+    right during input blocks issue. Only actual attached-link inbox entries are
+    eligible for command acceptance or report admission.
+    Actual navigation completion feeds reverse transport/current information
+    rights and selected role fields; movement changes native sensing and direct
+    range reachability, while endpoint loss, withdrawal and reissue of the
+    succession grant, and explicit appointment preserve valid
+    subordinate tasks. It is not authenticated UI input, true native destruction
+    or coordinated checkpoint continuation. After the explicit successor re-command,
+    its accepted navigation population is handed to an independently admitted
+    executor on the same native owner, without restoring grants or old report
+     epochs. A separate two-aircraft test in the same module checks reversed
+     provider order, exchanged logical selections with identical command values,
+     and two successive World restores with remapped receiver ids. The module
+     is selected by authoring qualification; focused owner negatives remain separate.
+   - `runtime/tasking/test_command_link_lifecycle.py` verifies exclusive exact-edge
+     availability writers, disjoint/overlap and direct-bypass outcomes, complete
+     batch prepublication validation, queue/receipt/count isolation and fresh
+     authority after reset/restore/fork. `runtime/simulation/test_joint_host_link.py`
+     exercises the actual native-range consumer and explicit replacement release;
+     the installed Air probe checks the shipped owner boundary separately. These
+      are serialized transport Relation operations, not a generic State ACL,
+      derived-cache implementation or native physical Relation editor.
+      Fixed simple relay routes additionally retain ultimate envelope provenance,
+      one end-to-end queue/RNG/delay/TTL, exact checkpoint topology and hop/node
+      cancellation/recovery without fallback or authority inference. The actual
+      Joint consumer rechecks all hops before slower inbox consumption, including
+      an independent restored receiver. Native host-range and Air accepted-task
+      tests cover real movement-driven hop loss and ultimate-issuer execution;
+      accepted work continues after relay loss. No per-hop packet engine is implied.
+      The same module separately repeats a maintained native launch/effects
+      destruction of a generic Aircraft host: current empty-sample clock, affected
+      queue cancellation, preserved Agency assignments/grants, and task/report
+      fences are asserted. The Air installed probe executes that composition
+      without source imports. Malformed health gates and mid-step loss publication
+      failures remain separate adapter tests; no calibrated lethality, automatic
+      succession or task-state transfer is implied.
+   - `runtime/tasking/test_air_input_replay.py` exercises the real Air callback /
+     binding seam: detached selected input evidence, exact request matching,
+     independent cursors, mismatch/exhaustion without live fallback, callback
+     failure/recursion, reset-owned lifetime and later rejected candidates/current
+     rights. `runtime/tasking/test_decision_runtime_cross_domain.py` additionally
+     records actual callback returns and replays them through a freshly admitted
+     Air owner into an independent native World, comparing the entire selected
+      scalar trajectory and denying input under new revoked rights. It also switches
+      the real periodic resource and host-input members at held polls, checks
+      cadence mismatch, stale references and callback withdrawal, and returns to
+      an independently loaded controller without transferring cache. Both modules
+     are selected by authoring qualification; neither restores callback private
+     state, authenticates an operator nor transfers native state.
+   - `runtime/tasking/test_air_policy_continuation.py` exercises exact scripted
+    Air private-model/scheduler/held-output continuation, resource re-admission,
+    fresh binding epochs and destination authorization. Its composed native
+    branch fixture uses only the existing built-in catalog transfer profile;
+      external database transfer remains separate work.
+   - `runtime/tasking/test_air_joint_continuation.py` selects one native branch with
+     separate admitted-Air and scripted-Joint-controlled aircraft. It compares
+     future native/private state, scheduler outputs and real transport/inboxes
+     across independent receivers, including release pin/graph/current-right
+     failures, source retirement, new Agency grants and receiver cleanup. It
+     checks out-of-band polls, resets and deliveries, queue and inbox expiry,
+     callback and return-value isolation, and changed receiver values. This
+     covers retained catalog selection, not legacy mutable databases, accepted
+     task handoff, generic Joint admitted Policies or trained/optimizer state.
+    - `runtime/tasking/test_joint_continuation.py` exercises the existing
+      scripted Air/StationHold/director composition and its optional admitted
+      built-in director, including private controllers,
+     scheduler held outputs/cadence, actual pending and delivered inboxes, transport
+     RNG/availability and independent receivers. Current authorization is selected
+        again. The admitted director additionally checks exact typed output/no
+        domain fields, current destination authorization/clock for held output,
+        independent fresh epochs, alias refusal and unpublished receiver cleanup.
+        `test_air_joint_continuation.py` composes this opt-in director with actual
+        native/Air/retained-catalog continuation. Arbitrary admitted Joint
+        models/resource/private-state closure remains separate work.
+   - `runtime/tasking/test_joint_agency_lifecycle.py` also qualifies organization-only
+      history, independent compatible Agency receiver selection, monotonic assignment
+      epochs across vacant succession, current grants at restored inbox consumption,
+      and delivered-report access rechecked after rehost/retirement/revocation.
+      Explicit same-target/scope child grants have strictly decreasing depth,
+      live ancestor checks and cascading revocation. Actual Joint routing still
+      requires separate graph/transport permission. History restores no command,
+      delegation, information or succession rights; report fusion, role subscriptions
+      and cross-World/native coordinated continuation remain separate work.
+   - `runtime/simulation/test_joint_air_reporting.py` exercises actual Air native
+     stepping -> immutable completed status -> reverse opaque transport -> current
+      Agency information consumption and two selected role-field Policy views.
+      Source selection precedes execution; failed
+     step/reset/rehost/retirement cannot relabel earlier output. This is not proof
+      of mission success, sensor correctness, generic reporting or report fusion.
+    - `runtime/tasking/test_air_report_observation.py` exercises grant-bound roles,
+      view versions and field subsets separately from host whole-report reads.
+      Rebinding a wider view fails before projection. Same-id narrowing, revocation,
+      expiry and source/recipient/successor changes stop later
+      callbacks/output; omitted payload/command/geometry never leaks via injected
+      context. Report history is not a current native snapshot, and role names
+      grant no rights. No subscription/fusion or action endpoint is introduced.
+  - `runtime/facade/test_observation_publication.py` exercises actual owner-issued
+    observation publications, config/binding lifetime, same-time sequence,
+    source mutation/reset invalidation, detached-copy isolation and an explicitly
+    selected Experiment numeric packet bridge. Native raw-component, destructive
+    restore, move and unsupported-closure evidence lives in the existing
+    `observation_publication` suite in `test_native_snapshot_expectation.cpp`.
+- Native `ship_motion_publication` in
+  [test_ship_motion_publication.cpp](../src/tests/test_ship_motion_publication.cpp)
+  qualifies the existing surface-ship owner: private all-ship candidates,
+  late-child/invalid-state failure atomicity, table-order-independent station
+  feedback, direct kernel retry/reset, ordinary facade quarantine and admitted
+  continuation. Existing
+  [maneuvering tests](../src/tests/test_ship_maneuvering.cpp) retain closed-form
+  and sourced-trial regression coverage. The focused CTest entry carries
+  `qualification;native` for Windows qualification; Linux release also executes
+  it through the existing aggregate. Catalog-backed receivers independently
+  select required profiles; a scalar-only branch is not general catalog transfer.
+  [ship_motion_install_probe.py](runtime/bindings/ship_motion_install_probe.py)
+  exercises the installed ordinary facade's shipped DDG profile, maritime
+  response and independent World intervals, without direct-kernel access.
+  Its separate built-in station case also runs in the facade source suite:
+  restoring a mutual pair reverses local id order but preserves the logical
+  source label. A foreign writer must fail; independent writes and three
+  subsequent steps must agree. The legacy database is not the transfer source.
 - `architecture/`
   - Focused structural and behavioral guardrails (`build_system/`,
     `causal_runtime/`, `composition/`, `governance/`, `information_state/`,
@@ -57,6 +247,18 @@
 - `training/`
   - Training bootstrap/CLI contracts, active-entry gates, diagnostics-callback
     contracts, and deterministic fault-localization probes.
+  - `test_sb3_checkpoint_resources.py` is light authoring coverage of the actual
+    retained ZIP/sidecar owner with inert framework witnesses.
+    `test_sb3_checkpoint_loading.py` belongs to the explicit RL-equipped Linux release step:
+    it trains local tiny models, executes real load/predict/update and native
+    WorldBatch consumption, and checks the migrated test/resume entry. It does
+    not skip missing training dependencies or redistribute trained artifacts.
+  - `runtime/bindings/sb3_policy_install_probe.py` is a separately selected
+    outside-source installed-wheel consumer with RL extras. It verifies installed
+    loader bytes against the wheel, locally trains a model and sidecar, then
+    checks selection, compatibility, prediction, source replacement and update.
+    It also trains an execution model on a shipped scenario and drives a native
+    step through the installed, locked leader factory after replacing the ZIP.
 - `policy/`
   - Policy routing, execution-policy surface, auxiliary training updates,
     event-timing labels, grouped-stopping loss, bootstrap, and control-config

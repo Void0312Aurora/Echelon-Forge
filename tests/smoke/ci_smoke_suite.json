@@ -55,6 +55,7 @@
     "tests/runtime/ground/test_ground_native_static_scenario.py",
     "tests/runtime/naval/test_naval_ship_database.py",
     "tests/runtime/air_combat/test_air_combat_1v1_fixture.py",
+    "tests/runtime/air_combat/test_air_demo_loadout_owner.py",
     "tests/runtime/air_combat/test_weapon_roe_runtime.py",
     "tests/scenario/test_scenario_compiler.py",
     "tests/scenario/test_scenario_generation_contracts.py",

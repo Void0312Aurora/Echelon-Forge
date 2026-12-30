@@ -68,6 +68,13 @@ together.
 
 Every CTest call uses `--no-tests=error`, so an empty selection fails.
 
+Both production wheel jobs exercise the installed unit catalog, ship motion and
+Air Policy consumers outside the checkout. The Linux weekly and manual runs also
+install the training extras: the native job exercises the full training factory
+and checkpoint loader; the wheel job trains and reloads a local SB3 model with
+its sidecar. Ordinary authoring runs still exercise the actual WorldBatch and
+wrappers with core dependencies, including a source edit after lock admission.
+
 `native-kernel` also builds the standalone
 [kernel](<../../../native/kernel/README.md>) on Linux and Windows, with JSON on
 and off. It runs the kernel tests, a consumer project copied outside the
@@ -337,7 +344,8 @@ and successful positive build; encoding preservation changes none of these
 conditions.
 These standalone probes are deliberately narrower than native/domain
 qualification. The staging receipt identifies the exact archive, Git tree and
-fresh extraction. Both production wheel jobs build that extracted source root,
+fresh extraction. Inventory and extraction consume the same retained compressed
+bytes. Both production wheel jobs build that extracted source root,
 not the original checkout. The archive admits only the exact 33 adjudicated
 repository-only omissions; this is not a wildcard exclusion policy.
 The artifact handoff checks the producer's exact Git revision/tree and archive
@@ -349,8 +357,12 @@ runs for every manual dispatch scope so Windows-only qualification does not
 depend on the full Linux release job.
 
 The subsequent production wheel lane uses
-`python -m tests.architecture.build_system.wheel_archive_probe <wheel> --revision <commit> --source-archive <source.tar.gz>`
-before installed qualification. It checks the wheel's complete regular-member
+`python -m tests.architecture.build_system.wheel_archive_probe <wheel> --revision <commit> --source-archive <source.tar.gz> --source-archive-sha256 <stage-digest>`
+before installed qualification. The stage exports `CMO_SDIST_SHA256` alongside
+`CMO_SDIST_PATH`. Even an otherwise valid repack must match that exact digest.
+The standalone unpinned comparison reports `source_archive_producer_pin_verified`
+as false when given only a source archive. The wheel digest, common inventory
+and production checks use one retained read of the wheel. They check its complete regular-member
 RECORD (SHA-256 digest and size, duplicate and unsafe member rejection), all
 installed bytes under `python/`, `gym_envs/`, `examples/config/` and `scenarios/`
 against the exact Git revision, the license, platform-matched extension/private

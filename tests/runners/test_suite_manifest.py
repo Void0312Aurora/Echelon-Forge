@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -97,6 +98,9 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
     required = {
         "tests/experiment/test_matrix_authoring.py",
         "tests/scenario/test_prefab_source_bookkeeping.py",
+        "tests/scenario/test_world_group_prefabs.py",
+        "tests/scenario/test_world_prefab_assembly.py",
+        "tests/scenario/test_world_resource_publication.py",
         "tests/scenario/test_environment_generator_identity_profile.py",
         "tests/scenario/test_serialized_resource_ingestion.py",
         "tests/content/test_module_reference_index.py",
@@ -104,6 +108,7 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
         "tests/tools/test_resource_confinement_owners.py",
         "tests/tools/test_verified_resource_snapshot.py",
         "tests/training/test_ground_fixture_resources.py",
+        "tests/training/test_sb3_checkpoint_resources.py",
         "tests/scenario/test_eastern_plain_owner_data.py",
         "tests/scenario/test_eastern_plain_infantry_fixture.py",
         "tests/training/test_ground_overlay_source_digest.py",
@@ -126,6 +131,20 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
         "tests/architecture/runtime_contracts/test_runtime_identity_projection.py",
         "tests/architecture/runtime_contracts/test_runtime_identity_artifacts.py",
         "tests/runtime/bindings/test_runtime_public_owner_identity.py",
+        "tests/runtime/bindings/test_unit_catalog_admission.py",
+        "tests/runtime/air/test_air_scripted_execution.py",
+        "tests/runtime/tasking/test_decision_runtime_cross_domain.py",
+        "tests/runtime/tasking/test_air_input_replay.py",
+        "tests/runtime/tasking/test_air_policy_checkpoint_resource_adoption.py",
+        "tests/runtime/tasking/test_air_policy_continuation.py",
+        "tests/runtime/tasking/test_joint_continuation.py",
+        "tests/runtime/tasking/test_command_link_lifecycle.py",
+        "tests/runtime/tasking/test_joint_scripted_coordination.py",
+        "tests/runtime/tasking/test_joint_agency_lifecycle.py",
+        "tests/runtime/simulation/test_joint_air_tasking.py",
+        "tests/runtime/simulation/test_joint_host_link.py",
+        "tests/runtime/facade/test_runtime_facade_native_branch.py",
+        "tests/runtime/facade/test_observation_publication.py",
         "tests/content/test_presentation_resource.py",
         "tests/content/test_presentation_resource_authoring.py",
         "tests/architecture/mechanisms/test_ground_effects_qualification.py",
@@ -195,16 +214,37 @@ def test_public_native_owner_identity_is_selected_only_in_shared_qualification()
     assert required_cases.isdisjoint(function_names(physics_path))
 
 
+def test_trained_sb3_consumer_is_separate_from_light_resource_owner_tests() -> None:
+    root = Path(__file__).resolve().parents[2]
+    authoring = load_pytest_suite_manifest(root / "tests/smoke/ci_authoring_qualification_suite.json", root)
+    smoke = load_pytest_suite_manifest(root / "tests/smoke/ci_smoke_suite.json", root)
+    light = "tests/training/test_sb3_checkpoint_resources.py"
+    trained = "tests/training/test_sb3_checkpoint_loading.py"
+    assert light in [entry.raw for entry in authoring.entries]
+    assert trained not in [entry.raw for entry in authoring.entries]
+    assert trained not in [entry.raw for entry in smoke.entries]
+    workflow = (root / ".github/workflows/ci-smoke.yml").read_text(encoding="utf-8")
+    for job, consumer in (("linux-native-release", trained),
+                          ("linux-wheel-release", "tests/runtime/bindings/sb3_policy_install_probe.py")):
+        source = _smoke_job(workflow, job)
+        step, = [part for part in source.split("- name:") if consumer in part]
+        assert "github.event_name == 'schedule'" in step and "github.event_name == 'workflow_dispatch'" in step
+        assert "pip install torch" in step and "stable-baselines3" in step
+        if job == "linux-wheel-release":
+            assert "-I" in step and "--wheel" in step and "build-workshop" not in step
+
+
+def _smoke_job(workflow: str, job: str) -> str:
+    # Select by job id, not its neighbours or the wording of step labels.
+    body = workflow.split(f"\n  {job}:\n", 1)[1]
+    return re.split(r"^  [\w-]+:", body, maxsplit=1, flags=re.MULTILINE)[0]
+
+
 def test_authoring_wheel_consumer_is_selected_after_install_on_both_platforms() -> None:
     repo_root = Path(__file__).resolve().parents[2]
     workflow = (repo_root / ".github/workflows/ci-smoke.yml").read_text(encoding="utf-8")
-    for job, next_job in (
-        ("windows-wheel-qualification", "windows-qualification"),
-        ("linux-wheel-release", "build-and-test"),
-    ):
-        job_source = workflow.split(f"\n  {job}:\n", 1)[1]
-        if next_job is not None:
-            job_source = job_source.split(f"\n  {next_job}:\n", 1)[0]
+    for job in ("windows-wheel-qualification", "linux-wheel-release"):
+        job_source = _smoke_job(workflow, job)
         invoke = job_source.split("tests/architecture/composition/authoring_owner_consumer.py", 1)
         assert len(invoke) == 2
         assert "pip install --no-deps" in invoke[0]
@@ -217,18 +257,21 @@ def test_authoring_wheel_consumer_is_selected_after_install_on_both_platforms() 
         assert "--wheel" in invoke[1]
         assert "installed-authoring-qualification.json" in invoke[1]
         assert "actions/upload-artifact@v4" in invoke[1]
+        # Native-only probes must run before optional packages; order within a group is irrelevant.
+        commands = invoke[1].replace("\\\n", " ").splitlines()
+        extras, = [i for i, line in enumerate(commands) if "numpy" in line and "gymnasium" in line]
+        for probe in ("unit_catalog", "ship_motion", "event_history", "air_policy"):
+            (index, cmd), = [(i, line) for i, line in enumerate(commands) if f"/{probe}_install_probe.py" in line]
+            assert (index > extras) == (probe == "air_policy")
+            assert "--wheel" in cmd and "-I" in cmd and "-B" in cmd
+
 
 
 def test_both_platform_wheels_build_the_verified_extracted_source_archive() -> None:
     repo_root = Path(__file__).resolve().parents[2]
     workflow = (repo_root / ".github/workflows/ci-smoke.yml").read_text(encoding="utf-8")
-    for job, next_job in (
-        ("windows-wheel-qualification", "windows-qualification"),
-        ("linux-wheel-release", "build-and-test"),
-    ):
-        source = workflow.split(f"\n  {job}:\n", 1)[1]
-        if next_job:
-            source = source.split(f"\n  {next_job}:\n", 1)[0]
+    for job in ("windows-wheel-qualification", "linux-wheel-release"):
+        source = _smoke_job(workflow, job)
         dependencies = source.split("    needs: [", 1)[1].split("]", 1)[0]
         assert "source-archive" in {item.strip() for item in dependencies.split(",")}
         assert "actions/download-artifact@v4" in source

@@ -649,7 +649,7 @@ jobs:
           if ($env:EF_CL_WRAPPER) { ccache --show-stats }
           $wheel = @(Get-ChildItem "${{ runner.temp }}/cmo-wheelhouse/cmo-*.whl")
           if ($wheel.Count -ne 1) { throw "Expected exactly one source-distribution production wheel" }
-          python -B -m tests.architecture.build_system.wheel_archive_probe "$($wheel[0].FullName)" --revision HEAD --source-archive "$env:CMO_SDIST_PATH" > verification-results/wheel-archive-integrity.json
+          python -B -m tests.architecture.build_system.wheel_archive_probe "$($wheel[0].FullName)" --revision HEAD --source-archive "$env:CMO_SDIST_PATH" --source-archive-sha256 "$env:CMO_SDIST_SHA256" > verification-results/wheel-archive-integrity.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify direct Windows installed import and owned branches
@@ -717,6 +717,16 @@ jobs:
           & $python -I -B "$env:GITHUB_WORKSPACE/tests/experiment/external_candidate_install_probe.py"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -I -B "$env:GITHUB_WORKSPACE/tests/architecture/composition/authoring_owner_consumer.py" "$env:CMO_SDIST_ROOT" --wheel $env:WHEEL_PATH --manifests "$env:GITHUB_WORKSPACE/verification-results" --receipt "$env:GITHUB_WORKSPACE/verification-results/installed-authoring-qualification.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -I -B "$env:GITHUB_WORKSPACE/tests/runtime/bindings/unit_catalog_install_probe.py" --wheel $env:WHEEL_PATH
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -I -B "$env:GITHUB_WORKSPACE/tests/runtime/bindings/ship_motion_install_probe.py" --wheel $env:WHEEL_PATH
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -I -B "$env:GITHUB_WORKSPACE/tests/runtime/bindings/event_history_install_probe.py" --wheel $env:WHEEL_PATH
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -I -m pip install -c "$env:GITHUB_WORKSPACE/requirements/constraints-smoke.txt" numpy gymnasium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -I -B "$env:GITHUB_WORKSPACE/tests/runtime/bindings/air_policy_install_probe.py" --wheel $env:WHEEL_PATH
           exit $LASTEXITCODE
 
       - name: Upload Windows wheel qualification results
@@ -862,6 +872,8 @@ jobs:
             tests/training/test_ground_infantry_curriculum_stages.py \
             tests/training/test_ground_infantry_native_probe.py \
             tests/training/test_initial_curriculum_stage.py \
+            tests/training/test_launch_decision_migration.py \
+            tests/training/test_sb3_checkpoint_loading.py \
             tests/training/test_training_input_lock.py \
             tests/training/test_world_model_transforms_and_cli.py
 
@@ -987,7 +999,7 @@ jobs:
           ccache --show-stats
           wheel_path="$(find "${wheelhouse}" -maxdepth 1 -type f -name 'cmo-*.whl' -print -quit)"
           test -n "${wheel_path}"
-          ./.venv/bin/python -m tests.architecture.build_system.wheel_archive_probe "${wheel_path}" --revision HEAD --source-archive "${CMO_SDIST_PATH}" > verification-results/wheel-archive-integrity.json
+          ./.venv/bin/python -m tests.architecture.build_system.wheel_archive_probe "${wheel_path}" --revision HEAD --source-archive "${CMO_SDIST_PATH}" --source-archive-sha256 "${CMO_SDIST_SHA256}" > verification-results/wheel-archive-integrity.json
 
           WHEEL_PATH="${wheel_path}" ./.venv/bin/python - <<'PY'
           import os
@@ -1039,9 +1051,21 @@ jobs:
             "${GITHUB_WORKSPACE}/tests/architecture/composition/authoring_owner_consumer.py" "$CMO_SDIST_ROOT" \
             --wheel "${wheel_path}" --manifests "${GITHUB_WORKSPACE}/verification-results" \
             --receipt "${GITHUB_WORKSPACE}/verification-results/installed-authoring-qualification.json")
+          (cd "${RUNNER_TEMP}" && env -u CMO_BUILD_DIR -u PYTHONPATH -u PYTHONHOME \
+            "${wheel_venv}/bin/python" -I -B \
+            "${GITHUB_WORKSPACE}/tests/runtime/bindings/unit_catalog_install_probe.py" --wheel "${wheel_path}")
+          (cd "${RUNNER_TEMP}" && env -u CMO_BUILD_DIR -u PYTHONPATH -u PYTHONHOME \
+            "${wheel_venv}/bin/python" -I -B \
+            "${GITHUB_WORKSPACE}/tests/runtime/bindings/ship_motion_install_probe.py" --wheel "${wheel_path}")
+          (cd "${RUNNER_TEMP}" && env -u CMO_BUILD_DIR -u PYTHONPATH -u PYTHONHOME \
+            "${wheel_venv}/bin/python" -I -B \
+            "${GITHUB_WORKSPACE}/tests/runtime/bindings/event_history_install_probe.py" --wheel "${wheel_path}")
           "${wheel_venv}/bin/python" -m pip install \
             -c requirements/constraints-smoke.txt \
             numpy gymnasium
+          (cd "${RUNNER_TEMP}" && env -u CMO_BUILD_DIR -u PYTHONPATH -u PYTHONHOME \
+            "${wheel_venv}/bin/python" -I -B \
+            "${GITHUB_WORKSPACE}/tests/runtime/bindings/air_policy_install_probe.py" --wheel "${wheel_path}")
 
           (cd "${RUNNER_TEMP}" && "${wheel_venv}/bin/python" - <<'PY'
           import importlib
@@ -1122,6 +1146,19 @@ jobs:
           env.close()
           PY
           )
+
+      - name: Exercise trained checkpoint consumption in the production wheel
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          python_bin="${RUNNER_TEMP}/cmo-wheel-venv/bin/python"
+          wheels=("${RUNNER_TEMP}/cmo-wheelhouse/"cmo-*.whl)
+          test "${#wheels[@]}" -eq 1 && test -f "${wheels[0]}"
+          "${python_bin}" -I -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          "${python_bin}" -I -m pip install -c requirements/constraints-smoke.txt stable-baselines3
+          (cd "${RUNNER_TEMP}" && env -u CMO_BUILD_DIR -u PYTHONPATH -u PYTHONHOME \
+            "${python_bin}" -I -B "${GITHUB_WORKSPACE}/tests/runtime/bindings/sb3_policy_install_probe.py" \
+            --wheel "${wheels[0]}") > verification-results/installed-sb3-owner.log
 
       - name: Upload Linux wheel verification results
         if: always()
