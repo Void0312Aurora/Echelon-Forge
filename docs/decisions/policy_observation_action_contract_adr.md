@@ -284,6 +284,14 @@ completed new scheduler reset remains a distinct assignment and is not retired
 by the old call's failure. Terminal close still takes precedence. Standalone
 bindings and legacy unbound schedulers retain their explicit owner behavior.
 
+`DecisionRuntimeReport.clock_s` and `observation_version` describe the current
+poll. `decision_clock_s` and `decision_observation_version` identify the decision
+that produced the returned action. A hold changes the poll, not that origin.
+A forced decision can replace the origin at the same clock. A held action without
+its original observation label cannot borrow the latest poll's label. After an
+admitted owner failure the assignment returns to `READY` and must be reset;
+its old output cannot be reused. These report fields are not a restore API.
+
 The existing owner classes distinguish state as follows:
 
 | State | Owner and disposition |

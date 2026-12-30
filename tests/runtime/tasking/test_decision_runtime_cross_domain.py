@@ -27,6 +27,7 @@ from python.tasking_contracts.naval.execution import (
 from python.tasking_contracts.common.decision_runtime import (
     DECISION_RUNTIME_ACTION_DECIDED,
     DECISION_RUNTIME_ACTION_HELD,
+    DECISION_RUNTIME_STATUS_READY,
     DecisionRuntimeAgent,
     DecisionRuntimeAgentSpec,
     DecisionRuntimeMemberReferenceError,
@@ -270,6 +271,7 @@ def test_selectable_air_policy_native_parity_overhead_and_fail_closed(monkeypatc
             with pytest.raises(ValueError, match="action_forbidden"):
                 runtime.step(observation=visible, clock_s=2)
             grants[key] = original
+            assert runtime.status == DECISION_RUNTIME_STATUS_READY
             with pytest.raises(RuntimeError, match="must be reset"):
                 runtime.step(observation=visible, clock_s=2)
         runtime.reset(context={"observation": obs, "phase_name": "stable_flight"}, episode_seed=23)
@@ -734,8 +736,13 @@ def test_air_host_input_and_automation_share_admission_actions_and_real_native_o
                 owner.step(observation={"mission": [0, 0, 0, 0]}, clock_s=1)
             with pytest.raises(ValueError, match="owner_rejected"):
                 owner.step(observation=observe(0), clock_s=1)
+            assert owner.status == DECISION_RUNTIME_STATUS_READY
             with pytest.raises(RuntimeError, match="must be reset"):
                 owner.step(observation=observe(0), clock_s=1)
+        grants["open"] = True
+        for owner in (automated, host_input):
+            owner.reset(context={"observation": observe(0), "phase_name": "stable_flight"}, episode_seed=23)
+            assert owner.step(observation=observe(0), clock_s=1).report.decision_index == 1
         assert [_native_policy_state(facade, reference) for reference in refs] == before
         assert host_input.model.policy.checkpoint is None
     finally:
