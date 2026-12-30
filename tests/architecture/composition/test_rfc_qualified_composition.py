@@ -659,12 +659,11 @@ def test_two_policy_implementations_share_owned_air_catalogue_and_native_action(
     bounds = tuple(zip(map(float, space.low), map(float, space.high)))
     assert space.shape == (action.dimension,)
     outputs = []
-    for category, model_id in (("scripted", "a"), ("community.stand_in", "b")):
-        kind = category
+    for policy_id, label in (("a", "scripted"), ("b", "community.stand_in")):
+        policy = PolicyDescriptor(policy_id, "1", observation, action, metadata={"algorithm": label})
         spec = DecisionRuntimeAgentSpec(
-            model_id, model_id, "air", "pilot", authority_scope="platform_control"
+            "pilot-1", policy_id, "air", "pilot", authority_scope="platform_control"
         )
-        policy = PolicyDescriptor(category, "1", observation, action)
         admission = admit_policy(
             policy, binding,
             field_catalogue={f.name: f for f in fields},
@@ -674,7 +673,8 @@ def test_two_policy_implementations_share_owned_air_catalogue_and_native_action(
             action_timings={action.interface_ref: "window"},
         )
         assert admission.admitted
-        implementation = registry.create_for(domain="air", role_id="pilot", policy_id=model_id)
+        selection = dict(domain=spec.domain, role_id=spec.role_id, policy_id=policy_id, policy_version=policy.version)
+        implementation = registry.create_for(**selection)
         implementation.reset(context=None)
         values = implementation.decide(observation=(1, 2, 0, 8), context=None, dt=0.05)
         assert not validate_policy_action(policy, values, bounds=bounds, timing="window")
@@ -682,15 +682,21 @@ def test_two_policy_implementations_share_owned_air_catalogue_and_native_action(
         outputs.append((native.stick_pitch, native.stick_roll, native.rudder, native.throttle))
         implementation.close()
         assert implementation.closed
-        migrated = registry.create_for(domain="air", role_id="pilot", policy_id=model_id)
-        runtime = DecisionRuntimeAgent(spec, PolicyRuntimeBinding(
+        migrated = registry.create_for(**selection)
+        admitted = PolicyRuntimeBinding(
             policy, admission, migrated, bounds=bounds, timing="window",
             action_projector=lambda values: build_pilot_action(values, action_mode="takeoff4"),
-        ))
+        )
+        # An implementation label is not the admitted Policy identity.
+        with pytest.raises(ValueError, match="policy.runtime_assignment_policy_mismatch"):
+            DecisionRuntimeAgent(replace(spec, policy_id=label), admitted)
+        runtime = DecisionRuntimeAgent(spec, admitted)
         runtime.reset()
-        projected = runtime.step(
+        step = runtime.step(
             observation=dict(zip((field.name for field in fields), (1, 2, 0, 8))), clock_s=0.05,
-        ).action
+        )
+        assert (step.report.agent_id, step.report.policy_id) == ("pilot-1", policy_id)
+        projected = step.action
         assert (projected.stick_pitch, projected.stick_roll, projected.rudder, projected.throttle) == outputs[-1]
         runtime.close()
         assert migrated.closed

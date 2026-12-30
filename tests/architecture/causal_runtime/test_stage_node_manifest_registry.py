@@ -337,3 +337,37 @@ def test_reference_profile_extends_the_same_catalog_without_changing_default_see
   )
   result = _compile_and_run(source)
   assert result.returncode == 0, result.stderr + result.stdout
+
+
+def test_selected_window_writer_requires_one_exact_publisher_in_the_selected_profile() -> None:
+  source = textwrap.dedent(
+    r"""
+    #include <algorithm>
+    #include "runtime/contracts/stage_node_manifest_registry.h"
+
+    int main() {
+      using namespace runtime::scheduler;
+      using Profile = runtime::composition_contracts::BuiltinExecutionProfile;
+      constexpr auto id = "observation_export.v1";
+      for (auto profile : {Profile::DefaultCompatibility, Profile::MechanismReferenceV1}) {
+        auto catalog = stage_node_manifest_registry_for_profile(profile);
+        auto writer = std::find_if(catalog.begin(), catalog.end(),
+                                   [id](const auto& node) { return node.node_id == id; });
+        if (writer == catalog.end() || selected_window_writer(catalog, id) != &*writer) return 1;
+        const auto original = *writer;
+        writer->required_barriers.clear();
+        if (selected_window_writer(catalog, id)) return 2;
+        catalog.erase(writer);
+        if (selected_window_writer(catalog, id)) return 3;
+        catalog.push_back(original);
+        catalog.push_back(original);
+        if (selected_window_writer(catalog, id)) return 4;
+        catalog.back().node_id = "other_observation_writer.v1";
+        if (selected_window_writer(catalog, id)) return 5;
+      }
+      return 0;
+    }
+    """
+  )
+  result = _compile_and_run(source)
+  assert result.returncode == 0, result.stderr + result.stdout

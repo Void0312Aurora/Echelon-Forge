@@ -119,7 +119,8 @@ class PolicyCheckpoint:
         if not isinstance(artifact, (bytes, bytearray, memoryview)):
             raise PolicyCheckpointLoadError("policy.checkpoint_artifact_bytes_invalid")
         try:
-            payload = bytes(artifact)
+            # Read the selected buffer, not a subclass's serialization format.
+            payload = artifact if type(artifact) is bytes else memoryview(artifact).tobytes()
         except (TypeError, ValueError) as exc:
             raise PolicyCheckpointLoadError("policy.checkpoint_artifact_bytes_invalid") from exc
         digest = raw_sha256(payload)
@@ -150,8 +151,18 @@ def read_pinned_checkpoint_descriptor(
     raw: bytes, *, expected_pin: ContentPin
 ) -> PolicyCheckpoint:
     """Verify selected descriptor bytes and read the existing closed metadata."""
+    descriptor, _ = _read_checkpoint_snapshot(raw, expected_pin=expected_pin)
+    return descriptor
+
+
+def _read_checkpoint_snapshot(
+    raw: bytes, *, expected_pin: ContentPin
+) -> tuple[PolicyCheckpoint, bytes]:
+    """Hash, decode and retain the same immutable bytes, including for bytes subclasses."""
     if not isinstance(raw, bytes):
         raise ValueError("policy.checkpoint_static_descriptor_bytes_invalid")
+    if type(raw) is not bytes:
+        raw = memoryview(raw).tobytes()
     if not isinstance(expected_pin, ContentPin) or expected_pin.profile != RAW_FILE_PROFILE:
         raise ValueError("policy.checkpoint_static_descriptor_pin_profile_invalid")
     if not matches_raw_bytes(raw, sha256=expected_pin.digest):
@@ -160,7 +171,7 @@ def read_pinned_checkpoint_descriptor(
         document = json.loads(raw.decode("utf-8"), object_pairs_hook=reject_duplicate_json_pairs)
     except (ValueError, RecursionError) as exc:
         raise ValueError("policy.checkpoint_static_descriptor_json_invalid") from exc
-    return PolicyCheckpoint.from_dict(document)
+    return PolicyCheckpoint.from_dict(document), raw
 
 
 def verify_checkpoint_resource(
@@ -178,7 +189,7 @@ def verify_checkpoint_resource(
     """
     if not isinstance(expected_metadata, PolicyCheckpoint):
         raise ValueError("policy.checkpoint_static_expected_metadata_invalid")
-    descriptor = read_pinned_checkpoint_descriptor(
+    descriptor, descriptor_bytes = _read_checkpoint_snapshot(
         descriptor_bytes, expected_pin=expected_descriptor_pin
     )
     expected_fields = PolicyCheckpoint.as_dict(expected_metadata)
