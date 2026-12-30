@@ -164,6 +164,12 @@ still owns import, materials, geometry and visual fallbacks, not simulation
 truth. [Browser tests](../../tests/viz/test_spectator_browser.py) exercise
 all six shipped selections through the decoder and actual WebGL draw calls.
 
+Each `viz_app_status` carries a manager-local `status_revision` assigned before
+resource discovery. The browser applies only newer snapshots on that connection,
+so late status messages cannot roll back the session, profile, geometry or model
+selection. The matching `viz_session_status` is a compatibility copy, not another
+update. Disconnect resets the ordering for a new manager.
+
 Registry replacement is explicit. A failed server selection leaves the prior
 registry and its `load_generation` intact. Each successful selection advances
 that manager-local counter, even for identical content. `snapshot_id` describes
