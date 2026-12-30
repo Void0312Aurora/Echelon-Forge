@@ -8,7 +8,7 @@ Live authorization is mandatory and supplied by the existing endpoint owner.
 from __future__ import annotations
 
 import json
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable
 
@@ -89,21 +89,35 @@ def _admit_air_execution_contract(policy: PolicyDescriptor, *, checkpoint: Polic
     )
 
 
+def _project_air_observation(values, _sources):
+    return {
+        field.name: np.asarray(value, dtype=np.float32)
+        for field, value in zip(AIR_EXECUTION_FIELDS, values)
+    }
+
+
+def _air_action_values(action):
+    return action.tolist() if isinstance(action, np.ndarray) else action
+
+
+@dataclass(frozen=True)
+class _AirPilotActionProjector:
+    instrument_state: Callable[[], Any]
+
+    def __call__(self, action):
+        return build_pilot_action(action, action_mode="takeoff4", instrument_state=self.instrument_state())
+
+
 def _air_binding_options(action_authorizer, instrument_state):
     if not callable(action_authorizer) or not callable(instrument_state):
         raise TypeError("Air policy requires owner authorization and instrument callbacks")
     space = make_action_space("takeoff4")
     return dict(
         bounds=tuple(zip(map(float, space.low), map(float, space.high))), timing="window",
-        observation_projector=lambda values, _sources: {
-            field.name: np.asarray(value, dtype=np.float32)
-            for field, value in zip(AIR_EXECUTION_FIELDS, values)
-        },
-        action_values=lambda action: action.tolist() if isinstance(action, np.ndarray) else action,
+        observation_projector=_project_air_observation,
+        action_values=_air_action_values,
         action_authorizer=action_authorizer,
-        action_projector=lambda action: build_pilot_action(
-            action, action_mode="takeoff4", instrument_state=instrument_state(),
-        ),
+        action_projector=_AirPilotActionProjector(instrument_state),
     )
 
 
@@ -114,6 +128,7 @@ def create_air_execution_policy_agent(
     checkpoint: PolicyCheckpoint | None = AIR_EXECUTION_CHECKPOINT,
     descriptor: bytes | None = None,
     legacy_body_only: bool = False,
+    decision_period_s: float = 0.0,
 ) -> DecisionRuntimeAgent:
     """Select a maintained registration, admit, verify, load, then bind.
 
@@ -127,11 +142,13 @@ def create_air_execution_policy_agent(
     may be a relocated copy of that selection, not a new expected pin. The
     explicit ``legacy_body_only`` path retains the earlier body-pin contract;
     neither path implies restoration of a live controller's private state.
+    ``decision_period_s`` selects the existing scheduler cadence, not physical
+    stepping or action validity; the default preserves decision-on-every-poll.
     """
     policy = air_execution_policy_descriptor()
     spec = DecisionRuntimeAgentSpec(
         "air:execution", policy_id, "air", "autopilot_controller",
-        authority_scope="platform_control",
+        authority_scope="platform_control", decision_period_s=decision_period_s,
     )
     registration = AIR_SCRIPTED_MODEL_REGISTRY.get(policy_id)
     if (registration.domain != "air" or spec.role_id not in registration.role_ids
@@ -206,6 +223,7 @@ class _AirDecisionInput:
 def create_air_execution_input_agent(
     *, policy_id: str, read_input: Callable[[Any, Any, float], Any],
     action_authorizer: Callable[[Any, Any, float], Any], instrument_state: Callable[[], Any],
+    decision_period_s: float = 0.0,
 ) -> DecisionRuntimeAgent:
     """Admit deterministic host/human input without a separate privileged lane.
 
@@ -214,17 +232,24 @@ def create_air_execution_input_agent(
     provenance. Observation/action contracts, bounds, current endpoint admission
     and native submission are identical to the maintained execution profile.
     The input provider's private state has no continuation/transfer contract.
+    Optional AirExecutionInputRecorder / AirExecutionInputReplay callables record
+    and replay this exact input-returned boundary, not accepted actions or grants.
+    The host owns their lifetime; reset does not implicitly rewind external input.
+    Select the same scheduler cadence as the scripted member for fresh roster
+    replacement. Held polls consume no input and confer no submission rights.
     """
     if not isinstance(policy_id, str) or not policy_id.strip():
         raise ValueError("air.policy.input_identity_required")
     if not all(callable(value) for value in (read_input, action_authorizer, instrument_state)):
         raise TypeError("Air input policy requires input, authorization and instrument callbacks")
+    spec = DecisionRuntimeAgentSpec(
+        "air:execution", policy_id, "air", "autopilot_controller",
+        authority_scope="platform_control", decision_period_s=decision_period_s,
+    )
     policy = replace(air_execution_policy_descriptor(), policy_id=policy_id, checkpoint=None)
     admission = _admit_air_execution_contract(policy, checkpoint=None)
     bound = PolicyRuntimeBinding(
         policy, admission, _AirDecisionInput(read_input),
         **_air_binding_options(action_authorizer, instrument_state),
     )
-    return DecisionRuntimeAgent(DecisionRuntimeAgentSpec(
-        "air:execution", policy_id, "air", "autopilot_controller", authority_scope="platform_control",
-    ), bound)
+    return DecisionRuntimeAgent(spec, bound)

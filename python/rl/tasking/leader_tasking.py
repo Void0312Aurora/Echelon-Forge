@@ -612,7 +612,10 @@ class RuleBasedLeaderPhaseManager:
         if is_landing_command_code(current_command_code) or not is_landing_command_code(post_command_code):
             return False
         post_transition_ready = False
-        if c2_task_name == _ScriptedC2TaskManager.TASK_RECOVER_LAND and remaining_waypoints <= 0:
+        # The transition owner supplies readiness throughout the terminal
+        # window. Exhausting a route is neither required nor proof of readiness.
+        if (c2_task_name == _ScriptedC2TaskManager.TASK_RECOVER_LAND
+                and remaining_waypoints <= self.terminal_waypoint_count):
             ready = getattr(loader, "_post_waypoint_transition_ready", None)
             post_transition_ready = bool(ready()) if callable(ready) else False
 

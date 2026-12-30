@@ -431,6 +431,8 @@ class LocalLeaderWindowRuntime(LeaderWindowRuntimeAdapter):
                 "dt_s": float(scripted_report.dt_s),
                 "decision_index": int(scripted_report.decision_index),
                 "observation_version": str(scripted_report.observation_version),
+                "decision_clock_s": float(scripted_report.decision_clock_s),
+                "decision_observation_version": str(scripted_report.decision_observation_version),
                 "action_source": str(scripted_report.action_source),
                 "communication_state": str(scripted_report.communication_state),
                 "runtime_status": str(scripted_report.runtime_status),

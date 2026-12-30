@@ -9,7 +9,7 @@ from python.runtime_bootstrap import ensure_repo_imports
 
 ensure_repo_imports()
 
-from python.rl.tasking import air_adapter as _air_adapter_module
+from gym_envs.scenario_loader.behavior_runtime.post_waypoint_transition import post_waypoint_transition_ready
 from python.simulation.air import tasking as _simulation_air_tasking_module
 from python.rl.tasking.air_adapter import make_scripted_c2_task_manager
 from python.rl.tasking.bridge import make_rule_based_leader_phase_manager
@@ -81,7 +81,6 @@ _FAKE_EF = SimpleNamespace(
 def _patched_tasking_ef():
   with (
     mock.patch.object(_leader_tasking_module, "ef_py", _FAKE_EF),
-    mock.patch.object(_air_adapter_module, "ef_py", _FAKE_EF),
     mock.patch.object(_simulation_air_tasking_module, "ef_py", _FAKE_EF),
   ):
     yield
@@ -161,7 +160,7 @@ def _make_phase_loader(
   runway_frame: tuple[bool, float, float, float, float],
   runway_heading_deg: float,
 ):
-  return SimpleNamespace(
+  loader = SimpleNamespace(
     agent_id=17,
     sim=SimpleNamespace(
       get_agent_observation=lambda agent_id: SimpleNamespace(x=-9200.0, y=50.0, heading=104.0),
@@ -194,8 +193,13 @@ def _make_phase_loader(
     c2_task_name=str(c2_task_name),
     get_ils_observation=lambda x_m, y_m, alt_m: list(ils_obs),
     get_runway_local_frame=lambda x_m, y_m: tuple(runway_frame),
-    _nearest_ils_beacon=lambda x_m, y_m: {"heading": float(runway_heading_deg)},
+    ils_beacons=[{"heading": float(runway_heading_deg)}],
   )
+  loader._nearest_ils_beacon = lambda x_m, y_m: loader.ils_beacons[0]
+  loader.get_policy_agent_observation = loader.sim.get_agent_observation
+  loader.get_policy_instrument_state = loader.sim.get_instrument_state
+  loader._post_waypoint_transition_ready = lambda: post_waypoint_transition_ready(loader)
+  return loader
 
 
 class TaskingPhaseControlTests(unittest.TestCase):
@@ -227,8 +231,8 @@ class TaskingPhaseControlTests(unittest.TestCase):
       },
     )
 
-    manager = make_scripted_c2_task_manager()
     with _patched_tasking_ef():
+      manager = make_scripted_c2_task_manager()
       manager.task_order_projection.retask_order(loader, task_name=manager.TASK_SCRAMBLE, sim_time_s=0.0)
 
     task = loader.task_order
@@ -272,8 +276,8 @@ class TaskingPhaseControlTests(unittest.TestCase):
       waypoint_idx=0,
     )
 
-    manager = make_scripted_c2_task_manager()
     with _patched_tasking_ef():
+      manager = make_scripted_c2_task_manager()
       manager.task_order_projection.retask_order(loader, task_name=manager.TASK_CAP, sim_time_s=0.0)
 
     task = loader.task_order
@@ -340,9 +344,9 @@ class TaskingPhaseControlTests(unittest.TestCase):
     truth = SimpleNamespace(x=-8200.0, y=0.0)
     inst = SimpleNamespace(alt_radar=450.0, ground_speed=84.0, heading=90.0)
 
-    manager = make_scripted_c2_task_manager()
-    manager.current_task_name = manager.TASK_RTB
     with _patched_tasking_ef():
+      manager = make_scripted_c2_task_manager()
+      manager.current_task_name = manager.TASK_RTB
       state = manager.update(loader, sim_time_s=42.0, truth=truth, inst=inst)
 
     self.assertEqual(manager.TASK_RECOVER_LAND, manager.current_task_name)
@@ -442,6 +446,30 @@ class TaskingPhaseControlTests(unittest.TestCase):
         remaining_waypoints=0,
       )
     )
+
+  def test_recovery_needs_current_loader_readiness_throughout_terminal_window(self):
+    manager = RuleBasedLeaderPhaseManager(terminal_waypoint_count=2)
+    loader = _make_phase_loader(
+      c2_task_name=ScriptedC2TaskManager.TASK_RECOVER_LAND,
+      ils_obs=[1.0, 0.18, 0.22, 9500.0],
+      runway_frame=(True, -600.0, 900.0, 3000.0, 45.0),
+      runway_heading_deg=90.0,
+    )
+    ready = loader._post_waypoint_transition_ready
+    facts = dict(loader=loader, truth=loader.get_policy_agent_observation(17), alt_agl_m=900.0,
+                 heading_deg=104.0, ils_valid=True, loc_abs=0.18, gs_abs=0.22, dme_m=9500.0)
+    for remaining in (0, 1, 2):
+      with self.subTest(remaining=remaining):
+        loader._post_waypoint_transition_ready = None
+        self.assertFalse(manager._should_arm_approach(**facts, remaining_waypoints=remaining))
+        loader._post_waypoint_transition_ready = ready
+        loader.c2_transitioned = True
+        self.assertFalse(manager._should_arm_approach(**facts, remaining_waypoints=remaining))
+        loader.c2_transitioned = False
+        self.assertTrue(manager._should_arm_approach(**facts, remaining_waypoints=remaining))
+        self.assertFalse(manager._should_arm_approach(**{**facts, "ils_valid": False}, remaining_waypoints=remaining))
+    loader._post_waypoint_transition_ready = lambda: self.fail("queried readiness outside terminal window")
+    self.assertFalse(manager._should_arm_approach(**facts, remaining_waypoints=3))
 
   def test_phase_manager_rejects_present_but_malformed_post_transition_command(self):
     manager = RuleBasedLeaderPhaseManager(terminal_waypoint_count=2)

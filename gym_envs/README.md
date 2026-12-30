@@ -62,7 +62,25 @@ All remaining broad `except Exception` sites in `gym_envs/` are non-swallowing (
 - `scenario_loader/`
   - Scenario loading plus mission-state, route, reward, shaping, and transition glue.
 - `leader_env_parts/`
-  - Split subdomain and shared services for `leader_env.py`.
+   - Split subdomain and shared services for `leader_env.py`.
+
+### Scripted executive reset and replacement
+
+The actual leader caller, [ScriptedExecutiveController](leader_env_parts/scripted_exec.py),
+selects the existing Air registry model using agent/model identity, action dimension,
+native timestep, transition altitude and the selected runway length. Each explicit
+reset re-reads that setup selection. Equal selections reuse the runtime and reset
+its episode state; changed selections prepare and reset a fresh model/runtime before
+replacing and closing the old one. A failed new selection or candidate reset closes
+the candidate and propagates the error without publishing it. Callers must handle
+the failed setup, not continue as though the new episode had reset successfully.
+
+This remains a configured Gym adapter, not the independently release-pinned Air
+checkpoint profile. It neither loads that profile's incompatible four-action
+resource nor grants action rights, copies private state, performs live hot reload,
+or checkpoints the leader/native World. Optional missing timestep/runway metadata
+retains the existing adapter defaults. Direct behavior is covered by
+[Air scripted execution tests](../tests/runtime/air/test_air_scripted_execution.py).
 
 ## Current Entry Points for Reading
 
