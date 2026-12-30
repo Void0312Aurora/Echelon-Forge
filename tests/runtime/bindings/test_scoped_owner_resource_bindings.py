@@ -148,11 +148,12 @@ def test_checked_native_scope_and_live_record_member_keep_separate_owner_expecta
     assert roster.agent(member, **expected_pins) is agent
     assert events == ["load", "reset"]
 
-    # Reference-profile state transfer remains explicitly unsupported; the
-    # existing native owner refusal is not negated by the available resource.
+    # The resource grants no cross-world or cross-profile expectation.
     reference = ef_py.RuntimeFacade(1, REFERENCE_PLAN.read_text(encoding="utf-8"))
-    with pytest.raises(RuntimeError, match="reference_physics.native_state_transfer_not_admitted"):
-        reference.native_snapshot_expectation(0)
+    reference_expected = reference.native_snapshot_expectation(0)
+    assert reference.validate_native_snapshot_expectation(0, branch_expected).status == status.WrongOwner
+    assert branch.validate_snapshot_expectation(reference_expected).status == status.WrongOwner
+    assert reference.validate_native_snapshot_expectation(0, reference_expected).current()
     assert roster.agent(member, **expected_pins) is agent
 
     # Direct model reset retires the old assignment; retain exact resource

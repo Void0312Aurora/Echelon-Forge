@@ -87,11 +87,10 @@ supported Native World state, not copied static specifications, old scheduler
 clocks/cadence/caches, arbitrary opaque model state, admission receipts or live
 owner identity. The source and child do not implicitly become a shared owner.
 Repeated copy into a separately reset receiver is distinct from moving/replacing
-the source. The existing default-compatible native admission/refusal remains
-authoritative; the reference-physics World profile, including the W2 room
-reference profile, is still not admitted for native state transfer. The W2
-observation handoff has an independent owner and is not inferred from the fact
-that a neutral text record can be attached to a default World.
+the source. Native admission remains authoritative for both default and
+[committed reference worlds](../../src/core/engine/README.md#reference-physics-publication).
+The W2 observation handoff has an independent owner: copying a text record
+does not copy readout currentness or permission to observe a room.
 
 ## Local checkpoint and explicit restoration
 

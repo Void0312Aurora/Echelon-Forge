@@ -358,15 +358,14 @@ def test_refused_destinations_keep_actual_source_and_receiver_state(case, error)
             receiver.capture()
 
 
-def test_unadmitted_native_reference_profile_cannot_become_record_transfer_source():
+def test_reference_profile_requires_its_own_current_record_and_world_selection():
     parent = ef_py.RuntimeFacade(1)
     world = _selection(parent)
     source, owner = _source(world)
     destination, receiver = _endpoint()
     reference = ef_py.RuntimeFacade(1, REFERENCE_PLAN.read_text(encoding="utf-8"))
-    with pytest.raises(RuntimeError, match="reference_physics.native_state_transfer_not_admitted"):
-        reference.native_snapshot_expectation(0)
-    # Public World identity is valid but does not admit reference transfer.
+    selected = _selection(reference)
+    # A real reference World still cannot borrow an ordinary World's expectation.
     refused = NativeRecordWorldSelection(
         reference, 0, reference.runtime_world_ref(0), world.expectation,
     )
@@ -374,6 +373,17 @@ def test_unadmitted_native_reference_profile_cannot_become_record_transfer_sourc
         _transfer(refused, source, destination)
     assert owner.is_current(source.expected)
     assert receiver.is_current(destination.expected)
+
+    attached, reference_owner = _source(selected)
+    transferred = _transfer(selected, attached, destination)
+    assert receiver.is_current(transferred.record)
+    assert reference_owner.is_current(attached.expected)
+    assert transferred.record.value.copied_from == selected.world_ref
+    assert transferred.record.value.world_ref != selected.world_ref
+    assert transferred.branch.step_pilot_actions([])
+    assert reference.validate_native_snapshot_expectation(0, selected.expectation).current()
+    reference.step_batch()
+    assert _facts(_selection(transferred.branch).expectation) == _facts(_selection(reference).expectation)
 
 
 def test_resource_schema_is_explicit_and_owner_expectations_not_serializable():

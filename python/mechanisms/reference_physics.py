@@ -28,6 +28,7 @@ from python.mechanisms.ports import (
     PortSpec,
     StageManifestQualificationProjection,
     _identity_payload,
+    _manifest_contract_payload,
     compile_mechanism_graph,
     compose_graph_as_mechanism,
     project_stage_manifest_qualification,
@@ -371,6 +372,65 @@ def graph_identity_json(graph: CompiledMechanismGraph) -> str:
     return encode_codepoint_finite_json_bytes(graph_identity_payload(graph)).decode("utf-8")
 
 
+# Semantic requirements of the closed reference graphs, not a catalog or an
+# alternative registration order. Persistent state belongs to the one joint
+# publisher. Scratch dependencies name the actual candidates read this step.
+_FEEDBACK = frozenset({"reference.thermal.state", "reference.motion.state"})
+_REFERENCE_READS = MappingProxyType({
+    "sample_environment": _FEEDBACK | {"environment", "transform"},
+    "wall_heat_flow": frozenset({"reference.thermal.state", "reference.workspace.sample"}),
+    "thermal_integrate": frozenset({"reference.thermal.state", "reference.workspace.thermal_flow"}),
+    "linear_drag_force": frozenset({"reference.motion.state", "reference.workspace.sample"}),
+    "motion_integrate": frozenset({"reference.motion.state", "reference.workspace.motion_force"}),
+    "publish": _FEEDBACK | {"reference.workspace.thermal_candidate", "reference.workspace.motion_candidate"},
+})
+
+
+def _require_reference_storage_path(node, manifest, bindings, edges):
+    stage = bindings[node]
+
+    def facts(key):
+        values = manifest.get(key)
+        if (not isinstance(values, (tuple, list)) or any(type(value) is not str for value in values)
+                or len(values) != len(set(values))):
+            raise MechanismGraphError(f"mechanism.native_stage_invalid_selection: {stage}.{key}")
+        return set(values)
+
+    if facts("semantic_stage") != {stage} or facts("read_state_shards") != _REFERENCE_READS[node]:
+        raise MechanismGraphError(f"mechanism.native_stage_dependency_mismatch: {stage}")
+    barriers = {"native_fixed_step"}
+    traces = {"failed", "failed_entity_id", "reason"}
+    if node == "sample_environment":
+        barriers.add("reference_step_reset")
+        latency = "same_window_after_post_update_and_workspace_reset"
+    elif node == "publish":
+        barriers.update(("all_reference_candidates_validated", "stage_publish"))
+        traces.add("publication_index")
+        latency = "same_window_after_all_reference_candidates_validate"
+    elif node == "thermal_integrate":
+        latency = "same_window_explicit_euler_candidate_only"
+    elif node == "motion_integrate":
+        latency = "same_window_semi_implicit_euler_candidate_only"
+    else:
+        latency = "same_window_after_environment_sample"
+    if facts("required_barriers") != barriers or manifest.get("latency_policy") != latency:
+        raise MechanismGraphError(f"mechanism.native_stage_barrier_mismatch: {stage}")
+    if not traces <= facts("diagnostic_trace_obligations"):
+        raise MechanismGraphError(f"mechanism.native_stage_failure_evidence_missing: {stage}")
+    # The shared sampler and final publisher also declare the sibling graph's
+    # edge. Other stages require only their own outgoing path. Feedback is delayed
+    # by the publisher and can never license a reverse same-window connection.
+    expected = {f"{bindings[e.source_node]}->{bindings[e.target_node]}" for e in edges
+                if not e.delayed and (e.source_node == node or (node == "publish" and e.target_node == node))}
+    allowed = facts("allowed_same_window_edges")
+    if node == "sample_environment":
+        expected.update(f"{stage}->reference.{branch}.v1" for branch in ("thermal_flow", "motion_force"))
+    if node == "publish":
+        expected.update(f"reference.{branch}.v1->{stage}" for branch in ("thermal_integrate", "motion_integrate"))
+    if allowed != expected:
+        raise MechanismGraphError(f"mechanism.native_stage_dependency_mismatch: {stage}.allowed_same_window_edges")
+
+
 def project_reference_physics_qualification(
     graph: CompiledMechanismGraph,
     stage_manifests: Mapping[str, Any],
@@ -410,17 +470,32 @@ def project_reference_physics_qualification(
         "EFReferencePublish": "reference.publish.v1",
     }
     bindings = {node: stage_ids[system] for node, system in native_systems.items()}
+    # Detach once, before owner-specific checks. Both these checks and the
+    # common qualification digest must observe the same values.
+    stage_manifests = {stage: _manifest_contract_payload(item) for stage in bindings.values()
+                       if (item := stage_manifests.get(stage)) is not None}
     for node_id, spec in graph.nodes:
         stage_id = bindings[node_id]
         manifest = stage_manifests.get(stage_id)
         if manifest is None:
             continue  # The strict shared projector reports a missing owner.
 
-        def owner_field(name: str) -> Any:
-            return manifest.get(name) if isinstance(manifest, Mapping) else getattr(manifest, name, None)
+        owner_field = manifest.get
 
         if owner_field("owner_module") != "src/systems/physics/reference_physics_systems.cpp":
             raise MechanismGraphError(f"mechanism.native_stage_owner_mismatch: {stage_id}")
+        if owner_field("clock_domain") != "reference_fixed_step_seconds":
+            raise MechanismGraphError(f"mechanism.native_stage_clock_mismatch: {stage_id}")
+        expected_snapshot = "committed" if node_id == "sample_environment" else "same_window"
+        if (owner_field("read_snapshot_policy") != expected_snapshot
+                or owner_field("sync_policy") != "serial_native_phase_dependency"):
+            raise MechanismGraphError(f"mechanism.native_stage_snapshot_mismatch: {stage_id}")
+        if (owner_field("facade_visibility") != "internal"
+                or owner_field("adapter_projection_allowed") is not False):
+            raise MechanismGraphError(f"mechanism.native_stage_projection_mismatch: {stage_id}")
+        expected_commit = "stage_publish" if node_id == "publish" else "scratch_only"
+        if owner_field("write_commit_policy") != expected_commit:
+            raise MechanismGraphError(f"mechanism.native_stage_publication_mismatch: {stage_id}")
         for ports, field in ((spec.inputs, "input_packets"), (spec.outputs, "output_packets")):
             packets = owner_field(field)
             if not isinstance(packets, (list, tuple)) or not {port.schema for port in ports} <= set(packets):
@@ -432,6 +507,7 @@ def project_reference_physics_qualification(
             "reference.thermal.state", "reference.motion.state", "transform", "velocity"
         }:
             raise MechanismGraphError(f"mechanism.native_stage_publication_mismatch: {stage_id}")
+        _require_reference_storage_path(node_id, manifest, bindings, graph.edges)
     projection = project_stage_manifest_qualification(
         graph,
         node_stage_bindings=bindings,
