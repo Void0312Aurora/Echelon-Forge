@@ -441,17 +441,16 @@ def build_resolved_input_lock(
 
 
 def project_compiled_scenario_dependencies(
-    compiled: Any, *, repo_root: str | Path
+    compiled: Any, *, repo_root: str | Path, require_exact_resources: bool = False,
 ) -> dict[str, Any]:
     """Project the dependency closure already resolved by ScenarioCompiler.
 
-    OOB existence prerequisites retain their distinct role. No import/group
-    traversal, scenario compilation, or semantic file read is repeated by this
-    projection. Semantic digests come from immutable facts captured when the
-    compiler consumed each source occurrence.
+    OOB existence prerequisites retain their distinct role. Freshness reads
+    validate current inputs, including exact World bytes for training admission.
+    Only compiler-captured facts supply the historical v1 projection.
     """
     root = Path(repo_root).resolve()
-    if not compiled.is_fresh():
+    if not compiled.is_fresh(require_exact_resources=require_exact_resources):
         raise InputLockError("input_lock.scenario_dependencies_stale")
     semantic_paths = {
         compiled.source_path,
@@ -494,7 +493,7 @@ def project_compiled_scenario_dependencies(
             continue
         digest, _profile = next(iter(facts_by_path[source]))
         result[logical_id] = {"role": "semantic_input", "content_digest": digest}
-    if not compiled.is_fresh():
+    if not compiled.is_fresh(require_exact_resources=require_exact_resources):
         raise InputLockError("input_lock.scenario_dependencies_stale")
     return result
 

@@ -34,7 +34,7 @@ ScenarioCompiler 在 owner 读取边界捕获每个 source/import/selected-resou
 occurrence 拼写/角色与 canonical identity 分开保留；同一 canonical target 的一致事实合并投影，
 摘要或 profile 冲突则报错，不覆盖旧行。root `ScenarioRef` 仍表示语义 JSON，即使 `.json`
 别名指向其他后缀；root 语义摘要与 target-profile 依赖摘要都来自同一次实际读取。
-lock 投影使用这些不可变事实，不重新打开可变路径。
+lock 投影使用这些不可变事实。新鲜度检查可重读当前路径以验证选择，但不会用重读结果替换历史产物的摘要。
 普通选定 World bundle 路径将实际 manifest/product snapshot 记录为 `resource` occurrence，
 沿用同一 lock digest profile；独立选择的 bundle raw pin 另存为 scenario provenance，
 资源解释和 native admission 仍由既有 owner 负责。
@@ -61,11 +61,23 @@ lock 投影使用这些不可变事实，不重新打开可变路径。
 
 方案比较以英文规范页的 Option comparison 为准。
 
-训练 invocation preflight 要求 root identity 与完整的 scenario-family 依赖子集相符，
-其他 owner 的引用保留在 lock 中，不由场景预检消费。opt-in execution training factory 把准入的同一个
-`CompiledScenario` 交给实际 `WorldBatchVecEnv`；owner 在 native construction 前拒绝过期或不匹配的
-产物，后续 setup/reset 仍消费该产物，不按路径重编译。因此预检后、构造前的普通 changed-mtime
-编辑会报错，不会在 A 的锁下运行 B。既有 same-mtime cache 规则保持不变。这不是文件 lease、
+[训练入口](../../../python/training/README.zh.md#选择训练场景)可通过 `runtime.production_evidence.resolved_input_lock_path`
+或原有的 `runtime.resolved_input_lock_path` 选择完整投影。证据对象中的其他字段不会遮蔽直接路径。
+两个路径同时出现、显式空值或非对象证据均报错；两者都省略时沿用普通路径选择。
+[Leader 工厂](../../../python/training/README.zh.md#锁定-leader-工作进程的输入)通过既有的依赖映射读取
+`leader_execution`，向工作进程交接准入的场景和独立的执行配置。共享 WorldBatch 要求同一份准入编译产物。
+父进程启动前检查冻结 ZIP 及所需伴随文件，各加载者再核验实际消费的字节。
+该路径不改变 v1 锁格式，也不替外层学习器选择检查点。
+
+预检核对有效配置、种子、世界数（非槽位数）、环境设置、根场景及完整的场景依赖子集。
+未启用发射决策迁移时保留原配置的字段形状，其他所有者的引用仍由各自负责。
+`execution` 和 `cooperative_execution` 工厂分别将准入的同一份 `CompiledScenario` 交给
+`WorldBatchVecEnv` 和 `CooperativeWorldBatchVecEnv`；二者都在原生构造前核对来源与新鲜度。
+场景建立、各槽位重置及初始动作偏置共用该选择。预检比较规范目标，但编译时保留调用方传入的根路径，
+以便发现别名重新指向。预检与构造之间，时间戳或所选内容变化都会使交接失效。即使时间戳相同，
+按路径新选择或训练准入也会在 v1 依赖检查之外逐项核对 World 清单与载荷的原始字节。
+仅增删 JSON 空白可能保持历史语义投影相等，却使 World 精确选择失效。v1 文件格式和仅检查存在性的
+前置条件保持原样。见[训练工厂交接用例](../../../tests/training/test_training_input_lock.py)。这不是文件 lease、
 RunReceipt 绑定或完整 continuation；其他只接收路径的 runtime 入口没有因此自动获得该准入。
 
 输入身份已深冻结，并与后续 native 证据分开；场景依赖复用 ScenarioCompiler，并在文件依赖时间戳之外校验已编译语义快照。已实现 topology 与声明 graph 身份分开。evidence join 会保留 host receipt identity、backend system-graph digest、native validator evidence digest 和 durable acknowledgement；native adapter 提供同一绑定时，冲突会 fail closed。新增的 file-bound helper 会先读取 host 发布的 canonical RunReceipt，拒绝非 canonical bytes 后再调用现有 validator，不会合成 receipt。可比性要求绑定的已校验 RunReceipt 和完整 outcome；合成 receipt 契约夹具仍保留；下面的 native receipt-reference 检查点只证明本地发布及重新读取，完整实验执行与生产 wiring 仍待验收。

@@ -142,6 +142,8 @@ class LeaderWorldBatchExecutionRuntimeGroup:
             env = unwrap_nested_env(wrapped_env)
             if str(getattr(env, "scenario_path", "") or "") != scenario_path:
                 return False, f"env[{env_idx}] scenario_path differs from env[0]"
+            if getattr(env, "compiled_scenario", None) is not getattr(env0, "compiled_scenario", None):
+                return False, f"env[{env_idx}] admitted scenario differs from env[0]"
             if not bool(getattr(env, "_execution_env_settings", {})) and hasattr(env, "_resolve_execution_env_spec"):
                 env._resolve_execution_env_spec()
             env_settings = dict(getattr(env, "_execution_env_settings", {}) or {})
@@ -177,6 +179,7 @@ class LeaderWorldBatchExecutionRuntimeGroup:
 
         world_vec = WorldBatchVecEnv(
             scenario_path=scenario_path,
+            compiled_scenario=getattr(env0, "compiled_scenario", None),
             n_envs=len(env_list),
             worker_threads=world_batch_threads,
             **base_settings,

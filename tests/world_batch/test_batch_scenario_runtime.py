@@ -30,7 +30,7 @@ from python.scenario.compiler import ( # noqa: E402
   ScenarioCompiler,
   TERRAIN_TYPE_SOURCE_COMPATIBILITY,
   TERRAIN_TYPE_SOURCE_DEFAULT,
-  _clone_runtime_mission_command,
+  _clone_scenario_value,
 )
 from python.scenario.runtime import ( # noqa: E402
   BatchWorldApplyBuffer,
@@ -256,7 +256,7 @@ class BatchScenarioRuntimeTests(unittest.TestCase):
 
     layout_compiled = build_compiled_world_layout(compiled, seed=41, use_compiled_template=True)
     legacy_data = compiled.instantiate_runtime()
-    legacy_data["mission_command"] = _clone_runtime_mission_command(compiled.runtime_metadata.mission_command_template)
+    legacy_data["mission_command"] = _clone_scenario_value(compiled.runtime_metadata.mission_command_template)
     legacy_layout = prepare_scenario_world_layout(
       legacy_data,
       seed=41,
@@ -280,7 +280,7 @@ class BatchScenarioRuntimeTests(unittest.TestCase):
 
     layout_compiled = build_compiled_world_layout(compiled, seed=41, use_compiled_template=True)
     legacy_data = compiled.instantiate_runtime()
-    legacy_data["mission_command"] = _clone_runtime_mission_command(compiled.runtime_metadata.mission_command_template)
+    legacy_data["mission_command"] = _clone_scenario_value(compiled.runtime_metadata.mission_command_template)
     legacy_layout = prepare_scenario_world_layout(
       legacy_data,
       seed=41,
@@ -307,6 +307,36 @@ class BatchScenarioRuntimeTests(unittest.TestCase):
     )
     self.assertEqual(layout.terrain_type, "legacy")
     self.assertEqual(layout.terrain_type_source, TERRAIN_TYPE_SOURCE_COMPATIBILITY)
+
+  def test_worlds_do_not_share_nested_routes_rewards_or_native_objectives(self) -> None:
+    raw = _inline_route_template_scenario()
+    raw["rewards"] = {"test": {"weights": [1]}, "success_ground_track_error_power": 3}
+    raw["meta"] = {"case": {"labels": ["retained"]}}
+    raw["objectives"] = [{"type": "conditional", "reward": 12, "conditions": [{"property": "speed", "value": 1}]}]
+    compiled = ScenarioCompiler.compile_data(raw)
+    adapter = RuntimeFacadeAdapter(2)
+    self.assertTrue(adapter.load_database(resolve_repo_path("examples", "config", "database")))
+    worlds = load_compiled_scenario_for_setup_target(adapter, compiled, seeds=[41, 41])
+    left, right = [world.layout.scenario_data["mission_command"]["randomization"] for world in worlds]
+    left["waypoint_templates"][0][0]["x"] = 8000.0
+    self.assertEqual(right["waypoint_templates"][0][0]["x"], 500.0)
+    loaders = [adapter.make_scenario_loader(i) for i in range(2)]
+    for loader, world in zip(loaders, worlds):
+      loader._compiled_scenario = compiled
+      loader.load_prepared_world(world, seed=41, sync_to_kernel=False)
+    a, b = loaders
+    a.get_rewards_config()["test"]["weights"].clear()
+    a._compiled_meta_cfg["case"]["labels"].clear()
+    a._compiled_conditional_objectives[0].reward_bonus = 100
+    a._compiled_conditional_objectives[0].conditions = []
+    a._objective_shaping_cfg.ground_track_power = 5
+    self.assertEqual(b.get_rewards_config()["test"]["weights"], [1])
+    self.assertEqual(b._compiled_meta_cfg["case"]["labels"], ["retained"])
+    self.assertEqual(b._compiled_conditional_objectives[0].reward_bonus, 12)
+    self.assertEqual(len(b._compiled_conditional_objectives[0].conditions), 1)
+    self.assertEqual(b._objective_shaping_cfg.ground_track_power, 3)
+    self.assertTrue(compiled.is_fresh())
+    self.assertEqual(compiled.instantiate_runtime()["meta"]["case"]["labels"], ["retained"])
 
   def test_batch_loaded_route_template_preserves_rotated_waypoint_cache(self) -> None:
     compiled = ScenarioCompiler.compile_data(_inline_route_template_scenario())

@@ -53,7 +53,7 @@ def test_input_lock_rejects_mutated_compiler_snapshot_with_unchanged_source(tmp_
         project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
 
 
-def test_input_lock_projects_compiled_fact_after_same_mtime_source_replacement(tmp_path):
+def test_input_lock_rejects_same_mtime_replacement_without_relabeling_compiled_fact(tmp_path):
     path = tmp_path / "scenario.json"
     path.write_text('{"entities": [], "meta": {"stage": "compiled"}}', encoding="utf-8")
     compiled = ScenarioCompiler.compile_path(str(path))
@@ -63,8 +63,13 @@ def test_input_lock_projects_compiled_fact_after_same_mtime_source_replacement(t
     import os
 
     os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
-    assert compiled.is_fresh()
-    assert project_compiled_scenario_dependencies(compiled, repo_root=tmp_path) == before
+    assert not compiled.is_fresh()
+    assert compiled.semantic_dependency_facts[0].content_digest == before["scenario.json"]["content_digest"]
+    with pytest.raises(InputLockError, match="scenario_dependencies_stale"):
+        project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+    replacement = ScenarioCompiler.compile_path(str(path))
+    assert replacement is not compiled
+    assert project_compiled_scenario_dependencies(replacement, repo_root=tmp_path) != before
 
 
 @pytest.mark.parametrize("with_import", [False, True])
@@ -111,11 +116,18 @@ def test_lock_builder_rejects_mixed_current_scenario_and_compiled_dependencies(t
         build_resolved_input_lock(
             experiment, _registry(), repo_root=tmp_path, dependencies=dependencies
         )
+    with pytest.raises(InputLockError, match="scenario_dependencies_stale"):
+        build_resolved_input_lock(
+            experiment, _registry(), repo_root=tmp_path, dependencies=dependencies,
+            compiled_scenario=compiled,
+        )
+    replacement = ScenarioCompiler.compile_path(str(path))
+    selected = project_compiled_scenario_dependencies(replacement, repo_root=tmp_path)
     lock = build_resolved_input_lock(
-        experiment, _registry(), repo_root=tmp_path, dependencies=dependencies,
-        compiled_scenario=compiled,
+        experiment, _registry(), repo_root=tmp_path, dependencies=selected,
+        compiled_scenario=replacement,
     )
-    assert lock.as_dict()["input_lock"]["scenario"]["content_digest"] == dependencies[
+    assert lock.as_dict()["input_lock"]["scenario"]["content_digest"] == selected[
         "scenario.json"
     ]["content_digest"]
 

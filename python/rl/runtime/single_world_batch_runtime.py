@@ -40,6 +40,7 @@ from python.rl.runtime.world_batch import (
     copy_obs_batch_item,
 )
 from python.rl.runtime.world_batch.vec_env import WorldBatchVecEnv
+from python.scenario.compiler import CompiledScenario
 
 
 @dataclass
@@ -334,6 +335,7 @@ def build_single_world_batch_execution_runtime(
     *,
     scenario_path: str,
     env_settings: dict[str, Any],
+    compiled_scenario: CompiledScenario | None = None,
     wrapper_class: type | None = None,
     wrapper_kwargs: dict[str, Any] | None = None,
     worker_threads: int | None = None,
@@ -347,6 +349,7 @@ def build_single_world_batch_execution_runtime(
     resolved_threads = 1 if worker_threads is None else max(0, int(worker_threads))
     world_vec = WorldBatchVecEnv(
         scenario_path=scenario_path,
+        compiled_scenario=compiled_scenario,
         n_envs=1,
         worker_threads=resolved_threads,
         **dict(env_settings or {}),

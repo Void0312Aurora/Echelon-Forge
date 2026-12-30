@@ -54,8 +54,9 @@ Aliases with identical canonical facts coalesce in the lock; conflicting digests
 or profiles for one canonical dependency reject instead of overwriting a row.
 The root `ScenarioRef` is semantic JSON even when its `.json` spelling aliases a
 non-`.json` target: its semantic fact and the target-profile dependency fact are
-captured from the same bytes. The lock projection uses these facts
-instead of reopening mutable paths. A `compile_data` source label is diagnostic provenance only and
+captured from the same bytes. The lock projection uses these facts. Freshness
+checks may reread current paths to validate them, never to supply a replacement
+digest for the retained product. A `compile_data` source label is diagnostic provenance only and
 does not mint a file fact; strict projection rejects an inline or label-only root.
 The ordinary selected World bundle path records manifest and consumed product
 snapshots as `resource` occurrences, preserving these same lock digest profiles.
@@ -98,13 +99,21 @@ composition authority or telemetry bus is introduced.
 
 ## Option comparison and implementation checkpoint
 
-The opted-in execution training factory retains the exact admitted
-`CompiledScenario` and passes it into the actual `WorldBatchVecEnv` owner. That
-owner rejects a stale or mismatched product before native construction and uses
-the admitted product for setup/reset; it never recompiles that admitted path.
-A normal changed-mtime edit between admission and construction therefore rejects
-instead of running new input B under input A's lock. The existing same-mtime
-cache policy is unchanged. This is not a filesystem lease, receipt binding or
+The `execution` and `cooperative_execution` training factories pass the exact
+admitted `CompiledScenario` to `WorldBatchVecEnv` and `CooperativeWorldBatchVecEnv`,
+respectively. Both check source identity and freshness before native construction.
+Setup, slot resets and the initial action bias use that selection without
+recompiling the admitted path.
+Preflight compares canonical targets but compiles the invoked root locator, so
+the compiler can still detect a retargeted alias. An edit between admission and
+construction invalidates the handoff if the timestamp or the selected content
+changes. Even with unchanged timestamps, new path selections and training
+admission check the exact bytes of each World manifest and payload in addition
+to v1 dependency freshness. A JSON whitespace edit can preserve the historical
+semantic projection while invalidating the selected World resource. Neither
+the v1 wire format nor existence-only prerequisites change. See the
+[factory handoff cases](../../../tests/training/test_training_input_lock.py).
+This is not a filesystem lease, receipt binding or
 proof of complete training/World continuation; other runtime entry points do not
 acquire this opt-in admission merely by accepting a scenario path.
 
@@ -203,10 +212,22 @@ comparability or production acceptance.
 
 ### Training invocation preflight
 
-When `runtime.production_evidence.resolved_input_lock_path` is supplied, the
-maintained training factory checks the current effective configuration, seed,
-world count, environment settings, scenario path and ScenarioCompiler dependency
-closure before constructing the execution runtime. Root identity and the entire
+Select the projection with `runtime.production_evidence.resolved_input_lock_path`
+or the earlier direct `runtime.resolved_input_lock_path`. A sibling evidence
+object does not shadow a direct path. Both paths together, blank or null values
+and non-object evidence are errors. Omission preserves ordinary path selection.
+The [leader factory](../../../python/training/README.md#locked-leader-workers) uses the
+existing owner dependency map for `leader_execution`. It hands the admitted
+scenario and detached execution configuration to each worker. The optional
+shared WorldBatch requires the same admitted compilation across its workers.
+The parent verifies the selected frozen ZIP and any required sidecar before
+launch; each loader checks the pins again on its actual bytes. This does not
+change the v1 lock format or select a checkpoint for the outer learner.
+
+For all three factories, preflight checks the effective configuration,
+seed, world count (not flattened slots), environment settings, scenario path
+and ScenarioCompiler dependency closure. Inactive launch translation preserves
+absent keys rather than inserting empty hyperparameter or policy objects. Root identity and the entire
 scenario-family dependency subset must match; unrelated owner references remain
 in the lock without being consumed by this scenario preflight. This is an
 invocation check, not an exclusive lease over later file reads or a guarantee
@@ -214,8 +235,9 @@ that independently recompiling runtime consumers observe no subsequent change.
 Evidence transport paths are
 excluded from the configuration comparison. Rejection here means the current
 invocation does not match the experiment owner's lock; acceptance does not
-establish native execution, completion or comparability. The opt-in native training binding below extends this preflight to the current
-WorldBatch execution owner. Receipt-bound full Air repeat/A-B runs on a CUDA-capable GPU host remain
+establish native execution, completion or comparability. The native training
+recorder described below is historical, not part of the current preflight.
+Receipt-bound full Air repeat/A-B runs on a CUDA-capable GPU host remain
 a separate execution gate.
 
 Historical qualification checkpoint notes (`docs/architecture/work/issues/rfc_qualified_composition_implementation.md`, retired to Git history in PRs `#355`–`#358`) remain recoverable via `git log`. Lifecycle remains proposed; this checkpoint does not establish owner approval or production admission.

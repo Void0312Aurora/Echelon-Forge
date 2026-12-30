@@ -1,11 +1,56 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, NamedTuple
 import json
+import math
+import os
 
 import numpy as np
 
 from python.rl.tasking.bridge import resolve_tasking_profile, tasking_profile_for_loader
+from python.scenario.compiler import CompiledScenario, ScenarioCompiler
+
+
+def select_batch_scenario(scenario_path: str, admitted: CompiledScenario | None) -> CompiledScenario:
+    """Select once, or validate a training handoff without re-entering the path cache."""
+    if admitted is None:
+        return ScenarioCompiler.compile_path(scenario_path)
+    if not isinstance(admitted, CompiledScenario):
+        raise TypeError("compiled_scenario must be a CompiledScenario")
+    if os.path.realpath(admitted.source_path) != os.path.realpath(scenario_path):
+        raise ValueError("compiled_scenario source does not match scenario_path")
+    if not admitted.is_fresh(require_exact_resources=True):
+        raise ValueError("admitted compiled_scenario is stale before runtime construction")
+    return admitted
+
+
+def bind_batch_scenario_resources(adapter, compiled: CompiledScenario, database_path, default_database: str) -> None:
+    """Respect explicit catalog selection, independently of terrain admission."""
+    if compiled.unit_catalog is not None:
+        if database_path is not None:
+            raise ValueError("WorldBatch compiled unit catalog conflicts with explicit database_path")
+    elif not adapter.load_database(default_database):
+        raise RuntimeError(f"failed to load database into RuntimeFacade: {default_database}")
+    if compiled.unit_catalog is not None or compiled.terrain_resource is not None:
+        adapter.bind_compiled_resources(compiled)
+
+
+class InitialAgentConditions(NamedTuple):
+    """First authored agent, before per-episode randomization; not live World state."""
+
+    command_code: int
+    altitude_m: float
+    speed_mps: float
+
+    @classmethod
+    def from_scenario(cls, scenario: CompiledScenario) -> InitialAgentConditions:
+        metadata = scenario.runtime_metadata
+        agent = next((row for row in metadata.layout_template.spawns if row.is_agent), None)
+        return cls(
+            metadata.mission_command_template.get("command_code", 0),
+            agent.z if agent is not None else 0.0,
+            math.hypot(agent.vx, agent.vy, agent.vz) if agent is not None else 0.0,
+        )
 
 
 def copy_obs(obs: Any) -> Any:
@@ -70,9 +115,12 @@ def observation_timing_snapshot(timing: Any) -> dict[str, float]:
 
 
 __all__ = [
+    "InitialAgentConditions",
+    "bind_batch_scenario_resources",
     "copy_obs",
     "copy_obs_batch_item",
     "observation_timing_snapshot",
     "parse_reward_terms_json",
+    "select_batch_scenario",
     "step_info_products_to_info_fields",
 ]
