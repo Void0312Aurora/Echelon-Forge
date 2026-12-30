@@ -50,6 +50,11 @@ python/simulation/facade_batch（不依赖 RL）
 - `mechanisms/`
   - 类型化机制端口契约以及受限参考物理/空域感知/地面效应图定义。
 - `tasking_contracts/`
+  - [决策调度器](tasking_contracts/common/decision_runtime.py) 的 `clock_s`、`observation_version` 是本次轮询的时间和输入标签；`decision_clock_s`、`decision_observation_version` 才是产生所用动作的那次决策。沿用动作不会刷新后两者，同一时刻重新决策则产生新的 `decision_index`。原始标签和时钟随受支持的 Air/Joint 交接保存；Joint 意图必须与它们一致，接收方仍在当前时间独立授权。缺少原始标签的旧缓存须重置或重新决策，不能借用本轮观察补写历史。
+  - Air 执行报告将决策、步进前和步进完成的时钟分开。报告角色可显式选取 `decision_clock_s` 数值字段；未授权的字段和原始观察版本字符串不会通过 Policy 投影。报告时效仍以实际完成观察为准，不保证动作有效或命令获准。
+  - 实际投递限定的读取：在信息授权中指定 `delivery_owner=runtime`，只使用该接收实例 `admit_delivered_report` 返回的原始准入对象。每次检查实际 World 时钟和当前权限；副本、另一子 World 的回执或历史接收端都不能代替。省略此选项保留独立的受信历史读取。
+  - `AirAgencyTaskRuntime` 只接纳本次执行实际发布的报告，或完整历史中逐序号保留的原始报告。复制字段、重贴来源或将旧报告当新消息重发均不能证明本地执行。授权可独立设置 `max_observation_age_s`、`minimum_confidence`；投递与读取均按观察时间和发布者声明的置信度复核，不推导传感器精度。
+  - [Joint 主体所有者](tasking_contracts/joint/agency_lifecycle.py) 的 `has_command_authority` 区分组织权利与端点可用性，`authorize_command` 另查端点。仅脚本 `commands` 边要求无环；支持关系和可达性不授权。主体收件箱拒绝多个来源的冲突，不按到达顺序裁决。排队、待消费和原生路由回调不能用同编号重签替换原授权。历史仅保留失效序号，不转交权利；其余流量由接收端重新准入。已接受任务由领域所有者决定寿命。
   - 跨领域共享的 stdlib-first 指令、任务下达、决策运行时与故障域协议层。
 - `simulation/`
   - 中立的 Provider 协议/选择、`facade_batch`、Air/Joint 脚本场景与重放。RL 入口通过实际 owner `python.rl.runtime.simulation_provider` 显式装配 `world_batch`。

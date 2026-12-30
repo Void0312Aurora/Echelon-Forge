@@ -40,6 +40,26 @@ recorded input trace 可在相同合同下复现自动策略 output/native traje
 private continuation 仍未支持。Reset/context 仍是可信 host 输入，并非 filtered observation
 接口；host 负责控制其中的数据，adapter 不构成进程隔离。
 
+两个 Air 工厂均支持调度器的 `decision_period_s`，默认零表示每次轮询都决策。
+宿主可用 `DecisionRuntimeRoster.replace_member` 在固定资源的控制器与独立准入的
+输入适配器间切换。周期不同会在旧成员退出前报错。显式重置后，即使仍处在旧动作的
+保持期内，新成员也以零时间差完成自己的首次决策。后续命中缓存时既不读取输入、
+也不产生回执或重新授权提交；端点当前有效性仍由宿主负责。切回自动控制需要重新
+准入资源和创建控制器。两个方向都不转移动作缓存、输入游标、控制器历史或成员引用。
+
+可选 `AirExecutionInputRecorder` 包装该 callback，保留 detached input-returned receipt：
+host 显式选择的 source label、连续 sequence、已知 scalar Policy/scheduler facts、按序
+admitted float32 field bytes、dt 与 action validation 前保留原类型/精度的 scalar candidate。
+任意 host context 与额外 raw observation field 不入档。Callback exception 不发布 sample；
+可记录的 returned candidate 即使被后续 bounds/current authorization/native projection
+校验拦下也保留，因此 receipt 不证明 action acceptance、execution 或 source authenticity。
+`AirExecutionInputReplay` 显式选择完整 same-build receipt sequence/source label，逐次比较
+精确 admitted request，再经正常 binding/native path 和独立 current rights 提供 candidate。
+Mismatch/exhaustion 保持 cursor 不变且没有 live fallback；提供 candidate 后，即使后续 gate
+拦下也推进 cursor。Host 串行访问并拥有 retention/cursor lifetime：Agent reset 既不删除
+history 也不 rewind input；显式创建新 cursor 才重新开始。这不是 callback private-state
+transfer、持久化 wire format 或 World checkpoint。
+
 ## 职责分离
 
 - **Agent/Role：** 身份、角色、观察可见性、authority 和动作权限。
@@ -139,6 +159,18 @@ step 在入口捕获自身已完成的 token，在调用 owner 前和发布输�
 保留外层调度入口／返回检查，不宣称对覆写内部提供保证。原 callback 异常（若有）仍传播。
 这不提供通用 callback 重入、并发同步、model 副作用回滚或撤回已返回给独立持有者的值。
 单独使用 binding 的契约仍不要求使用前 reset，既有非 binding 调度器的行为不变。
+
+已接纳 scheduler 构造时，在注册 assignment 前核验选定 Policy identity；descriptor
+声明 decision cadence 时还须精确匹配。未声明 cadence 时仍由既有 scheduler 选择，
+不将 Policy cadence 等同于 native physical step。同一已接纳 scheduler 同步递归 `step`
+在第二次进入 model 前被拦下，并不引入并发执行。
+
+进入 projector/model 前的静态输入校验失败仍允许修正请求。进入不透明 observation projector、
+model、action extractor、authorizer 或 output projector 后若异常传播，私有状态被视为
+unknown，而非已回滚；scheduler 使入口 assignment 及 held output 失效，传播原异常，
+要求完成 reset 后再 retry 或 continuation。Callback 期间已完成的新 scheduler reset
+属于独立 assignment，不受旧调用失败牵连；terminal close 仍优先。Standalone binding
+与 legacy unbound scheduler 保留其明确 owner 行为。
 
 现有 owner 中的状态按下述边界区分：
 
@@ -425,14 +457,175 @@ descriptor/body 联动重发、兼容性或 body 不匹配均在构造模型前�
 私有状态转移；此变更不代表 SB3 或任意训练 checkpoint 已采用此资源契约。
 
 [实际消费者清单](../../examples/policies/README.md#actual-consumer-inventory-and-remaining-adoption)
-区分 opt-in/default、显式 legacy、尚未迁移的 Gym/scripted 与 trained SB3 owner，
-逐项记录 member/sidecar、实际授权及 continuation 的待实现和验收路径。CMake 只在与源码一致的
+区分 opt-in/default、显式 legacy、尚未迁移的 Gym/scripted 与下述独立 retained SB3 owner。
+CMake 只在与源码一致的
 相对位置安装这两个 scripted JSON；安装资源可用性与 native 执行证据分开验证。
 可选 factory 或安装文件不代表 UA1/3/6/7、AG6/7 已完成。
 
 下文真实 native 双世界 parity 测试以相同 observation/action 和实时授权负向条件覆盖两条路径。
 单独的资源采用测试覆盖双 pin、失败时 factory 零调用、metadata 缺失和独立 binding/controller。
 下列历史时间测量仍是历史数据，不是新增 resource 路径的时间测量。
+
+### 可信 SB3 ZIP 与 launch-sidecar 消费
+
+独立 SB3 owner `python.rl.policy_checkpoint.load_sb3_policy` 现一次保留实际 ZIP
+和所需 launch-decision sidecar；既有 contract/config/migration 校验、历史 class override、
+framework load 与 loaded state/optimizer/replay manifest 检查共用这些字节。普通 frozen
+execution 委托同一 owner，`train.py` test/resume 不再检查一次 path 后另行打开加载/复核。
+本次调用的 expected config 也单独复制；每次适用算法尝试得到相同 ZIP 的新 stream，显式
+named algorithm 默认仍不 fallback。
+
+`SB3CheckpointSelection` 是调用方独立选择的一对 raw-byte pin，不增加 universal descriptor。
+Launch selection 同时要求两个 member 与真实 launch config；model-only 不探测相邻 sidecar。
+未 pin 可信本地加载继续兼容但不声明 release identity；原有 executable deserialization
+trust boundary 不变，不代表 Policy admission、publisher/redistribution 批准或当前 action 权限。
+不新增 remote acquisition，也不把 trained artifact 装入 package。
+
+加载带发射决策的检查点时，伴随文件的八个字段及两个 v1 版本标识必须齐全。ZIP 成员重名、
+JSON 键重复、额外字段、靠类型转换才匹配的所有者声明，均在框架加载前报错。来源指纹仍可
+显式为 null。配置检查和有类型的状态核对使用同一次解析的伴随文件，独立的加载后校验入口
+也遵守此约定。仅检查状态清单的工具可不持有实际策略；执行策略和 `init_from` 的接收方
+必须给出相符的有效所有者合约。若构造默认值启用了额外贡献者，应显式声明这些参数并重新
+生成匹配的文件对。写入端在发布伴随文件前核对策略公开的合约，不代为重写 ZIP。
+
+AdaptiveKLPPO 在算法数据中记录实际传给 HMoE 策略的进度（`_hmoe_applied_progress`），
+维护中的加载器在首次推理前重新应用。普通 PPO 和缺少该字段的历史 ZIP 沿用构造时的门值；
+`auto` 选出的算法与通用进度计数器都不足以证明先前使用过哪套调度。历史门值的预测一致性
+仍需独立证据。仅导入权重时保留新训练的门值。这项修复只覆盖该策略的进度恢复。
+
+实际微型 PPO/AdaptiveKLPPO 训练测试覆盖 load/predict、独立权重、继续 optimizer update、
+缺失/错误资源、manifest 不匹配、test/resume 与 native WorldBatch 消费；独立 installed probe
+显式要求 RL extras。Framework counter/optimizer 不是完整 training/RNG/replay、native World
+或 Agency continuation。`init_from` 现经同一 retained owner 只导入 policy weights，
+保留新 optimizer/counters/replay，shape/dtype 冲突在 target mutation 前失败；best-EMA
+保存同时生成必需 launch sidecar 并传播写失败，final re-export 使用相同 loader。
+实际 caller 资格与 installed model-loader probe 分开记录。Gym scripted 参数化与
+全 family adoption 仍开放；见[消费者清单](../../examples/policies/README.md#trusted-trained-sb3-resources)。
+
+### 选定 scripted Air continuation
+
+`python.rl.runtime.air_continuation.capture_air_policy_checkpoint` 经现有 roster
+和双 release pin 解析 idle、独立的实际 member。Opaque process-local checkpoint
+保留 Air phase/三个 controller、effective decision timestep、scheduler clock/cadence、
+decision index、seed/reset index 和完整 detached held `PilotAction`。Custom/subclass/
+已知共享 owner、未知状态、非有限 clock 或超出维护 takeoff4 projection 的 output 均失败。
+通用 scheduler/binding 只保留 private lifecycle seam，不解释任意 model/action payload。
+
+`restore_air_policy_checkpoint` 经原 Air factory 独立验证相同 descriptor/body，向 fresh
+model 恢复 private state，并在完整 receiver 准备后发布新的 binding epoch。Held output
+发布前经过目标当前 action validation/authorization gate，不重新 decision 或依当前
+instrument 重投影。Checkpoint 不保留 callback、grant 或原 member reference。
+目标独立提供当前 authorization clock/context，历史 scheduler time 不证明现在仍有效。
+重入 reset/close、资源不匹配均在返回 child 前失败。Source retirement 不删除历史
+不可变状态，也不复活旧 epoch。Factory 新增可选 `decision_period_s` 沿用原 scheduler
+cadence，默认仍为零。普通 held poll 保留原 cache 语义；native hold validity/expiry
+及 endpoint submission 仍由原 owner 检查，checkpoint 不续发 grant。
+
+Authoring selection 现包含 Air private-state、scheduler continuation 和 native-branch
+回归。Branch packet 经既有 logical-to-local handle remap 同时返回 observation 和 native
+instrument。组合 future-parity fixture 使用已准入的 **built-in catalog** branch/checkpoint
+profile。独立 selected-catalog 扩展现将实际 Content-issued retained immutable snapshot
+交由 fresh process-local factory 准入；Air/Joint fixture 也在删除源文件后验证该 profile。
+Legacy mutable database/F-16 catalog transfer、更广 raster profile、host input handoff 和
+当前 organization grant 仍由独立 owner 处置；这里不是 whole-Agency continuation 或
+trained/SB3 state adoption。
+
+### 已接纳的 built-in Joint director
+
+`ScriptedJointRuntimeConsumer(coordination_policy_authorizer=...)` 显式将既有
+built-in director 接入普通 `PolicyRuntimeBinding`。Joint owner 接纳零 domain observation
+field 和零维 numeric output projection，另检查精确 `ScriptedJointCoordinationIntent`：
+selected producer/graph/group/mode/targets、scope、finite clock 与 context 匹配，再由
+callback 校验 current endpoint rights。Descriptor/identity/typed output 不授予 command
+authority；原 graph/transport/Agency gate 仍在 route 和 delivered-inbox consumption
+逐次检查（包括 held output）。默认 unbound scripted profile 有意保留、行为原样。
+
+选定 local continuation 保留 exact descriptor、immutable graph/producer state、scheduler/
+held intent 及原 queue/inbox/RNG closure。Restore 重新接纳相同 built-in contract，独立
+选择 current callback；held intent 在发布前使用显式 destination
+`coordination_authorization_context` 的 current clock 校验，其 historical issue clock 不
+重标。Private preparation 成功后才签发 fresh reset epoch，旧 member reference/source
+callback 不恢复。Known shared model/binding/scheduler/roster alias、custom future state
+和任意 admitted model 在 exact closure 失败；callback/preparation failure 关闭新 owner、
+不返回 receiver。除 trusted callback 自身副作用外，source 原样；此默认 codec 不表示 external
+resource、generic codec、concurrent isolation 或 active grant restoration。非 built-in
+resource/state selection 另走下面显式 owner 路线。
+
+### 显式 Joint resource 与 state-owner continuation
+
+`python.tasking_contracts.joint.policy.bind_joint_coordination_resource` 复用原 verified checkpoint
+resource 与 Policy binding，不建第二 loader。独立选定 Policy 须保留 Joint owner 的零 domain-field
+observation 与 typed coordination-intent action contract；Policy id/version/checkpoint/opaque
+metadata 可不同，implementation technique 不决定 compatibility/right。注册 factory 提供独立
+pin 的 resource 和 current action callback；runtime 在暴露 roster 前核对 graph/producer/endpoint。
+
+`JointCoordinationStateAdapter` 是显式 trusted model-owner selection，不由 common scheduler
+猜测 serializer。Capture 返回 detached immutable future state；history 仅存 exact Policy 和
+实际消费的 descriptor/body pins，不保留 adapter/factory/model/source callback。Restore 独立选
+相同 Policy/state adapter 与 fresh registry/resource factory，匹配 exact pin，恢复 private model
+并 recapture 验证。Held output 在 fresh scheduler epoch 前经 receiver current context 再授权；
+state hook 与 authorization 后重查 endpoint/current-owner closure，失败关闭新 model、不返回
+receiver。Hook 为 same-process trusted code，不是并发隔离、完整状态证明或外部副作用 rollback。
+
+[Joint owner contract](../domains/joint/standards/command_link_and_reporting_baseline.zh.md#显式-joint-resource-与-model-state-receiver)
+与[真实 resource/native 回归](../../tests/runtime/tasking/test_joint_resource_continuation.py)记录范围及
+负例。没有显式 state owner 的模型仍失败；不引入 generic codec registry、remote acquisition、
+publisher-rights decision 或 active-grant transfer。
+
+### 选定 native / Air / Joint continuation
+
+`python.rl.runtime.air_joint_continuation` 组合既有三个 concrete checkpoint owner，不把
+Joint codec 扩展成任意 admitted member serializer。同一 native branch 的一架飞机由
+release-pinned admitted Air Policy 控制，另一架由维护中 scripted Joint Air member
+控制。两者各读 native observation/instrument、生成各自动作，再由 native owner 只步进
+World 一次。既有 Joint director、scheduler、held output、transport RNG、pending queue、
+delivered inbox、receipt、endpoint availability 与可选 organization history 保持原语义；
+投递 coordination intent 不等于接受 navigation task 或任务完成。
+Director 可显式采用上述 admitted built-in 或 resource/state-owner selection；restore 独立
+选择 callback/current authorization context，适用时还须 resource factory/state adapter。
+
+Process-local checkpoint 私有 clone 选定 native branch，保留不可变 Air/Joint history。
+Restore 准备独立 native/controller/scheduler/transport owner，重新准入 exact Air descriptor/
+body，独立选择 Joint graph 和当前目标 callback，完整准备后才返回 runtime。失败关闭
+已准备 decision owner，不返回半成品 child。可选 Agency reconstruction 不含 active grant，
+inbox consumption 重查当前 command right。旧 member reference 不经新 Air roster 解析。
+每次向原生端提交动作（包括复用上次输出）时，端点回调只对两份动作副本表决。回调
+改动候选会在提交前中止步进。保留回调参数或编辑返回的 Air 动作和僚机向量，均不会
+改变下一拍复用的输出。执行失败后须关闭该组合。
+
+本组合要求已重置或已恢复的各控制器与原生 World 使用相同回合种子，最近一次轮询
+时刻一致且不晚于 World 时钟；各自决策周期可不同。步进和捕获前核对原生期望、
+实际成员、调度状态、两套 Air 控制器私有状态、缓存输出、收件箱与传输消费进度；
+端点表决后再次核对准备好的决策。两拍之间允许发送消息、更新链路可用性和签发
+新权限，但链路时钟不得超前。单独投递取走到期或已过期的消息、重置或覆盖恢复链路
+均会使当前边界失效。按值和生命周期核对，不记录每次调用；接收端重建本地游标。
+模型状态适配器仅作观测，捕获期间防止重入，并在调用前后比对传输状态。发布前重新
+导出接收端 Air 和 Joint 执行状态，含私有模型、传输随机数状态和排队消息。Agency
+组织兼容性与接收端现行权限独立核验。
+
+Selected caller 串行访问；这不是 concurrent lease 或任意 external callback rollback。
+本组合不拥有 UI/input recording、accepted-navigation task state、trained weights/optimizer、
+generic Joint admitted-Policy codec、legacy mutable/cross-process catalog transfer 或 whole-Agency state。
+Strict retained catalog 沿 [native Content closure](../systems/content/unit_catalog_admission.md#publication-and-lifetime)，
+不是 Policy-owned resource codec，也不在 restore 时 reopen locator。新组合
+须选完整 actual owner closure。Authoring 选中的
+`tests/runtime/tasking/test_air_joint_continuation.py` 在 reset/held/decided capture 点比较
+future native/private controller state、held/decided output、transport/inbox，验证独立 child、
+fresh grant 以及 prepublication failure/cleanup。Installed-wheel、browser、trained 与 full CI
+资格仍独立于该 source/native selection。
+
+### 已接受导航任务执行交接
+
+独立的 `python.simulation.joint.air_tasking.AirAgencyTaskRuntime.handoff` 保留同一 native
+provider/World 和未变 assignment 上已接受的完整有限导航任务群。复用既有 owner codec
+准备独立 Air private controller、scheduler clock/cadence、held vector 和 accepted
+command ordering/deadline；独立选择的兼容 Agency receiver 显式准入当前 continuation，
+history 不恢复 grant。准备与 currentness 检查全部成功后才退役 source executor/report
+epoch。不 reset native、不 branch/copy catalog、不重发命令，新 report 须有后续完成 step。
+
+这不是 successor task acceptance、跨 World 一致 checkpoint restore 或 generic admitted-
+Policy codec；native resource/queue/RNG 留在原 owner。精确失败/lifetime 边界与 source/
+native 行为选择见 [task owner contract](../domains/joint/standards/command_link_and_reporting_baseline.zh.md#显式已接受任务执行交接)。
 
 ## 历史资格验证证据：有界消费者（2026-12-03）
 

@@ -75,6 +75,34 @@ same contracts. Callback/model private continuation remains unsupported.
 Reset/context remains trusted host input rather than a filtered observation
 interface; the host must control its contents. This adapter is not isolation.
 
+Both Air factories accept the scheduler's `decision_period_s` (default zero,
+decide on each poll). A host may use `DecisionRuntimeRoster.replace_member`
+between the release-pinned controller and an independently admitted input
+adapter with matching cadence. A different period fails before retirement.
+After explicit reset, even inside the old hold interval the new member makes
+its own first decision with zero elapsed time. A later held poll reads no input,
+issues no receipt and does not reauthorize submission. The host remains
+responsible for current endpoint validity. Returning to automation needs a fresh
+controller and resource admission; neither direction transfers a cached action,
+input cursor, controller history or member reference.
+
+The optional `AirExecutionInputRecorder` wraps that existing callback and retains
+detached input-returned receipts: a host-selected source label, contiguous
+sequence, known scalar Policy/scheduler facts, ordered admitted float32 field
+bytes, dt and the original scalar candidate values/types before action validation.
+Arbitrary host context and extra raw observation fields are not archived. Callback
+exceptions publish no sample; a recordable returned candidate is retained even if
+later bounds, current authorization or native projection rejects it. A receipt
+therefore proves neither action acceptance nor execution or source authenticity.
+`AirExecutionInputReplay` selects the complete same-build receipt sequence and
+source label, checks each exact admitted request, then supplies the candidate
+through the normal binding and native path under independently current rights.
+Mismatch/exhaustion leaves its cursor unchanged and never calls a live fallback;
+supplying a candidate advances it even if later gates reject. The host serializes
+access and owns retention/cursor lifetime: Agent reset neither deletes history nor
+rewinds input; constructing a new cursor explicitly restarts replay. This is not
+callback-private-state transfer, a persisted wire format or a World checkpoint.
+
 ## Separation of responsibilities
 
 - **Agent/Role:** identity, role, observation visibility, authority, and action
@@ -238,6 +266,23 @@ observable. This does not support general callback reentrancy, concurrent
 synchronization, rollback of model side effects or recall of values previously
 returned. The standalone binding does not acquire a reset-before-use
 requirement, and legacy non-binding schedulers retain their behavior.
+
+Admitted scheduler construction also checks its selected Policy identity and,
+when the descriptor declares one, exact decision cadence before registering the
+assignment. An unspecified descriptor cadence leaves selection with the existing
+scheduler. This does not equate Policy cadence with the native physical step.
+Synchronous recursive `step` on the same admitted scheduler is rejected before
+a second model invocation; it is not concurrent execution support.
+
+Static input rejection before entering a projector/model leaves that assignment
+available for a corrected request. Once an opaque observation projector, model,
+action extractor, authorizer or output projector has been entered, a propagated
+failure leaves private state unknown rather than rolled back. The scheduler
+retires that entry assignment and its held output, propagates the original error,
+and requires a completed reset before retry or continuation. A callback-time
+completed new scheduler reset remains a distinct assignment and is not retired
+by the old call's failure. Terminal close still takes precedence. Standalone
+bindings and legacy unbound schedulers retain their explicit owner behavior.
 
 The existing owner classes distinguish state as follows:
 
@@ -663,8 +708,8 @@ fresh construction, not controller private-state transfer; SB3 and arbitrary
 trained checkpoints are not adopted by this change.
 
 The [actual consumer inventory](../../examples/policies/README.md#actual-consumer-inventory-and-remaining-adoption)
-names default/opt-in and legacy call points, the still-unmigrated Gym/scripted and
-trained SB3 owners, their required member/sidecar and continuation gates. CMake
+names default/opt-in and legacy call points, the still-unmigrated Gym/scripted
+owners and the distinct retained SB3 ZIP/sidecar loader below. CMake
 installs only this scripted descriptor/body pair at its source-equivalent path;
 installed-resource verification is separate from native execution proof. UA1/3/6/7
 and AG6/7 are not completed by a selectable factory or a package file alone.
@@ -674,6 +719,227 @@ same admitted observations, actions and live authorization negatives. Separate
 resource-adoption tests exercise both independent pins, factory non-entry on
 rejection, missing metadata, and independent bindings/controllers. The historic
 timings below remain historical measurements, not new resource-path timings.
+
+### Trusted SB3 ZIP and launch-sidecar consumption
+
+The distinct SB3 owner `python.rl.policy_checkpoint.load_sb3_policy` now retains
+the actual ZIP and required launch-decision sidecar once. Its existing contract,
+config/migration checks, historical class override, framework loading and loaded
+state/optimizer/replay-manifest checks consume those bytes. Ordinary frozen
+execution delegates to that same owner; `train.py` test/resume no longer inspect
+one path observation and load/revalidate another. Expected config is detached for
+that invocation. Each applicable algorithm attempt receives a fresh stream of the
+same ZIP; explicit named algorithms retain their existing no-fallback default.
+
+`SB3CheckpointSelection` is a caller-selected pair of independent raw-byte pins,
+not a new universal descriptor. Launch selection needs both members and the
+actual launch config; model-only selection never infers an adjacent sidecar.
+Unpinned trusted local loads remain supported but claim no release identity.
+This remains executable deserialization under the existing trust model, not
+Policy admission, publisher/redistribution approval or current action rights.
+No remote acquisition or trained artifact is added to the package.
+
+For launch loads, both v1 schema markers and all eight sidecar fields are
+required. Duplicate ZIP names or JSON keys, extra fields, and owner declarations
+that only match after coercion fail before framework loading. A null source
+fingerprint remains supported. The same decoded sidecar supplies both config
+and typed state checks, including in the standalone loaded-model validator.
+State-only tools can compare manifests without a live owner; an executing launch
+policy and a launch `init_from` receiver must expose the matching effective
+owner contract. When constructor defaults activate additional contributors,
+make those settings explicit and produce a matching pair. The writer checks
+an exposed contract before publishing the sidecar; it does not rewrite the ZIP.
+
+AdaptiveKLPPO records the progress it actually applied to the HMoE policy in
+its saved algorithm data (`_hmoe_applied_progress`). The maintained loader
+reapplies it before first inference. Plain PPO and older ZIPs without the field
+keep the constructor gate: the algorithm chosen by `auto` and the generic
+progress counter do not establish which schedule ran. Prediction parity for a
+historical gate is not implied. Parameter-only initialization retains the new
+run's gate. This is not a generic model-state transfer protocol.
+
+Actual tiny trained PPO/AdaptiveKLPPO tests qualify load/predict, independent
+weights, continued optimizer update, wrong/incomplete resources, manifest
+rejection, test/resume and native WorldBatch consumption. A separately selected
+installed probe requires RL extras. Saved framework counters/optimizer state are
+not whole training/RNG/replay, native World or Agency continuation. The training
+entry's `init_from` now imports policy weights through that retained owner while
+keeping the new optimizer/counters/replay; shape/dtype conflicts fail before
+target mutation. Best-EMA saves include the required launch sidecar and propagate
+write failures; final re-export uses the same loader. Actual caller qualification
+is separate from the installed model-loader probe. Gym scripted parameterization
+and family-wide adoption remain open;
+see the [consumer inventory](../../examples/policies/README.md#trusted-trained-sb3-resources).
+
+### Selected scripted Air continuation
+
+`python.rl.runtime.air_continuation.capture_air_policy_checkpoint` resolves one
+idle independent member through the existing roster and both release pins. The
+opaque process-local checkpoint retains the Air phase/controllers, effective
+decision timestep, scheduler clocks/cadence, decision index, seed/reset index and
+the complete detached held `PilotAction`. Custom/subclass/known-shared owners,
+unknown state, nonfinite clocks and outputs outside the maintained takeoff4
+projection fail capture. The common scheduler/binding expose private lifecycle
+seams only; neither interprets nor serializes arbitrary model/action payloads.
+
+`restore_air_policy_checkpoint` independently verifies the same descriptor/body
+through the maintained Air factory, restores private state into a fresh model,
+and publishes a new binding epoch only after preparing the full receiver. Held
+output uses the destination's current action-validation/authorization gate before
+publication, without a fresh decision or instrument-dependent reprojection.
+The destination supplies an independent current authorization clock/context;
+captured scheduler time is never used as evidence of present validity.
+Callbacks, grants and original member references are not captured. Reentrant
+reset/close or mismatching resources fail before returning a child. Source
+retirement does not retire historical immutable state or revive the old epoch.
+The factory's optional `decision_period_s` selects the existing scheduler cadence;
+its default remains zero. Ordinary held polls retain the existing cache semantics:
+native hold validity/expiry and endpoint submission are separate owner checks,
+not renewed grants from this checkpoint.
+
+The authoring selection includes the Air private-state, scheduler continuation
+and native-branch tests. The branch packet now includes native instrument values
+alongside agent observations, using the existing logical-to-local handle remap.
+The composed future-parity fixture uses the already admitted **built-in catalog**
+native branch/checkpoint profile. A separate selected-catalog extension now binds
+the actual retained immutable Content snapshot into fresh process-local factories;
+the Air/Joint fixture also exercises that profile after deleting its source files.
+Legacy mutable database/F-16 catalog transfer, broader
+raster profiles, host input handoff and current organization grants remain
+separate owner work. This is not whole-Agency continuation or adoption of
+trained/SB3 state.
+
+### Admitted built-in Joint director
+
+`ScriptedJointRuntimeConsumer(coordination_policy_authorizer=...)` explicitly
+opts the existing built-in director into ordinary `PolicyRuntimeBinding`. The
+Joint owner admits zero domain observation fields and a zero-dimensional numeric
+output projection complemented by exact `ScriptedJointCoordinationIntent` checks:
+selected producer/graph/group/mode/targets, scope, finite clock and context match.
+The callback then checks current endpoint rights; descriptor/identity/typed output
+does not grant command authority. The existing graph, transport and Agency gates
+still check every route and delivered-inbox consumption, including held outputs.
+The default unbound scripted profile remains intentional and unchanged.
+
+Its selected local continuation retains the exact descriptor, immutable graph /
+producer state, scheduler/held intent and the existing queue/inbox/RNG closure.
+Restore freshly admits the same built-in contract and independently selected
+current callback. A held intent is checked before release using an explicit
+destination `coordination_authorization_context` with a current clock; its own
+historical issue clock is not relabelled. A fresh reset epoch is issued only after
+private preparation; old member references and source callbacks are not restored.
+Known shared model/binding/scheduler/roster aliases, custom future state and
+arbitrary admitted models fail exact closure. Callback/preparation failure closes
+new owners and returns no receiver; source state stays unchanged except for any
+trusted callback's own effects. This default codec implies no external resource,
+generic model codec, concurrent isolation or active grant restoration. The explicit
+owner path below separately admits non-built-in resource/state selections.
+
+### Explicit Joint resource and state-owner continuation
+
+`python.tasking_contracts.joint.policy.bind_joint_coordination_resource` reuses the
+ordinary verified checkpoint resource and Policy binding rather than introducing
+a second loader. The independently selected Policy must retain the Joint owner's
+no-domain-fields observation and typed coordination-intent action contracts.
+Policy id/version, checkpoint and opaque metadata may differ; implementation
+technique never selects compatibility or rights. A registered factory provides
+the independently pinned resource and current action authorizer. The runtime
+checks its selected graph/producer and exact endpoint before exposing the roster.
+
+`JointCoordinationStateAdapter` is an explicit trusted model-owner selection, not
+a model serializer inferred by the common scheduler. Capture returns detached
+immutable future state. History retains exact Policy and consumed descriptor/body
+pins, not the adapter, factory, model or source callback. Restore independently
+chooses the same Policy/state adapter and fresh registry/resource factory, checks
+exact pins, restores the private model and verifies its re-captured state. Held
+output is reauthorized under the receiver's current context before a new scheduler
+epoch is issued. Endpoint/current-owner closure is rechecked after model-state
+hooks and authorization; failure closes new models without returning a receiver.
+These same-process hooks are trusted code, not concurrent isolation, a proof of
+complete model state or rollback of their external effects.
+
+The [Joint owner contract](../domains/joint/standards/command_link_and_reporting_baseline.md#explicit-joint-resource-and-model-state-receiver)
+and [actual resource/native regressions](../../tests/runtime/tasking/test_joint_resource_continuation.py)
+record the supported selection and negatives. Models without an explicit state
+owner still fail continuation; no general codec registry, remote acquisition,
+publisher-rights decision or active-grant transfer is added.
+
+### Selected native / Air / Joint continuation
+
+`python.rl.runtime.air_joint_continuation` composes the existing three concrete
+checkpoint owners without extending the Joint codec to arbitrary admitted
+members. In one native branch, one aircraft consumes the admitted release-pinned
+Air Policy, and a distinct aircraft consumes the maintained scripted Joint Air
+member. Both use native observations/instruments; each controller produces its
+own action, then the native owner steps the World once. The existing Joint
+director, scheduler, held outputs, transport RNG, pending queue, delivered inbox,
+receipts, endpoint availability and optional organization history retain their
+existing semantics. A delivered coordination intent is not a navigation task or
+a claim that a mission completed.
+The director may use the admitted built-in selection or the explicit resource/
+state-owner selection above; restore independently selects its callback/current
+authorization context and, where applicable, its resource factory/state adapter.
+
+The process-local checkpoint privately clones the selected native branch and
+retains immutable Air/Joint histories. Restore prepares new native/controller/
+scheduler/transport owners, independently re-admits the exact Air descriptor and
+body, independently selects the Joint graph and current destination callbacks,
+then returns only the complete runtime. Failure closes prepared decision owners;
+no child runtime is returned. Optional Agency reconstruction contains no active
+grants; current command rights are checked again at inbox consumption. Historical
+member references do not resolve through the new Air roster. Native action
+submission, including held output, passes the independently supplied endpoint
+gate on every step. The gate votes on separate copies of the two proposed
+actions. Editing a candidate fails the step before native submission. Retaining
+a callback argument or editing a returned Air DTO or wing vector does not
+change the next held action. Failed execution latches the composition until
+disposal.
+
+This profile attaches reset or restored controllers with a common native
+episode seed and a shared last poll time no later than the native clock.
+Decision periods may differ. Before stepping or capturing, it compares the
+current native expectation, live members, scheduler values, both Air controller
+states, held outputs, inboxes and transport consumption with the last completed
+boundary. It rechecks prepared decisions after the endpoint vote. Host traffic,
+availability updates and fresh grants remain possible between polls; the link
+clock must not run ahead of the World. A separate delivery that removes due or
+expired messages, link reset or destructive restore invalidates the boundary.
+This is a value and lifecycle check, not a journal of every call. Live cursors
+are local and rebuilt, never transferred. A model-state adapter must remain
+observational; capture guards against reentry and checks transport state across
+the hook. Before publication the receiver re-exports Air and Joint execution
+values, including private model state, transport RNG and pending messages.
+Current Agency compatibility and destination rights remain separate checks.
+
+The selected caller serializes access; this is neither a concurrent lease nor
+rollback of arbitrary external callbacks. The composition owns no UI/input
+recording, accepted-navigation task state, trained weights/optimizer, generic
+Joint admitted-Policy codec, legacy mutable/cross-process catalog transfer or whole-Agency state.
+Strict retained catalog continuation uses the [native Content closure](../systems/content/unit_catalog_admission.md#publication-and-lifetime),
+not a Policy-owned resource codec or a locator reopened during restore.
+Each new combination needs its actual owner closure. The authoring-selected
+`tests/runtime/tasking/test_air_joint_continuation.py` compares future native
+state, private controller state, held/decided outputs and transport/inboxes at
+reset, held and decided capture points, with independent children, fresh grants
+and prepublication failure/cleanup cases. Installed-wheel, browser, trained and
+full CI evidence remain distinct from that source/native selection.
+
+### Accepted navigation execution handoff
+
+The separate `python.simulation.joint.air_tasking.AirAgencyTaskRuntime.handoff`
+retains a complete already accepted finite navigation population on the same
+native provider, World and unchanged assignments. It prepares independent Air
+private controllers, scheduler clocks/cadence, held vectors and accepted command
+ordering/deadlines using the existing owner codecs. An independently selected
+compatible Agency receiver supplies explicit present continuation admission;
+history does not restore grants. All preparation/currentness checks precede
+retirement of the source executor/report epoch. No native reset, branch/catalog
+copy or command reissue occurs, and reports require a new completed step.
+
+This is not successor task acceptance, coordinated cross-World checkpoint restore
+or a general admitted-Policy codec. Native resources, queues and RNG remain with
+their existing owner. See the [task owner contract](../domains/joint/standards/command_link_and_reporting_baseline.md#explicit-accepted-task-execution-handoff)
+for exact failure/lifetime boundaries and source/native behavioral selection.
 
 ## Historical qualification evidence: bounded consumers (2026-12-03)
 
