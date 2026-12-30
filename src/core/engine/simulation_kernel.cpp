@@ -22,6 +22,7 @@
 #include "runtime/contracts/mechanisms/reference_physics.v1.generated.h"
 #include "runtime/contracts/world_batch_contracts.h"
 #include "systems/domains/ground/movement_effects.h"
+#include "systems/domains/air/aero_state_system.h"
 
 #include <spdlog/spdlog.h>
 
@@ -233,6 +234,8 @@ void SimulationKernel::reset(unsigned int seed) {
             "SimulationKernel::reset cannot recover an unfinished native pipeline; "
             "recreate the host process");
     }
+    // Reject callback-time reset before retiring any physical entities/epochs.
+    aero_state::reset_execution(ecs);
     // Retire prior expectations at the episode mutation boundary, after
     // native preflight. This also covers world setup/layout resets.
     native_snapshot_incarnation_ =
@@ -290,6 +293,7 @@ void SimulationKernel::step() {
     // Direct native callers share the batch fail-stop rule: a latched reference
     // fault must not run legacy systems or advance the world clock on retry.
     require_reference_healthy();
+    aero_state::require_quiescent(ecs);
     // Fixed timestep update
     // We pass the fixed delta_time to progress
     // This overrides the internal clock measuring
@@ -306,6 +310,7 @@ void SimulationKernel::step() {
     // Flecs uses ecs_ftime_t (float); set_time_step already validates this
     // representation, including finite range and positive nonzero magnitude.
     ecs.progress(static_cast<ecs_ftime_t>(time_step));
+    aero_state::require_quiescent(ecs);
     require_reference_healthy();
 }
 

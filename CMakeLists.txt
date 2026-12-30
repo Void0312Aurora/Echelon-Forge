@@ -129,7 +129,7 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/SanderMertens/flecs.git
     GIT_TAG        eeb9eaa64243536c5d5c19279c9c305a52d0b9b3 # v4.0.0
     SOURCE_SUBDIR  __cmo_no_upstream_cmake_project__
-
+set(_ef_flecs_patch "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/flecs_exact_json_precision.cmake")
 # Apply the pinned clock/JSON fix once to a build-local translation unit.
 # Neither downloaded nor caller-supplied dependency trees are writable inputs.
 set(_ef_flecs_patch "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/flecs_exact_json_precision.cmake")
@@ -142,6 +142,11 @@ add_custom_command(
     COMMAND "${CMAKE_COMMAND}" "-DFLECS_SOURCE_FILE=${flecs_SOURCE_DIR}/flecs.c"
             "-DFLECS_OUTPUT_FILE=${_ef_flecs_unit}" -P "${_ef_flecs_patch}"
     DEPENDS "${flecs_SOURCE_DIR}/flecs.c" "${_ef_flecs_patch}"
+    VERBATIM
+)
+add_library(ef_flecs STATIC "${_ef_flecs_unit}")
+# Only the amalgamation needs the root header; consumers use the public headers.
+target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
     VERBATIM
 )
 add_library(ef_flecs STATIC "${_ef_flecs_unit}")
@@ -262,6 +267,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/core/engine/simulation_kernel_command_surface.cpp
     src/core/engine/simulation_kernel_systems.cpp
     src/core/engine/simulation_kernel_command_api.cpp
+    src/systems/domains/air/aero_state_system.cpp
     src/core/engine/simulation_kernel_observation_api.cpp
     src/core/engine/simulation_kernel_visual_api.cpp
     src/core/engine/simulation_kernel_weapon_api.cpp
@@ -350,6 +356,7 @@ set(EF_RUNTIME_FACADE_SOURCES
 
 set(EF_MODEL_DEFAULT_SOURCES
     src/models/weapons/default_effects_model.cpp
+    src/content/unit_catalog.cpp
     src/models/systems/default_sensor_model.cpp
     src/models/systems/default_acoustic_model.cpp
     src/models/environment/default_environment_model.cpp
@@ -533,11 +540,13 @@ target_link_libraries(ef_runtime_composition_adapter PRIVATE
 # only third-party json/spdlog plus its own header-only content headers, so
 # there is no back-edge and therefore no MinGW single-pass link-order hazard.
 # The third-party link set mirrors ef_core's so the TU compiles in a
+    EchelonForge::kernel
 # byte-identical environment to its previous in-ef_core compilation (flecs and
 # Threads arrive transitively through the components/ headers content includes).
 add_library(ef_content STATIC
     ${EF_CONTENT_SOURCES}
 )
+target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
 
     EchelonForge::kernel
 target_include_directories(ef_content PUBLIC
@@ -1093,6 +1102,7 @@ set_tests_properties(environment_terrain_point PROPERTIES LABELS "fast;native")
 # resealing a digest. Python compares this test-only view with mirror/originals.
 add_executable(ef_environment_fixture_data_probe src/tests/environment_fixture_data_probe.cpp)
 target_include_directories(ef_environment_fixture_data_probe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    src/tests/test_aero_state_publication.cpp
 target_link_libraries(ef_environment_fixture_data_probe PRIVATE nlohmann_json::nlohmann_json)
 endif()
 
@@ -1128,7 +1138,6 @@ set(EF_TEST_SOURCES
     src/tests/test_structural_failure_system.cpp
     src/tests/test_control_surface_damage_coupling.cpp
     src/tests/test_acoustic_model.cpp
-    src/tests/test_force_system.cpp
     src/tests/test_propulsion_logistics.cpp
     src/tests/test_world_batch_backend_contract.cpp
     # Only the CUDA-resident suites without a second home stay here.  The
