@@ -257,6 +257,25 @@ def test_save_refuses_malformed_or_wrong_expected_pin_without_publication(tmp_pa
     assert not out.exists() and source.read_bytes() == raw
 
 
+def test_incomplete_copy_leaves_archive_readable_and_destination_retryable(tmp_path, monkeypatch):
+    archive, digest, raw = _archive(tmp_path)
+    out = tmp_path / "independent"
+    write = Path.write_bytes
+
+    def change_recording(path, data):
+        return write(path, data + b"\n" if path.name == RECORDING_NAME else data)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(Path, "write_bytes", change_recording)
+        with pytest.raises(OSError, match="staged artifact"):
+            copy_room_recording(archive, out, expected_sha256=digest)
+    assert not out.exists() and not list(tmp_path.glob(".runtime-artifacts-*"))
+    assert load_saved_room_recording(archive, expected_sha256=digest).source_sha256 == digest
+    copy_room_recording(archive, out, expected_sha256=digest)
+    assert (out / RECORDING_NAME).read_bytes() == raw
+    assert compare_room_recordings(archive, out, left_sha256=digest, right_sha256=digest)["same_exact_bytes"]
+
+
 def test_synchronous_publication_failure_never_creates_partial_new_archive(tmp_path, monkeypatch):
     original = tmp_path / "original.json"
     raw = _raw(_recording())

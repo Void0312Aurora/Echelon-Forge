@@ -135,10 +135,21 @@ What `CommandLink` should not own:
 `ScriptedCommandLink` accepts an explicit `transport_edges` population, separate
 from `command_edges`. Omitting it preserves the graph-scoped direct-link
 compatibility profile. An explicit empty topology is disconnected, not an
-invitation to discover routes. These are directed one-hop paths: relay, path
-finding, capacity allocation, radio propagation and native DataLink/ROE changes
-are not implemented by this adapter. A transport path grants neither command
-permission nor access to an information source.
+invitation to discover routes. Direct edges are one hop. The common link also
+accepts explicit `transport_routes={(source, target): (source, relay, ..., target)}`.
+Each route is a simple path of declared directed edges with at least one relay
+and no competing direct edge. It preserves one end-to-end envelope, original
+sender, delay, TTL and delivery receipt. A failed hop cancels affected queued
+traffic; recovery requires a new send. There is no discovery, rerouting,
+per-hop capacity model or implicit command or information authority. This does
+not select routes for domain adapters or change native DataLink/ROE.
+
+`bind_edge_availability_writer` reserves a nonempty set of direct edges.
+Disjoint writers may coexist; overlapping reservations or direct writes to
+reserved edges fail. `commit_edge_availability` validates the entire reserved
+set before updating it. Reset, close and successful restore retire outstanding
+writers. A fork inherits availability, not the writer; the receiver must bind
+its own. A rejected restore leaves the live selection intact.
 
 `ScriptedJointRuntimeConsumer` passes this topology to the existing link and
 checks graph command permission independently before publishing any target.
@@ -177,7 +188,7 @@ unavailability cancels affected pending traffic without deleting the organizatio
 graph, unrelated traffic or a command relationship; recovery requires a new send.
 
 The link's owner-issued process-local `snapshot`/`restore`/`fork` preserves its
-complete supported closure: exact endpoint/topology population, availability,
+complete supported closure: exact endpoints, direct edges, fixed routes, availability,
 pending payloads and TTL/delay times, counters, receipt tail, sequence, clock,
 seed and Python RNG state. Payloads must have the supported immutable closure
 (scalars/bytes, tuples/frozensets and recursively immutable frozen dataclasses).

@@ -575,7 +575,7 @@ def test_serialized_admission_is_evidence_and_cannot_restore_a_receipt() -> None
 @pytest.mark.parametrize("kind", ["scripted", "learned", "human", "hybrid"])
 def test_current_policy_path_preserves_existing_mock_runtime_action_parity(kind) -> None:
     policy = replace(_policy(), metadata={"author_labels": [kind, "commander", "community.new"]})
-    registration = PolicyRegistration("air.fixture", "air", ("autopilot",), _BoundModel)
+    registration = PolicyRegistration(policy.policy_id, "air", ("autopilot",), _BoundModel)
     registry = PolicyRegistry((registration,))
     spec = DecisionRuntimeAgentSpec("a", registration.policy_id, "air", "autopilot")
     assert registry.get(registration.policy_id) is registration
@@ -1033,6 +1033,9 @@ def test_existing_runtime_path_runs_owner_action_authorization_before_projection
         )
     assert projected == [accepted.action]
     owner_state["authorized"] = True
+    with pytest.raises(RuntimeError, match="must be reset"):
+        runtime.step(observation={"ownship.velocity": [1.0, 2.0, 3.0]}, clock_s=0.2)
+    runtime.reset(context={})
 
     with pytest.raises(ValueError, match="policy.action_mask_closed"):
         runtime.step(
@@ -1041,6 +1044,7 @@ def test_existing_runtime_path_runs_owner_action_authorization_before_projection
         )
     assert projected == [accepted.action]
 
+    runtime.reset(context={})
     with pytest.raises(ValueError, match="policy.action_expired"):
         runtime.step(
             observation={"ownship.velocity": [1.0, 2.0, 3.0]},
