@@ -1,6 +1,8 @@
 #include "core/engine/native_world_state_codec.h"
 
 #include "core/engine/legacy_snapshot_migrator.h"
+#include "core/engine/native_entity_reference.h"
+#include "core/engine/native_reference_physics_transfer.h"
 #include "core/engine/state_transfer_component_reflection.h"
 
 #include "components/basic/stable_identity.h"
@@ -12,6 +14,13 @@
 #include "core/engine/simulation_kernel.h"
 #include "core/interfaces/unit_factory.h"
 #include "runtime/contracts/platform_capability_contracts.h"
+#include "systems/domains/air/aero_state_system.h"
+#include "systems/domains/air/aerodynamics_system.h"
+#include "systems/systems/sensor_system.h"
+#include "systems/domains/air/propulsion_system.h"
+#include "systems/physics/force_system.h"
+#include "systems/domains/naval/ship_motion_system.h"
+#include "systems/domains/naval/submarine_motion_system.h"
 #include "echelon_forge/kernel/hash.h"
 
 #include <flecs/addons/json.h>
@@ -25,6 +34,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -232,7 +242,7 @@ constexpr std::size_t kAircraftVulnerabilityFieldCount =
             EF_WORLD_STATE_VULNERABILITY_PROFILE_DOUBLE_FIELDS(EF_COUNT_FIELD);
 #undef EF_COUNT_FIELD
 
-std::vector<std::uint8_t> bytes(std::string value) {
+std::vector<std::uint8_t> bytes(const std::string &value) {
     return {value.begin(), value.end()};
 }
 
@@ -1547,15 +1557,9 @@ bool encode_entity_references(nlohmann::json &value, const ecs_world_t *world,
         // destructed entity id. Clear expired historical ids to 0 so they
         // cannot alias live target-world entities while still failing closed on
         // live non-SimObject escapes or out-of-range fabricated ids.
-        if (world != nullptr && !ecs_is_alive(world, raw)) {
-            const ecs_entity_t raw_index =
-                static_cast<ecs_entity_t>(static_cast<std::uint32_t>(raw));
-            const ecs_entity_t max_index =
-                static_cast<ecs_entity_t>(static_cast<std::uint32_t>(ecs_get_max_id(world)));
-            if (raw_index > 0 && raw_index <= max_index) {
-                candidate = std::uint64_t{0};
-                return true;
-            }
+        if (entity_transfer::retired_in_range(world, raw)) {
+            candidate = std::uint64_t{0};
+            return true;
         }
         if (require_remap && unresolved_detail != nullptr && unresolved_detail->empty()) {
             // Name the offending field and raw id.  A fail-closed reference
@@ -1716,30 +1720,44 @@ static bool decode_stable_identity(const nlohmann::json &encoded, StableIdentity
     return true;
 }
 
-// next_serial must exceed every serial in the document.
+// The same episode invariant applies to all admitted profiles in both
+// directions. Inert SimObjects need not be keyed. A present serial, however,
+// must denote exactly one row and leave the next allocation unambiguous.
 static bool identity_covers_serials(const nlohmann::json &document,
                                     const StableIdentityState &identity) {
+    if (identity.next_serial == 0) return false;
+    std::unordered_set<std::uint64_t> serials;
     for (const auto &result : document.at("results")) {
         const auto components = result.find("components");
-        if (components == result.end() || !components->contains("StableEntitySerial")) {
+        if (components == result.end() || !components->is_object()) return false;
+        const auto serial = components->find("StableEntitySerial");
+        if (serial == components->end()) {
+            if (components->contains("KeyEntity")) return false;
             continue;
         }
-        const auto &serial = (*components)["StableEntitySerial"];
-        if (!serial.is_object() || !serial.contains("value") ||
-            !serial["value"].is_number_unsigned() ||
-            serial["value"].get<std::uint64_t>() >= identity.next_serial) {
+        if (!serial->is_object() || serial->size() != 1 || !serial->contains("value") ||
+            !serial->at("value").is_number_unsigned())
             return false;
-        }
+        const auto value = serial->at("value").get<std::uint64_t>();
+        if (!identity.in_serial_range(value) || !serials.insert(value).second) return false;
     }
     return true;
 }
 
 namespace {
-void ensure_world_transfer_admitted(
-    runtime::composition_contracts::BuiltinExecutionProfile profile) {
-    if (profile != runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
-        throw std::runtime_error("reference_physics.native_state_transfer_not_admitted");
-    }
+using Profile = runtime::composition_contracts::BuiltinExecutionProfile;
+
+// Only tags whose records remain visible to the SimObject transfer query can
+// enter a checkpoint. Check the resolved id, not a particular path spelling.
+bool transferable_tag(ecs_world_t *world, ecs_entity_t id) {
+    return id != 0 && id != EcsDisabled && id != EcsPrefab && ecs_id_is_tag(world, id);
+}
+
+void ensure_world_transfer_admitted(Profile profile, flecs::world &world) {
+    if (profile == Profile::DefaultCompatibility) return;
+    if (profile != Profile::MechanismReferenceV1)
+        throw std::runtime_error("native_state_transfer.unsupported_profile");
+    reference_transfer::require_quiescent(world);
 }
 } // namespace
 
@@ -1753,18 +1771,115 @@ NativeWorldStateCodec::acquire_snapshot_operation(SimulationKernel &kernel) {
 std::weak_ptr<const void> NativeWorldStateCodec::snapshot_incarnation(SimulationKernel &kernel) {
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_snapshot_incarnation");
-    ensure_world_transfer_admitted(kernel.execution_profile_);
+    ensure_world_transfer_admitted(kernel.execution_profile_, kernel.ecs);
     return kernel.native_snapshot_incarnation_;
 }
 
 std::string NativeWorldStateCodec::serialize_world(SimulationKernel &kernel) {
-    auto lock = kernel.acquire_composition_operation();
-    kernel.ensure_active("state_transfer_export_world");
-    return serialize_world_locked(kernel);
+    return capture_world(kernel).payload;
 }
 
-std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kernel) {
-    ensure_world_transfer_admitted(kernel.execution_profile_);
+NativeWorldCapture NativeWorldStateCodec::capture_world(SimulationKernel &kernel) {
+    auto lock = kernel.acquire_composition_operation();
+    kernel.ensure_active("state_transfer_export_world");
+    return capture_world_locked(kernel);
+}
+
+NativeExecutionSelection NativeWorldStateCodec::capture_execution(SimulationKernel &kernel) {
+    auto lock = acquire_snapshot_operation(kernel);
+    if (kernel.exact_stage_trace_frame_active_ || kernel.ecs.is_readonly() ||
+        kernel.ecs.is_deferred()) {
+        throw std::runtime_error("native_state_transfer.uncommitted_pipeline");
+    }
+    kernel.require_transfer_population();
+    auto topology = kernel.cpu_scheduler_topology_digest(nullptr);
+    if (topology != kernel.admitted_scheduler_topology_) {
+        throw std::runtime_error("native_state_transfer.scheduler_topology_mismatch");
+    }
+    return {kernel.resolved_composition_sha256(), kernel.executable_composition_graph_sha256(),
+            std::move(topology), kernel.domain_mask(), kernel.pipeline_phase_policy()};
+}
+
+NativeWorldTransfer NativeWorldStateCodec::capture_transfer(SimulationKernel &source,
+                                                            std::uint64_t step,
+                                                            NativeLocalEntityIndex &index) {
+    auto lock = acquire_snapshot_operation(source);
+    auto execution = capture_execution(source);
+    auto world = capture_world_locked(source);
+    auto catalog = retained_unit_catalog(source);
+    // The nonzero barrier sequence is local to this transfer, including step zero.
+    auto clock = serialize_clock(source, step, step + 1);
+    auto events = capture_events(source, world, clock, step);
+    NativeWorldTransfer transfer{
+        step,
+        std::move(world.payload),
+        serialize_rng(source),
+        std::move(clock),
+        capture_scenario(source, catalog, runtime::environment::TerrainTransferScope::WorldHistory),
+        std::move(catalog),
+        std::move(execution),
+        world.episode_seed,
+        std::move(events)};
+    index = std::move(world.local_ids_by_key);
+    return transfer;
+}
+
+NativeLocalEntityIndex
+NativeWorldStateCodec::restore_transfer(SimulationKernel &receiver,
+                                        const NativeWorldTransfer &transfer) {
+    auto lock = acquire_snapshot_operation(receiver);
+    if (receiver.world_state_mutated_ || capture_execution(receiver) != transfer.execution) {
+        throw std::invalid_argument("native transfer requires a matching pristine receiver");
+    }
+    require_event_receiver(receiver, transfer);
+    // The selected factory prepares without publishing. A refused Environment
+    // closure must not consume the receiver or install an unrelated catalog.
+    // Entity decoding below needs the committed factory for immutable handles.
+    std::unique_ptr<IUnitFactory::PreparedUnitCatalog> catalog;
+    if (transfer.catalog) {
+        auto *factory = receiver.unit_factory();
+        if (!factory) throw std::invalid_argument("native child catalog requires a unit factory");
+        catalog = factory->prepare_unit_catalog(transfer.catalog);
+        if (!catalog)
+            throw std::runtime_error("native child catalog admission produced no receiver");
+    }
+    if (!restore_scenario(receiver, transfer.scenario,
+                          runtime::environment::TerrainTransferScope::WorldHistory)) {
+        throw std::runtime_error("native receiver rejected scenario history");
+    }
+    if (catalog) catalog->commit();
+    NativeLocalEntityIndex restored;
+    if (!restore_world_with_index(receiver, bytes(transfer.world), {}, &restored) ||
+        !restore_rng(receiver, bytes(transfer.rng)) ||
+        !restore_clock(receiver, bytes(transfer.clock))) {
+        throw std::runtime_error("native receiver could not restore complete transfer");
+    }
+    install_events(receiver, *transfer.events.history, restored);
+    // Successful reads alone do not qualify a child. Require the actual canonical
+    // state, resources and executable composition before publishing any owner.
+    NativeLocalEntityIndex index;
+    const auto actual = capture_transfer(receiver, transfer.step, index);
+    if (actual.episode_seed != transfer.episode_seed ||
+        actual.events.identity != transfer.events.identity || actual.catalog != transfer.catalog ||
+        actual.world != transfer.world || actual.rng != transfer.rng ||
+        actual.clock != transfer.clock || actual.scenario != transfer.scenario ||
+        actual.execution != transfer.execution) {
+        throw std::runtime_error("native receiver did not reproduce admitted source state");
+    }
+    return index;
+}
+
+NativeWorldCapture NativeWorldStateCodec::capture_world_locked(SimulationKernel &kernel) {
+    ensure_world_transfer_admitted(kernel.execution_profile_, kernel.ecs);
+    // Healthy dynamic owners retain their future history in supported components.
+    // Failed/active callbacks are not a transferable or recoverable checkpoint.
+    aero_state::require_quiescent(kernel.ecs);
+    flight_dynamics::propulsion::require_quiescent(kernel.ecs);
+    force_projection::require_quiescent(kernel.ecs);
+    aerodynamics::require_quiescent(kernel.ecs);
+    sensor_scan::require_quiescent(kernel.ecs);
+    ship_motion::require_quiescent(kernel.ecs);
+    submarine_motion::require_quiescent(kernel.ecs);
     // Register transfer reflection lazily so the ordinary simulation path
     // keeps its stable entity-id allocation. State-transfer admission owns
     // this additional Flecs schema surface and is the first path that needs
@@ -1782,7 +1897,9 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
     };
     std::vector<DetachedChildOf> detached_child_of;
     std::unordered_map<ecs_entity_t, std::size_t> detached_index_by_child;
+    int visible_objects = 0;
     kernel.ecs.query<SimObject>().each([&](flecs::entity entity, const SimObject &) {
+        ++visible_objects;
         const ecs_entity_t parent = ecs_get_target(kernel.ecs.c_ptr(), entity.id(), EcsChildOf, 0);
         if (parent != 0) {
             const char *existing_name = ecs_get_name(kernel.ecs.c_ptr(), entity.id());
@@ -1796,6 +1913,12 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
             });
         }
     });
+    // A normal query excludes Disabled and Prefab tables. The Flecs id count
+    // includes those owned rows. Reject before detaching any ChildOf edge:
+    // comparing two exports with the same omission cannot prove completeness.
+    if (visible_objects != kernel.ecs.count<SimObject>()) {
+        throw std::runtime_error("native_state_transfer.hidden_sim_object");
+    }
     // Query callbacks execute with table storage locked. Apply the temporary
     // relation changes only after enumeration has completed. Assign a unique
     // temporary name before moving named children into the root scope so
@@ -1845,8 +1968,15 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
     ecs_os_free(json);
     auto document = nlohmann::json::parse(output);
     std::vector<std::string> unreflected_components;
-    if (document.contains("results") && document.at("results").is_array()) {
+    NativeWorldCapture capture;
+    if (!document.contains("results") || !document.at("results").is_array()) {
+        throw std::runtime_error("Flecs SimObject snapshot has no entity rows");
+    }
+    {
         auto &results = document.at("results");
+        if (results.size() != static_cast<std::size_t>(visible_objects)) {
+            throw std::runtime_error("native_state_transfer.incomplete_sim_object_export");
+        }
         std::unordered_map<std::uint64_t, std::string> entity_keys;
         entity_keys.reserve(results.size());
         nlohmann::json child_of = nlohmann::json::array();
@@ -1891,12 +2021,10 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
                 .parent_id = parent_id,
             });
         }
-        std::unordered_map<std::uint64_t, std::string> resolved_names;
-        resolved_names.reserve(raw_entries.size());
         std::unordered_set<std::uint64_t> visiting_ids;
         std::function<std::string(std::uint64_t)> resolve_logical_name =
             [&](std::uint64_t id) -> std::string {
-            if (const auto found = resolved_names.find(id); found != resolved_names.end()) {
+            if (const auto found = entity_keys.find(id); found != entity_keys.end()) {
                 return found->second;
             }
             if (!visiting_ids.insert(id).second) {
@@ -1912,20 +2040,18 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
                 logical_name = resolve_logical_name(entry.parent_id) + "::" + entry.base_name;
             }
             visiting_ids.erase(id);
-            resolved_names.emplace(id, logical_name);
+            entity_keys.emplace(id, logical_name);
             return logical_name;
         };
-        std::unordered_set<std::string> seen_logical_names;
-        seen_logical_names.reserve(results.size());
+        capture.local_ids_by_key.reserve(results.size());
         for (std::size_t idx = 0; idx < results.size(); ++idx) {
             auto &result = results[idx];
             const std::uint64_t local_entity_id = raw_entries[idx].local_entity_id;
             std::string logical_name = resolve_logical_name(local_entity_id);
-            if (!seen_logical_names.insert(logical_name).second) {
+            if (!capture.local_ids_by_key.emplace(logical_name, local_entity_id).second) {
                 throw std::runtime_error(
                     "Flecs SimObject snapshot contains a duplicate entity name");
             }
-            entity_keys.emplace(local_entity_id, logical_name);
             result["id"] = local_entity_id;
             result["name"] = std::move(logical_name);
         }
@@ -2070,9 +2196,6 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
                     }
                     continue;
                 }
-                if (component_value.is_null()) {
-                    unreflected_components.push_back(component_name);
-                }
             }
             for (const auto &component_name : derived_identity_components) {
                 result.at("components").erase(component_name);
@@ -2083,6 +2206,14 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
                 throw std::runtime_error("ECS snapshot contains an unresolved entity reference (" +
                                          unresolved_detail + ") on entity '" +
                                          result.value("name", "") + "'");
+            }
+        }
+        if (kernel.execution_profile_ == Profile::MechanismReferenceV1) {
+            reference_transfer::capture(kernel.ecs, kernel.time_step, document);
+        }
+        for (auto &result : results) {
+            for (const auto &[key, value] : result.at("components").items()) {
+                if (value.is_null()) unreflected_components.push_back(key);
             }
             result.erase("id");
         }
@@ -2118,8 +2249,12 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
     if (identity == nullptr) {
         throw std::runtime_error("ECS snapshot requires the StableIdentityState singleton");
     }
+    if (!identity_covers_serials(document, *identity))
+        throw std::runtime_error("native_state_transfer.invalid_stable_identity");
     document["identity"] = encode_stable_identity(*identity);
-    return document.dump();
+    capture.episode_seed = identity->episode_seed;
+    capture.payload = document.dump();
+    return capture;
 }
 
 static bool decode_hitbox_config_ref(const nlohmann::json &decoded_value,
@@ -2290,10 +2425,13 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
 bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
                                           const std::vector<std::uint8_t> &payload,
                                           WorldRestoreOptions options) {
-    if (kernel.execution_profile_ !=
-        runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
-        return false;
-    }
+    return restore_world_with_index(kernel, payload, options, nullptr);
+}
+
+bool NativeWorldStateCodec::restore_world_with_index(SimulationKernel &kernel,
+                                                     const std::vector<std::uint8_t> &payload,
+                                                     WorldRestoreOptions options,
+                                                     NativeLocalEntityIndex *restored_index) {
     // Validate and stage the complete document before mutating the live ECS.
     // Pre-image serialization is opt-in (WorldRestoreOptions::capture_rollback_preimage)
     // and deferred until after read-only validation succeeds, avoiding 2x happy-path
@@ -2304,6 +2442,15 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
     bool captured_preimage = false;
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_restore_world");
+    ensure_world_transfer_admitted(kernel.execution_profile_, kernel.ecs);
+    const bool reference = kernel.execution_profile_ == Profile::MechanismReferenceV1;
+    aero_state::require_quiescent(kernel.ecs);
+    flight_dynamics::propulsion::require_quiescent(kernel.ecs);
+    force_projection::require_quiescent(kernel.ecs);
+    aerodynamics::require_quiescent(kernel.ecs);
+    sensor_scan::require_quiescent(kernel.ecs);
+    ship_motion::require_quiescent(kernel.ecs);
+    submarine_motion::require_quiescent(kernel.ecs);
     const bool restored = [&]() {
         const std::string json = text(payload);
         nlohmann::json document;
@@ -2312,9 +2459,10 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
         } catch (const nlohmann::json::exception &) {
             return false;
         }
-        if (!only_object_keys(document, {"results", "child_of", "identity"}) ||
-            !document.contains("results") || !document.at("results").is_array() ||
-            !document.contains("child_of") || !document.at("child_of").is_array()) {
+        if (!only_object_keys(document, {"results", "child_of", "identity", "reference_physics"}) ||
+            document.contains("reference_physics") != reference || !document.contains("results") ||
+            !document.at("results").is_array() || !document.contains("child_of") ||
+            !document.at("child_of").is_array()) {
             return false;
         }
         StableIdentityState restored_identity{};
@@ -2359,8 +2507,10 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
         logical_entities.reserve(document.at("results").size());
         std::uint64_t next_logical_slot = 1;
         for (const auto &result : document.at("results")) {
-            if (!only_object_keys(result, {"name", "tags", "pairs", "components"}) ||
-                !result.contains("name") || !result.at("name").is_string() ||
+            if (!only_object_keys(result,
+                                  {"name", "tags", "pairs", "components", "reference_physics"}) ||
+                (!reference && result.contains("reference_physics")) || !result.contains("name") ||
+                !result.at("name").is_string() ||
                 result.at("name").get_ref<const std::string &>().empty() ||
                 !result.contains("components") || !result.at("components").is_object() ||
                 !result.contains("tags") || !result.at("tags").is_array() ||
@@ -2421,6 +2571,14 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
                 }
             }
         }
+        std::optional<reference_transfer::Publication> publication;
+        if (reference) {
+            try {
+                publication = reference_transfer::stage(document);
+            } catch (const std::exception &) {
+                return false;
+            }
+        }
         for (const auto &result : document.at("results")) {
             if (result.contains("tags")) {
                 for (const auto &tag : result.at("tags")) {
@@ -2429,7 +2587,7 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
                     }
                     const ecs_entity_t tag_id =
                         ecs_lookup(kernel.ecs.c_ptr(), tag.get_ref<const std::string &>().c_str());
-                    if (tag_id == 0 || !ecs_id_is_tag(kernel.ecs.c_ptr(), tag_id)) {
+                    if (!transferable_tag(kernel.ecs.c_ptr(), tag_id)) {
                         return false;
                     }
                 }
@@ -2445,7 +2603,7 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
         }
         if (rollback_enabled) {
             try {
-                before_payload = bytes(serialize_world_locked(kernel));
+                before_payload = bytes(capture_world_locked(kernel).payload);
                 captured_preimage = true;
             } catch (...) {
                 return false;
@@ -2456,6 +2614,9 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
         // cannot keep advertising an earlier identity.
         kernel.native_snapshot_incarnation_ =
             std::make_shared<const std::uint64_t>(next_native_runtime_lifecycle_generation());
+        kernel.child_of_partition_cache_.clear();
+        kernel.station_relation_cache_.clear();
+        kernel.station_relation_writers_.clear();
         kernel.ecs.delete_with<SimObject>();
         std::vector<flecs::entity> entities;
         entities.reserve(document.at("results").size());
@@ -2489,7 +2650,7 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
                     }
                     const ecs_entity_t tag_id =
                         ecs_lookup(kernel.ecs.c_ptr(), tag.get_ref<const std::string &>().c_str());
-                    if (tag_id == 0 || !ecs_id_is_tag(kernel.ecs.c_ptr(), tag_id)) {
+                    if (!transferable_tag(kernel.ecs.c_ptr(), tag_id)) {
                         return false;
                     }
                     ecs_add_id(kernel.ecs.c_ptr(), entity.id(), tag_id);
@@ -2608,7 +2769,17 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
                 ecs_set_name(kernel.ecs.c_ptr(), child.id(), local_name.c_str());
             }
         }
+        if (publication) {
+            // Reference publication and its clock form one restore unit. A
+            // standalone world import must never expose a rewound time with
+            // an advanced publication or silently reset the high-water mark.
+            ef_flecs_restore_clock(kernel.ecs.c_ptr(), publication->last_time_s.value_or(0),
+                                   publication->frame_count);
+            kernel.time_step = publication->time_step;
+            reference_transfer::install(kernel.ecs, entities, std::move(*publication));
+        }
         kernel.ecs.set<StableIdentityState>(restored_identity);
+        if (restored_index) *restored_index = std::move(target_entities);
         kernel.world_state_mutated_ = true;
         return true;
     }();
@@ -2652,6 +2823,7 @@ std::string NativeWorldStateCodec::serialize_clock(SimulationKernel &kernel,
                                                    std::uint64_t barrier_sequence) {
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_export_clock");
+    ensure_world_transfer_admitted(kernel.execution_profile_, kernel.ecs);
     const ecs_world_info_t *info = ecs_get_world_info(kernel.ecs.c_ptr());
     const double world_time = info ? static_cast<double>(info->world_time_total) : 0.0;
     const std::int64_t frame_count = info ? static_cast<std::int64_t>(info->frame_count_total) : 0;
@@ -2670,6 +2842,7 @@ bool NativeWorldStateCodec::restore_clock(SimulationKernel &kernel,
                                           const std::vector<std::uint8_t> &payload) {
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_restore_clock");
+    ensure_world_transfer_admitted(kernel.execution_profile_, kernel.ecs);
     DecodedClockState restored;
     if (!decode_clock_state(text(payload), &restored)) {
         return false;
@@ -2678,6 +2851,13 @@ bool NativeWorldStateCodec::restore_clock(SimulationKernel &kernel,
     // through ecs_frame_begin would round the time to float and add a frame.
     // A clock.v2 payload has no frame count; keep the target's, as before.
     const ecs_world_info_t *info = ecs_get_world_info(kernel.ecs.c_ptr());
+    if (kernel.execution_profile_ == Profile::MechanismReferenceV1) {
+        // The companion may confirm the already installed clock, not replace
+        // it with a foreign timestamp, a v2 partial clock, or another cadence.
+        return restored.has_frame_count && info && restored.world_time == info->world_time_total &&
+               restored.frame_count == info->frame_count_total &&
+               restored.time_step == kernel.time_step;
+    }
     const std::int64_t frame_count =
         restored.has_frame_count ? restored.frame_count
                                  : (info ? static_cast<std::int64_t>(info->frame_count_total) : 0);
@@ -2726,6 +2906,15 @@ std::string serialize_native_scenario_settings(SimulationKernel &kernel) {
 bool restore_native_scenario_settings(SimulationKernel &kernel,
                                       const std::vector<std::uint8_t> &payload) {
     return NativeWorldStateCodec::restore_scenario_settings(kernel, payload);
+}
+
+std::string serialize_native_terrain_resource_closure(SimulationKernel &kernel) {
+    return NativeWorldStateCodec::serialize_terrain_resource_closure(kernel);
+}
+
+bool restore_native_terrain_resource_closure(SimulationKernel &kernel,
+                                             const std::vector<std::uint8_t> &payload) {
+    return NativeWorldStateCodec::restore_terrain_resource_closure(kernel, payload);
 }
 
 } // namespace runtime::contracts

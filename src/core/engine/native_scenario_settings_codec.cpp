@@ -13,16 +13,21 @@
 #include "core/engine/simulation_kernel_missile_tuning.h"
 #include "core/interfaces/environment_model.h"
 #include "core/interfaces/unit_factory.h"
+#include "models/environment/default_environment_resources.h"
+#include "echelon_forge/kernel/hash.h"
 
 #include <nlohmann/json.hpp>
 
 #include <bit>
 #include <charconv>
 #include <cstdint>
+#include <algorithm>
 #include <initializer_list>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -91,12 +96,16 @@ constexpr std::size_t kMissileTuningKeyCount =
 // clang-format on
 
 namespace runtime::contracts {
+using runtime::environment::TerrainTransferScope;
 
 namespace {
 
 using Json = nlohmann::json;
 
 constexpr std::string_view kScenarioSettingsSchema = "scenario-settings.v1";
+constexpr std::string_view kResourceSettingsSchema = "scenario-resource-settings.v1";
+constexpr std::string_view kTerrainTransferSchema = "terrain-resource-transfer.v1";
+constexpr std::uint64_t kMaxTerrainClosureBytes = 256ULL * 1024ULL * 1024ULL;
 
 std::string f64_hex(double value) {
     constexpr char hex[] = "0123456789abcdef";
@@ -392,10 +401,20 @@ IEnvironmentModel::Settings decode_environment(const Json &encoded) {
 }
 
 bool decode_scenario_settings(const std::vector<std::uint8_t> &payload,
-                              IEnvironmentModel::Settings *settings,
-                              MissileTuning *tuning) noexcept {
+                              IEnvironmentModel::Settings *settings, MissileTuning *tuning,
+                              std::string_view terrain = {}) noexcept {
     try {
-        const Json document = Json::parse(payload.begin(), payload.end());
+        // Both forms come from this process's native owner. Only the paired
+        // restore may unwrap a resource envelope, with its exact companion.
+        const Json root = Json::parse(payload.begin(), payload.end());
+        if (!terrain.empty()) {
+            require_keys(root, {"schema", "settings", "terrain_sha256"});
+            if (root.at("schema").get<std::string>() != kResourceSettingsSchema ||
+                root.at("terrain_sha256").get<std::string>() !=
+                    echelon_forge::kernel::sha256_hex(terrain))
+                return false;
+        }
+        const Json &document = terrain.empty() ? root : root.at("settings");
         require_keys(document, {"schema", "environment", "missile_tuning"});
         if (document.at("schema").get<std::string>() != kScenarioSettingsSchema) {
             return false;
@@ -408,15 +427,125 @@ bool decode_scenario_settings(const std::vector<std::uint8_t> &payload,
     }
 }
 
+void append_u32(std::string &out, std::uint32_t value) {
+    for (unsigned shift = 0; shift < 32; shift += 8)
+        out.push_back(static_cast<char>((value >> shift) & 0xffU));
+}
+
+void append_u64(std::string &out, std::uint64_t value) {
+    for (unsigned shift = 0; shift < 64; shift += 8)
+        out.push_back(static_cast<char>((value >> shift) & 0xffU));
+}
+
+void append_string(std::string &out, const std::string &value) {
+    if (value.size() > std::numeric_limits<std::uint32_t>::max())
+        throw std::runtime_error("terrain resource transfer string is too large");
+    append_u32(out, static_cast<std::uint32_t>(value.size()));
+    out.append(value);
+}
+
+bool read_u32(const std::vector<std::uint8_t> &bytes, std::size_t &cursor, std::uint32_t &value) {
+    if (cursor > bytes.size() || bytes.size() - cursor < 4) return false;
+    value = static_cast<std::uint32_t>(bytes[cursor]) |
+            (static_cast<std::uint32_t>(bytes[cursor + 1]) << 8U) |
+            (static_cast<std::uint32_t>(bytes[cursor + 2]) << 16U) |
+            (static_cast<std::uint32_t>(bytes[cursor + 3]) << 24U);
+    cursor += 4;
+    return true;
+}
+
+bool read_u64(const std::vector<std::uint8_t> &bytes, std::size_t &cursor, std::uint64_t &value) {
+    if (cursor > bytes.size() || bytes.size() - cursor < 8) return false;
+    value = 0;
+    for (unsigned shift = 0; shift < 64; shift += 8)
+        value |= static_cast<std::uint64_t>(bytes[cursor++]) << shift;
+    return true;
+}
+
+bool read_string(const std::vector<std::uint8_t> &bytes, std::size_t &cursor, std::string &value) {
+    std::uint32_t size = 0;
+    if (!read_u32(bytes, cursor, size) || size > bytes.size() - cursor) return false;
+    value.assign(reinterpret_cast<const char *>(bytes.data() + cursor), size);
+    cursor += size;
+    return true;
+}
+
+std::string encode_terrain_transfer(IEnvironmentModel *environment, TerrainTransferScope scope) {
+    runtime::environment::TerrainResourceClosure closure;
+    if (environment == nullptr) return {};
+    if (!::environment::export_eastern_plain_terrain_closure(*environment, &closure, scope)) {
+        // Only an analytic provider can fall back to settings alone. A held
+        // overlay is never silently dropped from a terrain-only export.
+        IEnvironmentModel::Settings settings;
+        if (!environment->has_external_terrain_resource() &&
+            environment->export_settings(&settings))
+            return {};
+        throw std::runtime_error(
+            "terrain resource closure is not an admitted transferable Environment resource");
+    }
+    std::string output;
+    output.append(kTerrainTransferSchema);
+    output.push_back('\0');
+    append_string(output, closure.resource_id);
+    append_string(output, closure.exact_version);
+    append_string(output, closure.descriptor_pin.profile);
+    append_string(output, closure.descriptor_pin.digest);
+    append_string(output, closure.horizontal_frame);
+    append_string(output, closure.vertical_datum);
+    append_string(output, closure.elevation_unit);
+    append_string(output, closure.coverage_id);
+    append_string(output, closure.payload_sha256);
+    append_u64(output, closure.payload.size());
+    output.append(reinterpret_cast<const char *>(closure.payload.data()), closure.payload.size());
+    return output;
+}
+
+bool decode_terrain_transfer(const std::vector<std::uint8_t> &payload,
+                             runtime::environment::TerrainResourceClosure *closure) {
+    if (closure == nullptr || payload.size() > kMaxTerrainClosureBytes) return false;
+    const std::string_view magic = kTerrainTransferSchema;
+    if (payload.size() <= magic.size() ||
+        !std::equal(magic.begin(), magic.end(), payload.begin()) || payload[magic.size()] != 0)
+        return false;
+    std::size_t cursor = magic.size() + 1;
+    std::string *fields[] = {&closure->resource_id,
+                             &closure->exact_version,
+                             &closure->descriptor_pin.profile,
+                             &closure->descriptor_pin.digest,
+                             &closure->horizontal_frame,
+                             &closure->vertical_datum,
+                             &closure->elevation_unit,
+                             &closure->coverage_id,
+                             &closure->payload_sha256};
+    for (auto *field : fields)
+        if (!read_string(payload, cursor, *field)) return false;
+    std::uint64_t size = 0;
+    if (!read_u64(payload, cursor, size) || size > kMaxTerrainClosureBytes ||
+        size != payload.size() - cursor)
+        return false;
+    std::vector<std::uint8_t> body(payload.begin() + static_cast<std::ptrdiff_t>(cursor),
+                                   payload.end());
+    closure->payload = std::move(body);
+    if (closure->payload_sha256.size() != 64 ||
+        echelon_forge::kernel::sha256_hex({reinterpret_cast<const char *>(closure->payload.data()),
+                                           closure->payload.size()}) != closure->payload_sha256)
+        return false;
+    return !closure->payload.empty();
+}
+
 } // namespace
 
-std::string NativeWorldStateCodec::serialize_scenario_settings(SimulationKernel &kernel) {
+std::string NativeWorldStateCodec::serialize_scenario_settings(
+    SimulationKernel &kernel,
+    const std::shared_ptr<const ::content::UnitCatalogSnapshot> &bound_catalog) {
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_export_scenario_settings");
     const auto *factory = kernel.unit_factory();
-    if (factory == nullptr || !factory->has_only_builtin_definitions()) {
+    if (factory == nullptr ||
+        (!factory->has_only_builtin_definitions() &&
+         (!bound_catalog || factory->retained_unit_catalog() != bound_catalog))) {
         throw std::runtime_error(
-            "native branches require a reproducible built-in unit definition catalog");
+            "native branches require a reproducible built-in or retained selected unit catalog");
     }
     IEnvironmentModel *environment = kernel.environment_model();
     IEnvironmentModel::Settings settings;
@@ -430,6 +559,23 @@ std::string NativeWorldStateCodec::serialize_scenario_settings(SimulationKernel 
         {"missile_tuning", encode_missile_tuning(kernel.missile_tuning_)},
     };
     return document.dump();
+}
+
+std::shared_ptr<const ::content::UnitCatalogSnapshot>
+NativeWorldStateCodec::retained_unit_catalog(SimulationKernel &kernel) {
+    auto lock = kernel.acquire_composition_operation();
+    kernel.ensure_active("state_transfer_capture_unit_catalog");
+    const auto *factory = kernel.unit_factory();
+    return factory ? factory->retained_unit_catalog() : nullptr;
+}
+
+std::string NativeWorldStateCodec::retained_unit_catalog_identity(SimulationKernel &kernel) {
+    const auto catalog = retained_unit_catalog(kernel);
+    return catalog ? echelon_forge::kernel::sha256_hex(
+                         Json::array({catalog->catalog_id(), catalog->exact_version(),
+                                      catalog->manifest_sha256()})
+                             .dump())
+                   : std::string{};
 }
 
 bool NativeWorldStateCodec::restore_scenario_settings(SimulationKernel &kernel,
@@ -457,6 +603,106 @@ bool NativeWorldStateCodec::restore_scenario_settings(SimulationKernel &kernel,
     if (!environment->restore_settings(settings)) {
         kernel.missile_tuning_ = tuning_before;
         (void)environment->restore_settings(before);
+        return false;
+    }
+    kernel.world_state_mutated_ = true;
+    return true;
+}
+
+NativeScenarioTransfer NativeWorldStateCodec::capture_scenario_transfer(
+    SimulationKernel &kernel,
+    const std::shared_ptr<const ::content::UnitCatalogSnapshot> &bound_catalog) {
+    return capture_scenario(kernel, bound_catalog, TerrainTransferScope::TerrainOnly);
+}
+
+NativeScenarioTransfer NativeWorldStateCodec::capture_scenario(
+    SimulationKernel &kernel,
+    const std::shared_ptr<const ::content::UnitCatalogSnapshot> &bound_catalog,
+    TerrainTransferScope scope) {
+    auto lock = kernel.acquire_composition_operation();
+    kernel.ensure_active("state_transfer_capture_scenario_pair");
+    const auto *factory = kernel.unit_factory();
+    if (factory == nullptr ||
+        (!factory->has_only_builtin_definitions() &&
+         (!bound_catalog || factory->retained_unit_catalog() != bound_catalog)))
+        throw std::runtime_error(
+            "native branches require a reproducible built-in or retained selected unit catalog");
+    NativeScenarioTransfer result;
+    result.terrain = encode_terrain_transfer(kernel.environment_model(), scope);
+    if (result.terrain.empty()) {
+        result.settings = serialize_scenario_settings(kernel, bound_catalog);
+        return result;
+    }
+    IEnvironmentModel::Settings settings;
+    auto *environment = kernel.environment_model();
+    if (!environment ||
+        !::environment::export_eastern_plain_companion_settings(*environment, &settings, scope))
+        throw std::runtime_error("selected terrain requires its Environment companion settings");
+    const Json base{{"schema", kScenarioSettingsSchema},
+                    {"environment", encode_environment(settings)},
+                    {"missile_tuning", encode_missile_tuning(kernel.missile_tuning_)}};
+    result.settings = Json{{"schema", kResourceSettingsSchema},
+                           {"settings", base},
+                           {"terrain_sha256", echelon_forge::kernel::sha256_hex(result.terrain)}}
+                          .dump();
+    return result;
+}
+
+bool NativeWorldStateCodec::restore_scenario_transfer(SimulationKernel &kernel,
+                                                      const NativeScenarioTransfer &transfer) {
+    return restore_scenario(kernel, transfer, TerrainTransferScope::TerrainOnly);
+}
+
+bool NativeWorldStateCodec::restore_scenario(SimulationKernel &kernel,
+                                             const NativeScenarioTransfer &transfer,
+                                             TerrainTransferScope scope) {
+    auto lock = kernel.acquire_composition_operation();
+    kernel.ensure_active("state_transfer_restore_scenario_pair");
+    if (transfer.terrain.empty())
+        return restore_scenario_settings(kernel,
+                                         {transfer.settings.begin(), transfer.settings.end()});
+    IEnvironmentModel::Settings settings;
+    MissileTuning tuning;
+    runtime::environment::TerrainResourceClosure closure;
+    try {
+        if (!decode_scenario_settings({transfer.settings.begin(), transfer.settings.end()},
+                                      &settings, &tuning, transfer.terrain) ||
+            !decode_terrain_transfer({transfer.terrain.begin(), transfer.terrain.end()}, &closure))
+            return false;
+    } catch (const std::exception &) {
+        return false;
+    }
+    auto *environment = kernel.environment_model();
+    if (!environment) return false;
+    try {
+        kernel.validate_missile_tuning(tuning);
+    } catch (const std::invalid_argument &) {
+        return false;
+    }
+    if (!::environment::restore_eastern_plain_environment(*environment, settings, closure, scope))
+        return false;
+    static_assert(std::is_nothrow_move_assignable_v<MissileTuning>);
+    kernel.missile_tuning_ = std::move(tuning);
+    kernel.world_state_mutated_ = true;
+    return true;
+}
+
+std::string NativeWorldStateCodec::serialize_terrain_resource_closure(SimulationKernel &kernel) {
+    auto lock = kernel.acquire_composition_operation();
+    kernel.ensure_active("state_transfer_export_terrain_resource");
+    return encode_terrain_transfer(kernel.environment_model(), TerrainTransferScope::TerrainOnly);
+}
+
+bool NativeWorldStateCodec::restore_terrain_resource_closure(
+    SimulationKernel &kernel, const std::vector<std::uint8_t> &payload) {
+    auto lock = kernel.acquire_composition_operation();
+    kernel.ensure_active("state_transfer_restore_terrain_resource");
+    runtime::environment::TerrainResourceClosure closure;
+    if (payload.empty()) return true;
+    if (!decode_terrain_transfer(payload, &closure)) return false;
+    auto *environment = kernel.environment_model();
+    if (environment == nullptr ||
+        !::environment::restore_eastern_plain_terrain_closure(*environment, closure)) {
         return false;
     }
     kernel.world_state_mutated_ = true;

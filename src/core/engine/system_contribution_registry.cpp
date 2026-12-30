@@ -36,7 +36,14 @@
 #include "components/systems/track_management.h"
 
 #include "systems/combat/damage_system_air.h"
+#include "core/interfaces/acoustic_model.h"
+#include "core/interfaces/control_model.h"
 #include "core/interfaces/effects_model.h"
+#include "core/interfaces/engagement_event_store.h"
+#include "core/interfaces/environment_model.h"
+#include "core/interfaces/guidance_model.h"
+#include "core/interfaces/weapon_release_service.h"
+#include "core/interfaces/sensor_model.h"
 #include "systems/combat/damage_system_common.h"
 #include "systems/combat/damage_system_naval.h"
 #include "systems/combat/guidance_system.h"
@@ -77,6 +84,7 @@
 #include <cctype>
 #include <cmath>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -1411,3 +1419,86 @@ void register_domain_profile(flecs::world &ecs, ContributionDomain domain_mask,
 }
 
 } // namespace runtime::systems
+
+// Use the same typed rows and translation unit that registered each component.
+// No name lookup, implicit component registration or second execution registry.
+void SimulationKernel::require_transfer_population() const {
+    namespace reference = runtime::mechanisms::reference_physics;
+    auto *world = ecs.c_ptr();
+    const auto sim_object = flecs::type_id<SimObject>();
+    const auto service = [&]<class Ref, class Service>(Service *Ref::*member, Service *owner,
+                                                       const char *label) {
+        const auto id = flecs::type_id<Ref>();
+        const auto *binding = id && ecs_is_alive(world, id)
+                                  ? static_cast<const Ref *>(ecs_get_id(world, id, id))
+                                  : nullptr;
+        if (!owner || !binding || binding->*member != owner) {
+            throw std::runtime_error(std::string("native_state_transfer.provider_mismatch:") +
+                                     label);
+        }
+        return id;
+    };
+    // Compare publications with generation-checked services, not just with
+    // other non-null pointers. The receiver publishes its own service objects.
+    const std::array singletons{
+        flecs::type_id<StableIdentityState>(),
+        service(&EffectsModelRef::model, effects_model(), "EffectsModelRef"),
+        service(&EngagementEventRecorderRef::recorder,
+                static_cast<IEngagementEventRecorder *>(engagement_event_store()),
+                "EngagementEventRecorderRef"),
+        service(&SensorModelRef::model, sensor_model(), "SensorModelRef"),
+        service(&AcousticModelRef::model, acoustic_model(), "AcousticModelRef"),
+        service(&ControlModelRef::model, control_model(), "ControlModelRef"),
+        service(&GuidanceModelRef::model, guidance_model(), "GuidanceModelRef"),
+        service(&EnvironmentModelRef::model, environment_model(), "EnvironmentModelRef"),
+        service(&WeaponReleaseServiceRef::service, weapon_release_service(),
+                "WeaponReleaseServiceRef"),
+    };
+    const bool reference_profile =
+        execution_profile_ == runtime::systems::BuiltinExecutionProfile::MechanismReferenceV1;
+    // Inspect any registered rows even for a subset: the reflection bootstrap
+    // may have installed additional value types. Only absent, unselected rows
+    // are optional. Never infer population scope from a partial lookup.
+    std::optional<runtime::systems::ComposedDomainProfile> subset;
+    const auto inspect = [&](ecs_entity_t id, const char *label) {
+        if (!id || !ecs_is_alive(world, id) || !ecs_has_id(world, id, ecs_id(EcsComponent))) {
+            if (domain_mask_ != runtime::systems::ContributionDomain::All) {
+                if (!subset) subset = runtime::systems::compose_domain_profile(domain_mask_);
+                if (std::none_of(subset->components.begin(), subset->components.end(),
+                                 [&](const auto &row) { return row.component_id == label; }))
+                    return;
+            }
+            throw std::runtime_error(std::string("native_state_transfer.missing_component:") +
+                                     label);
+        }
+        if (std::find(singletons.begin(), singletons.end(), id) != singletons.end() ||
+            (reference_profile && id == flecs::type_id<reference::FailureState>())) {
+            if (!ecs_owns_id(world, id, id) || ecs_count_id(world, id) != 1) {
+                throw std::runtime_error(std::string("native_state_transfer.invalid_singleton:") +
+                                         label);
+            }
+            return;
+        }
+        // Systems query their component types, not necessarily SimObject.
+        // Inspect populated tables, not every entity or just the serialized rows.
+        auto it = ecs_each_id(world, id);
+        while (ecs_each_next(&it)) {
+            if (it.count && !ecs_table_has_id(world, it.table, sim_object)) {
+                ecs_iter_fini(&it);
+                throw std::runtime_error(std::string("native_state_transfer.orphan_component:") +
+                                         label);
+            }
+        }
+    };
+#define EF_INSPECT_COLUMN(type, id, registration) inspect(flecs::type_id<type>(), id);
+    EF_DEFAULT_COMPONENT_CONTRIBUTIONS(EF_INSPECT_COLUMN)
+    if (reference_profile) {
+        EF_REFERENCE_COMPONENT_CONTRIBUTIONS(EF_INSPECT_COLUMN)
+    }
+#undef EF_INSPECT_COLUMN
+    // The transfer reflection bootstrap also reserves these non-manifested
+    // immutable handles and the inline profile. They are not singleton services.
+    inspect(flecs::type_id<HitboxConfigRef>(), "HitboxConfigRef");
+    inspect(flecs::type_id<AircraftVulnerabilityProfile>(), "AircraftVulnerabilityProfile");
+    inspect(flecs::type_id<AircraftVulnerabilityProfileRef>(), "AircraftVulnerabilityProfileRef");
+}

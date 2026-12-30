@@ -192,6 +192,11 @@ target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
 add_library(ef_flecs STATIC "${_ef_flecs_unit}")
 # Only the amalgamation needs the root header; consumers use the public headers.
 target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
+    VERBATIM
+)
+add_library(ef_flecs STATIC "${_ef_flecs_unit}")
+# Only the amalgamation needs the root header; consumers use the public headers.
+target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
 target_include_directories(ef_flecs SYSTEM PUBLIC
     "${flecs_SOURCE_DIR}/include"
 )
@@ -246,6 +251,7 @@ execute_process(
 FetchContent_Declare(
     nanobind
     GIT_REPOSITORY https://github.com/wjakob/nanobind.git
+    src/core/engine/simulation_kernel_relations.cpp
     GIT_TAG        80a30c8efb093b14f0e744bc7f6a9ef34beb3f7f # v1.9.2
     PATCH_COMMAND  "${CMAKE_COMMAND}"
                    "-DNANOBIND_DEFS_HEADER=<SOURCE_DIR>/include/nanobind/nb_defs.h"
@@ -262,12 +268,21 @@ FetchContent_MakeAvailable(nanobind)
 execute_process(
     COMMAND "${CMAKE_COMMAND}"
         "-DNANOBIND_DEFS_HEADER=${nanobind_SOURCE_DIR}/include/nanobind/nb_defs.h"
+    src/systems/domains/air/aero_state_system.cpp
+    src/systems/domains/air/aerodynamics_system.cpp
+    src/systems/domains/air/propulsion_system.cpp
+    src/systems/domains/naval/ship_motion_system.cpp
+    src/systems/domains/naval/submarine_motion_system.cpp
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/nanobind_mingw_visibility.cmake"
+    src/systems/systems/sensor_system.cpp
     COMMAND_ERROR_IS_FATAL ANY
 )
+    src/systems/physics/force_system.cpp
 execute_process(
     COMMAND "${CMAKE_COMMAND}" "-DNANOBIND_SOURCE_DIR=${nanobind_SOURCE_DIR}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/pinned_dependency_diagnostics.cmake"
+    src/core/engine/native_engagement_history.cpp
+    src/core/engine/native_reference_physics_transfer.cpp
     src/systems/domains/air/aero_state_system.cpp
     src/systems/domains/air/aerodynamics_system.cpp
     src/systems/domains/air/propulsion_system.cpp
@@ -350,6 +365,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/core/engine/simulation_kernel_weapon_release_service.cpp
     src/core/engine/simulation_kernel_command_surface.cpp
     src/systems/physics/force_system.cpp
+    src/content/unit_catalog.cpp
     src/core/engine/simulation_kernel_systems.cpp
     src/core/engine/simulation_kernel_command_api.cpp
     src/systems/domains/air/aero_state_system.cpp
@@ -533,11 +549,13 @@ target_link_libraries(ef_runtime_identity_artifacts PUBLIC
 )
 target_link_libraries(ef_runtime_identity_artifacts PRIVATE
     EchelonForge::kernel_json
+    EchelonForge::kernel
     nlohmann_json::nlohmann_json
 )
 
 add_executable(ef_runtime_identity_artifact_check
     src/tools/runtime_identity_artifact_check.cpp
+target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
 )
 target_include_directories(ef_runtime_identity_artifact_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ef_runtime_identity_artifact_check PRIVATE ef_runtime_identity_artifacts)
@@ -610,7 +628,8 @@ file(GENERATE
     EchelonForge::kernel
 links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_contracts,LINK_LIBRARIES>,|>
 interface_links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_contracts,INTERFACE_LINK_LIBRARIES>,|>
-includes=$<JOIN:$<TARGET_PROPERTY:ef_runtime_contracts,INCLUDE_DIRECTORIES>,|>
+# The public selected-resource request uses the kernel ContentPin value.
+target_link_libraries(ef_facade PUBLIC EchelonForge::kernel)
 interface_includes=$<JOIN:$<TARGET_PROPERTY:ef_runtime_contracts,INTERFACE_INCLUDE_DIRECTORIES>,|>
 sources=$<JOIN:$<TARGET_PROPERTY:ef_runtime_contracts,SOURCES>,|>
 target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
@@ -770,6 +789,11 @@ target_link_libraries(ef_facade_backend PRIVATE
     flecs::flecs
     spdlog::spdlog
     nlohmann_json::nlohmann_json
+        # RuntimeFacade's public header exposes kernel ContentPin in the
+        # selected Environment request. Keep that transitive header contract
+        # available to production binding translation units as well as the
+        # backend that implements the operation.
+        EchelonForge::kernel
     Threads::Threads
 )
 install(TARGETS ef_facade_backend
@@ -858,6 +882,7 @@ set(EF_PYTHON_BINDING_SOURCES
 set(EF_PYTHON_DIAGNOSTICS_BINDING_SOURCES ${EF_PYTHON_BINDING_SOURCES})
 if (EF_PRODUCTION_FACADE_ONLY)
     list(FILTER EF_PYTHON_BINDING_SOURCES EXCLUDE REGEX "bindings_core|bindings_gpu|bindings_runtime\.cpp$|bindings_runtime_engine\.cpp$")
+    EchelonForge::kernel
     # The maintained scenario/world-batch path needs only the core enum DTOs;
     # keep the SimulationKernel and diagnostic core slices quarantined.
     list(APPEND EF_PYTHON_BINDING_SOURCES
@@ -878,6 +903,7 @@ if (EF_PRODUCTION_FACADE_ONLY)
         # The broadphase provider/registrar is backend-owned. Its implementation
         # stays in ef_facade_backend; production bindings do not call its helpers.
     )
+    EchelonForge::kernel
 endif()
 
 # --- Python Module ---
@@ -1092,7 +1118,11 @@ target_link_libraries(ef_gpu_comm_candidate_probe PRIVATE
 )
 
 add_executable(ef_gpu_visual_candidate_probe EXCLUDE_FROM_ALL
+    src/tests/test_unit_catalog_admission.cpp
     src/tools/experimental/gpu_probes/gpu_visual_candidate_probe.cpp
+    src/tests/test_aero_state_publication.cpp
+    src/tests/test_aerodynamics_publication.cpp
+    src/tests/test_sensor_publication.cpp
 )
 target_link_libraries(ef_gpu_visual_candidate_probe PRIVATE
     ef_gpu_experiments
@@ -1103,6 +1133,7 @@ target_link_libraries(ef_gpu_visual_candidate_probe PRIVATE
 if (BUILD_TESTING)
 # Focused native consumer. It intentionally links only the public contracts
 # target; a passing build proves the identity DTO shell has no engine, facade,
+    src/tests/test_ship_motion_publication.cpp
 # Flecs, binding-runtime, JSON, or Cordis compile/link dependency.
 add_executable(ef_runtime_contracts_compile_test
     src/tests/test_runtime_identity_contracts.cpp
@@ -1116,7 +1147,9 @@ add_executable(ef_runtime_identity_artifacts_test
     src/tests/test_runtime_identity_artifacts.cpp
 )
 target_include_directories(ef_runtime_identity_artifacts_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    src/tests/test_force_publication.cpp
 target_link_libraries(ef_runtime_identity_artifacts_test PRIVATE
+    src/tests/test_propulsion_publication.cpp
     ef_runtime_identity_artifacts
     doctest::doctest
 )
@@ -1144,6 +1177,7 @@ target_link_libraries(ef_runtime_authority_qualification_contracts PUBLIC
     EchelonForge::kernel
 )
     src/tests/test_ship_motion_publication.cpp
+    src/tests/test_child_of_partition.cpp
 target_link_libraries(ef_runtime_authority_qualification_contracts PRIVATE
     EchelonForge::kernel_json
     ef_runtime_composition_contracts
@@ -1390,7 +1424,9 @@ if (MSVC)
     target_compile_definitions(ef_test PRIVATE _USE_MATH_DEFINES)
     target_compile_definitions(ef_native_system_fault_probe PRIVATE _USE_MATH_DEFINES)
 endif()
+add_test(NAME ship_motion_publication COMMAND ef_test --test-suite=ship_motion_publication)
 
+    ship_motion_publication
 # The composition lifecycle test is intentionally focused. It links only the isolated
 # lifecycle library and doctest, so passing this target cannot be mistaken for
 # constructor, system, backend, binding, or Cordis integration.
@@ -1482,6 +1518,7 @@ add_executable(ef_composition_evidence_test
 if (UNIX AND NOT APPLE)
     target_link_libraries(ef_composition_evidence_test PRIVATE
         -Wl,--start-group
+    ship_motion_publication
         ef_facade
         ef_core
         ef_gpu_experiments

@@ -1,10 +1,13 @@
 #include <doctest/doctest.h>
 
 #include "components/basic/common.h"
+#include "components/basic/tags.h"
+#include "components/basic/stable_identity.h"
 #include "components/command/command_link.h"
 #include "components/physics/control_law.h"
 #include "components/physics/dynamics.h"
 #include "components/physics/forces.h"
+#include "components/physics/reference_physics.h"
 #include "components/systems/logistics.h"
 #include "components/combat/common/weapon_common.h"
 #include "components/systems/sensor.h"
@@ -12,13 +15,16 @@
 #include "components/domains/ground/physiology/endurance_ground.h"
 #include "core/engine/legacy_snapshot_migrator.h"
 #include "core/engine/native_world_state_codec.h"
+#include "core/interfaces/engagement_event_store.h"
 #include "core/engine/simulation_kernel.h"
 #include "core/interfaces/unit_factory.h"
+#include "runtime/contracts/composition/mechanism_reference_execution_plan.v1.generated.h"
 #include "runtime/facade/runtime_facade.h"
 #include "runtime/facade/internal/testing/runtime_facade_test_access.h"
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -28,6 +34,8 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -181,6 +189,431 @@ void install_missile(SimulationKernel &kernel, Missile missile) {
 } // namespace
 
 TEST_SUITE("native_world_state_codec") {
+
+    TEST_CASE("station identity requires unambiguous episode serials on capture and restore") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source, receiver;
+        const auto a = source.spawn_unit(Side::Blue, "Ship", 0, 0, 0, 0, 0, 0, 0, 8, 0);
+        const auto b = source.spawn_unit(Side::Blue, "Ship", 20, 0, 0, 0, 0, 0, 0, 8, 0);
+        const auto first = a.get<StableEntitySerial>()->value;
+        const auto second = b.get<StableEntitySerial>()->value;
+        REQUIRE(first != second);
+        const auto good = Codec::serialize_world(source);
+        auto bad = nlohmann::json::parse(good);
+        auto &components = bad.at("results").at(0).at("components");
+        REQUIRE(components.contains("KeyEntity"));
+        auto &serial = components.at("StableEntitySerial").at("value");
+        auto subject = serial == first ? a : b;
+        SUBCASE("duplicate serial") {
+            const auto other = serial == first ? second : first;
+            serial = other;
+            subject.get_mut<StableEntitySerial>()->value = other;
+        }
+        SUBCASE("zero serial") {
+            serial = 0U;
+            subject.get_mut<StableEntitySerial>()->value = 0;
+        }
+        SUBCASE("missing keyed identity") {
+            components.erase("StableEntitySerial");
+            subject.remove<StableEntitySerial>();
+        }
+        SUBCASE("allocator behind a live serial") {
+            bad.at("identity").at("next_serial") = second;
+            auto lease = source.acquire_world_lease();
+            lease.world().get_mut<StableIdentityState>()->next_serial = second;
+        }
+        CHECK_THROWS_WITH_AS((void)Codec::serialize_world(source),
+                             "native_state_transfer.invalid_stable_identity", std::runtime_error);
+        const auto before = Codec::serialize_world(receiver);
+        const auto epoch = Codec::snapshot_incarnation(receiver);
+        CHECK_FALSE(Codec::restore_world(receiver, to_bytes(bad.dump())));
+        CHECK_FALSE(epoch.expired());
+        CHECK(Codec::serialize_world(receiver) == before);
+        REQUIRE(Codec::restore_world(receiver, to_bytes(good)));
+        CHECK(Codec::serialize_world(receiver) == good);
+    }
+
+    TEST_CASE("episode identity preserves retired gaps and does not stamp inert rows on restore") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source, receiver;
+        auto spawn = [](SimulationKernel &kernel) {
+            return kernel.spawn_unit(Side::Blue, "Ship", 0, 0, 0, 0, 0, 0, 0, 8, 0);
+        };
+        const auto retired = spawn(source);
+        const auto live = spawn(source);
+        const auto last = live.get<StableEntitySerial>()->value;
+        REQUIRE(last > retired.get<StableEntitySerial>()->value);
+        retired.destruct();
+        {
+            auto lease = source.acquire_world_lease();
+            lease.world().entity("Inert").add<SimObject>();
+        }
+        const auto saved = Codec::serialize_world(source);
+        REQUIRE(Codec::restore_world(receiver, to_bytes(saved)));
+        CHECK(Codec::serialize_world(receiver) == saved);
+        {
+            auto lease = receiver.acquire_world_lease();
+            const auto inert = lease.world().lookup("Inert");
+            REQUIRE(inert.has<SimObject>());
+            CHECK_FALSE(inert.has<StableEntitySerial>());
+        }
+        const auto next = spawn(receiver);
+        CHECK(next.get<StableEntitySerial>()->value == last + 1);
+    }
+
+    TEST_CASE("event history binds the selected World and clock before receiver mutation") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source, receiver;
+        source.reset(731);
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto prior = Codec::capture_transfer(source, 0, ids);
+        source.step();
+        const auto later = Codec::capture_transfer(source, 1, ids);
+        const auto before = Codec::serialize_world(receiver);
+        const auto epoch = Codec::snapshot_incarnation(receiver);
+        auto check = [&](const auto &bad) {
+            CHECK_THROWS_WITH_AS((void)Codec::restore_transfer(receiver, bad),
+                                 "native_state_transfer.event_history_mismatch",
+                                 std::invalid_argument);
+            CHECK_FALSE(epoch.expired());
+            CHECK(Codec::serialize_world(receiver) == before);
+        };
+        auto mixed = later;
+        mixed.events = prior.events;
+        check(mixed);
+        mixed = later;
+        mixed.events.history.reset();
+        check(mixed);
+        mixed = later;
+        mixed.step++;
+        check(mixed);
+        {
+            auto lease = source.acquire_world_lease();
+            REQUIRE(lease.world()
+                        .get<EngagementEventRecorderRef>()
+                        ->recorder->record_nearest_approach_event({}) == 1);
+        }
+        const auto appended = Codec::capture_transfer(source, 1, ids);
+        REQUIRE(appended.world == later.world);
+        REQUIRE(appended.clock == later.clock);
+        REQUIRE(appended.events.identity != later.events.identity);
+        mixed = later;
+        mixed.events.history = appended.events.history;
+        check(mixed);
+        mixed = later;
+        mixed.episode_seed++;
+        check(mixed);
+        mixed = later;
+        mixed.world = before;
+        check(mixed);
+        CHECK_NOTHROW((void)Codec::restore_transfer(receiver, later));
+        CHECK(epoch.expired());
+    }
+
+    TEST_CASE("event history keeps frame rewind and pending association private to each receiver") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source, left, right;
+        const auto initial_clock = Codec::serialize_clock(source, 0, 1);
+        source.step();
+        source.step();
+        auto record = [](SimulationKernel &kernel) {
+            auto lease = kernel.acquire_world_lease();
+            return lease.world()
+                .get<EngagementEventRecorderRef>()
+                ->recorder->record_nearest_approach_event({});
+        };
+        REQUIRE(record(source) == 1);
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto saved = Codec::capture_transfer(source, 2, ids);
+        (void)Codec::restore_transfer(left, saved);
+        (void)Codec::restore_transfer(right, saved);
+        CHECK(record(left) == 2);
+        CHECK(left.export_recent_engagement_events().nearest_approach_events.size() == 2);
+        REQUIRE(Codec::restore_clock(right, to_bytes(initial_clock)));
+        CHECK(record(right) == 1);
+        CHECK(right.export_recent_engagement_events().nearest_approach_events.size() == 1);
+        CHECK(record(source) == 2);
+        CHECK(record(left) == 3);
+        CHECK(record(right) == 2);
+    }
+
+    TEST_CASE("event history refuses a pending-only receiver without clearing it") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source, receiver;
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto selected = Codec::capture_transfer(source, 0, ids);
+        auto lease = receiver.acquire_world_lease();
+        auto *store = dynamic_cast<IEngagementEventStore *>(
+            lease.world().get<EngagementEventRecorderRef>()->recorder);
+        REQUIRE(store);
+        store->set_pending_effects_launch_event_id(79);
+        const auto epoch = Codec::snapshot_incarnation(receiver);
+        CHECK_THROWS_WITH_AS((void)Codec::restore_transfer(receiver, selected),
+                             "native_state_transfer.event_receiver_not_pristine",
+                             std::invalid_argument);
+        CHECK_FALSE(epoch.expired());
+        CHECK(store->record_effects_damage_event({}) == 1);
+        const auto recorded = store->export_recent_events_sorted();
+        REQUIRE(recorded.diagnostics_traces.size() == 1);
+        CHECK(recorded.diagnostics_traces.front().launch_event_id == 79);
+    }
+
+    TEST_CASE("event history clears retired handles and preserves the replacement generation") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source;
+        std::uint64_t removed = 0, replacement = 0;
+        {
+            auto lease = source.acquire_world_lease();
+            auto &world = lease.world();
+            auto old = world.entity("retired").add<SimObject>();
+            removed = old.id();
+            auto *recorder = world.get<EngagementEventRecorderRef>()->recorder;
+            EngagementNearestApproachEventRecord record{};
+            record.munition_entity_id = removed;
+            recorder->record_nearest_approach_event(record);
+            old.destruct();
+            replacement = world.entity("replacement").add<SimObject>().id();
+            REQUIRE(static_cast<std::uint32_t>(replacement) == static_cast<std::uint32_t>(removed));
+            REQUIRE(replacement != removed);
+            record.munition_entity_id = replacement;
+            recorder->record_nearest_approach_event(record);
+        }
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto saved = Codec::capture_transfer(source, 0, ids);
+        SimulationKernel receiver;
+        const auto restored = Codec::restore_transfer(receiver, saved);
+        const auto events = receiver.export_recent_engagement_events();
+        REQUIRE(events.nearest_approach_events.size() == 2);
+        const auto &rows = events.nearest_approach_events;
+        CHECK(rows[0].header.munition.entity_id == 0);
+        CHECK(rows[1].header.munition.entity_id == restored.at("replacement"));
+        CHECK(rows[0].header.event_id != rows[1].header.event_id);
+        CHECK(source.export_recent_engagement_events()
+                  .nearest_approach_events.front()
+                  .header.munition.entity_id == removed);
+    }
+
+    TEST_CASE(
+        "event history does not overwrite an already used recorder in a nominally fresh World") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source, receiver;
+        source.reset(81);
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto transfer = Codec::capture_transfer(source, 0, ids);
+        {
+            auto lease = receiver.acquire_world_lease();
+            lease.world()
+                .get<EngagementEventRecorderRef>()
+                ->recorder->record_nearest_approach_event({});
+        }
+        const auto before = Codec::serialize_world(receiver);
+        const auto epoch = Codec::snapshot_incarnation(receiver);
+        CHECK_THROWS_AS((void)Codec::restore_transfer(receiver, transfer), std::invalid_argument);
+        CHECK_FALSE(epoch.expired());
+        CHECK(Codec::serialize_world(receiver) == before);
+        CHECK(receiver.export_recent_engagement_events().nearest_approach_events.size() == 1);
+    }
+
+    TEST_CASE(
+        "transfer execution covers every registered component population and special column") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        using Profile = runtime::systems::BuiltinExecutionProfile;
+        namespace physics = runtime::mechanisms::reference_physics;
+        SimulationKernel source(std::string(
+            runtime::contracts::generated::kMechanismReferenceResolvedExecutionPlanJson));
+        const auto baseline = Codec::capture_execution(source);
+        const auto common =
+            runtime::systems::selected_contribution_view(Profile::DefaultCompatibility);
+        const auto reference =
+            runtime::systems::selected_contribution_view(Profile::MechanismReferenceV1);
+        std::unordered_set<std::string_view> owned;
+        for (const auto &domain : runtime::systems::all_domain_contribution_manifests()) {
+            for (const auto &row : domain.components) {
+                REQUIRE(owned.insert(row.component_id).second);
+            }
+        }
+        // Independent receiver-side inventory. No pointer binding or persistent
+        // singleton belongs in a SimObject table. New unreflected columns must
+        // acquire an explicit codec, not an exemption from this check.
+        const std::unordered_set<std::string_view> singleton{
+            "StableIdentityState", "EffectsModelRef",     "EngagementEventRecorderRef",
+            "SensorModelRef",      "AcousticModelRef",    "ControlModelRef",
+            "GuidanceModelRef",    "EnvironmentModelRef", "WeaponReleaseServiceRef"};
+        const std::unordered_set<std::string_view> custom{"SystemHealth", "ComponentDamageState",
+                                                          "Missile", "HitboxConfig"};
+        std::unordered_set<ecs_entity_t> columns;
+        const auto exercise = [&](std::string_view name, ecs_entity_t id, bool global) {
+            CAPTURE(name);
+            REQUIRE(id != 0);
+            REQUIRE(columns.insert(id).second);
+            {
+                auto lease = source.acquire_world_lease();
+                auto &world = lease.world();
+                REQUIRE(ecs_is_alive(world.c_ptr(), id));
+                REQUIRE(ecs_owns_id(world.c_ptr(), id, id) == global);
+                // The component is valid; its table is deliberately outside
+                // the owner's admitted population. No simulation runs here.
+                world.entity("misplaced").add(id);
+            }
+            const auto reason = std::string(global ? "native_state_transfer.invalid_singleton:"
+                                                   : "native_state_transfer.orphan_component:") +
+                                std::string(name);
+            CHECK_THROWS_WITH_AS((void)Codec::capture_execution(source), reason.c_str(),
+                                 std::runtime_error);
+            {
+                auto lease = source.acquire_world_lease();
+                lease.world().lookup("misplaced").destruct();
+            }
+        };
+        const auto lookup = [&](std::string_view name, bool require_reflection) {
+            auto lease = source.acquire_world_lease();
+            auto *world = lease.world().c_ptr();
+            const auto id = ecs_lookup(world, std::string(name).c_str());
+            REQUIRE(id != 0);
+            if (require_reflection) CHECK(ecs_has_id(world, id, ecs_id(EcsTypeSerializer)));
+            return id;
+        };
+        std::size_t reflected = 0;
+        for (const auto &row : common.components) {
+            const auto name = row.component_id;
+            CAPTURE(name);
+            CHECK(owned.erase(name) == 1);
+            const bool reflected_value = !singleton.contains(name) && !custom.contains(name);
+            if (reflected_value) ++reflected;
+            exercise(name, lookup(name, reflected_value), singleton.contains(name));
+        }
+        CHECK(owned.empty());
+        CHECK(reflected + singleton.size() + custom.size() == common.components.size());
+        const auto extra = reference.components.subspan(common.components.size());
+        const std::array extensions{
+            std::pair{"ReferenceThermalModel", flecs::type_id<physics::ThermalModel>()},
+            std::pair{"ReferenceThermalState", flecs::type_id<physics::ThermalState>()},
+            std::pair{"ReferenceThermalWorkspace", flecs::type_id<physics::ThermalWorkspace>()},
+            std::pair{"ReferenceMotionModel", flecs::type_id<physics::MotionModel>()},
+            std::pair{"ReferenceMotionState", flecs::type_id<physics::MotionState>()},
+            std::pair{"ReferenceMotionWorkspace", flecs::type_id<physics::MotionWorkspace>()},
+            std::pair{"ReferenceFailureState", flecs::type_id<physics::FailureState>()}};
+        REQUIRE(extra.size() == extensions.size());
+        for (const auto &[name, id] : extensions) {
+            REQUIRE(std::count_if(extra.begin(), extra.end(),
+                                  [&](const auto &row) { return row.component_id == name; }) == 1);
+            exercise(name, id, std::string_view(name) == "ReferenceFailureState");
+        }
+        for (const auto *name : {"AircraftVulnerabilityProfile", "HitboxConfigRef",
+                                 "AircraftVulnerabilityProfileRef"}) {
+            exercise(name, lookup(name, false), false);
+        }
+        CHECK(Codec::capture_execution(source) == baseline);
+    }
+
+    TEST_CASE("transfer execution cannot replace a pristine receiver with a divergent scheduler") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source;
+        source.reset(119);
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto transfer = Codec::capture_transfer(source, 0, ids);
+        SimulationKernel receiver;
+        const auto before = Codec::serialize_world(receiver);
+        const auto epoch = Codec::snapshot_incarnation(receiver);
+        {
+            auto lease = receiver.acquire_world_lease();
+            lease.world().lookup("ClearForces").disable();
+        }
+        CHECK_THROWS_WITH_AS((void)Codec::restore_transfer(receiver, transfer),
+                             "native_state_transfer.scheduler_topology_mismatch",
+                             std::runtime_error);
+        CHECK_FALSE(epoch.expired());
+        CHECK(Codec::serialize_world(receiver) == before);
+        {
+            auto lease = receiver.acquire_world_lease();
+            lease.world().lookup("ClearForces").enable();
+        }
+        CHECK_NOTHROW((void)Codec::restore_transfer(receiver, transfer));
+        CHECK(epoch.expired());
+        CHECK(Codec::serialize_world(receiver) == Codec::serialize_world(source));
+    }
+
+    TEST_CASE("transfer execution selection is independently required for historical receivers") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source;
+        source.reset(918);
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto selected = Codec::capture_transfer(source, 0, ids);
+        SimulationKernel receiver;
+        const auto before = Codec::serialize_world(receiver);
+        const auto epoch = Codec::snapshot_incarnation(receiver);
+        const auto refuse = [&](auto change) {
+            auto wrong = selected;
+            change(wrong.execution);
+            CHECK_THROWS_AS((void)Codec::restore_transfer(receiver, wrong), std::invalid_argument);
+            CHECK_FALSE(epoch.expired());
+            CHECK(Codec::serialize_world(receiver) == before);
+        };
+        refuse([](auto &e) { e.domains = runtime::systems::ContributionDomain::Core; });
+        refuse([](auto &e) {
+            e.phases = runtime::systems::PipelinePhasePolicy::LegacyRegistrationOrder;
+        });
+        refuse([](auto &e) { e.executable_graph = std::string(64, '1'); });
+        refuse([](auto &e) { e.resolved_composition = std::string(64, '2'); });
+        refuse([](auto &e) { e.scheduler_topology = std::string(64, '3'); });
+        CHECK_NOTHROW((void)Codec::restore_transfer(receiver, selected));
+        CHECK(epoch.expired());
+        CHECK(Codec::serialize_world(receiver) == Codec::serialize_world(source));
+    }
+
+    TEST_CASE("transfer execution checks receiver phase policy before any installation") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source;
+        source.reset(239);
+        source.step();
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto transfer = Codec::capture_transfer(source, 1, ids);
+        SimulationKernel wrong(SimulationKernelCompositionOptions{
+            .phase_policy = runtime::systems::PipelinePhasePolicy::LegacyRegistrationOrder});
+        REQUIRE(source.executable_composition_graph_sha256() ==
+                wrong.executable_composition_graph_sha256());
+        const auto before = Codec::serialize_world(wrong);
+        const auto prior_rng = Codec::serialize_rng(wrong);
+        const auto epoch = Codec::snapshot_incarnation(wrong);
+        CHECK_THROWS((void)Codec::restore_transfer(wrong, transfer));
+        CHECK_FALSE(epoch.expired());
+        CHECK(Codec::serialize_world(wrong) == before);
+        CHECK(Codec::serialize_rng(wrong) == prior_rng);
+        SimulationKernel receiver;
+        CHECK_NOTHROW((void)Codec::restore_transfer(receiver, transfer));
+        source.step();
+        receiver.step();
+        CHECK(Codec::serialize_world(receiver) == Codec::serialize_world(source));
+        CHECK(Codec::serialize_clock(receiver, 2, 3) == Codec::serialize_clock(source, 2, 3));
+    }
+
+    TEST_CASE("hidden SimObject tags cannot enter restore or replace an existing World") {
+        SimulationKernel source;
+        source.reset(71);
+        const auto blue = source.spawn_unit(Side::Blue, "Aircraft", 100.0, 200.0, 5000.0, 0.0, 0.0,
+                                            0.0, 0.0, 180.0, 0.0);
+        REQUIRE(blue.is_valid());
+        const auto bytes = runtime::contracts::serialize_native_world_state(source);
+        for (const auto tag : {EcsDisabled, EcsPrefab}) {
+            CAPTURE(tag);
+            SimulationKernel receiver;
+            receiver.reset(999);
+            const auto before = runtime::contracts::serialize_native_world_state(receiver);
+            auto document = nlohmann::json::parse(bytes);
+            REQUIRE_FALSE(document.at("results").empty());
+            {
+                auto lease = receiver.acquire_world_lease();
+                const auto name = lease.world().entity(tag).path(".", "");
+                REQUIRE(ecs_lookup(lease.world().c_ptr(), name.c_str()) == tag);
+                document.at("results").back().at("tags").push_back(name.c_str());
+            }
+            CHECK_FALSE(runtime::contracts::restore_native_world_state(receiver,
+                                                                       to_bytes(document.dump())));
+            CHECK(runtime::contracts::serialize_native_world_state(receiver) == before);
+            CHECK(runtime::contracts::restore_native_world_state(receiver, to_bytes(bytes)));
+            CHECK(runtime::contracts::serialize_native_world_state(receiver) == bytes);
+        }
+    }
 
     TEST_CASE("world, RNG, clock, and scenario settings round-trip cleanly") {
         SimulationKernel source;
