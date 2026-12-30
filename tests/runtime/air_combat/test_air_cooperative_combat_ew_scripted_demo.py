@@ -64,7 +64,7 @@ def test_cooperative_combat_ew_terminal_closes_both_slots() -> None:
             "step": result["launch_warning_steps"][slot][0] - 1,
             "chaff_remaining": 60,
             "flare_remaining": 30,
-            "last_release_time_s": 0.0,
+            "last_release_time_s": -1.0,  # Native "never released" sentinel.
         }
         samples = result["countermeasure_state_samples"][slot]
         assert samples

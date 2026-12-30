@@ -22,7 +22,6 @@ from python.tasking_contracts.air.engagement.model import (  # noqa: E402
     AIR_COMBAT_HYBRID_ACTION_DIM,
     AIR_SCRIPTED_ENGAGEMENT_MODEL_ID,
 )
-from python.content.unit_loadout import station_for  # noqa: E402
 from python.tasking_contracts.air.registry import AIR_SCRIPTED_MODEL_REGISTRY  # noqa: E402
 from python.tasking_contracts.common.decision_runtime import (  # noqa: E402
     DecisionRuntimeAgent,
@@ -112,9 +111,10 @@ def run_demo(
                     action_dim=AIR_COMBAT_HYBRID_ACTION_DIM,
                     dt=0.05,
                     mission_obs_mode=AIR_COMBAT_C2_ROE_V2,
-                    # Select the AMRAAM station from the shooter's authored loadout; the
-                    # model fails closed if a runtime omits or invalidates it.
-                    weapon_station_id=station_for(SHOOTER_PLATFORM, SHOOTER_WEAPON),
+                    # Resolve from this executing factory, not an ambient JSON root.
+                    weapon_station_id=vec_env.runtime_facade.resolve_default_loadout_station(
+                        0, SHOOTER_PLATFORM, SHOOTER_WEAPON,
+                    ),
                 )
             ),
         )
