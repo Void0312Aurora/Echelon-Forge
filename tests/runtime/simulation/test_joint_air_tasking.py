@@ -1526,3 +1526,761 @@ def test_task_checkpoint_never_silently_downgrades_legacy_catalog(native_task):
     finally:
         history.close()
         owner.close()
+
+
+def _transport_options():
+    return dict(active_node_ids=("director", "relay", "pilot"), command_edges=(("director", "pilot"),),
+                transport_edges=(("director", "relay"), ("relay", "pilot"), ("pilot", "director")),
+                transport_routes={("director", "pilot"): ("director", "relay", "pilot")})
+
+
+def _queue_task(link, name, clock, **options):
+    return link.send(source_node_id="director", target_node_id="pilot", clock_s=clock,
+                     payload=AirNavigationTask(name, 75, 1400, 185, 2), **options)
+
+
+@pytest.fixture
+def linked_navigation(retained_navigation):
+    backend, agency, positions, _direct, old = retained_navigation
+    options = _restore_selection(old, positions)
+    old.close()
+    link = ScriptedCommandLink(**_transport_options(), seed=17)
+    source = AirAgencyTaskRuntime(backend, agency, task_graph=options["task_graph"],
+        entity_key_by_node={"pilot": backend.entity_keys[0]}, position_by_node=options["position_by_node"],
+        decision_period_s=0.2, command_link=link)
+    try:
+        publisher = AirAgencyReportSource(source, agency, source_position=positions["pilot"],
+                                          entity_key=backend.entity_keys[0])
+        sent = _queue_task(link, "original", 0, ttl_s=0.01)
+        with pytest.raises(ValueError, match="current_delivery_required"):
+            source.accept(sent)
+        initial, = source.poll_transport()
+        assert initial == sent and initial is not sent
+        source.accept(initial)
+        assert not source.delivered_messages
+        start = source.current_snapshot.observations[0].sim_time
+        source.step()
+        now = source.current_snapshot.observations[0].sim_time
+        # Use the actual native observation interval, not the decimal setup
+        # literal. Delivery and expiry must coincide exactly at step two.
+        tick = now - start
+        assert start == 0 and tick > 0
+        report = publisher.emit(report_id="historical", clock_s=now, classification="restricted", confidence=1)
+        _queue_task(link, "inbox", now, ttl_s=0.5)
+        _queue_task(link, "expires-in-inbox", now, ttl_s=tick)
+        assert len(source.poll_transport()) == 2
+        _queue_task(link, "late", now, delay_s=3 * tick)
+        _queue_task(link, "expires-in-transit", now, delay_s=tick, ttl_s=tick)
+        link.send(source_node_id="pilot", target_node_id="director", payload=report, clock_s=now, delay_s=tick)
+        _queue_task(link, "same-time", now, delay_s=tick)
+        _queue_task(link, "dropped", now, drop_prob=1)
+        yield source, agency, positions, dict(options, link_options=_transport_options())
+    finally:
+        source.close()
+        link.close()
+
+
+def _grant_navigation(owner, positions, now):
+    owner.issue_command_grant(grant_id="fresh-navigation", grantor=owner.assignment_for_node("director").subject,
+        source_position=positions["director"], target_position=positions["pilot"], scope="platform_control",
+        clock_s=now, valid_until_s=2)
+
+
+def _grant_status(owner, positions, now, *, delivery_owner=None):
+    owner.issue_information_grant(grant_id="status", delivery_owner=delivery_owner, grantor=owner.assignment_for_node("director").subject,
+        source_position=positions["pilot"], recipient_position=positions["director"], scope="execution_status",
+        classification_ceiling="restricted", clock_s=now, valid_until_s=2)
+
+
+@pytest.mark.parametrize("revision", [False, True, 0, -1, 1.0, None, "1"])
+def test_navigation_issuer_revision_requires_exact_positive_integer(revision):
+    with pytest.raises(ValueError, match="positive_source_assignment_revision_required"):
+        AirNavigationTask("invalid", 75, 1400, 185, 2, source_assignment_revision=revision)
+
+
+@pytest.mark.parametrize("restored", [False, True])
+@pytest.mark.parametrize("transition", ["rehost", "succession"])
+def test_linked_navigation_prior_issuer_backlog_never_borrows_new_grant(linked_navigation, transition, restored):
+    from contextlib import ExitStack
+
+    source, agency, positions, options = linked_navigation
+    now = source.current_snapshot.observations[0].sim_time
+    position = positions["director"]
+    first = agency.assignment_for_node("director")
+    assert agency.authorize_command("director", "pilot", now, scope="platform_control")
+    # The fixture has both inbox and in-flight commands issued at this very
+    # clock. A time comparison would either accept both epochs or lose both.
+    assert source.delivered_messages[0].issued_clock_s == now
+    host = JointHostRef(agency.owner_scope, "new-host", "2")
+    endpoint = JointEndpointRef(agency.owner_scope, "new-endpoint", "2")
+    if transition == "rehost":
+        agency.rehost(position, expected_assignment_revision=first.revision,
+                      host=host, endpoint=endpoint, clock_s=now)
+    else:
+        reserve = JointPositionRef(agency.owner_scope, "reserve")
+        successor = JointSubjectRef(agency.owner_scope, "reserve", "1")
+        agency.register_position(position=reserve, node_id="reserve", assignment=JointAssignment(
+            reserve, successor, JointHostRef(agency.owner_scope, "reserve", "1"),
+            JointEndpointRef(agency.owner_scope, "reserve", "1"),
+            JointInformationSourceRef(agency.owner_scope, "reserve", "1"), 1))
+        agency.allow_successor(position, successor)
+        agency.retire_incumbent(position, expected_assignment_revision=first.revision,
+                               clock_s=now, reason="selected change")
+        assert agency.snapshot(position).assignment is None
+        grant = agency.issue_succession_grant(position, grant_id="successor", grantor=successor,
+            successor=successor, clock_s=now, valid_until_s=now + 1, reason="eligible replacement")
+        agency.accept_succession(grant, host=host, endpoint=endpoint,
+            information_source=JointInformationSourceRef(agency.owner_scope, "replacement", "2"), clock_s=now)
+    current = agency.assignment_for_node("director")
+    assert current.position == position and current.revision == first.revision + 1
+    assert (current.subject == first.subject) == (transition == "rehost")
+    assert not agency.authorize_command("director", "pilot", now, scope="platform_control")
+    _grant_navigation(agency, positions, now)
+    fresh = AirNavigationTask("current", 105, 1300, 175, 2, source_assignment_revision=current.revision)
+    source.command_link.send(source_node_id="director", target_node_id="pilot", payload=fresh, clock_s=now)
+    with ExitStack() as cleanup:
+        runtime = source
+        if restored:
+            history = AirTaskReplayCheckpoint(source, include_world=True)
+            cleanup.callback(history.close)
+            owner = JointAgencyOwner.restore_continuation(history.organization)
+            cleanup.callback(owner.close)
+            runtime = history.restore(owner, **options)
+            cleanup.callback(runtime.backend.close)
+            cleanup.callback(runtime.command_link.close)
+            cleanup.callback(runtime.close)
+            assert owner.assignment_for_node("director") == current
+            assert not owner.authorize_command("director", "pilot", now, scope="platform_control")
+            _grant_navigation(owner, positions, now)
+            history.close()
+        old = runtime.delivered_messages[0]
+        new, = runtime.poll_transport()
+        assert new.issued_clock_s == old.issued_clock_s and new.payload == fresh
+
+        def expect_stale(item):
+            before = runtime.backend.capture_single_world()
+            waiting, accepted = runtime.delivered_messages, runtime.accepted_commands["pilot"]
+            assert item.sequence > accepted.sequence and item.payload.valid_until_s > now
+            with pytest.raises(ValueError, match="source_assignment_changed"):
+                runtime.accept(item)
+            assert runtime.delivered_messages == waiting and runtime.accepted_commands["pilot"] is accepted
+            assert before.same_state_as(runtime.backend.capture_single_world())
+            runtime.discard_delivery(item)
+
+        expect_stale(old)
+        assert runtime.step().tasks["pilot"].task_id == "original"
+        report, in_flight = runtime.poll_transport()
+        assert report.payload.report_id == "historical" and in_flight.payload.task_id == "same-time"
+        expect_stale(in_flight)
+        runtime.accept(new)
+        assert runtime.step().tasks["pilot"] == fresh
+        assert report in runtime.delivered_messages
+        if restored:
+            assert source.accepted_tasks["pilot"].task_id == "original"
+            assert source.delivered_messages[0] == old and source.delivered_messages[0] is not old
+
+
+def test_linked_report_position_must_agree_with_route_even_when_source_and_epoch_match(linked_navigation):
+    source, agency, positions, _ = linked_navigation
+    pilot = agency.assignment_for_node("pilot")
+    other = JointPositionRef(agency.owner_scope, "other")
+    agency.register_position(position=other, node_id="other", assignment=replace(pilot, position=other))
+    now = source.step().snapshot.observations[0].sim_time
+    actual, incoming = source.poll_transport()
+    assert actual.payload.source_position == pilot.position
+    # The same sensor can serve two positions. The second position's report
+    # is valid in its own right but arrived over the first one's route.
+    different = replace(actual.payload, source_position=other, report_id="other:status")
+    source.command_link.send(source_node_id="pilot", target_node_id="director", payload=different, clock_s=now)
+    misrouted, = source.poll_transport()
+    _grant_status(agency, positions, now)
+    agency.issue_information_grant(grant_id="other", grantor=agency.assignment_for_node("director").subject,
+        source_position=other, recipient_position=positions["director"], scope="execution_status",
+        classification_ceiling="restricted", clock_s=now, valid_until_s=2)
+    before = source.delivered_messages
+    for grant_id in ("status", "other"):
+        with pytest.raises(ValueError, match="source position mismatch"):
+            source.admit_delivered_report(misrouted, grant_id=grant_id, scope="execution_status")
+        assert source.delivered_messages == before
+    admitted = source.admit_delivered_report(actual, grant_id=" status ", scope="execution_status")
+    assert admitted.report is actual.payload and admitted.grant_id == "status"
+    assert misrouted in source.delivered_messages and incoming in source.delivered_messages
+    source.discard_delivery(misrouted)
+    assert agency.consume_information_admission(admitted, clock_s=now, scope="execution_status")["step_index"] == 1
+
+
+def test_linked_navigation_reproduces_queue_inbox_native_future_and_current_rights(linked_navigation):
+    from contextlib import ExitStack
+
+    source, agency, positions, options = linked_navigation
+    now = source.current_snapshot.observations[0].sim_time
+    _grant_status(agency, positions, now)
+    link = source.command_link
+    original, expires = source.delivered_messages
+    before = link.snapshot()._state
+    history = AirTaskReplayCheckpoint(source, include_world=True)
+    assert before == link.snapshot()._state and source.delivered_messages == (original, expires)
+    with ExitStack() as cleanup:
+        cleanup.callback(history.close)
+        receivers = []
+        for _ in range(2):
+            owner = JointAgencyOwner.restore_continuation(history.organization)
+            cleanup.callback(owner.close)
+            child = history.restore(owner, **options)
+            cleanup.callback(child.backend.close)
+            cleanup.callback(child.command_link.close)
+            cleanup.callback(child.close)
+            assert child.command_link is not link and child.command_link.snapshot()._state == before
+            assert child.delivered_messages == source.delivered_messages
+            assert child.delivered_messages[0] is not original
+            with pytest.raises(ValueError, match="current_delivery_required"):
+                child.accept(original)
+            with pytest.raises(ValueError, match="Agency command scope rejected"):
+                child.accept(child.delivered_messages[0])
+            assert child.delivered_messages == (original, expires)
+            _grant_navigation(owner, positions, now)
+            receivers.append((child, owner))
+        history.close()
+        assert receivers[0][0].command_link is not receivers[1][0].command_link
+        with pytest.raises(ValueError, match="current_delivery_required"):
+            receivers[0][0].accept(receivers[1][0].delivered_messages[0])
+        traces = []
+        for runtime, owner in [(source, agency), *receivers]:
+            transport = runtime.command_link
+            if runtime is source:
+                _grant_navigation(owner, positions, now)
+            command, expired = runtime.delivered_messages
+            runtime.accept(command)
+            assert runtime.accepted_tasks["pilot"].task_id == "inbox"
+            assert runtime.delivered_messages == (expired,)
+            runtime.step()
+            clock = runtime.current_snapshot.observations[0].sim_time
+            transit = next(item for item in transport.pending if item.sequence == 5)
+            assert clock == expired.expires_at_s == transit.deliver_at_s == transit.expires_at_s
+            with pytest.raises(ValueError, match="delivery_expired"):
+                runtime.accept(expired)
+            runtime.discard_delivery(expired)
+            report, incoming = runtime.poll_transport()
+            assert [report.sequence, incoming.sequence] == [6, 7]
+            assert transport.counts == {"queued": 7, "dropped": 1, "delivered": 5, "expired": 1}
+            assert report.payload.report_id == "historical"
+            assert report.payload.source_position == positions["pilot"]
+            assert report.payload.payload["entity_key"] == source.backend.entity_keys[0]
+            assert report.payload.payload["step_index"] == 1
+            if runtime is not source:
+                with pytest.raises(ValueError, match="missing or revoked"):
+                    runtime.admit_delivered_report(report, grant_id="status", scope="execution_status")
+                assert report in runtime.delivered_messages
+                _grant_status(owner, positions, clock)
+            admitted = runtime.admit_delivered_report(report, grant_id="status", scope="execution_status")
+            assert owner.consume_information_admission(admitted, clock_s=clock, scope="execution_status")["task_id"] == "original"
+            with pytest.raises(ValueError, match="current_delivery_required"):
+                runtime.admit_delivered_report(report, grant_id="status", scope="execution_status")
+            runtime.accept(incoming)
+            assert not runtime.delivered_messages and runtime.poll_transport() == ()
+            for index in range(16):
+                _queue_task(transport, f"draw-{index}", clock, delay_s=1, drop_prob=0.5)
+            runtime.step()
+            runtime.step()
+            late, = runtime.poll_transport()
+            assert late.payload.task_id == "late"
+            with pytest.raises(ValueError, match="duplicate_or_out_of_order"):
+                runtime.accept(late)
+            runtime.discard_delivery(late)
+            assert 1 < transport.counts["dropped"] < 17
+            traces.append((runtime.backend.capture_single_world(), transport.snapshot()._state,
+                           runtime.accepted_commands, runtime.step().decisions["pilot"].action.tobytes()))
+        for world, *events in traces[1:]:
+            assert world.same_state_as(traces[0][0]) and events == list(traces[0][1:])
+
+
+def test_linked_navigation_restores_fresh_writer_and_preserves_outage_cancellation(linked_navigation):
+    from python.simulation.joint.host_link import NativeHostRangeLink
+
+    source, agency, positions, options = linked_navigation
+    link = source.command_link
+    edge = ("pilot", "director")
+    now = source.current_snapshot.observations[0].sim_time
+    old = link.bind_edge_availability_writer("source", (edge,))
+    history = AirTaskReplayCheckpoint(source, include_world=True)
+    owner = JointAgencyOwner.restore_continuation(history.organization)
+    source.close()
+    source.backend.close()
+    agency.close()
+    link.close()
+    child = history.restore(owner, **options)
+    restored = child.command_link
+    try:
+        with pytest.raises(ValueError, match="writer_not_current"):
+            restored.commit_edge_availability(old, availability_by_edge={edge: True}, clock_s=now)
+        bound = NativeHostRangeLink(child.backend, owner, restored,
+            entity_key_by_node={n: child.entity_key_by_node["pilot"] for n in edge},
+            position_by_node={n: positions[n] for n in edge}, max_range_m_by_edge={edge: 100})
+        assert bound.refresh()[0].available
+        owner.set_endpoint_available(positions["director"], available=False, clock_s=now)
+        assert not bound.refresh()[0].available
+        assert restored.counts["cancelled"] == 1 and restored.receipts[-1].sequence == 6
+        restored.set_edge_available("relay", "pilot", available=False, clock_s=now)
+        assert restored.counts["cancelled"] == 4 and not restored.pending
+        with pytest.raises(ValueError, match="unavailable"):
+            child.accept(child.delivered_messages[0])
+        assert child.step().tasks["pilot"].task_id == "original"
+        clock = child.current_snapshot.observations[0].sim_time
+        owner.set_endpoint_available(positions["director"], available=True, clock_s=clock)
+        reading, = bound.refresh()
+        assert reading.available and reading.clock_s == clock
+        restored.set_edge_available("relay", "pilot", available=True, clock_s=clock)
+        assert not child.poll_transport() and restored.counts["cancelled"] == 4
+        bound.close()
+    finally:
+        child.close()
+        restored.close()
+        child.backend.close()
+        owner.close()
+        history.close()
+
+
+@pytest.mark.parametrize("failure", ["external-delivery", "reset", "equal-restore", "ahead", "custom", "payload"])
+def test_linked_navigation_fences_incomplete_or_unsupported_transport_history(linked_navigation, failure):
+    source, _agency, _positions, _options = linked_navigation
+    link = source.command_link
+    now = source.current_snapshot.observations[0].sim_time
+    if failure == "external-delivery":
+        _queue_task(link, "external", now)
+        assert link.deliver(clock_s=now)
+    elif failure == "reset":
+        link.reset()
+    elif failure == "equal-restore":
+        link.restore(link.snapshot())
+    elif failure == "ahead":
+        _queue_task(link, "future", now + 1)
+    elif failure == "custom":
+        link.extra_decision_state = []
+    elif failure == "payload":
+        link.send(source_node_id="pilot", target_node_id="director", payload={"mutable": []}, clock_s=now)
+    before = source.backend.capture_single_world()
+    with pytest.raises((TypeError, RuntimeError), match="transport_changed|ahead_of_consumer|maintained_command_link|unsupported_transport_payload"):
+        AirTaskReplayCheckpoint(source, include_world=True)
+    assert before.same_state_as(source.backend.capture_single_world()) and not source._operation_active
+    # Transport is not a continuing grant or a precondition for prior local work.
+    assert source.step().tasks["pilot"].task_id == "original"
+
+
+@pytest.mark.parametrize("change", ["missing", "route", "send", "restore", "writer", "deny"])
+def test_linked_navigation_no_partial_publication_or_source_rewind(linked_navigation, change, monkeypatch):
+    source, _agency, _positions, options = linked_navigation
+    before = source.command_link.snapshot()._state
+    history = AirTaskReplayCheckpoint(source, include_world=True)
+    owner = JointAgencyOwner.restore_continuation(history.organization)
+    prepared, votes, writers = [], [], []
+    prepare = AirAgencyTaskRuntime._prepare_receiver
+
+    def observe(*args, **kwargs):
+        prepared.append(prepare(*args, **kwargs))
+        return prepared[-1]
+
+    def vote(_tasks, now):
+        child = prepared[0]
+        link = child.command_link
+        votes.append(link)
+        with pytest.raises(RuntimeError, match="operation_in_progress"):
+            child.poll_transport()
+        if change == "send":
+            _queue_task(link, "unexpected-draw", now, drop_prob=1)
+        elif change == "restore":
+            link.restore(link.snapshot())
+        elif change == "writer":
+            writers.append(link.bind_edge_availability_writer("too-early", (("director", "relay"),)))
+        return change != "deny"
+
+    invalid = dict(options, authorize_continuation=vote)
+    if change == "missing":
+        invalid.pop("link_options")
+    if change == "route":
+        invalid["link_options"] = dict(options["link_options"], transport_routes={})
+    try:
+        with monkeypatch.context() as hooks:
+            hooks.setattr(AirAgencyTaskRuntime, "_prepare_receiver", staticmethod(observe))
+            with pytest.raises((ValueError, RuntimeError), match=("transport_profile_mismatch|owner_mismatch|"
+                    "transport_history_mismatch|transport_changed|unpublished_transport_writer|not_authorized")):
+                history.restore(owner, **invalid)
+        assert all(candidate._closed and candidate.backend._closed for candidate in prepared)
+        assert len(votes) == int(change not in ("missing", "route"))
+        for candidate in votes:
+            with pytest.raises(RuntimeError, match="closed"):
+                candidate.snapshot()
+        assert source.command_link.snapshot()._state == before
+        retry = history.restore(owner, **options)
+        try:
+            assert retry.command_link.snapshot()._state == before and retry.delivered_messages == source.delivered_messages
+        finally:
+            retry.command_link.close()
+            retry.close()
+            retry.backend.close()
+    finally:
+        history.close()
+        owner.close()
+
+
+def test_linked_navigation_same_world_handoff_preserves_actual_link_and_inbox(linked_navigation, monkeypatch):
+    source, agency, positions, _options = linked_navigation
+    link, inbox = source.command_link, source.delivered_messages
+    owner = JointAgencyOwner.restore_continuation(agency.capture_continuation())
+    prepared = []
+    prepare = AirAgencyTaskRuntime._prepare_receiver
+
+    def observe(*args, **kwargs):
+        prepared.append(prepare(*args, **kwargs))
+        return prepared[-1]
+
+    try:
+        def send_during_vote(_tasks, clock):
+            for runtime in (source, prepared[-1]):
+                with pytest.raises(RuntimeError, match="operation_in_progress"):
+                    runtime.discard_delivery(inbox[0])
+                with pytest.raises(RuntimeError, match="operation_in_progress"):
+                    runtime.close()
+            _queue_task(link, "host-send", clock, delay_s=1)
+            return True
+
+        with monkeypatch.context() as hooks:
+            hooks.setattr(AirAgencyTaskRuntime, "_prepare_receiver", staticmethod(observe))
+            with pytest.raises(ValueError, match="transport_history_mismatch"):
+                _handoff(source, owner, positions, authorize_continuation=send_during_vote)
+        assert prepared[0]._closed and not source._closed
+        assert source.command_link is link and source.delivered_messages == inbox
+        assert link.pending[-1].payload.task_id == "host-send"
+        child = _handoff(source, owner, positions)
+        try:
+            assert child.command_link is link and source.command_link is None
+            assert child.delivered_messages[0] is inbox[0]
+            _grant_navigation(owner, positions, child.current_snapshot.observations[0].sim_time)
+            child.accept(inbox[0])
+            assert child.step().tasks["pilot"].task_id == "inbox"
+        finally:
+            child.close()
+        assert link.pending[-1].payload.task_id == "host-send"
+    finally:
+        owner.close()
+
+
+def test_linked_navigation_resumes_replayed_native_prefix_with_local_selections(native_task, monkeypatch):
+    from contextlib import ExitStack
+
+    backend, agency, positions, link, initial = native_task
+    graph = initial._router.task_graph
+    initial.close()
+    topology = dict(active_node_ids=("director", "pilot"), command_edges=(("director", "pilot"),))
+    selected = dict(task_graph=graph, position_by_node={"pilot": positions["pilot"]},
+                    entity_key_by_node={"pilot": backend.entity_keys[0]})
+    with ExitStack() as cleanup:
+        source = AirAgencyTaskRuntime(backend, agency, **selected, command_link=link)
+        cleanup.callback(source.close)
+        target = _native_backend()
+        cleanup.callback(target.close)
+        target.reset()
+        assert target.entity_keys == backend.entity_keys
+        # Replay the actual native inputs, not task acceptance or transport.
+        with monkeypatch.context() as hooks:
+            for method in ("submit_mission_commands", "step"):
+                def mirror(values, send=getattr(backend, method), replay=getattr(target, method)):
+                    replay(values)
+                    return send(values)
+                hooks.setattr(backend, method, mirror)
+            _queue_task(link, "first", 0)
+            initial_command, = source.poll_transport()
+            source.accept(initial_command)
+            source.step()
+        now = source.current_snapshot.observations[0].sim_time
+        _queue_task(link, "waiting", now)
+        waiting, = source.poll_transport()
+        _queue_task(link, "pending", now, delay_s=now)
+        expected = link.snapshot()._state
+        history = AirTaskReplayCheckpoint(source)
+        cleanup.callback(history.close)
+        owner = JointAgencyOwner.restore_continuation(history.organization)
+        cleanup.callback(owner.close)
+        source.close()
+        link.close()
+        agency.close()
+        backend.close()
+        before = _facts(target)
+        with pytest.raises(ValueError, match="continuation_not_authorized"):
+            history.resume(target, owner, **selected, link_options=topology, authorize_continuation=lambda *_: False)
+        assert _facts(target) == before
+        child = history.resume(target, owner, **selected, link_options=topology, authorize_continuation=lambda *_: True)
+        cleanup.callback(child.command_link.close)
+        cleanup.callback(child.close)
+        assert _facts(target) == before and child.command_link.snapshot()._state == expected
+        local, = child.delivered_messages
+        assert local == waiting and local is not waiting
+        for other in (waiting, replace(local)):
+            with pytest.raises(ValueError, match="current_delivery_required"):
+                child.discard_delivery(other)
+        child.cancel("pilot")
+        assert not child.accepted_tasks and child.delivered_messages == (local,)
+        _grant_navigation(owner, positions, now)
+        child.accept(local)
+        child.step()
+        late, = child.poll_transport()
+        assert late.payload.task_id == "pending"
+        child.accept(late)
+        assert not child.delivered_messages and child.step().tasks["pilot"].task_id == "pending"
+
+
+@pytest.mark.parametrize("selection", ["scope", "grant_id"])
+def test_linked_navigation_report_selection_does_not_run_caller_hooks_or_overwrite_inbox(linked_navigation, selection):
+    source, agency, positions, _ = linked_navigation
+    source.step()
+    report, incoming = source.poll_transport()
+    now = source.current_snapshot.observations[0].sim_time
+    _grant_status(agency, positions, now)
+    _queue_task(source.command_link, "new", now)
+    before = source.delivered_messages
+    calls = []
+
+    class Reentrant(str):
+        def __str__(self):
+            calls.append(source.poll_transport())
+            return super().__str__()
+
+        def __hash__(self):
+            calls.append(source.poll_transport())
+            return super().__hash__()
+
+    options = dict(grant_id="status", scope="execution_status")
+    with pytest.raises(TypeError, match="exact_report_selection_required"):
+        source.admit_delivered_report(report, **dict(options, **{selection: Reentrant(options[selection])}))
+    with pytest.raises(TypeError, match="information_report_required"):
+        source.admit_delivered_report(incoming, **options)
+    assert not calls and source.delivered_messages == before
+    source.admit_delivered_report(report, **options)
+    fresh, = source.poll_transport()
+    assert fresh.payload.task_id == "new"
+    assert source.delivered_messages == tuple(x for x in before if x is not report) + (fresh,)
+
+
+@pytest.mark.parametrize("change", ["consumed", "expired", "equal-restore", "closed"])
+def test_linked_navigation_stale_cursor_stops_inbox_operations_not_local_work(linked_navigation, change):
+    source, _agency, _positions, _ = linked_navigation
+    link, before = source.command_link, source.delivered_messages
+    clock = source.current_snapshot.observations[0].sim_time
+    if change == "consumed":
+        _queue_task(link, "removed", clock)
+        assert link.deliver(clock_s=clock)
+    elif change == "expired":
+        _queue_task(link, "expired", clock, delay_s=1, ttl_s=clock / 2)
+        source.step()
+        assert not link.deliver(clock_s=clock * 1.5) and link.counts["expired"] == 1
+    elif change == "equal-restore":
+        link.restore(link.snapshot())
+    else:
+        link.close()
+    facts = _facts(source.backend)
+    for operation in (source.poll_transport, lambda: source.discard_delivery(before[0]),
+                      lambda: source.accept(before[0]), lambda: AirTaskReplayCheckpoint(source)):
+        with pytest.raises(RuntimeError, match="transport_changed_outside_executor|command link is closed"):
+            operation()
+        assert source.delivered_messages == before and _facts(source.backend) == facts
+    assert source.step().tasks["pilot"].task_id == "original"
+
+
+@pytest.mark.parametrize("hop", [("director", "relay"), ("relay", "pilot")])
+@pytest.mark.parametrize("first_right", ["command", "information"])
+def test_linked_navigation_relay_recovery_separates_live_and_restored_rights(linked_navigation, hop, first_right):
+    """A broken hop, usable return path and independently renewed rights at one boundary."""
+    from contextlib import ExitStack
+
+    source, agency, positions, options = linked_navigation
+    link = source.command_link
+    now = source.current_snapshot.observations[0].sim_time
+    _grant_status(agency, positions, now)
+    selection = dict(grant_id="status", scope="execution_status")
+    edge = ("director", "pilot")
+    organization = {node: agency.snapshot(position) for node, position in positions.items()}
+    audit = agency.audit
+    original, expiring = source.delivered_messages
+    forward = tuple(item.sequence for item in link.pending if item.target_node_id == "pilot")
+    reverse, = (item for item in link.pending if item.target_node_id == "director")
+    assert len(forward) == 3 and agency.authorize_command(*edge, now, scope="platform_control")
+    link.set_edge_available(*hop, available=False, clock_s=now)
+    assert agency.authorize_command(*edge, now, scope="platform_control")
+    assert agency.audit == audit and organization == {n: agency.snapshot(p) for n, p in positions.items()}
+    assert link.pending == (reverse,)
+    assert sorted(r.sequence for r in link.receipts if r.outcome == "cancelled") == sorted(forward)
+    with pytest.raises(ValueError, match="transport edge is unavailable"):
+        source.accept(original)
+    assert source.delivered_messages == (original, expiring)
+
+    with ExitStack() as cleanup:
+        history = AirTaskReplayCheckpoint(source, include_world=True)
+        cleanup.callback(history.close)
+        owner = JointAgencyOwner.restore_continuation(history.organization)
+        cleanup.callback(owner.close)
+        child = history.restore(owner, **options)
+        cleanup.callback(child.backend.close)
+        cleanup.callback(child.command_link.close)
+        cleanup.callback(child.close)
+        history.close()
+        restored = child.command_link
+        local, stale = child.delivered_messages
+        assert local == original and local is not original
+        assert all(owner.assignment_for_node(n) == agency.assignment_for_node(n) for n in positions)
+        assert not owner.authorize_command(*edge, now, scope="platform_control")
+        with pytest.raises(ValueError, match="transport edge is unavailable"):
+            child.accept(local)
+        restored.set_edge_available(*hop, available=True, clock_s=now)
+        restored.require_route(*edge)
+        with pytest.raises(ValueError, match="Agency command scope rejected"):
+            child.accept(local)
+        assert child.delivered_messages == (local, stale)
+        assert restored.pending == (reverse,) and restored.counts["cancelled"] == len(forward)
+
+        # Same local work despite different forward connectivity and rights.
+        prior, resumed = source.step(), child.step()
+        assert prior.tasks == resumed.tasks and resumed.tasks["pilot"].task_id == "original"
+        assert prior.decisions["pilot"].action.tobytes() == resumed.decisions["pilot"].action.tobytes()
+        assert source.backend.capture_single_world().same_state_as(child.backend.capture_single_world())
+        clock = resumed.snapshot.observations[0].sim_time
+        live_report, = source.poll_transport()
+        report, = child.poll_transport()
+        assert live_report == report == reverse and report is not live_report
+        live = source.admit_delivered_report(live_report, **selection)
+        expected = agency.consume_information_admission(live, scope="execution_status", clock_s=clock)
+        assert expected["task_id"] == "original" and expected["step_index"] == 1
+        with pytest.raises(ValueError, match="missing or revoked"):
+            child.admit_delivered_report(report, **selection)
+        assert child.delivered_messages == (local, stale, report)
+
+        # Exercise both admission orders: neither right implies the other.
+        if first_right == "command":
+            _grant_navigation(owner, positions, clock)
+            child.accept(local)
+            with pytest.raises(ValueError, match="missing or revoked"):
+                child.admit_delivered_report(report, **selection)
+            assert child.delivered_messages == (stale, report)
+        _grant_status(owner, positions, clock)
+        admitted = child.admit_delivered_report(report, **selection)
+        assert owner.consume_information_admission(admitted, scope="execution_status", clock_s=clock) == expected
+        if first_right == "information":
+            with pytest.raises(ValueError, match="Agency command scope rejected"):
+                child.accept(local)
+            assert child.delivered_messages == (local, stale)
+            _grant_navigation(owner, positions, clock)
+            child.accept(local)
+        with pytest.raises(ValueError, match="delivery_expired"):
+            child.accept(stale)
+        child.discard_delivery(stale)
+        assert not child.delivered_messages and not child.poll_transport()
+        assert child.step().tasks["pilot"].task_id == "inbox"
+        # Renewing the child's rights does not recover the parent's route or
+        # consume its outstanding entries. No cancelled send is replayed.
+        with pytest.raises(ValueError, match="transport edge is unavailable"):
+            link.require_route(*edge)
+        assert source.delivered_messages == (original, expiring)
+        assert source.accepted_tasks["pilot"].task_id == "original"
+        assert link.pending == restored.pending == () and link.counts == restored.counts
+
+
+@pytest.mark.parametrize("restore", [False, True])
+def test_air_status_requires_real_emission_and_exact_historical_sequence(linked_navigation, restore):
+    from contextlib import ExitStack
+
+    source, agency, positions, options = linked_navigation
+    clock = source.current_snapshot.observations[0].sim_time
+    original, = (item for item in source.command_link.pending if item.target_node_id == "director")
+    copied = replace(original.payload)
+    assert copied == original.payload and copied is not original.payload
+    source.command_link.send(source_node_id="pilot", target_node_id="director", payload=copied, clock_s=clock)
+    copy_receipt, = source.poll_transport()
+    with ExitStack() as cleanup:
+        runtime, owner = source, agency
+        if restore:
+            history = AirTaskReplayCheckpoint(source, include_world=True)
+            cleanup.callback(history.close)
+            owner = JointAgencyOwner.restore_continuation(history.organization)
+            cleanup.callback(owner.close)
+            runtime = history.restore(owner, **options)
+            cleanup.callback(runtime.backend.close)
+            cleanup.callback(runtime.command_link.close)
+            cleanup.callback(runtime.close)
+            history.close()
+        _grant_status(owner, positions, clock)
+        chosen = dict(grant_id="status", scope="execution_status")
+        before = runtime.delivered_messages
+        candidate, = (item for item in before if item.sequence == copy_receipt.sequence)
+        with pytest.raises(ValueError, match="report_not_emitted_by_selected_runtime"):
+            runtime.admit_delivered_report(candidate, **chosen)
+        assert before == runtime.delivered_messages
+        runtime.step()
+        delivery, = (item for item in runtime.poll_transport() if item.target_node_id == "director")
+        assert runtime.admit_delivered_report(delivery, **chosen).report == original.payload
+        if restore:
+            # A receipt from the source does not license a new receiver-side send.
+            runtime.command_link.send(source_node_id="pilot", target_node_id="director", payload=delivery.payload,
+                                      clock_s=runtime.current_snapshot.observations[0].sim_time)
+            replay, = runtime.poll_transport()
+            with pytest.raises(ValueError, match="report_not_emitted_by_selected_runtime"):
+                runtime.admit_delivered_report(replay, **chosen)
+
+
+def test_air_report_transport_cannot_precede_declared_publication(linked_navigation):
+    source, agency, positions, _ = linked_navigation
+    publisher = AirAgencyReportSource(source, agency, source_position=positions["pilot"],
+                                      entity_key=source.backend.entity_keys[0])
+    now = source.step().snapshot.observations[0].sim_time
+    source.poll_transport()
+    _grant_status(agency, positions, now)
+    report = publisher.emit(report_id="late-publication", clock_s=now + 0.001, classification="restricted", confidence=1)
+    source.command_link.send(source_node_id="pilot", target_node_id="director", payload=report, clock_s=now)
+    bad, = source.poll_transport()
+    source.step()
+    with pytest.raises(ValueError, match="transport_precedes_publication"):
+        source.admit_delivered_report(bad, grant_id="status", scope="execution_status")
+    assert bad in source.delivered_messages
+
+
+def test_selected_delivery_receipts_do_not_cross_native_children_or_lie_about_time(linked_navigation):
+    from contextlib import ExitStack
+    import gc
+    import weakref
+
+    source, agency, positions, options = linked_navigation
+    with ExitStack() as cleanup:
+        history = AirTaskReplayCheckpoint(source, include_world=True)
+        cleanup.callback(history.close)
+        owner = JointAgencyOwner.restore_continuation(history.organization)
+        cleanup.callback(owner.close)
+        child = history.restore(owner, **options)
+        cleanup.callback(child.backend.close)
+        cleanup.callback(child.command_link.close)
+        cleanup.callback(child.close)
+        history.close()
+        selected = dict(grant_id="status", scope="execution_status")
+        results = []
+        for runtime, organization in ((source, agency), (child, owner)):
+            clock = runtime.step().snapshot.observations[0].sim_time
+            delivery, = (entry for entry in runtime.poll_transport() if entry.target_node_id == "director")
+            _grant_status(organization, positions, clock, delivery_owner=runtime)
+            receipt = runtime.admit_delivered_report(delivery, **selected)
+            results.append(receipt)
+            assert organization.consume_information_admission(
+                receipt, clock_s=clock, scope="execution_status")["task_id"] == "original"
+            with pytest.raises(ValueError, match="delivery not confirmed"):
+                organization.consume_information_admission(receipt, clock_s=clock + 0.01, scope="execution_status")
+        parent, independent = results
+        assert parent == independent and parent is not independent
+        for organization, wrong in ((agency, independent), (owner, parent)):
+            with pytest.raises(ValueError, match="delivery not confirmed"):
+                organization.consume_information_admission(wrong, clock_s=clock, scope="execution_status")
+        now = source.step().snapshot.observations[0].sim_time
+        with pytest.raises(ValueError, match="delivery not confirmed"):
+            agency.consume_information_admission(parent, scope="execution_status", clock_s=clock)
+        assert agency.consume_information_admission(parent, scope="execution_status", clock_s=now)["step_index"] == 1
+        child.close()
+        with pytest.raises(ValueError, match="delivery not confirmed"):
+            owner.consume_information_admission(independent, scope="execution_status", clock_s=clock)
+        retained = weakref.ref(parent)
+        del results, parent, wrong
+        gc.collect()
+        assert retained() is None
