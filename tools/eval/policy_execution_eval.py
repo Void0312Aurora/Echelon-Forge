@@ -31,31 +31,16 @@ from tools.eval.sb3_eval_base import (
     make_env_settings,
 )
 from tools.io_utils import load_json_config, write_json_output
+from python.training.bootstrap import load_training_config
+from python.training.cli import add_checkpoint_receipt_arg
 from python.training.cooperative_policy_dispatch import (
     CooperativeRouteLayout,
     CooperativeRoutePolicyDispatcher,
-    resolve_cooperative_policy_models,
+    resolve_cooperative_policy_loads,
 )
 
 
 VALID_MODES = {"single", "cooperative"}
-
-
-def _resolve_policy_model_path(path: str, train_config_path: str) -> str:
-    """Resolve route model paths using the config directory and repository root."""
-
-    raw = str(path).strip()
-    if os.path.isabs(raw):
-        return os.path.abspath(raw)
-    candidates = (
-        os.path.join(os.path.dirname(os.path.abspath(train_config_path)), raw),
-        os.path.join(REPO_ROOT, raw),
-        os.path.abspath(raw),
-    )
-    for candidate in candidates:
-        if os.path.exists(candidate):
-            return os.path.abspath(candidate)
-    return os.path.abspath(candidates[0])
 
 
 def _build_single_env(scenario_path: str, train_config: dict[str, Any], args: argparse.Namespace):
@@ -146,9 +131,25 @@ def _run_single_episode(
     }
 
 
+def _receipt_evidence(args, routes=None):
+    if routes:
+        pins = {route: item.receipt_sha256 for route, item in routes.items() if item.receipt_sha256 is not None}
+        return {"policy_receipts": pins} if pins else {}
+    pin = getattr(args, "checkpoint_receipt_sha256", None)
+    return {"checkpoint_receipt_sha256": pin} if pin is not None else {}
+
+
+def _load_selected_model(args, train_config):
+    pin = getattr(args, "checkpoint_receipt_sha256", None)
+    return load_sb3_policy(
+        os.path.abspath(args.model), algo=str(args.algo), device=str(args.device),
+        expected_config=train_config if pin is not None else None, receipt_sha256=pin,
+    )
+
+
 def _run_single_eval(args: argparse.Namespace) -> int:
     train_config = load_json_config(os.path.abspath(args.train_config))
-    model = load_sb3_policy(os.path.abspath(args.model), algo=str(args.algo), device=str(args.device))
+    model = _load_selected_model(args, train_config)
     env, env_settings = _build_single_env(os.path.abspath(args.scenario), train_config, args)
 
     try:
@@ -176,6 +177,7 @@ def _run_single_eval(args: argparse.Namespace) -> int:
             "mode": "single",
             "scenario": os.path.abspath(args.scenario),
             "train_config": os.path.abspath(args.train_config),
+            **_receipt_evidence(args),
             "model": os.path.abspath(args.model),
             "algo": str(args.algo),
             "episodes": int(args.episodes),
@@ -402,21 +404,24 @@ def _aggregate_slot_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _run_cooperative_eval(args: argparse.Namespace) -> int:
-    train_config = load_json_config(os.path.abspath(args.train_config))
+    train_config = load_training_config(os.path.abspath(args.train_config))
+    route_loads = resolve_cooperative_policy_loads(train_config, train_config_path=args.train_config)
+    if bool(route_loads) == bool(args.model):
+        raise ValueError("cooperative evaluation requires exactly one of --model or cooperative_execution.policy_models")
     env_settings = make_env_settings(train_config, args, include_runtime_overrides=True)
-    route_model_paths = resolve_cooperative_policy_models(train_config)
-    if not route_model_paths and not args.model:
-        raise ValueError("cooperative evaluation requires --model or cooperative_execution.policy_models")
     model = None
     route_models = {}
-    if route_model_paths:
-        for route, path in route_model_paths.items():
-            resolved_path = _resolve_policy_model_path(path, args.train_config)
+    if route_loads:
+        if getattr(args, "checkpoint_receipt_sha256", None) is not None:
+            raise ValueError("select a separate receipt_sha256 for each cooperative model route")
+        for route, item in route_loads.items():
             route_models[route] = load_sb3_policy(
-                os.path.abspath(resolved_path), algo=str(args.algo), device=str(args.device)
+                item.model_path, algo=str(args.algo), device=str(args.device),
+                expected_config=item.expected_config, resource_selection=item.resource_selection,
+                receipt_sha256=item.receipt_sha256,
             )
     else:
-        model = load_sb3_policy(os.path.abspath(args.model), algo=str(args.algo), device=str(args.device))
+        model = _load_selected_model(args, train_config)
     action_wrapper_kwargs = _cooperative_action_wrapper_kwargs(train_config)
     env = create_cooperative_backend(
         backend_id="world_batch",
@@ -425,9 +430,8 @@ def _run_cooperative_eval(args: argparse.Namespace) -> int:
         action_wrapper_kwargs=action_wrapper_kwargs,
         **env_settings,
     )
-    curriculum_applied = _apply_curriculum_stage(env, train_config, args.curriculum_stage)
-
     try:
+        curriculum_applied = _apply_curriculum_stage(env, train_config, args.curriculum_stage)
         world_rows: list[dict[str, Any]] = []
         flat_slot_rows: list[dict[str, Any]] = []
         for ep in range(int(args.episodes)):
@@ -466,10 +470,8 @@ def _run_cooperative_eval(args: argparse.Namespace) -> int:
             "scenario": os.path.abspath(args.scenario),
             "train_config": os.path.abspath(args.train_config),
             "model": None if route_models else os.path.abspath(args.model),
-            "policy_models": {
-                str(route): _resolve_policy_model_path(path, args.train_config)
-                for route, path in route_model_paths.items()
-            },
+            "policy_models": {route: item.model_path for route, item in route_loads.items()},
+            **_receipt_evidence(args, route_loads),
             "algo": str(args.algo),
             "episodes": int(args.episodes),
             "seed_start": int(args.seed),
@@ -536,6 +538,7 @@ def _run_cooperative_eval(args: argparse.Namespace) -> int:
 
 def _build_mode_parser(mode: str) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Evaluate single-agent and cooperative learned execution policies.")
+    add_checkpoint_receipt_arg(parser)
     parser.add_argument("--mode", default=mode, choices=sorted(VALID_MODES), help="Evaluation mode.")
 
     if mode == "single":
