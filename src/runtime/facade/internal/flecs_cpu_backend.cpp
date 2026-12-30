@@ -106,16 +106,27 @@ void FlecsCpuBackend::configure(const runtime::backend::ConfigureRequest &reques
 runtime::backend::ContentResult
 FlecsCpuBackend::load_content(const runtime::backend::ContentRequest &request) {
     runtime::backend::ContentResult result{};
-    const std::string &path = required_string(request.path, "content path");
     switch (request.kind) {
     case runtime::backend::ContentKind::Database:
-        result.loaded = runtime_.load_database(path);
+        result.loaded = runtime_.load_database(required_string(request.path, "content path"));
         return result;
     case runtime::backend::ContentKind::UnitDefinitions:
-        result.loaded = runtime_.load_unit_definitions(path, &result.error);
+        result.loaded = runtime_.load_unit_definitions(
+            required_string(request.path, "content path"), &result.error);
+        return result;
+    case runtime::backend::ContentKind::SelectedUnitCatalog:
+        if (!request.unit_catalog) throw std::invalid_argument("missing unit catalog request");
+        result.unit_catalog = runtime_.admit_unit_catalog(*request.unit_catalog);
+        result.loaded = result.unit_catalog.admitted();
         return result;
     }
     throw std::invalid_argument("unknown backend content kind");
+}
+
+int FlecsCpuBackend::resolve_default_loadout_station(std::size_t world_index,
+                                                     const std::string &platform,
+                                                     const std::string &store) const {
+    return runtime_.resolve_default_loadout_station(world_index, platform, store);
 }
 
 void FlecsCpuBackend::reset(const runtime::backend::ResetRequest &request) {
@@ -296,6 +307,14 @@ bool FlecsCpuBackend::room_temperature_readout_is_current(
     return runtime_.room_temperature_readout_is_current(readout);
 }
 
+const std::vector<runtime::scheduler::StageNodeManifest> &
+FlecsCpuBackend::maintained_stage_node_manifests() const {
+    if (!runtime_.batch_healthy()) {
+        throw std::logic_error("stage catalog unavailable on a failed-closed batch");
+    }
+    return maintained_stages_;
+}
+
 runtime::environment::TerrainElevationReadout
 FlecsCpuBackend::read_terrain_elevation(std::size_t world_index, double x_m, double y_m) const {
     return runtime_.read_terrain_elevation(world_index, x_m, y_m);
@@ -306,9 +325,75 @@ bool FlecsCpuBackend::terrain_elevation_readout_is_current(
     return runtime_.terrain_elevation_readout_is_current(readout);
 }
 
+std::optional<runtime::environment::TerrainElevationRegion>
+FlecsCpuBackend::read_terrain_elevation_region(
+    std::size_t world_index, runtime::environment::TerrainCellBounds bounds) const {
+    return runtime_.read_terrain_elevation_region(world_index, bounds);
+}
+
 bool FlecsCpuBackend::set_terrain_raster_layout(std::size_t world_index,
                                                 IEnvironmentModel::TerrainRasterLayout layout) {
     return runtime_.set_terrain_raster_layout(world_index, layout);
+}
+
+runtime::environment::TerrainResourceAdmission FlecsCpuBackend::admit_terrain_resource(
+    const runtime::environment::TerrainResourceRequest &request,
+    const runtime::environment::TerrainElevationReadout &expected) {
+    return runtime_.admit_terrain_resource(request, expected);
+}
+
+runtime::environment::WindFieldReadout FlecsCpuBackend::read_wind_field(std::size_t world_index,
+                                                                        double altitude_m) const {
+    return runtime_.read_wind_field(world_index, altitude_m);
+}
+
+bool FlecsCpuBackend::wind_field_readout_is_current(
+    const runtime::environment::WindFieldReadout &readout) const {
+    return runtime_.wind_field_readout_is_current(readout);
+}
+
+runtime::environment::WindFieldWriter
+FlecsCpuBackend::bind_wind_field_writer(std::string writer_id,
+                                        const runtime::environment::WindFieldReadout &expected) {
+    return runtime_.bind_wind_field_writer(std::move(writer_id), expected);
+}
+
+runtime::environment::WindFieldAdmission
+FlecsCpuBackend::commit_wind_field(const runtime::environment::WindFieldParameters &parameters,
+                                   const runtime::environment::WindFieldWriter &writer) {
+    return runtime_.commit_wind_field(parameters, writer);
+}
+
+runtime::state::ChildOfPartitionReadout
+FlecsCpuBackend::read_child_of_partition(const WorldEntityRef &root) const {
+    return runtime_.read_child_of_partition(root);
+}
+
+bool FlecsCpuBackend::child_of_partition_is_current(
+    const runtime::state::ChildOfPartitionReadout &readout) const {
+    return runtime_.child_of_partition_is_current(readout);
+}
+
+runtime::naval::StationRelationReadout
+FlecsCpuBackend::read_station_relations(std::size_t world_index,
+                                        std::vector<std::uint64_t> source_ids) const {
+    return runtime_.read_station_relations(world_index, std::move(source_ids));
+}
+
+bool FlecsCpuBackend::station_relations_are_current(
+    const runtime::naval::StationRelationReadout &readout) const {
+    return runtime_.station_relations_are_current(readout);
+}
+
+runtime::naval::StationRelationWriter FlecsCpuBackend::bind_station_relation_writer(
+    std::string writer_id, const runtime::naval::StationRelationReadout &expected) {
+    return runtime_.bind_station_relation_writer(std::move(writer_id), expected);
+}
+
+void FlecsCpuBackend::commit_station_relations(
+    const runtime::naval::StationRelationWriter &writer,
+    const std::vector<runtime::naval::StationRelationUpdate> &updates) {
+    runtime_.commit_station_relations(writer, updates);
 }
 
 std::uint64_t FlecsCpuBackend::native_runtime_world_generation(std::size_t world_index) const {
@@ -333,6 +418,23 @@ FlecsCpuBackend::native_snapshot_expectation(std::size_t world_index) const {
     }
     auto &world = const_cast<SimulationKernel &>(runtime_.world_raw_quarantine(world_index));
     return read_runtime_native_snapshot_expectation(world, native_step_sequences_[world_index]);
+}
+
+RuntimeNativeWorldCheckpoint
+FlecsCpuBackend::capture_world_batch(const std::vector<WorldEntityRef> &refs) {
+    ensure_native_branch_source_healthy();
+    return RuntimeNativeWorldCheckpoint(std::make_shared<RuntimeNativeWorldCheckpoint::State>(
+        runtime_.capture_world_batch(native_step_sequences_, refs)));
+}
+
+std::vector<WorldEntityRef>
+FlecsCpuBackend::restore_world_batch(const RuntimeNativeWorldCheckpoint &checkpoint) {
+    const auto &state = checkpoint.state_->checkpoint;
+    auto refs = runtime_.restore_world_batch(state);
+    for (std::size_t i = 0; i < state.worlds.size(); ++i) {
+        native_step_sequences_.at(i) = state.worlds[i].step;
+    }
+    return refs;
 }
 
 RuntimeNativeSnapshotCheckResult FlecsCpuBackend::validate_native_snapshot_expectation(

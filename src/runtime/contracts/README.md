@@ -91,6 +91,24 @@ manifest admission remains separate.
 
 ## Allowed
 
+[ChildOfPartitionReadout](child_of_partition_readout.h) is an internal C++-only
+immutable relation projection for the actual native top-level SimObject subtree
+owner. It shares [StateSourceReference](state_source_reference.h) vocabulary with
+the room Entity and elevation Field readouts, not the public identity ABI.
+Its copied sorted index owns no ECS state and grants no hierarchy-write rights;
+only the native owner can revalidate it. It is neither a mutation journal nor a
+persistent transfer format; see the [facade contract](../facade/README.md#native-childof-root-partition-c-only).
+
+[TerrainResourceWriter](environment/terrain_resource_writer.h) is a different,
+internal native setup authority issued only by the actual kernel. It is not
+constructed from a `StateSourceReference` or a successful read. The native setup
+owner explicitly selects an exclusive current Field publication; only the
+existing Environment owner can publish the selected exact terrain resource.
+Copies share one short-lived authority and never retain the World/provider.
+See [scoped terrain setup publication](../../core/engine/README.md#scoped-terrain-setup-publication)
+for conflict, lifetime, outcome and compatibility boundaries. It is not part of
+the installed public identity ABI, a persistent grant format or a generic ACL.
+
 - Lightweight references such as `WorldEntityRef`.
 - DTOs for batch setup, commands, tasking, and episode-step requests.
 - Request/result types composed only of value types, component DTOs, and mission runtime DTOs.
@@ -161,3 +179,14 @@ this adapter and does not require live-produced artifact publication. The
 artifact route supplies no P4 validity, live authority, facade/engine artifact
 cutover, installed ABI/wire/storage support or cross-release compatibility
 guarantee.
+
+### Exact-evaluation applicability
+
+`admit_fidelity_profile_request` checks a CPU baseline and comparison budget only.
+`P0-P10 semantic lifecycle`, `observation_packet` and `diagnostics_trace` constrain
+event/snapshot identity, the observation envelope and numerical payload, and
+structured ancestry respectively. Unknown, duplicate or out-of-scope evidence
+fails. Neither prose nor `validation_gate` proves model validity. The live
+`RuntimeFacade.admit_fidelity_request` also requires a healthy batch, realized
+certified Worlds, matching backend and the selected profile's committed export
+stage. It does not switch models, grant observation rights or select rendering detail.

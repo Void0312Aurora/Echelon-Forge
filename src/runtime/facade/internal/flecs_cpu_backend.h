@@ -38,6 +38,8 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
     void configure(const runtime::backend::ConfigureRequest &request) override;
     runtime::backend::ContentResult
     load_content(const runtime::backend::ContentRequest &request) override;
+    int resolve_default_loadout_station(std::size_t world_index, const std::string &platform,
+                                        const std::string &store) const override;
     void reset(const runtime::backend::ResetRequest &request) override;
     runtime::backend::SetupResult setup(const runtime::backend::SetupRequest &request) override;
     runtime::backend::InputResult inject(const runtime::backend::InputBatch &input) override;
@@ -53,16 +55,53 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
     bool room_temperature_readout_is_current(
         const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout)
         const override;
+    const std::vector<runtime::scheduler::StageNodeManifest> &
+    maintained_stage_node_manifests() const override;
     runtime::environment::TerrainElevationReadout
     read_terrain_elevation(std::size_t world_index, double x_m, double y_m) const override;
     bool terrain_elevation_readout_is_current(
         const runtime::environment::TerrainElevationReadout &readout) const override;
+    [[nodiscard]] std::optional<runtime::environment::TerrainElevationRegion>
+    read_terrain_elevation_region(std::size_t world_index,
+                                  runtime::environment::TerrainCellBounds bounds) const override;
     bool set_terrain_raster_layout(std::size_t world_index,
                                    IEnvironmentModel::TerrainRasterLayout layout) override;
+    runtime::environment::TerrainResourceAdmission
+    admit_terrain_resource(const runtime::environment::TerrainResourceRequest &request,
+                           const runtime::environment::TerrainElevationReadout &expected) override;
     std::uint64_t native_runtime_world_generation(std::size_t world_index) const override;
+    runtime::environment::WindFieldReadout read_wind_field(std::size_t world_index,
+                                                           double altitude_m) const override;
+    bool wind_field_readout_is_current(
+        const runtime::environment::WindFieldReadout &readout) const override;
+    runtime::environment::WindFieldWriter
+    bind_wind_field_writer(std::string writer_id,
+                           const runtime::environment::WindFieldReadout &expected) override;
+    runtime::environment::WindFieldAdmission
+    commit_wind_field(const runtime::environment::WindFieldParameters &parameters,
+                      const runtime::environment::WindFieldWriter &writer) override;
+    runtime::state::ChildOfPartitionReadout
+    read_child_of_partition(const WorldEntityRef &root) const override;
+    bool child_of_partition_is_current(
+        const runtime::state::ChildOfPartitionReadout &readout) const override;
+    runtime::naval::StationRelationReadout
+    read_station_relations(std::size_t world_index,
+                           std::vector<std::uint64_t> source_ids) const override;
+    bool station_relations_are_current(
+        const runtime::naval::StationRelationReadout &readout) const override;
+    runtime::naval::StationRelationWriter
+    bind_station_relation_writer(std::string writer_id,
+                                 const runtime::naval::StationRelationReadout &expected) override;
+    void commit_station_relations(
+        const runtime::naval::StationRelationWriter &writer,
+        const std::vector<runtime::naval::StationRelationUpdate> &updates) override;
     RuntimeNativeSnapshotFacts native_snapshot_facts(std::size_t world_index) const override;
     RuntimeNativeSnapshotExpectation
     native_snapshot_expectation(std::size_t world_index) const override;
+    RuntimeNativeWorldCheckpoint
+    capture_world_batch(const std::vector<WorldEntityRef> &refs) override;
+    std::vector<WorldEntityRef>
+    restore_world_batch(const RuntimeNativeWorldCheckpoint &checkpoint) override;
     RuntimeNativeSnapshotCheckResult validate_native_snapshot_expectation(
         std::size_t world_index, const RuntimeNativeSnapshotExpectation &expected) const override;
     RuntimeNativeBranchForkResult
@@ -97,5 +136,10 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
     // WorldBatchRuntime's own failure fence; apply the same fence here.
     void ensure_native_branch_source_healthy() const;
     WorldBatchRuntime runtime_;
+    // The closed profile is fixed at construction, even across reset and resize.
+    // Keep the selected contracts immutable; the window loop must not copy all
+    // packet/shard/trace strings per step or re-select a profile by name.
+    const std::vector<runtime::scheduler::StageNodeManifest> maintained_stages_ =
+        runtime_.maintained_stage_node_manifests();
     std::vector<std::uint64_t> native_step_sequences_;
 };

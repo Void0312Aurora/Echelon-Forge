@@ -83,6 +83,15 @@ TEST_CASE("CUDA flight dynamics commits CPU-parity airframe dynamics from reside
     }
     backend.inject({.pilot_actions = actions});
     backend.advance({.kind = runtime::backend::AdvanceKind::WorldBatch});
+    const auto exported = backend.export_snapshot("dynamics-owner-test");
+    CHECK(exported.dynamics_owner.owner_id == "cuda_resident.flight_dynamics");
+    CHECK(exported.dynamics_owner.logical_process_id == "fixed_air.flight_dynamics.v1");
+    CHECK(exported.dynamics_owner.binding_id == "cuda_resident.device_window");
+    CHECK(exported.dynamics_owner.time_policy == "bounded_fixed_dt_per_world");
+    CHECK(exported.dynamics_owner.publication_barrier == "window_commit");
+    CHECK(exported.dynamics_owner.lifecycle == "reset->setup->inject->publish->commit");
+    CHECK(exported.dynamics_owner.failure_policy.find("preserves_committed_state") !=
+          std::string::npos);
     auto &store = testing::CudaResidentBackendTestAccess::world_store(backend);
     const auto state = testing::CudaWorldStoreTestAccess::read_state(store);
     REQUIRE(state.worlds.size() == 2);

@@ -430,6 +430,16 @@ CudaResidentBackend::export_snapshot(const std::string &request_id) const {
     }
     const CudaWorldStoreStateSnapshot source = store_.state_snapshot();
     CudaResidentExportSnapshot result{};
+    result.dynamics_owner = {
+        .owner_id = "cuda_resident.flight_dynamics",
+        .logical_process_id = "fixed_air.flight_dynamics.v1",
+        .configuration_id = "cuda_resident.fixed_air_fixture.v1",
+        .binding_id = "cuda_resident.device_window",
+        .time_policy = "bounded_fixed_dt_per_world",
+        .publication_barrier = "window_commit",
+        .lifecycle = "reset->setup->inject->publish->commit",
+        .failure_policy = "failed_window_preserves_committed_state_and_retries_same_input",
+    };
     const bool observation_projection_ready =
         !source.worlds.empty() &&
         std::all_of(source.worlds.begin(), source.worlds.end(), [](const auto &world) {

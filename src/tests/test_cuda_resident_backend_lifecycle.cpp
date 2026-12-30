@@ -181,4 +181,12 @@ TEST_CASE("CUDA resident backend keeps unsupported semantics fail closed") {
     CHECK_NOTHROW(backend.export_state({}));
     CHECK_THROWS_AS(backend.export_state({.include_recent_engagement_events = true}),
                     std::logic_error);
+
+    // These targets intentionally link no CPU facade/core. Empty branch result
+    // destruction must remain available without that implementation image.
+    {
+        const RuntimeNativeBranchForkResult branch;
+        CHECK(branch.status == RuntimeNativeBranchForkStatus::SourceRejected);
+        CHECK(branch.branch == nullptr);
+    }
 }

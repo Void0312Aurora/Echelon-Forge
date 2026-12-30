@@ -10,9 +10,16 @@
 #include <vector>
 
 #include "runtime/facade/runtime_facade_types.h"
+#include "runtime/contracts/stage_node_manifest_registry.h"
 #include "runtime/contracts/mechanisms/room_temperature_readout.h"
+#include "runtime/contracts/environment/terrain_elevation_region.h"
 #include "runtime/contracts/environment/terrain_elevation_readout.h"
 #include "runtime/contracts/environment/terrain_raster_layout.h"
+#include "runtime/contracts/environment/terrain_resource_admission.h"
+#include "runtime/contracts/environment/wind_field.h"
+#include "runtime/contracts/content/unit_catalog_admission.h"
+#include "runtime/contracts/child_of_partition_readout.h"
+#include "runtime/contracts/naval_station_relation.h"
 #include "components/systems/comm.h"
 
 class IWorldBatchCompatibilityPort;
@@ -67,16 +74,19 @@ struct ConfigureRequest {
 enum class ContentKind : std::uint8_t {
     Database,
     UnitDefinitions,
+    SelectedUnitCatalog,
 };
 
 struct ContentRequest {
     ContentKind kind = ContentKind::Database;
     const std::string *path = nullptr;
+    const runtime::content::UnitCatalogRequest *unit_catalog = nullptr;
 };
 
 struct ContentResult {
     bool loaded = false;
     std::string error;
+    runtime::content::UnitCatalogResult unit_catalog;
 };
 
 struct ResetRequest {
@@ -249,6 +259,10 @@ class IWorldBatchBackend {
     virtual void configure(const runtime::backend::ConfigureRequest &request) = 0;
     virtual runtime::backend::ContentResult
     load_content(const runtime::backend::ContentRequest &request) = 0;
+    virtual int resolve_default_loadout_station(std::size_t, const std::string &,
+                                                const std::string &) const {
+        throw std::logic_error("selected backend does not expose default loadout stations");
+    }
     virtual void reset(const runtime::backend::ResetRequest &request) = 0;
     virtual runtime::backend::SetupResult setup(const runtime::backend::SetupRequest &request) = 0;
     virtual runtime::backend::InputResult inject(const runtime::backend::InputBatch &input) = 0;
@@ -271,6 +285,14 @@ class IWorldBatchBackend {
         return false;
     }
 
+    // Detached, owner-selected contracts only. No backend is upgraded by a
+    // registry entry and an unsupported provider must not borrow the CPU seed.
+    virtual const std::vector<runtime::scheduler::StageNodeManifest> &
+    maintained_stage_node_manifests() const {
+        static const std::vector<runtime::scheduler::StageNodeManifest> unsupported;
+        return unsupported;
+    }
+
     virtual runtime::environment::TerrainElevationReadout
     read_terrain_elevation(std::size_t, double, double) const {
         throw std::logic_error("selected backend does not expose terrain elevation readouts");
@@ -279,11 +301,66 @@ class IWorldBatchBackend {
         const runtime::environment::TerrainElevationReadout &) const {
         return false;
     }
+    virtual std::optional<runtime::environment::TerrainElevationRegion>
+    read_terrain_elevation_region(std::size_t, runtime::environment::TerrainCellBounds) const {
+        return std::nullopt;
+    }
     virtual bool set_terrain_raster_layout(std::size_t, runtime::environment::TerrainRasterLayout) {
         return false;
     }
+    virtual runtime::environment::TerrainResourceAdmission
+    admit_terrain_resource(const runtime::environment::TerrainResourceRequest &,
+                           const runtime::environment::TerrainElevationReadout &) {
+        return runtime::environment::TerrainResourceAdmission::UnsupportedBackend;
+    }
 
-    // Native identity/branch seam.  Implementations must bind these facts to
+    virtual runtime::environment::WindFieldReadout read_wind_field(std::size_t, double) const {
+        throw std::logic_error("selected backend does not expose wind Field readouts");
+    }
+    virtual bool
+    wind_field_readout_is_current(const runtime::environment::WindFieldReadout &) const {
+        return false;
+    }
+    virtual runtime::environment::WindFieldWriter
+    bind_wind_field_writer(std::string, const runtime::environment::WindFieldReadout &) {
+        throw std::logic_error("selected backend does not admit wind Field writers");
+    }
+    virtual runtime::environment::WindFieldAdmission
+    commit_wind_field(const runtime::environment::WindFieldParameters &,
+                      const runtime::environment::WindFieldWriter &) {
+        throw std::logic_error("selected backend does not admit wind Field writers");
+    }
+
+    // Read-only projection of an existing native relation. No generic pair or
+    // hierarchy-write authority is added by this seam.
+    virtual runtime::state::ChildOfPartitionReadout
+    read_child_of_partition(const WorldEntityRef &) const {
+        throw std::logic_error("selected backend does not expose ChildOf partitions");
+    }
+    virtual bool
+    child_of_partition_is_current(const runtime::state::ChildOfPartitionReadout &) const {
+        return false;
+    }
+
+    virtual runtime::naval::StationRelationReadout
+    read_station_relations(std::size_t, std::vector<std::uint64_t>) const {
+        throw std::logic_error("selected backend does not expose station relations");
+    }
+    virtual bool
+    station_relations_are_current(const runtime::naval::StationRelationReadout &) const {
+        return false;
+    }
+    virtual runtime::naval::StationRelationWriter
+    bind_station_relation_writer(std::string, const runtime::naval::StationRelationReadout &) {
+        throw std::logic_error("selected backend does not admit station relation writers");
+    }
+    virtual void
+    commit_station_relations(const runtime::naval::StationRelationWriter &,
+                             const std::vector<runtime::naval::StationRelationUpdate> &) {
+        throw std::logic_error("selected backend does not commit station relations");
+    }
+
+    // Native identity/branch seam. Implementations must bind these facts to
     // their own engine state and return a child owner with an independent
     // state-transfer resource; a missing implementation fails closed at the
     // facade boundary.
@@ -296,6 +373,12 @@ class IWorldBatchBackend {
     }
     virtual RuntimeNativeSnapshotExpectation native_snapshot_expectation(std::size_t) const {
         throw std::logic_error("selected backend does not expose native snapshot expectations");
+    }
+    virtual RuntimeNativeWorldCheckpoint capture_world_batch(const std::vector<WorldEntityRef> &) {
+        throw std::logic_error("selected backend does not capture World batch checkpoints");
+    }
+    virtual std::vector<WorldEntityRef> restore_world_batch(const RuntimeNativeWorldCheckpoint &) {
+        throw std::logic_error("selected backend does not restore World batch checkpoints");
     }
     virtual RuntimeNativeSnapshotCheckResult
     validate_native_snapshot_expectation(std::size_t,

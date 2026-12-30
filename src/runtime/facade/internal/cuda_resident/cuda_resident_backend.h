@@ -48,6 +48,7 @@ struct CudaResidentExportSnapshot {
     std::vector<CudaResidentWorldSnapshot> worlds;
     ExportEnvelopeContract envelope{};
     CudaResidentBarrierEvidence barrier{};
+    DynamicsOwnerContract dynamics_owner{};
 };
 
 // The fixed-air resident shell keeps observation-projection values backend-private;

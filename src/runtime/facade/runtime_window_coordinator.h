@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -22,8 +23,6 @@ inline constexpr std::string_view kRuntimeWindowCadenceDomainPolicy = "policy";
 inline constexpr std::string_view kRuntimeWindowCadenceDomainControl = "control";
 inline constexpr std::string_view kRuntimeWindowCadenceDomainPhysics = "physics";
 inline constexpr std::string_view kRuntimeWindowCadenceDomainExport = "export";
-// Maintained-slice lineage stays anchored to enumerate_maintained_stage_node_manifests()
-// even though WP17 narrows execution to enumerate_selected_slice_strict_clock_domain_manifests().
 
 struct RuntimeWindowCoordinatorCallbacks {
     std::function<void(const std::vector<WorldPilotActionAssignment> &)> apply_pilot_actions;
@@ -222,7 +221,20 @@ classify_runtime_window_inputs(const RuntimeWindowRequest &request) {
 
 inline RuntimeWindowResult
 execute_runtime_window(const RuntimeWindowRequest &request,
-                       const RuntimeWindowCoordinatorCallbacks &callbacks) {
+                       const RuntimeWindowCoordinatorCallbacks &callbacks,
+                       const std::vector<runtime::scheduler::StageNodeManifest> &catalog =
+                           runtime::scheduler::stage_node_manifest_registry_seed()) {
+    // Standalone coordinator callers can exercise the frozen v1 slice. A live
+    // facade always supplies its backend's catalog, including when it is empty.
+    // Validate the entire slice before cadence callbacks or input injection.
+    using runtime::scheduler::selected_window_writer;
+    const auto *fire = selected_window_writer(catalog, "fire_control_launch.v1");
+    const auto *effects = selected_window_writer(catalog, "effects_damage.v1");
+    const auto *exporter = selected_window_writer(catalog, "observation_export.v1");
+    if (!fire || !effects || !exporter) {
+        throw std::invalid_argument("runtime window requires unique compatible P7/P9/P10 owners");
+    }
+    const std::array manifests{fire, effects, exporter};
     RuntimeWindowResult result{};
     result.context = classify_runtime_window_inputs(request);
     result.cadence_config = normalize_runtime_window_cadence_config(request);
@@ -272,33 +284,17 @@ execute_runtime_window(const RuntimeWindowRequest &request,
         callbacks.apply_mission_commands(mission_assignments);
     }
 
-    const auto manifests =
-        runtime::scheduler::enumerate_selected_slice_strict_clock_domain_manifests();
     result.executed_nodes.reserve(manifests.size());
-
-    const auto *fire_control_manifest =
-        runtime::scheduler::find_stage_node_manifest("fire_control_launch.v1");
-    if (fire_control_manifest != nullptr) {
-        result.executed_nodes.push_back(runtime_window_fire_control_launch_record(
-            *fire_control_manifest, result.context, result.cadence_trace));
-    }
-
-    const auto *effects_damage_manifest =
-        runtime::scheduler::find_stage_node_manifest("effects_damage.v1");
-    if (effects_damage_manifest != nullptr && !result.executed_nodes.empty()) {
-        result.executed_nodes.push_back(runtime_window_effects_damage_record(
-            *effects_damage_manifest, result.context, result.executed_nodes.front(),
-            result.cadence_trace));
-    }
+    result.executed_nodes.push_back(
+        runtime_window_fire_control_launch_record(*fire, result.context, result.cadence_trace));
+    result.executed_nodes.push_back(runtime_window_effects_damage_record(
+        *effects, result.context, result.executed_nodes.front(), result.cadence_trace));
 
     if (callbacks.step_window) {
         callbacks.step_window();
     }
 
     for (const auto *manifest : manifests) {
-        if (manifest == nullptr) {
-            continue;
-        }
         const bool stage_publish_required =
             manifest->write_commit_policy == runtime::scheduler::kWriteCommitPolicyStagePublish ||
             runtime::scheduler::contains_value(manifest->required_barriers,
@@ -313,38 +309,29 @@ execute_runtime_window(const RuntimeWindowRequest &request,
     runtime_window_advance_barrier(&result.context, &result.barrier_trace,
                                    kRuntimeWindowBarrierWindowCommit);
 
-    const auto *export_manifest =
-        runtime::scheduler::find_stage_node_manifest("observation_export.v1");
-    RuntimeWindowNodeExecutionRecord export_record{};
-    bool export_record_present = false;
-    if (export_manifest != nullptr) {
-        export_record = runtime_window_observation_export_record(
-            *export_manifest, request, result.context, callbacks, result.cadence_trace);
-        export_record_present = true;
-    }
+    auto export_record = runtime_window_observation_export_record(
+        *exporter, request, result.context, callbacks, result.cadence_trace);
 
     const ObservationBatchRequest observation_request =
         resolve_runtime_window_observation_request(request, result.injected_inputs);
     const EngagementBatchRequest engagement_request =
         resolve_runtime_window_engagement_request(request, result.injected_inputs);
 
-    if (export_record_present && export_record.execution_state == "executed" &&
-        request.export_observation && callbacks.export_observation_packet) {
+    if (export_record.execution_state == "executed" && request.export_observation &&
+        callbacks.export_observation_packet) {
         result.observation_packet = callbacks.export_observation_packet(observation_request);
     }
-    if (export_record_present && export_record.execution_state == "executed" &&
-        request.export_engagement && callbacks.export_engagement_event_packet) {
+    if (export_record.execution_state == "executed" && request.export_engagement &&
+        callbacks.export_engagement_event_packet) {
         result.engagement_packet = callbacks.export_engagement_event_packet(engagement_request);
     }
-    if (export_record_present && export_record.execution_state == "executed" &&
-        request.export_diagnostics && callbacks.export_diagnostics_traces) {
+    if (export_record.execution_state == "executed" && request.export_diagnostics &&
+        callbacks.export_diagnostics_traces) {
         result.diagnostics_traces = callbacks.export_diagnostics_traces(engagement_request);
     }
 
-    if (export_record_present) {
-        export_record.source_snapshot_version = runtime_window_export_snapshot_evidence(result);
-        result.executed_nodes.push_back(std::move(export_record));
-    }
+    export_record.source_snapshot_version = runtime_window_export_snapshot_evidence(result);
+    result.executed_nodes.push_back(std::move(export_record));
 
     runtime_window_advance_barrier(&result.context, &result.barrier_trace,
                                    kRuntimeWindowBarrierExport);

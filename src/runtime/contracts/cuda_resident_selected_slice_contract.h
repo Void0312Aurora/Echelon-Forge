@@ -49,4 +49,15 @@ struct ExportEnvelopeContract {
     std::uint64_t source_snapshot_version = 0;
 };
 
+struct DynamicsOwnerContract {
+    std::string owner_id;
+    std::string logical_process_id;
+    std::string configuration_id;
+    std::string binding_id;
+    std::string time_policy;
+    std::string publication_barrier;
+    std::string lifecycle;
+    std::string failure_policy;
+};
+
 } // namespace runtime::cuda_resident
