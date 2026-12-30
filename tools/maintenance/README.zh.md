@@ -76,6 +76,18 @@ DTO；旧 type-name projection 与 content-face identity mapping 显式拒绝而
 
 ## Runtime Composition 产物
 
+`produce` 可在已有目录更新自己的十个文件，但输出与实际选定的包描述符、配置定义、
+包清单、叠加配置、载荷或执行端源文件清单须相互独立。即使内容相同，或通过迁移路径、
+硬链接指向同一文件，也在安装前报错。允许共用父目录；其他文件保留。独立身份文件对、
+房间定义与来源回执也遵守此约束。`generate` 仍是显式的原地产物图写入入口；
+录制副本与 `--verified-out` 仍要求新目标。
+
+[本地发布工具](artifact_publication.py)只选取一次待发布文件及其字节，先检查写入长度，
+再逐块核对全部暂存文件。短写、内容不符或尾随字节都会中止安装。替换失败时尝试恢复旧文件；
+恢复未完成会报告恢复目录。安装完成后清理失败会单独报告，应先检查已安装内容再重试。
+读写需串行执行；不保证崩溃恢复或并发读取的一致视图。本地发布与运行中实例替换、
+[发行资格](../../docs/specifications/engineering/release_and_dependency_policy.md#third-party-and-asset-gate)分开处理。
+
 在仓库根目录运行：
 
 ```sh

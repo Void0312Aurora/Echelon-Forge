@@ -156,6 +156,82 @@ def _produce(output: Path, package: Path = PACKAGE_DESCRIPTOR, *extra: str) -> s
   )
 
 
+def _copy_inputs(resources: Path, artifacts: Path) -> tuple[Path, dict, Path, dict]:
+  for name in ("packages", "profiles", "overlays"):
+    shutil.copytree(PACKAGE / name, resources / name)
+  package = resources / "packages" / PACKAGE_DESCRIPTOR.name
+  descriptor = json.loads(package.read_bytes())
+  bundle_path = resources / "profiles/default-compatibility.bundle.json"
+  bundle = json.loads(bundle_path.read_bytes())
+  for row in bundle["artifacts"].values():
+    destination = artifacts / row["path"]
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(REPO_ROOT / row["path"], destination)
+  return package, descriptor, bundle_path, bundle
+
+
+@pytest.mark.parametrize("selected", ["descriptor", "definition", "bundle", "overlay", "member", "hardlink", "equal"])
+def test_production_protects_selected_files_before_replacing_any_output(tmp_path: Path, selected: str) -> None:
+  # All selected files and the replacement destination are private test copies.
+  package, descriptor, bundle_path, bundle = _copy_inputs(tmp_path, tmp_path)
+  dependencies = {row["dependency_id"]: row for row in descriptor["dependencies"]}
+  bundle_ref = dependencies["profile.bundle"]
+
+  output = tmp_path / "handoff"
+  output.mkdir()
+  (output / "runtime_composition_request.v1.json").write_bytes(b"prior request")
+  collision = output / "producer_metadata.json"
+  if selected == "descriptor":
+    package = collision
+  elif selected == "hardlink":
+    try:
+      collision.hardlink_to(package)
+    except OSError:
+      pytest.skip("Hard links are unavailable on this filesystem")
+  else:
+    if selected in {"member", "equal"}:
+      ref = bundle["artifacts"]["authority_registry"]
+      if selected == "equal":
+        # Even an initially byte-identical product must remain independently replaceable.
+        collision = output / "owner_authority_registry.v1.json"
+    elif selected == "overlay":
+      ref = descriptor["overlays"][0]
+    else:
+      ref = dependencies[f"profile.{selected}"]
+    shutil.copyfile(tmp_path / ref["path"], collision)
+    ref["path"] = collision.relative_to(tmp_path).as_posix()
+    if selected in {"member", "equal"}:
+      raw = composition_contract.pretty_json_text(bundle).encode("utf-8")
+      bundle_path.write_bytes(raw)
+      bundle_ref["sha256"] = hashlib.sha256(raw).hexdigest()
+  package.write_bytes(composition_contract.pretty_json_text(descriptor).encode("utf-8"))
+  roots = ("--resource-root", str(tmp_path), "--repo-root", str(tmp_path))
+  # The same selection is valid at an independent destination under the same root.
+  independent = tmp_path / "independent"
+  control = _produce(independent, package, *roots)
+  assert control.returncode == 0, control.stderr
+  assert len(list(independent.iterdir())) == 10
+  before = {p: p.read_bytes() for p in output.iterdir()}
+  result = _produce(output, package, *roots)
+  assert {p: p.read_bytes() for p in output.iterdir()} == before
+  assert result.returncode == 1 and not result.stdout and "alias selected input" in result.stderr
+  if selected == "hardlink":
+    assert collision.samefile(package)
+
+
+def test_production_replaces_only_the_independent_handoff(tmp_path: Path) -> None:
+  out = tmp_path / "handoff"
+  assert _produce(out).returncode == 0
+  first = {p: p.read_bytes() for p in out.iterdir()}
+  (out / "producer_metadata.json").write_bytes(b"prior producer")
+  (out / "runtime_composition_request.v1.json").write_bytes(b"prior request")
+  extra = out / "operator-note"
+  extra.write_bytes(b"outside the ten-file selection")
+  result = _produce(out)
+  assert result.returncode == 0, result.stderr
+  assert {p: p.read_bytes() for p in out.iterdir()} == {**first, extra: b"outside the ten-file selection"}
+
+
 def test_python_producer_matches_frozen_owner_artifacts(tmp_path: Path) -> None:
   output = tmp_path / "default-profile"
   result = _produce(output)
@@ -297,16 +373,7 @@ def test_stdlib_producer_rejects_before_publication(
 ) -> None:
   resources = tmp_path / "resources"
   artifacts = tmp_path / "repo-inputs"
-  for name in ("packages", "profiles", "overlays"):
-    shutil.copytree(PACKAGE / name, resources / name)
-  bundle_path = resources / "profiles/default-compatibility.bundle.json"
-  descriptor_path = resources / "packages/default-compatibility.package.json"
-  descriptor = json.loads(descriptor_path.read_bytes())
-  bundle = json.loads(bundle_path.read_bytes())
-  for row in bundle["artifacts"].values():
-    candidate = artifacts / row["path"]
-    candidate.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(REPO_ROOT / row["path"], candidate)
+  descriptor_path, descriptor, bundle_path, bundle = _copy_inputs(resources, artifacts)
 
   def rewrite(path: Path, value: dict) -> str:
     raw = composition_contract.pretty_json_text(value).encode("utf-8")

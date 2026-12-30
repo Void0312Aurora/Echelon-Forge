@@ -12,7 +12,7 @@ RESOURCE_ROOT = REPO_ROOT / "python/simulation/composition"
 if __package__ in (None, ""):
     sys.path.insert(0, str(REPO_ROOT))
 
-from tools.maintenance.artifact_publication import publish_products
+from tools.maintenance.artifact_publication import publish_products, require_independent_outputs
 
 
 def _confined(root: Path, candidate: Path, label: str) -> Path:
@@ -25,21 +25,26 @@ def _confined(root: Path, candidate: Path, label: str) -> Path:
     return target
 
 
-def _read_resource(root: Path, relative: str, label: str) -> bytes:
+def _read_resource(root: Path, relative: str, label: str, inputs: list[Path] | None = None) -> bytes:
     path = Path(relative)
     if path.is_absolute() or ".." in path.parts or "\\" in relative:
         raise ValueError(f"{label} escapes its repository root")
-    return _confined(root, root / path, label).read_bytes()
+    source = _confined(root, root / path, label)
+    if inputs is not None:
+        inputs.append(source)
+    return source.read_bytes()
 
 
-def _source_inventory(expected: Mapping[str, bytes] | None = None) -> dict[str, bytes]:
+def _source_inventory(
+    expected: Mapping[str, bytes] | None = None, *, inputs: list[Path] | None = None,
+) -> dict[str, bytes]:
     from python.simulation.composition.package_provenance import SOURCE_INVENTORY_PATHS
 
     # Future generated source bytes are used only for discarded preflight.
     # Actual published producer evidence comes from the executing checkout.
     return {
         name: expected[name] if expected is not None and name in expected
-        else _read_resource(REPO_ROOT, name, "producer source inventory")
+        else _read_resource(REPO_ROOT, name, "producer source inventory", inputs)
         for name in SOURCE_INVENTORY_PATHS
     }
 
@@ -76,13 +81,22 @@ def _compile_package(
     return producer.produce_runtime_package(resolved, raw, source_inventory=inventory)
 
 
-def package_outputs(descriptor_path: Path, resource_root: Path, artifact_root: Path) -> dict[str, bytes]:
-    return _compile_package(
-        _confined(resource_root, descriptor_path, "runtime package descriptor").read_bytes(),
-        lambda name, label: _read_resource(resource_root, name, label),
-        lambda name, label: _read_resource(artifact_root, name, label),
-        _source_inventory(),
+def package_outputs(
+    descriptor_path: Path, resource_root: Path, artifact_root: Path, *, output_dir: Path | None = None,
+) -> dict[str, bytes]:
+    # Track actual reads, including relocated members. Neither the default
+    # fixture names nor the producer's emitted receipts describe those paths.
+    descriptor = _confined(resource_root, descriptor_path, "runtime package descriptor")
+    inputs = [descriptor]
+    products = _compile_package(
+        descriptor.read_bytes(),
+        lambda name, label: _read_resource(resource_root, name, label, inputs),
+        lambda name, label: _read_resource(artifact_root, name, label, inputs),
+        _source_inventory(inputs=inputs),
     )
+    if output_dir is not None:
+        require_independent_outputs(inputs, (output_dir / name for name in products), label="runtime package")
+    return products
 
 
 def _maintained_products() -> dict[str, bytes]:
@@ -148,7 +162,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "produce":
-            products = package_outputs(args.package, args.resource_root, args.repo_root)
+            products = package_outputs(args.package, args.resource_root, args.repo_root, output_dir=args.out)
             publish_products(args.out, products)
             print(args.out.absolute())
         else:

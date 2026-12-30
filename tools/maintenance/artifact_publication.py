@@ -6,12 +6,53 @@ publication may still leave staging files if their subsequent cleanup fails.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 import os
 from pathlib import Path, PurePosixPath
 import shutil
 import stat
 import tempfile
-from typing import Mapping
+
+
+def _resolved(path: Path) -> Path:
+    try:
+        return path.resolve()
+    except RuntimeError as error:
+        # Path.resolve reports symlink loops as RuntimeError on older Python.
+        raise ValueError(f"artifact path could not be resolved: {path}") from error
+
+
+def _file_identity(path: Path) -> tuple[int, int] | None:
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return None
+    return info.st_dev, info.st_ino
+
+
+def require_independent_outputs(inputs: Iterable[Path], outputs: Iterable[Path], *, label: str) -> None:
+    """Keep a selected file out of a replaceable product set, even via hard links.
+
+    Check names too: a caller may preflight a not-yet-created input or output.
+    Shared parent directories alone do not imply an alias.
+    """
+    targets = {_resolved(path) for path in outputs}
+    existing = {_file_identity(target) for target in targets} - {None}
+    for path in inputs:
+        source = _resolved(path)
+        if source in targets or (existing and _file_identity(source) in existing):
+            raise ValueError(f"{label} paths must not alias selected input files")
+
+
+def _matches_file(path: Path, expected: bytes) -> bool:
+    """Compare exact bytes without a second full allocation for large bodies."""
+    block = 1024 * 1024
+    with path.open("rb") as stream, memoryview(expected) as view:
+        for offset in range(0, len(view), block):
+            part = view[offset:offset + block]
+            if stream.read(len(part)) != part:
+                return False
+        return not stream.read(1)
 
 
 def _mode(path: Path) -> int | None:
@@ -116,13 +157,17 @@ def _rollback(
 def publish_products(root: Path, products: Mapping[str, bytes]) -> None:
     """Publish preflighted bytes, preserving unrelated files and restoring originals.
 
-    Stage in the nearest existing directory (the root itself when it exists).
+    Serialize writers. New files follow the given publication order.
+    Snapshot the selection once and verify the complete staged set before
+    installation. Stage in the nearest existing directory (the root itself
+    when it exists).
     A missing output root is installed with one rename after creating its
     ancestors. If publication raises an OSError, remove new output files and
     directories and restore replaced originals. If a rollback operation also
     fails, retain the recovery directory with any surviving original backups
     and report its location; never silently discard those backups.
     """
+    products = dict(products)
     root = root.absolute()
     ancestor = _existing_ancestor(root)
     targets = _paths(root, products)
@@ -138,13 +183,17 @@ def publish_products(root: Path, products: Mapping[str, bytes]) -> None:
         for name, raw in products.items():
             path = stage / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(raw)
+            if path.write_bytes(raw) != len(raw):
+                raise OSError(f"short write for staged artifact: {name}")
+        for name, raw in products.items():
+            if not _matches_file(stage / name, raw):
+                raise OSError(f"staged artifact bytes differ: {name}")
         if root != ancestor:
             _make_parents(root.parent, created_dirs)
             os.replace(stage, root)
         else:
             for name, target in targets.items():
-                if target.is_file() and target.read_bytes() == products[name]:
+                if target.is_file() and _matches_file(target, products[name]):
                     continue
                 _make_parents(target.parent, created_dirs)
                 if target.exists():
