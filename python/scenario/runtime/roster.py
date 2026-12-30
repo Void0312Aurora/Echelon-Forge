@@ -4,7 +4,7 @@ from typing import Any
 
 import ef_py
 
-from python.scenario.compiler import _clone_runtime_mission_command
+from python.scenario.compiler import _clone_scenario_value
 
 from .models import AppliedScenarioRosterMember, AppliedScenarioWorld, ScenarioRosterMemberLayout
 
@@ -80,7 +80,7 @@ def _normalized_cooperative_roster_members(scenario_data: dict[str, Any] | None)
                 reference_entity_name=reference_entity_name,
                 reference_entity_id=reference_entity_id,
                 mission_command_overrides=(
-                    None if mission_command_overrides is None else _clone_runtime_mission_command(mission_command_overrides)
+                    None if mission_command_overrides is None else _clone_scenario_value(mission_command_overrides)
                 ),
                 task_order_overrides=None if task_order_overrides is None else dict(task_order_overrides),
             )
@@ -138,7 +138,7 @@ def resolve_active_controllable_roster(
                 reference_entity_name=member.reference_entity_name,
                 reference_entity_id=None if reference_entity_id is None else int(reference_entity_id),
                 mission_command_overrides=(
-                    None if member.mission_command_overrides is None else _clone_runtime_mission_command(member.mission_command_overrides)
+                    None if member.mission_command_overrides is None else _clone_scenario_value(member.mission_command_overrides)
                 ),
                 task_order_overrides=None if member.task_order_overrides is None else dict(member.task_order_overrides),
             )

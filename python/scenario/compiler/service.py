@@ -4,7 +4,7 @@ import atexit
 import hashlib
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -16,7 +16,12 @@ from .clone import (
     _clone_scenario_value,
 )
 from .common import _mtime_ns, REPO_ROOT
-from .dependency_facts import ScenarioDependencyFact, dependency_digest, semantic_json_digest
+from .dependency_facts import (
+    ScenarioDependencyFact,
+    dependency_digest,
+    dependency_fact_matches_current_bytes,
+    semantic_json_digest,
+)
 from .group_composition import expand_group_composition
 from .layout_template import _compile_world_layout_template, _extract_ils_beacons
 from .merge import _compile_merged_scenario_data
@@ -35,17 +40,19 @@ from .reward_metadata import (
     WaypointModeRewardConfig,
 )
 from .validation import validate_scenario_compiler_shape
+from .world_resource import ingest_selected_world_bundle, scenario_data_from_world_bundle
 from .waypoint_cache import (
     _compile_normalized_waypoint_templates,
     _compile_waypoint_template_route_ref_ids,
     _normalize_runtime_mission_command,
     materialize_runtime_waypoint_cache,
 )
-from .world_resource import ingest_selected_world_bundle, scenario_data_from_world_bundle
 from ..environment_substrate.scenario_ingestion import (
     ingest_projection_setup_payloads_into_scenario,
 )
 from ..world_resources import CompiledWorldBundle
+from ..unit_catalog_resource import SelectedUnitCatalog
+from ..environment_substrate.terrain_resource import SelectedTerrainResource, validate_terrain_scenario_context
 
 
 @dataclass(frozen=True)
@@ -78,6 +85,9 @@ class CompiledScenario:
     entity_count: int
     semantic_digest: str = ""
     semantic_dependency_facts: tuple[ScenarioDependencyFact, ...] = ()
+    unit_catalog: SelectedUnitCatalog | None = None
+    terrain_resource: SelectedTerrainResource | None = None
+    _template_digest: str = field(default="", repr=False, compare=False)
 
     @property
     def imported_files(self) -> tuple[str, ...]:
@@ -104,12 +114,15 @@ class CompiledScenario:
     def instantiate_runtime_context(self) -> dict[str, Any]:
         return _clone_runtime_context_scenario_data(self.merged_scenario_data)
 
-    def is_fresh(self) -> bool:
+    def is_fresh(self, *, require_exact_resources: bool = False) -> bool:
+        """Check v1 dependency freshness, plus exact World pins for new selections."""
         if self.semantic_digest:
             try:
                 if _scenario_semantic_digest(self.merged_scenario_data) != self.semantic_digest:
                     return False
-            except (TypeError, ValueError):
+                if self.runtime_metadata.template_digest() != self._template_digest:
+                    return False
+            except (AttributeError, TypeError, ValueError, RecursionError):
                 return False
         # Group OOB references are provenance prerequisites, not imported
         # semantic content. Revalidate existence without hashing their contents.
@@ -121,6 +134,17 @@ class CompiledScenario:
                     return False
             except OSError:
                 return False
+        # Mtime is an invalidation hint, not the retained product's content
+        # identity.  Verify every owner-read occurrence against its captured
+        # semantic/raw fact so a same-mtime replacement cannot be projected as
+        # the previously compiled product.  Repeated imports are intentionally
+        # checked independently at the fact list above, even when they point
+        # at the same canonical source path.
+        if any(
+            not dependency_fact_matches_current_bytes(fact, require_exact_resources=require_exact_resources)
+            for fact in self.semantic_dependency_facts
+        ):
+            return False
         return True
 
 
@@ -169,7 +193,7 @@ class ScenarioCompiler:
     def compile_path(cls, source_path: str) -> CompiledScenario:
         abs_path = os.path.abspath(source_path)
         cached = cls._path_cache.get(abs_path)
-        if cached is not None and cached.is_fresh():
+        if cached is not None and cached.is_fresh(require_exact_resources=True):
             return cached
 
         compiled = cls._compile_from_path(abs_path)
@@ -231,8 +255,15 @@ class ScenarioCompiler:
         ) = _compile_merged_scenario_data(
             raw_scenario_data,
             project_root=REPO_ROOT,
+            source_canonical_path=(source_dependency_fact.canonical_path if source_dependency_fact else None),
         )
-        merged, resource_snapshots = ingest_selected_world_bundle(merged, project_root=REPO_ROOT)
+        merged, resource_reads = ingest_selected_world_bundle(merged, project_root=REPO_ROOT)
+        unit_catalog = (SelectedUnitCatalog.from_metadata(merged["unit_catalog_resource"])
+                         if "unit_catalog_resource" in merged else None)
+        terrain_resource = (SelectedTerrainResource.from_metadata(merged["terrain_resource"])
+                            if "terrain_resource" in merged else None)
+        if terrain_resource is not None:
+            validate_terrain_scenario_context(merged.get("environment", {}))
         ingestion = ingest_projection_setup_payloads_into_scenario(merged)
         if not ingestion.valid:
             message = ingestion.errors[0] if ingestion.errors else ingestion.rejection_reason
@@ -297,11 +328,21 @@ class ScenarioCompiler:
         for occurrence in imported_occurrences:
             path = occurrence.target.key.local_id
             dependencies.append(ScenarioDependency(path, "import", _mtime_ns(path)))
-        for snapshot in resource_snapshots:
-            path = str(snapshot.path)
+        for path, snapshot in resource_reads:
             dependencies.append(ScenarioDependency(path, "resource", _mtime_ns(path)))
-            digest, profile = dependency_digest(path, snapshot.data, json.loads(snapshot.data))
-            semantic_dependency_facts.append(ScenarioDependencyFact(path, "resource", digest, profile))
+            # World payloads may now be opaque raster bytes, even under a .json
+            # locator. Retain existing semantic JSON facts for actual JSON and
+            # exact raw facts for binary; never decode a raster as a descriptor.
+            try:
+                value = json.loads(snapshot.data)
+            except (ValueError, UnicodeDecodeError):
+                digest, profile = snapshot.sha256, "raw_bytes"
+            else:
+                digest, profile = dependency_digest(str(snapshot.path), snapshot.data, value)
+            semantic_dependency_facts.append(ScenarioDependencyFact(
+                path, "resource", digest, profile, str(snapshot.path),
+                resource_sha256=snapshot.sha256,
+            ))
         dependencies.extend(
             ScenarioDependency(path, "existence")
             for path in dict.fromkeys(dependency_existence_paths)
@@ -313,12 +354,15 @@ class ScenarioCompiler:
             scenario_name=scenario_name,
             merged_scenario_data=merged,
             runtime_metadata=runtime_metadata,
+            _template_digest=runtime_metadata.template_digest(),
             dependencies=tuple(dependencies),
             warnings=warnings,
             zone_count=len(zones),
             entity_count=len(entities),
             semantic_digest=_scenario_semantic_digest(merged),
             semantic_dependency_facts=tuple(semantic_dependency_facts),
+            unit_catalog=unit_catalog,
+            terrain_resource=terrain_resource,
         )
 
 

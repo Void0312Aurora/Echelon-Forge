@@ -12,7 +12,7 @@ from python.scenario.compiler import (
     CompiledScenario,
     CompiledWorldLayoutTemplate,
     DEFAULT_TERRAIN_TYPE,
-    _clone_runtime_mission_command,
+    _clone_scenario_value,
     materialize_runtime_waypoint_cache,
     resolve_environment_geodetic_anchor,
     resolve_environment_terrain_config,
@@ -44,6 +44,10 @@ def prepare_scenario_world_layout(
     randomization_overrides: dict[str, Any] | None = None,
     compiled_template: CompiledWorldLayoutTemplate | None = None,
 ) -> ScenarioWorldLayout:
+    if "unit_catalog_resource" in scenario_data:
+        raise ValueError("compiled unit catalogs require an admitting batch setup target, not a detached layout")
+    if "terrain_resource" in scenario_data:
+        raise ValueError("compiled metric terrain requires an admitting batch setup target, not a detached layout")
     rotate_mission_heading_with_world = False
     world_yaw_deg = 0.0
     world_yaw_origin_x = 0.0
@@ -462,11 +466,15 @@ def build_compiled_world_layout(
     randomization_overrides: dict[str, Any] | None = None,
     use_compiled_template: bool = False,
 ) -> ScenarioWorldLayout:
-    scenario_data = compiled_scenario.instantiate_runtime()
+    return _build_runtime_layout(compiled_scenario, compiled_scenario.instantiate_runtime(), seed,
+                                 randomization_overrides, use_compiled_template)
+
+
+def _build_runtime_layout(compiled_scenario, scenario_data, seed, randomization_overrides, use_compiled_template):
     runtime_metadata = getattr(compiled_scenario, "runtime_metadata", None)
     compiled_template = None
     if runtime_metadata is not None:
-        scenario_data["mission_command"] = _clone_runtime_mission_command(runtime_metadata.mission_command_template)
+        scenario_data["mission_command"] = _clone_scenario_value(runtime_metadata.mission_command_template)
         if bool(use_compiled_template):
             compiled_template = runtime_metadata.layout_template
     rng = np.random.RandomState(int(seed) & 0xFFFFFFFF)
@@ -479,7 +487,34 @@ def build_compiled_world_layout(
     )
 
 
+def apply_selected_compiled_world(
+    target, compiled_scenario: CompiledScenario, *, world_index: int, seed: int,
+    randomization_overrides: dict[str, Any] | None = None,
+) -> AppliedScenarioWorld:
+    """Single-slot reset, including auto-reset, not a detached layout API.
+
+    Resource transport stays with the bound owner. Do not fan a multi-megabyte
+    base64 terrain payload out to individual agent contexts or rediscover it.
+    """
+    target.require_compiled_selection(compiled_scenario)
+    if compiled_scenario.runtime_metadata is None or not 0 <= world_index < target.world_count():
+        raise ValueError("compiled World requires runtime metadata and an existing World index")
+    catalog, terrain = compiled_scenario.unit_catalog, compiled_scenario.terrain_resource
+    if catalog is None and terrain is None:
+        raise ValueError("compiled World requires an explicit resource selection")
+    data = compiled_scenario.instantiate_runtime()
+    if catalog is not None:
+        target.require_compiled_unit_catalog(catalog)
+        data.pop("unit_catalog_resource")
+    if terrain is not None:
+        target.require_compiled_terrain_resource(terrain, randomization_overrides)
+        data.pop("terrain_resource")
+    layout = _build_runtime_layout(compiled_scenario, data, seed, randomization_overrides, False)
+    return target.apply_selected_world_layout(world_index, layout, compiled_scenario)
+
+
 __all__ = [
+    "apply_selected_compiled_world",
     "apply_world_layout_to_kernel",
     "build_compiled_world_layout",
     "prepare_scenario_world_layout",

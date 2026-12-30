@@ -23,18 +23,23 @@ def _merge_prefab_data(target: dict[str, Any], prefab: dict[str, Any]) -> None:
         current_zones.extend(_clone_scenario_value(prefab["zones"]))
         target["environment"]["zones"] = current_zones
 
-    if "entities" in prefab:
-        current_entities = target.get("entities", [])
-        if not isinstance(current_entities, list):
-            current_entities = []
-        current_entities.extend(_clone_scenario_value(prefab["entities"]))
-        target["entities"] = current_entities
+    # Keep authored groups intact until the existing group owner expands the
+    # complete selection. Its duplicate/frame/source and generated-name checks
+    # must see root, imported and retained World-prefab occurrences together.
+    for field in ("entities", "groups"):
+        if field in prefab:
+            current = target.get(field, [])
+            if not isinstance(current, list):
+                current = []
+            current.extend(_clone_scenario_value(prefab[field]))
+            target[field] = current
 
 
 def _compile_merged_scenario_data(
     raw_scenario_data: dict[str, Any],
     *,
     project_root: str,
+    source_canonical_path: str | None = None,
 ) -> tuple[
     dict[str, Any],
     tuple[BoundReference, ...],
@@ -50,8 +55,20 @@ def _compile_merged_scenario_data(
     semantic_dependency_facts: list[ScenarioDependencyFact] = []
     warnings: list[str] = []
 
-    if isinstance(imports, list):
-        for ordinal, imp in enumerate(imports):
+    # Iterative preorder expansion preserves each declared occurrence, including
+    # shared leaves. Only an active canonical ancestor is a cycle. Locators at
+    # every level keep the existing project-root-relative interpretation.
+    active_paths = {os.path.normcase(source_canonical_path)} if source_canonical_path else set()
+    frames = [(iter(enumerate(imports or ())), source_canonical_path, ())]
+    while frames:
+        entries, parent_path, parent_occurrence = frames[-1]
+        try:
+            ordinal, imp = next(entries)
+        except StopIteration:
+            frames.pop()
+            if parent_path:
+                active_paths.remove(os.path.normcase(parent_path))
+        else:
             if not isinstance(imp, dict):
                 continue
             rel_path = imp.get("file")
@@ -67,7 +84,8 @@ def _compile_merged_scenario_data(
             # metadata, never its payload: every occurrence reads and validates.
             if sources.find(source_key) is None:
                 sources.register(Declaration(source_key, "prefab", full_path))
-            occurrence = DeclarationKey("scenario.prefab-occurrence", str(ordinal))
+            occurrence_path = (*parent_occurrence, ordinal)
+            occurrence = DeclarationKey("scenario.prefab-occurrence", ".".join(map(str, occurrence_path)))
             bound = register_bound(
                 sources,
                 Declaration(occurrence, "import", full_path, ordinal),
@@ -76,6 +94,10 @@ def _compile_merged_scenario_data(
             full_path = bound.target.key.local_id
 
             canonical_path = str(Path(full_path).resolve())
+            canonical_key = os.path.normcase(canonical_path)
+            if canonical_key in active_paths:
+                chain = [path for _entries, path, _occurrence in frames if path]
+                raise ValueError("scenario.prefab.import_cycle: " + " -> ".join([*chain, canonical_path]))
             with open(canonical_path, "rb") as handle:
                 raw_prefab = handle.read()
             prefab = json.loads(raw_prefab.decode("utf-8"))
@@ -101,6 +123,8 @@ def _compile_merged_scenario_data(
                     canonical_path,
                 )
             )
+            active_paths.add(canonical_key)
+            frames.append((iter(enumerate(prefab.get("imports", ()))), canonical_path, occurrence_path))
 
     return (
         merged,

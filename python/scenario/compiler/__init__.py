@@ -2,14 +2,8 @@ from __future__ import annotations
 
 from .clone import (
     _clone_runtime_context_scenario_data,
-    _clone_runtime_cooperative_roster,
-    _clone_runtime_entities,
-    _clone_runtime_entity,
-    _clone_runtime_environment,
     _clone_runtime_environment_context,
-    _clone_runtime_mission_command,
     _clone_runtime_scenario_data,
-    _clone_runtime_task_order,
     _clone_scenario_value,
     _extract_runtime_agent_spawn_context,
 )
@@ -101,8 +95,8 @@ from .reward_metadata import (
     SafetyRewardConfig,
     WaypointModeRewardConfig,
 )
-from .service import CompiledScenario, ScenarioCompiler, ScenarioDependency
-from .dependency_facts import ScenarioDependencyFact
+from .service import CompiledScenario, ScenarioCompiler, ScenarioDependency, compile_world_bundle_scenario
+from .dependency_facts import ScenarioDependencyFact, dependency_fact_matches_current_bytes
 from .waypoint_cache import (
     _compile_normalized_waypoint_templates,
     _compile_waypoint_template_route_ref_ids,
@@ -159,12 +153,6 @@ __all__ = [
     "SCENARIO_GENERATION_RUNTIME_CONTRACT_VERSION",
     "SCENARIO_GENERATION_VARIATION_OPERATIONS",
     "SCENARIO_GENERATION_INTERVENTION_MUTATION_BOUNDARY",
-    "_clone_runtime_environment",
-    "_clone_runtime_entity",
-    "_clone_runtime_entities",
-    "_clone_runtime_mission_command",
-    "_clone_runtime_task_order",
-    "_clone_runtime_cooperative_roster",
     "_clone_runtime_environment_context",
     "_extract_runtime_agent_spawn_context",
     "_clone_runtime_scenario_data",
@@ -215,4 +203,5 @@ __all__ = [
     "ScenarioDependency",
     "ScenarioDependencyFact",
     "ScenarioCompiler",
+    "compile_world_bundle_scenario",
 ]

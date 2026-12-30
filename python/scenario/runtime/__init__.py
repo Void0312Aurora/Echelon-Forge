@@ -9,6 +9,7 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "apply_runtime_world_yaw_inplace": (".geometry", "apply_runtime_world_yaw_inplace"),
     "apply_world_yaw_inplace": (".geometry", "apply_world_yaw_inplace"),
     "rotate_xy_clockwise": (".geometry", "rotate_xy_clockwise"),
+    "apply_selected_compiled_world": (".kernel_apply", "apply_selected_compiled_world"),
     "apply_world_layout_to_kernel": (".kernel_apply", "apply_world_layout_to_kernel"),
     "build_compiled_world_layout": (".kernel_apply", "build_compiled_world_layout"),
     "prepare_scenario_world_layout": (".kernel_apply", "prepare_scenario_world_layout"),

@@ -13,6 +13,51 @@ from python.scenario.compiler import (
 )
 
 
+def admit_compiled_unit_catalog(facade: Any, selected_catalog: Any) -> None:
+    """One native factory per facade. Never fall back to an ambient database."""
+    with selected_catalog.materialized_manifest() as manifest:
+        request = ef_py.UnitCatalogRequest()
+        request.manifest_path = str(manifest)
+        request.catalog_id = selected_catalog.declaration.key.local_id
+        request.exact_version = selected_catalog.declaration.key.exact_version
+        pin = ef_py.ResourceContentPin()
+        pin.profile = selected_catalog.declaration.content_pin.profile
+        pin.digest = selected_catalog.declaration.content_pin.digest
+        request.manifest_pin = pin
+        admitted = facade.admit_unit_catalog(request)
+        if not admitted.admitted():
+            raise ValueError(f"facade batch compiled catalog rejected: {admitted.diagnostic}")
+
+
+def admit_compiled_terrain(facade: Any, terrain: Any, world_indices: range | tuple[int, ...]) -> None:
+    """Re-admit retained bytes only for Worlds actually reset by this operation."""
+    from python.scenario.environment_substrate import _eastern_plain_fixture_data as frozen
+
+    with terrain.materialized_root() as root:
+        request = ef_py.TerrainResourceRequest()
+        request.resource_id = terrain.declaration.key.local_id
+        request.exact_version = terrain.declaration.key.exact_version
+        pin = ef_py.ResourceContentPin()
+        pin.profile = terrain.declaration.content_pin.profile
+        pin.digest = terrain.declaration.content_pin.digest
+        request.descriptor_pin = pin
+        if terrain.overlay is not None:
+            overlay = ef_py.ResourceContentPin()
+            overlay.profile = "raw-file-sha256.v1"
+            overlay.digest = terrain.overlay.sha256
+            request.field_overlay_pin = overlay
+        request.resource_root = str(root)
+        request.horizontal_frame = frozen.HORIZONTAL_FRAME
+        request.vertical_datum = frozen.ELEVATION_METADATA["vertical_datum"]
+        request.elevation_unit = "metre"
+        request.coverage_id = frozen.TILE_ID
+        for world in world_indices:
+            expected = facade.read_terrain_elevation(world, 0.0, 0.0)
+            admitted = facade.admit_terrain_resource(request, expected)
+            if admitted != ef_py.TerrainResourceAdmission.Admitted:
+                raise ValueError(f"compiled metric terrain rejected by native Environment: {admitted}")
+
+
 def normalize_world_setup_seeds(seeds: Any, world_count: int) -> list[int]:
     """Resolve the same empty/base/per-world uint32 modes as native setup."""
     values = [int(seed) & 0xFFFFFFFF for seed in seeds]
@@ -229,6 +274,8 @@ def apply_world_setup_payload_maintained(
 
 
 __all__ = [
+    "admit_compiled_unit_catalog",
+    "admit_compiled_terrain",
     "apply_runtime_world_layout_request_maintained",
     "apply_world_setup_payload_maintained",
     "apply_world_setup_request_maintained",

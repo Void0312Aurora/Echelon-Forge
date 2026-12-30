@@ -11,7 +11,7 @@ from python.scenario.compiler import (
     SafetyRewardConfig,
     ScenarioCompiler,
     _build_lnav_runtime_config,
-    _clone_runtime_mission_command,
+    _clone_scenario_value,
     _normalize_runtime_mission_command,
     extract_declared_scenario_composition_options,
     format_domain_profile,
@@ -182,7 +182,7 @@ def begin_loaded_world(loader, *, scenario_data: dict) -> None:
     loader._cached_route_ref_id = None
     mission_cmd = loader.scenario_data.get("mission_command", None)
     if not isinstance(mission_cmd, dict) and loader._compiled_runtime_metadata is not None:
-        mission_cmd = _clone_runtime_mission_command(loader._compiled_runtime_metadata.mission_command_template)
+        mission_cmd = _clone_scenario_value(loader._compiled_runtime_metadata.mission_command_template)
         loader.scenario_data["mission_command"] = mission_cmd
     loader.mission_cmd = mission_cmd if isinstance(mission_cmd, dict) else {
         "command_code": 0,
@@ -208,10 +208,9 @@ def apply_compiled_runtime_metadata(loader) -> None:
         loader._safety_reward_cfg = SafetyRewardConfig()
         loader._lnav_runtime_cfg = LNavRuntimeConfig()
         return
-    loader._compiled_conditional_objectives = list(metadata.compiled_conditional_objectives)
-    loader._objective_shaping_cfg = metadata.objective_shaping_cfg
-    loader._compiled_rewards_cfg = dict(metadata.rewards_config)
-    loader._compiled_meta_cfg = dict(metadata.meta_config)
+    loader._compiled_conditional_objectives, loader._objective_shaping_cfg = metadata.instantiate_objectives()
+    loader._compiled_rewards_cfg = _clone_scenario_value(metadata.rewards_config)
+    loader._compiled_meta_cfg = _clone_scenario_value(metadata.meta_config)
     loader._waypoint_mode_reward_cfgs = dict(metadata.waypoint_mode_configs)
     loader._approach_reward_cfg = metadata.approach_reward_config
     loader._safety_reward_cfg = metadata.safety_reward_config
@@ -323,7 +322,7 @@ def finalize_loaded_world(
 
     post_transition_cfg = loader.mission_cmd.get("post_waypoint_transition", None)
     if isinstance(post_transition_cfg, dict) and post_transition_cfg:
-        loader.post_waypoint_transition = _clone_runtime_mission_command(post_transition_cfg)
+        loader.post_waypoint_transition = _clone_scenario_value(post_transition_cfg)
 
     if loader.rotate_mission_heading_with_world and loader.world_yaw_deg != 0.0:
         try:
