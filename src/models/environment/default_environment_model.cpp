@@ -21,6 +21,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "models/environment/elevation_partition_index.h"
+
 namespace {
 
 struct WeatherZoneImpl {
@@ -77,6 +79,29 @@ struct RasterGrid {
     std::string elevation_source;
     std::string surface_source;
     std::string tile_id;
+    // Immutable logical-cell summaries survive exact storage permutations.
+    // A new raster starts without this disposable, lazily built query cache.
+    mutable std::shared_ptr<const environment::ElevationPartitionIndex> elevation_partitions;
+
+    const environment::ElevationPartitionIndex &partition_index() const {
+        if (!elevation_partitions) {
+            auto candidate = std::make_shared<const environment::ElevationPartitionIndex>(
+                width, height, [this](int col, int row) {
+                    return elevation[storage_index(static_cast<std::size_t>(col),
+                                                   static_cast<std::size_t>(row))];
+                });
+            elevation_partitions = std::move(candidate);
+        }
+        return *elevation_partitions;
+    }
+
+    std::optional<std::array<double, 2>>
+    elevation_range(runtime::environment::TerrainCellBounds bounds) const {
+        return partition_index().range(bounds, [this](int col, int row) {
+            return elevation[storage_index(static_cast<std::size_t>(col),
+                                           static_cast<std::size_t>(row))];
+        });
+    }
 
     static double distance_squared_to_segment(double x, double y, double x1, double y1, double x2,
                                               double y2) {
@@ -670,6 +695,27 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
             wind_epoch_};
     }
 
+    std::optional<runtime::environment::TerrainElevationRegion>
+    read_terrain_elevation_region(runtime::environment::TerrainCellBounds bounds) const override {
+        if (flat_terrain_ || !raster_layer_.metric_source_raster ||
+            raster_layer_.horizontal_frame.empty() || raster_layer_.vertical_datum.empty() ||
+            !runtime::environment::TerrainCellBounds{0, 0, raster_layer_.width,
+                                                     raster_layer_.height}
+                 .contains(bounds))
+            return std::nullopt;
+        const auto extrema = raster_layer_.elevation_range(bounds);
+        if (!extrema) return std::nullopt;
+        return make_terrain_elevation_region(
+            *terrain_elevation_source_reference(), bounds,
+            {raster_layer_.horizontal_frame, raster_layer_.vertical_datum, raster_layer_.origin.x,
+             raster_layer_.origin.y, raster_layer_.step_x, raster_layer_.step_y,
+             raster_layer_.width, raster_layer_.height, raster_layer_.elevation_source,
+             raster_layer_.tile_id,
+             raster_layer_.eastern_plain_fixture ? std::string(frozen::kExpectedBundleJson.sha256)
+                                                 : std::string{}},
+            (*extrema)[0], (*extrema)[1]);
+    }
+
     bool set_terrain_raster_layout(TerrainRasterLayout layout) override {
         if ((layout != TerrainRasterLayout::RowMajor &&
              layout != TerrainRasterLayout::ColumnMajor) ||
@@ -1082,6 +1128,57 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         const std::size_t intervals =
             std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil(
                                          observation.distance_m / observation.sample_spacing_m)));
+        if (intervals > 1 && intervals - 1 <= std::numeric_limits<std::uint32_t>::max()) {
+            long long from_col = 0, from_row = 0, to_col = 0, to_row = 0;
+            const double first_fraction = 1.0 / static_cast<double>(intervals);
+            const double last_fraction =
+                static_cast<double>(intervals - 1) / static_cast<double>(intervals);
+            const auto sample_x = [&](double fraction) {
+                return from_x + (to_x - from_x) * fraction;
+            };
+            const auto sample_y = [&](double fraction) {
+                return from_y + (to_y - from_y) * fraction;
+            };
+            if (raster_layer_.cell_for(sample_x(first_fraction), sample_y(first_fraction), from_col,
+                                       from_row) &&
+                raster_layer_.cell_for(sample_x(last_fraction), sample_y(last_fraction), to_col,
+                                       to_row)) {
+                // Actual rounded sample coordinates are monotone between these
+                // limits; nearest-cell mapping is monotone on each signed axis.
+                // Use interior limits rather than exact-real endpoint geometry.
+                const runtime::environment::TerrainCellBounds bounds{
+                    static_cast<int>(std::min(from_col, to_col)),
+                    static_cast<int>(std::min(from_row, to_row)),
+                    static_cast<int>(std::max(from_col, to_col)) + 1,
+                    static_cast<int>(std::max(from_row, to_row)) + 1};
+                // The same typed owner read/refinement boundary is exercised
+                // by the actual LOS consumer, not only detached metadata tests.
+                const auto region = read_terrain_elevation_region(bounds);
+                // Legacy measured fixtures without declared frame/datum keep
+                // their private optimization, but expose no typed region.
+                const auto legacy_range =
+                    region ? std::nullopt : raster_layer_.elevation_range(bounds);
+                const double delta =
+                    observation.to_absolute_height_m - observation.from_absolute_height_m;
+                const auto ray_at = [&](std::size_t index) {
+                    return observation.from_absolute_height_m +
+                           delta * (static_cast<double>(index) / static_cast<double>(intervals));
+                };
+                // Use the actual rounded expression at both interior limits:
+                // its finite arithmetic is monotone, unlike an assumed exact
+                // real interpolation bound near cancellation/large heights.
+                const double first_ray = ray_at(1), last_ray = ray_at(intervals - 1);
+                const double lowest_ray = std::min(first_ray, last_ray);
+                if (std::isfinite(delta) && std::isfinite(first_ray) && std::isfinite(last_ray) &&
+                    (region ? region->proves_no_sample_above(lowest_ray)
+                            : legacy_range && (*legacy_range)[1] <= lowest_ray)) {
+                    observation.sample_count = static_cast<std::uint32_t>(intervals - 1);
+                    observation.status = Status::Visible;
+                    observation.unknown_reason = Reason::None;
+                    return observation;
+                }
+            }
+        }
         for (std::size_t index = 1; index < intervals; ++index) {
             const double fraction = static_cast<double>(index) / static_cast<double>(intervals);
             const double x = from_x + (to_x - from_x) * fraction;
@@ -1471,5 +1568,12 @@ bool environment::DefaultEnvironmentTestAccess::replace_raster(IEnvironmentModel
                                                                TerrainRasterData data) {
     auto *model = dynamic_cast<DefaultEnvironmentModel *>(&env);
     return model != nullptr && model->replace_raster(std::move(data));
+}
+
+std::shared_ptr<const environment::ElevationPartitionIndex>
+environment::DefaultEnvironmentTestAccess::cached_elevation_partitions(
+    const IEnvironmentModel &env) {
+    const auto *model = dynamic_cast<const DefaultEnvironmentModel *>(&env);
+    return model ? model->raster_layer_.elevation_partitions : nullptr;
 }
 #endif

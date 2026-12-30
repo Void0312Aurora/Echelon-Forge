@@ -85,3 +85,60 @@ and linear altitude shear. A successful wind write or frame change retires prior
 wind references. Restoring settings with unchanged wind and frame preserves them.
 Nonfinite wind parameters fail before normalization or publication. Providers
 without the optional reference make no claim about wind freshness.
+
+### Recursive elevation query partitions
+
+The existing terrain LOS consumer uses an owner-private
+[`ElevationPartitionIndex`](elevation_partition_index.h). Its binary refinement
+tree partitions half-open logical cell rectangles down to bounded leaves.
+Children exactly cover their parent, and each summary retains the exact minimum
+and maximum of its descendant source cells (metres, original raster frame/datum).
+These extrema are a **lossy derived view**, not a second elevation Field or an
+invertible coarse surface. Partial-leaf queries read the original cells; invalid
+coverage returns no range. Signed/anisotropic grid steps and row/column storage
+layouts map through the original raster owner, not an inferred new frame.
+
+LOS may use an exact bounding maximum to prove all its original interior samples
+clear only when the minimum rounded ray height is finite and at least that high.
+Otherwise it executes the original per-sample path, preserving first blocker,
+coverage failure and sampling provenance. `sample_count` remains the logical
+samples decided, not a count of physical memory accesses. No numerical sampling,
+terrain source, physical fidelity or Ground promotion changes.
+
+The immutable index is built privately on the first eligible query and published
+only after completion. The index is local and disposable. It is not serialized,
+and does not enable native transfer of loaded rasters. Exact storage permutation retains it because cell correspondence
+is unchanged. New raster publication discards it; failed replacement, wind and
+surface-only changes retain it. Independent Environment owners build independent
+caches. Access follows the existing caller-serialized provider/kernel operation
+scope. These are query partitions under one Environment authority, not independent
+commit/lifetime owners, a generic recursive representation/permission API,
+cross-World correspondence or AMR.
+
+### Measured elevation region relations
+
+The actual provider now issues an immutable
+[`TerrainElevationRegion`](../../runtime/contracts/environment/terrain_elevation_region.h)
+for a nonempty half-open source-cell rectangle only when a measured raster is
+active and its frame/datum are declared. The receipt retains the source instance,
+logical and representation revisions, grid geometry, coverage and exact metre
+extrema. Analytic fallback and unknown metadata do not become region authority.
+This is a lossy range view, not reconstructed heights, new Field identity, a
+numerical-resolution change, task visibility or movement/write permission.
+
+The owner validates currentness and strict contained refinement. Nested regions
+and a common subregion of overlapping parents are supported without inventing
+ChildOf or dependency-DAG edges. Refinement strictly reduces coverage; the reverse
+direction is containment, not a legal refinement cycle. Overlap is symmetric and
+has no build/execution ordering semantics. Region comparison requires the same
+current source and geometry. An explicit owner correspondence can replace an old
+receipt after an exact storage permutation, preserving logical cells and extrema;
+it never reactivates the old representation receipt. A new logical publication,
+frame/datum, provider or lifetime does not correspond, even with equal bytes.
+
+The ordinary terrain LOS path consumes this range proof when metadata permits;
+its original rounded ray bounds, source sampling, count and first blocker remain.
+Unknown-metadata legacy fixtures keep their original private index optimization,
+not a fabricated frame/datum. Range facts and indexes are disposable, unserialized
+and local to one provider.
+They add neither cross-World authority nor independent spatial commit owners.

@@ -1158,6 +1158,7 @@ if (NOT EF_PRODUCTION_FACADE_ONLY)
     list(APPEND EF_TEST_SOURCES
         src/core/engine/testing/simulation_kernel_terrain_test_access.cpp
         src/tests/test_terrain_line_of_sight.cpp
+        src/tests/test_terrain_elevation_regions.cpp
         src/tests/test_environment_raster_boundary.cpp
         src/tests/test_ground_direct_fire_line_of_sight.cpp
         src/tests/test_environment_fixture_transactions.cpp
