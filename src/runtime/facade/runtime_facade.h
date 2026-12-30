@@ -5,17 +5,27 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "runtime/facade/runtime_facade_export.h"
 #include "runtime/facade/runtime_facade_types.h"
+#include "runtime/contracts/stage_node_manifest_registry.h"
 #include "runtime/contracts/mechanisms/room_temperature_readout.h"
+#include "runtime/contracts/environment/terrain_elevation_region.h"
 #include "runtime/contracts/environment/terrain_elevation_readout.h"
 #include "runtime/contracts/environment/terrain_raster_layout.h"
+#include "runtime/contracts/environment/terrain_resource_admission.h"
+#include "runtime/contracts/environment/wind_field.h"
+#include "runtime/contracts/content/unit_catalog_admission.h"
+#include "runtime/contracts/child_of_partition_readout.h"
+#include "runtime/contracts/naval_station_relation.h"
 
 class IWorldBatchBackend;
 struct RuntimeFacadeIdentity;
+struct RuntimeRestoredWorld;
+struct RuntimeRestoredBatch;
 struct WorldBatchVisualBindingCompatibilityScene;
 struct RecentEngagementEvents;
 namespace runtime::facade::testing {
@@ -49,6 +59,10 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     [[nodiscard]] std::string composition_certification_status() const;
     [[nodiscard]] RuntimeBatchFailureStatus batch_failure_status() const;
     RuntimeCapabilities capabilities() const noexcept;
+    // Only a healthy, certified realized owner exposes this detached view.
+    // The returned contract copies are not execution tickets or run receipts.
+    [[nodiscard]] std::vector<runtime::scheduler::StageNodeManifest>
+    maintained_stage_node_manifests() const;
     [[nodiscard]] RuntimeCompositionEvidenceResult export_composition_evidence() const;
     [[nodiscard]] RuntimeCompositionEvidenceComparison
     compare_composition_evidence(const RuntimeCompositionEvidence &expected) const;
@@ -67,8 +81,53 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     read_terrain_elevation(std::size_t world_index, double x_m, double y_m) const;
     [[nodiscard]] bool terrain_elevation_readout_is_current(
         const runtime::environment::TerrainElevationReadout &readout) const;
+    // Measured cell extrema, not a surface/datum conversion or a write grant.
+    [[nodiscard]] std::optional<runtime::environment::TerrainElevationRegion>
+    read_terrain_elevation_region(std::size_t world_index,
+                                  runtime::environment::TerrainCellBounds bounds) const;
+    [[nodiscard]] bool terrain_elevation_region_is_current(
+        const runtime::environment::TerrainElevationRegion &region) const;
+    [[nodiscard]] std::optional<runtime::environment::TerrainElevationRegion>
+    correspond_terrain_elevation_region(
+        const runtime::environment::TerrainElevationRegion &prior) const;
+    [[nodiscard]] std::optional<runtime::environment::TerrainElevationRegion>
+    refine_terrain_elevation_region(const runtime::environment::TerrainElevationRegion &parent,
+                                    runtime::environment::TerrainCellBounds child) const;
     bool set_terrain_raster_layout(std::size_t world_index,
                                    runtime::environment::TerrainRasterLayout layout);
+    // Exact existing metric population; current owner-issued readout is the
+    // operation precondition, not a resource grant or state-transfer payload.
+    runtime::environment::TerrainResourceAdmission
+    admit_terrain_resource(const runtime::environment::TerrainResourceRequest &request,
+                           const runtime::environment::TerrainElevationReadout &expected);
+
+    [[nodiscard]] runtime::environment::WindFieldReadout read_wind_field(std::size_t world_index,
+                                                                         double altitude_m) const;
+    [[nodiscard]] bool
+    wind_field_readout_is_current(const runtime::environment::WindFieldReadout &readout) const;
+    [[nodiscard]] runtime::environment::WindFieldWriter
+    bind_wind_field_writer(std::string writer_id,
+                           const runtime::environment::WindFieldReadout &expected);
+    runtime::environment::WindFieldAdmission
+    commit_wind_field(const runtime::environment::WindFieldParameters &parameters,
+                      const runtime::environment::WindFieldWriter &writer);
+
+    // Selected top-level SimObject subtree only; copied index, no mutation grant.
+    [[nodiscard]] runtime::state::ChildOfPartitionReadout
+    read_child_of_partition(const WorldEntityRef &root) const;
+    [[nodiscard]] bool
+    child_of_partition_is_current(const runtime::state::ChildOfPartitionReadout &readout) const;
+
+    [[nodiscard]] runtime::naval::StationRelationReadout
+    read_station_relations(std::size_t world_index, std::vector<std::uint64_t> source_ids) const;
+    [[nodiscard]] bool
+    station_relations_are_current(const runtime::naval::StationRelationReadout &readout) const;
+    [[nodiscard]] runtime::naval::StationRelationWriter
+    bind_station_relation_writer(std::string writer_id,
+                                 const runtime::naval::StationRelationReadout &expected);
+    void
+    commit_station_relations(const runtime::naval::StationRelationWriter &writer,
+                             const std::vector<runtime::naval::StationRelationUpdate> &updates);
 
     // One published native owner; values are neither permissions nor snapshots.
     // Currentness checks are caller-serialized owner operations, not active
@@ -108,6 +167,20 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     // The expectation is local to the source epoch, not a historical snapshot.
     [[nodiscard]] RuntimeNativeSnapshotExpectation
     native_snapshot_expectation(std::size_t world_index = 0) const;
+    // Complete default CPU batch, with one expectation per World in index
+    // order. The selection may interleave Worlds and does not limit capture.
+    [[nodiscard]] RuntimeNativeWorldCheckpoint
+    capture_world_batch(const std::vector<RuntimeNativeSnapshotExpectation> &expected,
+                        const std::vector<WorldEntityRef> &refs);
+    [[nodiscard]] static RuntimeRestoredBatch
+    restore_world_batch(const RuntimeNativeWorldCheckpoint &checkpoint);
+    // Exact single-World CPU history. The ordered selection is resolved in the
+    // new owner; restore never mutates an existing facade or renews a branch.
+    [[nodiscard]] RuntimeNativeWorldCheckpoint
+    capture_single_world(const RuntimeNativeSnapshotExpectation &expected,
+                         const std::vector<std::uint64_t> &entity_ids);
+    [[nodiscard]] static RuntimeRestoredWorld
+    restore_single_world(const RuntimeNativeWorldCheckpoint &checkpoint);
     [[nodiscard]] RuntimeNativeSnapshotCheckResult
     validate_native_snapshot_expectation(std::size_t world_index,
                                          const RuntimeNativeSnapshotExpectation &expected) const;
@@ -127,6 +200,13 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
 
     bool load_database(const std::string &path);
     bool load_unit_definitions(const std::string &path, std::string *error = nullptr);
+    [[nodiscard]] runtime::content::UnitCatalogResult
+    admit_unit_catalog(const runtime::content::UnitCatalogRequest &request);
+    // Detached factory configuration, not live inventory or action authority.
+    // Select the lowest authored station carrying this exact store name.
+    [[nodiscard]] int resolve_default_loadout_station(std::size_t world_index,
+                                                      const std::string &platform,
+                                                      const std::string &store) const;
 
     void reset_batch(const BatchResetRequest &request = {});
     std::vector<uint64_t> apply_world_setup_batch(
@@ -185,6 +265,14 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     get_unit_messages_batch(const std::vector<WorldEntityRef> &refs) const;
     ObservationBatchPacket export_observation_packet(const std::vector<WorldEntityRef> &refs) const;
     ObservationBatchPacket export_observation_packet(const ObservationBatchRequest &request) const;
+    // Explicit owner publication, distinct from legacy detached packet export.
+    // One default-native World per request. Caller serializes source/lifecycle
+    // operations. Failed preparation leaves the prior publication untouched;
+    // source mutation still independently makes that prior value stale.
+    [[nodiscard]] RuntimeObservationPublication
+    publish_observation_packet(const ObservationBatchRequest &request);
+    [[nodiscard]] bool
+    observation_publication_is_current(const RuntimeObservationPublication &publication) const;
     TaskingBatchPacket export_tasking_packet(const TaskingBatchRequest &request) const;
     EngagementEventPacket
     export_engagement_event_packet(const EngagementBatchRequest &request) const;
@@ -211,4 +299,14 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     // Internal construction identity used to seal composition evidence. It is
     // deliberately absent from the public DTO surface.
     std::shared_ptr<RuntimeFacadeIdentity> identity_;
+};
+
+struct RuntimeRestoredWorld {
+    RuntimeFacade facade;
+    std::vector<std::uint64_t> entity_ids;
+};
+
+struct RuntimeRestoredBatch {
+    RuntimeFacade facade;
+    std::vector<WorldEntityRef> refs;
 };

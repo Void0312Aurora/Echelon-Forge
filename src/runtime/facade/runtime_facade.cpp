@@ -203,10 +203,115 @@ bool RuntimeFacade::terrain_elevation_readout_is_current(
     return runtime_ && runtime_->terrain_elevation_readout_is_current(readout);
 }
 
+std::optional<runtime::environment::TerrainElevationRegion>
+RuntimeFacade::read_terrain_elevation_region(std::size_t world_index,
+                                             runtime::environment::TerrainCellBounds bounds) const {
+    if (!runtime_) return std::nullopt;
+    return runtime_->read_terrain_elevation_region(world_index, bounds);
+}
+
+std::optional<runtime::environment::TerrainElevationRegion>
+RuntimeFacade::correspond_terrain_elevation_region(
+    const runtime::environment::TerrainElevationRegion &prior) const {
+    if (!prior.world_index()) return std::nullopt;
+    auto current = read_terrain_elevation_region(*prior.world_index(), prior.bounds());
+    if (!current || !current->same_logical_region(prior)) return std::nullopt;
+    return current;
+}
+
+bool RuntimeFacade::terrain_elevation_region_is_current(
+    const runtime::environment::TerrainElevationRegion &region) const {
+    const auto current = correspond_terrain_elevation_region(region);
+    return current && current->source().same_current_source(region.source());
+}
+
+std::optional<runtime::environment::TerrainElevationRegion>
+RuntimeFacade::refine_terrain_elevation_region(
+    const runtime::environment::TerrainElevationRegion &parent,
+    runtime::environment::TerrainCellBounds child) const {
+    if (!parent.world_index() || child == parent.bounds() || !parent.bounds().contains(child))
+        return std::nullopt;
+    // The newly acquired child also checks the provider and World epochs of
+    // the parent. No gap between a separate parent check and the child read.
+    auto view = read_terrain_elevation_region(*parent.world_index(), child);
+    if (!view ||
+        view->relation_to(parent) != runtime::environment::TerrainRegionRelation::StrictRefinement)
+        return std::nullopt;
+    return view;
+}
+
 bool RuntimeFacade::set_terrain_raster_layout(std::size_t world_index,
                                               runtime::environment::TerrainRasterLayout layout) {
     if (!runtime_) throw std::logic_error("terrain elevation source facade is unavailable");
     return runtime_->set_terrain_raster_layout(world_index, layout);
+}
+
+runtime::environment::TerrainResourceAdmission RuntimeFacade::admit_terrain_resource(
+    const runtime::environment::TerrainResourceRequest &request,
+    const runtime::environment::TerrainElevationReadout &expected) {
+    if (!runtime_) throw std::logic_error("terrain resource facade is unavailable");
+    return runtime_->admit_terrain_resource(request, expected);
+}
+
+runtime::environment::WindFieldReadout RuntimeFacade::read_wind_field(std::size_t world_index,
+                                                                      double altitude_m) const {
+    if (!runtime_) throw std::logic_error("wind Field facade is unavailable");
+    return runtime_->read_wind_field(world_index, altitude_m);
+}
+
+bool RuntimeFacade::wind_field_readout_is_current(
+    const runtime::environment::WindFieldReadout &readout) const {
+    return runtime_ && runtime_->wind_field_readout_is_current(readout);
+}
+
+runtime::environment::WindFieldWriter
+RuntimeFacade::bind_wind_field_writer(std::string writer_id,
+                                      const runtime::environment::WindFieldReadout &expected) {
+    if (!runtime_) throw std::logic_error("wind Field facade is unavailable");
+    return runtime_->bind_wind_field_writer(std::move(writer_id), expected);
+}
+
+runtime::environment::WindFieldAdmission
+RuntimeFacade::commit_wind_field(const runtime::environment::WindFieldParameters &parameters,
+                                 const runtime::environment::WindFieldWriter &writer) {
+    if (!runtime_) throw std::logic_error("wind Field facade is unavailable");
+    return runtime_->commit_wind_field(parameters, writer);
+}
+
+runtime::state::ChildOfPartitionReadout
+RuntimeFacade::read_child_of_partition(const WorldEntityRef &root) const {
+    if (!runtime_) throw std::logic_error("ChildOf partition facade is unavailable");
+    return runtime_->read_child_of_partition(root);
+}
+
+bool RuntimeFacade::child_of_partition_is_current(
+    const runtime::state::ChildOfPartitionReadout &readout) const {
+    return runtime_ && runtime_->child_of_partition_is_current(readout);
+}
+
+runtime::naval::StationRelationReadout
+RuntimeFacade::read_station_relations(std::size_t world_index,
+                                      std::vector<std::uint64_t> source_ids) const {
+    if (!runtime_) throw std::logic_error("station relation facade is unavailable");
+    return runtime_->read_station_relations(world_index, std::move(source_ids));
+}
+
+bool RuntimeFacade::station_relations_are_current(
+    const runtime::naval::StationRelationReadout &readout) const {
+    return runtime_ && runtime_->station_relations_are_current(readout);
+}
+
+runtime::naval::StationRelationWriter RuntimeFacade::bind_station_relation_writer(
+    std::string writer_id, const runtime::naval::StationRelationReadout &expected) {
+    if (!runtime_) throw std::logic_error("station relation facade is unavailable");
+    return runtime_->bind_station_relation_writer(std::move(writer_id), expected);
+}
+
+void RuntimeFacade::commit_station_relations(
+    const runtime::naval::StationRelationWriter &writer,
+    const std::vector<runtime::naval::StationRelationUpdate> &updates) {
+    if (!runtime_) throw std::logic_error("station relation facade is unavailable");
+    runtime_->commit_station_relations(writer, updates);
 }
 
 echelon_forge::runtime_contracts::v1::RuntimeIncarnationRef
@@ -358,6 +463,88 @@ RuntimeFacade::native_snapshot_expectation(std::size_t world_index) const {
         throw std::logic_error("native snapshot source facade is unavailable");
     }
     return runtime_->native_snapshot_expectation(world_index);
+}
+
+RuntimeNativeWorldCheckpoint::RuntimeNativeWorldCheckpoint(
+    std::shared_ptr<const State> state) noexcept
+    : state_(std::move(state)) {}
+
+std::size_t RuntimeNativeWorldCheckpoint::world_count() const noexcept {
+    return state_->checkpoint.worlds.size();
+}
+
+bool RuntimeNativeWorldCheckpoint::same_state_as(
+    const RuntimeNativeWorldCheckpoint &other) const noexcept {
+    const auto &a = state_->checkpoint;
+    const auto &b = other.state_->checkpoint;
+    if (a.plan != b.plan || a.selection != b.selection ||
+        a.catalog_identity != b.catalog_identity || a.worlds.size() != b.worlds.size())
+        return false;
+    for (std::size_t i = 0; i < a.worlds.size(); ++i) {
+        const auto &x = a.worlds[i];
+        const auto &y = b.worlds[i];
+        if (x.step != y.step || x.world != y.world || x.rng != y.rng || x.clock != y.clock ||
+            x.scenario != y.scenario || x.execution != y.execution ||
+            x.episode_seed != y.episode_seed || x.events.identity != y.events.identity)
+            return false;
+    }
+    return true;
+}
+
+RuntimeNativeWorldCheckpoint
+RuntimeFacade::capture_world_batch(const std::vector<RuntimeNativeSnapshotExpectation> &expected,
+                                   const std::vector<WorldEntityRef> &refs) {
+    if (!runtime_ || !identity_ || !identity_->admitted_composition || expected.empty() ||
+        expected.size() != world_count()) {
+        throw std::invalid_argument(
+            "native checkpoint requires one expectation per certified World");
+    }
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        const auto checked = validate_native_snapshot_expectation(i, expected[i]);
+        if (!checked.current()) throw std::invalid_argument(checked.diagnostic);
+    }
+    verify_certified_realized_identities(*identity_, *runtime_);
+    auto checkpoint = runtime_->capture_world_batch(refs);
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        if (!validate_native_snapshot_expectation(i, expected[i]).current()) {
+            throw std::runtime_error("native checkpoint source changed during capture");
+        }
+    }
+    return checkpoint;
+}
+
+RuntimeRestoredBatch
+RuntimeFacade::restore_world_batch(const RuntimeNativeWorldCheckpoint &checkpoint) {
+    RuntimeFacade receiver(checkpoint.world_count(), checkpoint.state_->checkpoint.plan);
+    auto refs = receiver.runtime_->restore_world_batch(checkpoint);
+    verify_certified_realized_identities(*receiver.identity_, *receiver.runtime_);
+    return {std::move(receiver), std::move(refs)};
+}
+
+RuntimeNativeWorldCheckpoint
+RuntimeFacade::capture_single_world(const RuntimeNativeSnapshotExpectation &expected,
+                                    const std::vector<std::uint64_t> &entity_ids) {
+    if (!runtime_ || world_count() != 1) {
+        throw std::invalid_argument("native checkpoint requires one certified World");
+    }
+    std::vector<WorldEntityRef> refs;
+    refs.reserve(entity_ids.size());
+    for (const auto id : entity_ids)
+        refs.push_back({.world_index = 0, .entity_id = id});
+    return capture_world_batch({expected}, refs);
+}
+
+RuntimeRestoredWorld
+RuntimeFacade::restore_single_world(const RuntimeNativeWorldCheckpoint &checkpoint) {
+    if (checkpoint.world_count() != 1) {
+        throw std::invalid_argument("single-World restore requires exactly one World");
+    }
+    auto restored = restore_world_batch(checkpoint);
+    std::vector<std::uint64_t> ids;
+    ids.reserve(restored.refs.size());
+    for (const auto &ref : restored.refs)
+        ids.push_back(ref.entity_id);
+    return {std::move(restored.facade), std::move(ids)};
 }
 
 RuntimeNativeSnapshotCheckResult RuntimeFacade::validate_native_snapshot_expectation(

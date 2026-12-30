@@ -1,9 +1,14 @@
 #include "runtime/facade/runtime_facade_internal.h"
 
 #include "runtime/facade/runtime_window_coordinator.h"
+#include "echelon_forge/kernel/hash.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <limits>
+#include <nlohmann/json.hpp>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -699,6 +704,169 @@ RuntimeFacade::export_observation_packet(const ObservationBatchRequest &request)
     return build_observation_packet(request);
 }
 
+RuntimeObservationPublication::RuntimeObservationPublication(
+    std::shared_ptr<const State> state) noexcept
+    : state_(std::move(state)) {}
+
+const ObservationBatchPacket &RuntimeObservationPublication::packet() const noexcept {
+    return state_->packet;
+}
+
+const std::string &RuntimeObservationPublication::configuration_sha256() const noexcept {
+    return state_->configuration_sha256;
+}
+
+std::uint64_t RuntimeObservationPublication::binding_generation() const noexcept {
+    return state_->binding_generation;
+}
+
+std::uint64_t RuntimeObservationPublication::publication_index() const noexcept {
+    return state_->publication_index;
+}
+
+std::uint64_t RuntimeObservationPublication::source_step() const noexcept {
+    return state_->source.facts().step;
+}
+
+std::string RuntimeObservationPublication::process_id() const {
+    return std::string(runtime_facade_internal::kObservationExportNodeId);
+}
+
+std::string RuntimeObservationPublication::implementation_id() const {
+    return "runtime.facade.observation_export.v1";
+}
+
+RuntimeObservationPublication
+RuntimeFacade::publish_observation_packet(const ObservationBatchRequest &request) {
+    using Json = nlohmann::json;
+    if (!runtime_ || !identity_ || !identity_->admitted_composition) {
+        throw std::logic_error("observation publication requires a certified live facade");
+    }
+    const auto *writer = runtime::scheduler::selected_window_writer(
+        runtime_->maintained_stage_node_manifests(),
+        runtime_facade_internal::kObservationExportNodeId);
+    if (!writer || !runtime::scheduler::supports_exact_observation_export(*writer)) {
+        throw std::logic_error("observation publication requires the selected P10 export owner");
+    }
+    if (request.refs.empty() ||
+        (!request.include_agent_observations && !request.include_instrument_states)) {
+        throw std::invalid_argument("observation publication requires a nonempty selected output");
+    }
+    const auto world_index = request.refs.front().world_index;
+    std::set<std::uint64_t> entities;
+    Json selectors = Json::array();
+    for (const auto &ref : request.refs) {
+        if (ref.world_index != world_index || ref.entity_id == 0 ||
+            !entities.insert(ref.entity_id).second) {
+            throw std::invalid_argument(
+                "observation publication requires unique refs in one World");
+        }
+        selectors.push_back(ref.entity_id);
+    }
+    if (identity_->observation_publication_sequence == std::numeric_limits<std::uint64_t>::max()) {
+        throw std::overflow_error("observation publication sequence exhausted");
+    }
+    // The already maintained codec owns the complete admitted native source
+    // closure, including config/resources/RNG/clock. Do not invent a cheaper
+    // partial digest or broaden its unsupported catalog/provider population.
+    const auto world = runtime_world_ref(static_cast<std::size_t>(world_index));
+    auto source = native_snapshot_expectation(static_cast<std::size_t>(world_index));
+    for (const auto &ref : request.refs) {
+        const auto selected = runtime_->export_state(runtime::backend::ExportRequest{
+            .kinematics_ref = &ref,
+            .include_kinematics = true,
+        });
+        if (selected.kinematics.size() != 1 || !selected.kinematics.front().found) {
+            throw std::invalid_argument("observation publication requires a live kinematic entity");
+        }
+    }
+    const auto clock_observations = get_agent_observations_batch(request.refs);
+    if (clock_observations.size() != request.refs.size()) {
+        throw std::runtime_error("observation publication source cardinality changed");
+    }
+    const double time_s = clock_observations.front().sim_time;
+    for (std::size_t index = 0; index < request.refs.size(); ++index) {
+        if (clock_observations[index].id != request.refs[index].entity_id ||
+            !std::isfinite(time_s) || time_s < 0.0 ||
+            clock_observations[index].sim_time != time_s) {
+            throw std::invalid_argument(
+                "observation publication requires live, same-time entities");
+        }
+    }
+    auto packet = build_observation_packet(request);
+    if (!runtime_world_ref_is_current(world) ||
+        !validate_native_snapshot_expectation(static_cast<std::size_t>(world_index), source)
+             .current()) {
+        throw std::runtime_error("observation publication source changed during preparation");
+    }
+    // Same-build configuration identity, not a portable resource pin. Ordering
+    // of refs is significant because it determines the returned packet order.
+    const auto configuration = echelon_forge::kernel::sha256_hex(Json{
+        {"refs", selectors},
+        {"world_index", world_index},
+        {"agent_observations", request.include_agent_observations},
+        {"instrument_states", request.include_instrument_states}}.dump());
+    auto binding = identity_->observation_binding;
+    if (!binding || binding->world != world || binding->configuration_sha256 != configuration) {
+        const auto generation = next_native_runtime_lifecycle_generation();
+        binding = RuntimeObservationBinding{
+            .configuration_sha256 = configuration,
+            .world = world,
+            .generation = generation,
+            .epoch = std::make_shared<const std::uint64_t>(generation),
+            .publication_epoch = nullptr,
+        };
+    }
+    const auto sequence = identity_->observation_publication_sequence + 1;
+    auto publication_epoch = std::make_shared<const std::uint64_t>(sequence);
+    packet.snapshot_version = sequence;
+    packet.source_time_s = time_s;
+    apply_observation_packet_provenance(&packet);
+    packet.provenance.observation_packet_ids = {
+        "obs:binding:" + std::to_string(binding->generation) + ":" + std::to_string(sequence)};
+    // A step alone is not an observation version: native inputs/configuration
+    // can change without advancing time. Version the actual exported read;
+    // retain the physical step separately rather than conflating the clocks.
+    packet.provenance.source_observation_versions = {
+        "binding:" + std::to_string(binding->generation) + ":publication:" +
+        std::to_string(sequence) + ":native_step:" + std::to_string(source.facts().step)};
+    auto state = std::make_shared<const RuntimeObservationPublication::State>(
+        RuntimeObservationPublication::State{
+            .packet = std::move(packet),
+            .source = std::move(source),
+            .configuration_sha256 = configuration,
+            .binding_generation = binding->generation,
+            .publication_index = sequence,
+            .world_index = static_cast<std::size_t>(world_index),
+            .binding_epoch = binding->epoch,
+            .publication_epoch = publication_epoch,
+        });
+    // All fallible reads/validation/allocation precede this sole publication.
+    // No native state or existing legacy export counter is changed here.
+    binding->publication_epoch = std::move(publication_epoch);
+    identity_->observation_binding = std::move(binding);
+    identity_->observation_publication_sequence = sequence;
+    return RuntimeObservationPublication(std::move(state));
+}
+
+bool RuntimeFacade::observation_publication_is_current(
+    const RuntimeObservationPublication &publication) const {
+    if (!runtime_ || !identity_ || !identity_->observation_binding || !publication.state_) {
+        return false;
+    }
+    const auto &state = *publication.state_;
+    const auto &binding = *identity_->observation_binding;
+    const auto same_epoch = [](const std::weak_ptr<const void> &expected,
+                               const std::shared_ptr<const void> &current) {
+        return !expected.expired() && current && !expected.owner_before(current) &&
+               !current.owner_before(expected);
+    };
+    return same_epoch(state.binding_epoch, binding.epoch) &&
+           same_epoch(state.publication_epoch, binding.publication_epoch) &&
+           runtime_world_ref_is_current(binding.world) &&
+           validate_native_snapshot_expectation(state.world_index, state.source).current();
+}
+
 TaskingBatchPacket RuntimeFacade::export_tasking_packet(const TaskingBatchRequest &request) const {
     return build_tasking_packet(request);
 }
@@ -754,6 +922,9 @@ RuntimeFacade::export_diagnostics_traces(const EngagementBatchRequest &request) 
 }
 
 RuntimeWindowResult RuntimeFacade::run_window(const RuntimeWindowRequest &request) {
+    if (!runtime_) {
+        throw std::logic_error("runtime window requires a live facade");
+    }
     return execute_runtime_window(
         request,
         RuntimeWindowCoordinatorCallbacks{
@@ -778,7 +949,8 @@ RuntimeWindowResult RuntimeFacade::run_window(const RuntimeWindowRequest &reques
                 [this](const EngagementBatchRequest &engagement_request) {
                     return export_diagnostics_traces(engagement_request);
                 },
-        });
+        },
+        runtime_->maintained_stage_node_manifests());
 }
 
 EngagementEventPacket

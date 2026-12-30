@@ -129,6 +129,23 @@ class RuntimeNativeSnapshotExpectation {
     std::string transfer_identity_;
 };
 
+// Detached CPU World history, retained as one indivisible batch. Logical
+// selections survive, not source-local handles or currentness expectations.
+class EF_RUNTIME_FACADE_API RuntimeNativeWorldCheckpoint {
+  public:
+    RuntimeNativeWorldCheckpoint(const RuntimeNativeWorldCheckpoint &) = default;
+    RuntimeNativeWorldCheckpoint &operator=(const RuntimeNativeWorldCheckpoint &) = default;
+    [[nodiscard]] std::size_t world_count() const noexcept;
+    [[nodiscard]] bool same_state_as(const RuntimeNativeWorldCheckpoint &other) const noexcept;
+
+  private:
+    friend class FlecsCpuBackend;
+    friend class RuntimeFacade;
+    struct State;
+    explicit RuntimeNativeWorldCheckpoint(std::shared_ptr<const State> state) noexcept;
+    std::shared_ptr<const State> state_;
+};
+
 // Point-in-time owner query; a current result does not hold a lease,
 // authorize a transfer, or supply the transferable payload.
 enum class RuntimeNativeSnapshotCheckStatus : std::uint8_t {
@@ -167,7 +184,9 @@ class EF_RUNTIME_FACADE_API RuntimeFacadeNativeBranch {
     RuntimeFacadeNativeBranch &operator=(const RuntimeFacadeNativeBranch &) = delete;
     RuntimeFacadeNativeBranch(RuntimeFacadeNativeBranch &&) noexcept;
     RuntimeFacadeNativeBranch &operator=(RuntimeFacadeNativeBranch &&) noexcept;
-    ~RuntimeFacadeNativeBranch();
+    // State is shared/type-erased here: destroying an empty rejected backend
+    // result must not require linking the CPU branch implementation image.
+    ~RuntimeFacadeNativeBranch() = default;
 
     [[nodiscard]] bool valid() const noexcept;
     [[nodiscard]] std::string domain_profile() const;
@@ -258,6 +277,32 @@ struct DeviceResidentOutputDescriptor {
 struct ObservationBatchPacket {
 #define EF_OBSERVATION_BATCH_PACKET_FIELD(type, name, default_value) type name = default_value;
 #include "runtime/facade/detail/batch/observation_batch_packet.inc"
+};
+
+// An immutable, process-local publication by the maintained observation owner.
+// The packet is a value, not a World lease, command grant or checkpoint. Only
+// RuntimeFacade can issue one; its currentness is checked by that actual owner.
+// This selected path requires the existing default native snapshot closure.
+class EF_RUNTIME_FACADE_API RuntimeObservationPublication {
+  public:
+    // Value copies remain valid even when passed through std::move. There is no
+    // empty/moved-from receipt state for the read-only accessors to dereference.
+    RuntimeObservationPublication(const RuntimeObservationPublication &) = default;
+    RuntimeObservationPublication &operator=(const RuntimeObservationPublication &) = default;
+    [[nodiscard]] const ObservationBatchPacket &packet() const noexcept;
+    [[nodiscard]] const std::string &configuration_sha256() const noexcept;
+    [[nodiscard]] std::uint64_t binding_generation() const noexcept;
+    [[nodiscard]] std::uint64_t publication_index() const noexcept;
+    [[nodiscard]] std::uint64_t source_step() const noexcept;
+    [[nodiscard]] std::string process_id() const;
+    [[nodiscard]] std::string implementation_id() const;
+
+    struct State;
+
+  private:
+    friend class RuntimeFacade;
+    explicit RuntimeObservationPublication(std::shared_ptr<const State> state) noexcept;
+    std::shared_ptr<const State> state_;
 };
 
 struct EngagementEventPacket {
