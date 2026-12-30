@@ -187,6 +187,11 @@ target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
 add_library(ef_flecs STATIC "${_ef_flecs_unit}")
 # Only the amalgamation needs the root header; consumers use the public headers.
 target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
+    VERBATIM
+)
+add_library(ef_flecs STATIC "${_ef_flecs_unit}")
+# Only the amalgamation needs the root header; consumers use the public headers.
+target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
 target_include_directories(ef_flecs SYSTEM PUBLIC
     "${flecs_SOURCE_DIR}/include"
 )
@@ -246,6 +251,7 @@ FetchContent_Declare(
                    "-DNANOBIND_DEFS_HEADER=<SOURCE_DIR>/include/nanobind/nb_defs.h"
                    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/nanobind_mingw_visibility.cmake"
            COMMAND "${CMAKE_COMMAND}"
+    src/core/engine/simulation_kernel_relations.cpp
                    "-DNANOBIND_SOURCE_DIR=<SOURCE_DIR>"
                    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/pinned_dependency_diagnostics.cmake"
     ${EF_FETCHCONTENT_PIN_MODE}
@@ -262,9 +268,16 @@ execute_process(
 execute_process(
     COMMAND "${CMAKE_COMMAND}" "-DNANOBIND_SOURCE_DIR=${nanobind_SOURCE_DIR}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/pinned_dependency_diagnostics.cmake"
+    src/systems/domains/air/aero_state_system.cpp
+    src/systems/domains/air/aerodynamics_system.cpp
+    src/systems/domains/air/propulsion_system.cpp
+    src/systems/domains/naval/ship_motion_system.cpp
+    src/systems/domains/naval/submarine_motion_system.cpp
     COMMAND_ERROR_IS_FATAL ANY
+    src/systems/systems/sensor_system.cpp
 )
 
+    src/systems/physics/force_system.cpp
 function(ef_binding_dependency_headers target_name)
     # nanobind intentionally uses zero-length arrays on GCC/Clang. Treat only
     src/systems/domains/air/aero_state_system.cpp
@@ -350,6 +363,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/core/engine/simulation_kernel_weapon_api.cpp
     src/systems/physics/force_system.cpp
     src/core/engine/simulation_kernel_damage_debug_api.cpp
+    src/content/unit_catalog.cpp
     src/core/engine/exact_stage_inventory.cpp
     src/core/engine/world_batch_gpu_compatibility.cpp
     src/core/engine/world_batch_runtime.cpp
@@ -533,11 +547,13 @@ target_link_libraries(ef_runtime_identity_artifact_check PRIVATE ef_runtime_iden
 # JSON/admission vocabulary private and never acquires lifecycle construction.
 add_library(ef_runtime_composition_contracts STATIC
     ${EF_RUNTIME_COMPOSITION_CONTRACT_SOURCES}
+    EchelonForge::kernel
 )
 target_include_directories(ef_runtime_composition_contracts PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_compile_features(ef_runtime_composition_contracts PUBLIC cxx_std_20)
+target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
 target_link_libraries(ef_runtime_composition_contracts PRIVATE
     EchelonForge::kernel
     EchelonForge::kernel_json
@@ -1093,6 +1109,9 @@ add_executable(ef_runtime_contracts_compile_test
 )
 
 add_executable(ef_runtime_identity_artifacts_test
+    src/tests/test_aero_state_publication.cpp
+    src/tests/test_aerodynamics_publication.cpp
+    src/tests/test_sensor_publication.cpp
     src/tests/test_main.cpp
     src/tests/test_runtime_identity_artifacts.cpp
 )
@@ -1103,6 +1122,7 @@ target_link_libraries(ef_runtime_identity_artifacts_test PRIVATE
 )
 add_dependencies(ef_runtime_identity_artifacts_test ef_runtime_identity_artifact_check)
 
+    src/tests/test_ship_motion_publication.cpp
 # Retained historical plan vectors use a separately compiled qualification
 # archive. The compile definition is private, and no production target links it.
 add_library(ef_runtime_authority_qualification_contracts STATIC
@@ -1116,7 +1136,9 @@ target_include_directories(ef_runtime_authority_qualification_contracts PRIVATE
 )
 target_compile_features(ef_runtime_authority_qualification_contracts PUBLIC cxx_std_20)
 target_compile_definitions(ef_runtime_authority_qualification_contracts PRIVATE
+    src/tests/test_force_publication.cpp
     EF_RUNTIME_AUTHORITY_QUALIFICATION
+    src/tests/test_propulsion_publication.cpp
 )
 target_link_libraries(ef_runtime_authority_qualification_contracts PUBLIC
     EchelonForge::kernel
@@ -1144,6 +1166,7 @@ target_link_libraries(ef_runtime_authority_production_test PRIVATE
 )
     src/tests/test_ship_motion_publication.cpp
 target_include_directories(ef_runtime_authority_production_test PRIVATE
+    src/tests/test_child_of_partition.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_compile_definitions(ef_runtime_authority_production_test PRIVATE
@@ -1390,7 +1413,9 @@ target_include_directories(ef_composition_lifecycle_test PRIVATE
 target_compile_definitions(ef_composition_lifecycle_test PRIVATE
     EF_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
 )
+add_test(NAME ship_motion_publication COMMAND ef_test --test-suite=ship_motion_publication)
 
+    ship_motion_publication
 # Runtime conformance seam: Python-produced request, lock, manifest, and
 # profile-projection artifacts must survive native revalidation, then exercise
 # the production default provider composition for one native step.
@@ -1482,6 +1507,7 @@ target_compile_definitions(ef_composition_evidence_test PRIVATE
 # Focused target for CUDA-on resident-backend validation. It deliberately avoids
 # the full ef_core graph, whose current MSVC portability debt is unrelated to the
 # RB3-RB7 lifecycle, state-barrier, Phase A/B, Phase-D, and device-view contracts.
+    ship_motion_publication
 add_executable(ef_cuda_resident_lifecycle_test
     src/tests/test_main.cpp
     src/tests/test_cuda_resident_backend_lifecycle.cpp

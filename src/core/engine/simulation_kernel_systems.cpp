@@ -127,6 +127,12 @@ std::string SimulationKernel::executable_composition_graph_sha256() const {
 
 std::string SimulationKernel::realized_cpu_scheduler_topology_json() const {
     const auto lock = acquire_composition_operation();
+    std::string report;
+    (void)cpu_scheduler_topology_digest(&report);
+    return report;
+}
+
+std::string SimulationKernel::cpu_scheduler_topology_digest(std::string *report) const {
     using Json = nlohmann::json;
     // Anonymous Flecs phase-chain nodes are normalized by their dependencies,
     // never by allocation IDs. Named nodes retain their full namespace path.
@@ -183,7 +189,7 @@ std::string SimulationKernel::realized_cpu_scheduler_topology_json() const {
     pipeline_query.each([&](flecs::entity node) {
         const std::string path = node.path().c_str();
         candidates.push_back(path);
-        if (!node.has(flecs::Empty)) {
+        if (report && !node.has(flecs::Empty)) {
             active.push_back(path);
         }
     });
@@ -195,8 +201,12 @@ std::string SimulationKernel::realized_cpu_scheduler_topology_json() const {
                            {"installed_factory_nodes", std::move(admission)},
                            {"nodes", std::move(nodes)},
                            {"pipeline_candidate_order", std::move(candidates)}};
-    return Json({{"topology", topology},
-                 {"sha256", echelon_forge::kernel::sha256_hex(topology.dump())},
-                 {"active_pipeline_order", std::move(active)}})
-        .dump();
+    auto digest = echelon_forge::kernel::sha256_hex(topology.dump());
+    if (report) {
+        *report = Json({{"topology", topology},
+                        {"sha256", digest},
+                        {"active_pipeline_order", std::move(active)}})
+                      .dump();
+    }
+    return digest;
 }

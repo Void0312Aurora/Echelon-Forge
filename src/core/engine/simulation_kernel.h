@@ -38,7 +38,13 @@
 #include "core/interfaces/weapon_release_service.h"
 #include "runtime/contracts/platform_capability_contracts.h"
 #include "runtime/contracts/mechanisms/room_temperature_readout.h"
+#include "runtime/contracts/environment/terrain_elevation_region.h"
 #include "runtime/contracts/environment/terrain_elevation_readout.h"
+#include "runtime/contracts/environment/terrain_resource_admission.h"
+#include "runtime/contracts/environment/terrain_resource_writer.h"
+#include "runtime/contracts/environment/wind_field.h"
+#include "runtime/contracts/naval_station_relation.h"
+#include "runtime/contracts/child_of_partition_readout.h"
 #include "systems/system_contribution_registry.h"
 #include "components/domains/ground/physiology/endurance_ground.h"
 
@@ -213,6 +219,8 @@ class SimulationKernel {
                              double vz);
     // Owner preflight and plan consumption share one composition operation.
     flecs::entity spawn_typed_platform_unit(const TypedPlatformSpawnRequest &request);
+    // A closed reference binding has no legacy pose writer or pilot actuator.
+    [[nodiscard]] bool owns_reference_physics_state(std::uint64_t entity_id) const;
 
     // Compatibility/quarantine access for systems and bindings that still require raw Flecs.
     // Rebuild and shutdown are serialized for the lease lifetime, and acquiring any raw-world
@@ -228,6 +236,9 @@ class SimulationKernel {
     [[nodiscard]] std::uint64_t native_runtime_world_generation() const;
     [[nodiscard]] std::array<std::uint64_t, 5> composition_scope_generations() const noexcept;
     [[nodiscard]] std::string executable_composition_graph_sha256() const;
+    [[nodiscard]] runtime::systems::BuiltinExecutionProfile execution_profile() const noexcept {
+        return execution_profile_;
+    }
     [[nodiscard]] runtime::systems::ContributionDomain domain_mask() const noexcept {
         return domain_mask_;
     }
@@ -435,7 +446,44 @@ class SimulationKernel {
     capture_room_temperature_readout(const WorldEntityRef &ref) const;
     [[nodiscard]] std::optional<runtime::environment::TerrainElevationReadout>
     capture_terrain_elevation_readout(std::uint64_t world_index, double x_m, double y_m) const;
+    [[nodiscard]] std::optional<runtime::environment::TerrainElevationRegion>
+    capture_terrain_elevation_region(std::uint64_t world_index,
+                                     runtime::environment::TerrainCellBounds bounds) const;
+    [[nodiscard]] std::optional<runtime::environment::WindFieldReadout>
+    capture_wind_field(std::uint64_t world_index, double altitude_m) const;
+    [[nodiscard]] runtime::environment::WindFieldWriter
+    bind_wind_field_writer(std::string writer_id,
+                           const runtime::environment::WindFieldReadout &expected);
+    runtime::environment::WindFieldAdmission
+    commit_wind_field(const runtime::environment::WindFieldParameters &parameters,
+                      const runtime::environment::WindFieldWriter &writer);
+    [[nodiscard]] std::optional<runtime::state::ChildOfPartitionReadout>
+    capture_child_of_partition(const WorldEntityRef &root) const;
+    [[nodiscard]] std::optional<runtime::naval::StationRelationReadout>
+    capture_station_relations(std::uint64_t world_index,
+                              std::vector<std::uint64_t> source_ids) const;
+    [[nodiscard]] runtime::naval::StationRelationWriter
+    bind_station_relation_writer(std::string writer_id,
+                                 const runtime::naval::StationRelationReadout &expected);
+    void
+    commit_station_relations(const runtime::naval::StationRelationWriter &writer,
+                             const std::vector<runtime::naval::StationRelationUpdate> &updates);
+    void require_station_relation_unreserved(std::uint64_t entity_id) const;
+    runtime::environment::TerrainResourceAdmission
+    admit_terrain_resource(const runtime::environment::TerrainResourceRequest &request,
+                           const runtime::environment::TerrainElevationReadout &expected);
+    [[nodiscard]] runtime::environment::TerrainResourceWriter
+    bind_terrain_resource_writer(std::string writer_id,
+                                 const runtime::environment::TerrainElevationReadout &expected);
+    runtime::environment::TerrainResourceAdmission
+    commit_terrain_resource(const runtime::environment::TerrainResourceRequest &request,
+                            const runtime::environment::TerrainResourceWriter &writer);
+    runtime::environment::TerrainResourceAdmission
+    publish_terrain_resource(const runtime::environment::TerrainResourceRequest &request,
+                             const runtime::environment::TerrainElevationReadout &expected);
+    void require_terrain_resource_unreserved() const;
     void ensure_active(const char *operation) const;
+    static void validate_missile_tuning(const MissileTuning &tuning);
     void ensure_state_transfer_component_reflection();
     // The in-place composition rebuild is retired from the production API.
     // The test accessor is the only remaining caller so rollback/fault-injection
@@ -448,6 +496,10 @@ class SimulationKernel {
         return CompositionOperationLock(composition_lifecycle_mutex_);
     }
     void register_components_and_systems();
+    // Called during construction or with the operation lock held. The optional
+    // report also describes activity, which is not a scheduling contract.
+    [[nodiscard]] std::string cpu_scheduler_topology_digest(std::string *report) const;
+    void require_transfer_population() const;
     flecs::entity materialize_unit(const std::function<flecs::entity()> &spawn);
     [[nodiscard]] IEnvironmentModel *environment_model() const noexcept;
     [[nodiscard]] IUnitFactory *unit_factory() const noexcept;
@@ -466,6 +518,7 @@ class SimulationKernel {
     runtime::systems::PipelinePhasePolicy phase_policy_ =
         runtime::systems::PipelinePhasePolicy::SemanticCausalPhases;
     std::vector<std::pair<std::string, std::string>> installed_system_nodes_;
+    std::string admitted_scheduler_topology_;
     double time_step = kDefaultTimeStepS;
 
     // Deterministic reset-seeded mt19937 stream plus its state-transfer draw position.
@@ -483,4 +536,13 @@ class SimulationKernel {
     // owner epoch. It owns no world resources; replacement retires expectations even when
     // a reset or world restore reconstructs byte-identical state.
     std::shared_ptr<const std::uint64_t> native_snapshot_incarnation_;
+    mutable std::map<std::uint64_t, runtime::state::ChildOfPartitionReadout>
+        child_of_partition_cache_;
+    std::weak_ptr<const void> terrain_resource_writer_;
+    std::optional<runtime::state::StateSourceReference> terrain_resource_writer_source_;
+    std::weak_ptr<const void> wind_field_writer_;
+    std::optional<runtime::state::StateSourceReference> wind_field_writer_source_;
+    mutable std::map<std::vector<std::uint64_t>, runtime::naval::StationRelationReadout>
+        station_relation_cache_;
+    std::map<std::uint64_t, std::weak_ptr<const void>> station_relation_writers_;
 };

@@ -29,48 +29,6 @@
 #include "systems/physics/force_system.h"
 #include "systems/domains/naval/ship_motion_system.h"
 #include "systems/domains/naval/submarine_motion_system.h"
-#include "systems/domains/air/aero_state_system.h"
-#include "systems/domains/air/aerodynamics_system.h"
-#include "systems/systems/sensor_system.h"
-#include "systems/domains/air/propulsion_system.h"
-#include "systems/physics/force_system.h"
-#include "systems/domains/naval/ship_motion_system.h"
-#include "systems/domains/naval/submarine_motion_system.h"
-#include "systems/domains/air/aero_state_system.h"
-#include "systems/domains/air/aerodynamics_system.h"
-#include "systems/systems/sensor_system.h"
-#include "systems/domains/air/propulsion_system.h"
-#include "systems/physics/force_system.h"
-#include "systems/domains/naval/ship_motion_system.h"
-#include "systems/domains/naval/submarine_motion_system.h"
-#include "systems/domains/air/aero_state_system.h"
-#include "systems/domains/air/aerodynamics_system.h"
-#include "systems/systems/sensor_system.h"
-#include "systems/domains/air/propulsion_system.h"
-#include "systems/physics/force_system.h"
-#include "systems/domains/naval/ship_motion_system.h"
-#include "systems/domains/naval/submarine_motion_system.h"
-#include "systems/domains/air/aero_state_system.h"
-#include "systems/domains/air/aerodynamics_system.h"
-#include "systems/systems/sensor_system.h"
-#include "systems/domains/air/propulsion_system.h"
-#include "systems/physics/force_system.h"
-#include "systems/domains/naval/ship_motion_system.h"
-#include "systems/domains/naval/submarine_motion_system.h"
-#include "systems/domains/air/aero_state_system.h"
-#include "systems/domains/air/aerodynamics_system.h"
-#include "systems/systems/sensor_system.h"
-#include "systems/domains/air/propulsion_system.h"
-#include "systems/physics/force_system.h"
-#include "systems/domains/naval/ship_motion_system.h"
-#include "systems/domains/naval/submarine_motion_system.h"
-#include "systems/domains/air/aero_state_system.h"
-#include "systems/domains/air/aerodynamics_system.h"
-#include "systems/systems/sensor_system.h"
-#include "systems/domains/air/propulsion_system.h"
-#include "systems/physics/force_system.h"
-#include "systems/domains/naval/ship_motion_system.h"
-#include "systems/domains/naval/submarine_motion_system.h"
 
 #include <spdlog/spdlog.h>
 
@@ -174,6 +132,9 @@ SimulationKernel::SimulationKernel(
     transfer_reservation.set_name(kTransferReflectionSpawnReservation);
     ensure_state_transfer_component_reflection();
     reset(42); // Default reset
+    // Capture the realized, owner-installed scheduler after kernel defaults
+    // (including the disabled ResupplyLogic), never from a later raw lease.
+    admitted_scheduler_topology_ = cpu_scheduler_topology_digest(nullptr);
     // Constructor initialization establishes generation 1's clean baseline;
     // later explicit resets are truth mutations and close the rebuild barrier.
     world_state_mutated_ = false;
@@ -205,6 +166,9 @@ void SimulationKernel::shutdown() {
     }
     shutdown_complete_ = true;
     native_snapshot_incarnation_.reset();
+    child_of_partition_cache_.clear();
+    station_relation_cache_.clear();
+    station_relation_writers_.clear();
 
     if (exact_stage_trace_frame_active_) {
         ecs_frame_end(ecs.c_ptr());
@@ -234,22 +198,18 @@ bool SimulationKernel::load_unit_definitions(const std::string &path, std::strin
 void SimulationKernel::set_missile_tuning(const MissileTuning &tuning) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("set_missile_tuning");
+    validate_missile_tuning(tuning);
+    missile_tuning_ = tuning;
+    world_state_mutated_ = true;
+}
+
+void SimulationKernel::validate_missile_tuning(const MissileTuning &tuning) {
     if (tuning.pn_los_rate_source < -1 ||
         tuning.pn_los_rate_source > static_cast<int>(MissilePnLosRateSource::WorldLosHistory)) {
         throw std::invalid_argument("pn_los_rate_source must be -1, 0, or 1");
     }
     if (tuning.target_kinematics_estimator < -1 ||
         tuning.target_kinematics_estimator >
-    // Reject callback-time reset before retiring any physical entities/epochs.
-    sensor_scan::require_resettable(ecs);
-    aerodynamics::require_resettable(ecs);
-    force_projection::require_resettable(ecs);
-    flight_dynamics::propulsion::require_resettable(ecs);
-    aero_state::reset_execution(ecs);
-    flight_dynamics::propulsion::reset_execution(ecs);
-    force_projection::reset_execution(ecs);
-    aerodynamics::reset_execution(ecs);
-    sensor_scan::reset_execution(ecs);
             static_cast<int>(MissileTargetKinematicsEstimator::WorldCva)) {
         throw std::invalid_argument("target_kinematics_estimator must be -1, 0, 1, or 2");
     }
@@ -257,19 +217,6 @@ void SimulationKernel::set_missile_tuning(const MissileTuning &tuning) {
         tuning.capture_guidance_mode >
             static_cast<int>(MissileCaptureGuidanceMode::LegacyPursuit)) {
         throw std::invalid_argument("capture_guidance_mode must be -1, 0, or 1");
-    // Reject callback-time reset before retiring any physical entities/epochs.
-    sensor_scan::require_resettable(ecs);
-    aerodynamics::require_resettable(ecs);
-    force_projection::require_resettable(ecs);
-    flight_dynamics::propulsion::require_resettable(ecs);
-
-    ship_motion::reset_execution(ecs);
-    submarine_motion::reset_execution(ecs);
-    aero_state::reset_execution(ecs);
-    flight_dynamics::propulsion::reset_execution(ecs);
-    force_projection::reset_execution(ecs);
-    aerodynamics::reset_execution(ecs);
-    sensor_scan::reset_execution(ecs);
     }
     if (std::isfinite(tuning.target_tracker_alpha) &&
         (tuning.target_tracker_alpha < 0.0 || tuning.target_tracker_alpha > 1.0)) {
@@ -277,111 +224,31 @@ void SimulationKernel::set_missile_tuning(const MissileTuning &tuning) {
     }
     if (std::isfinite(tuning.target_tracker_beta) &&
         (tuning.target_tracker_beta < 0.0 || tuning.target_tracker_beta > 2.0)) {
-    // Reject callback-time reset before retiring any physical entities/epochs.
-    sensor_scan::require_resettable(ecs);
-    aerodynamics::require_resettable(ecs);
-    force_projection::require_resettable(ecs);
-    flight_dynamics::propulsion::require_resettable(ecs);
-
-    ship_motion::reset_execution(ecs);
-    submarine_motion::reset_execution(ecs);
-    aero_state::reset_execution(ecs);
-    flight_dynamics::propulsion::reset_execution(ecs);
-    force_projection::reset_execution(ecs);
-    aerodynamics::reset_execution(ecs);
-    sensor_scan::reset_execution(ecs);
         throw std::invalid_argument("target_tracker_beta must be in [0, 2]");
     }
     if (std::isfinite(tuning.target_tracker_gamma) &&
         (tuning.target_tracker_gamma < 0.0 || tuning.target_tracker_gamma > 1.0)) {
         throw std::invalid_argument("target_tracker_gamma must be in [0, 1]");
     }
-    missile_tuning_ = tuning;
-    // Reject callback-time reset before retiring any physical entities/epochs.
-    sensor_scan::require_resettable(ecs);
-    aerodynamics::require_resettable(ecs);
-    force_projection::require_resettable(ecs);
-    flight_dynamics::propulsion::require_resettable(ecs);
-    aero_state::reset_execution(ecs);
-    flight_dynamics::propulsion::reset_execution(ecs);
-    force_projection::reset_execution(ecs);
-    aerodynamics::reset_execution(ecs);
-    sensor_scan::reset_execution(ecs);
-    world_state_mutated_ = true;
 }
 
-    aero_state::require_quiescent(ecs);
-    flight_dynamics::propulsion::require_quiescent(ecs);
-    force_projection::require_quiescent(ecs);
-    aerodynamics::require_quiescent(ecs);
-    sensor_scan::require_quiescent(ecs);
-    ship_motion::require_quiescent(ecs);
-    submarine_motion::require_quiescent(ecs);
 bool SimulationKernel::has_unfinished_native_pipeline() const {
     auto composition_lock = acquire_composition_operation();
     ensure_active("has_unfinished_native_pipeline");
     return ecs.is_readonly() || ecs.is_deferred();
-    // Reject callback-time reset before retiring any physical entities/epochs.
-    sensor_scan::require_resettable(ecs);
-    aerodynamics::require_resettable(ecs);
-    force_projection::require_resettable(ecs);
-    flight_dynamics::propulsion::require_resettable(ecs);
-    aero_state::reset_execution(ecs);
-    flight_dynamics::propulsion::reset_execution(ecs);
-    force_projection::reset_execution(ecs);
-    aerodynamics::reset_execution(ecs);
-    sensor_scan::reset_execution(ecs);
 }
 
-    aero_state::require_quiescent(ecs);
-    flight_dynamics::propulsion::require_quiescent(ecs);
-    force_projection::require_quiescent(ecs);
-    aerodynamics::require_quiescent(ecs);
-    sensor_scan::require_quiescent(ecs);
-    ship_motion::require_quiescent(ecs);
-    submarine_motion::require_quiescent(ecs);
 void SimulationKernel::reset(unsigned int seed) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("reset");
     // C++ exceptions escaping a Flecs callback can bypass its C cleanup and
-    aero_state::require_quiescent(ecs);
-    flight_dynamics::propulsion::require_quiescent(ecs);
-    force_projection::require_quiescent(ecs);
-    aerodynamics::require_quiescent(ecs);
-    sensor_scan::require_quiescent(ecs);
-    ship_motion::require_quiescent(ecs);
-    submarine_motion::require_quiescent(ecs);
     // leave a readonly world or an open defer scope. Clearing episode entities
-    // Reject callback-time reset before retiring any physical entities/epochs.
-    sensor_scan::require_resettable(ecs);
-    aerodynamics::require_resettable(ecs);
-    force_projection::require_resettable(ecs);
-    flight_dynamics::propulsion::require_resettable(ecs);
-    aero_state::reset_execution(ecs);
-    flight_dynamics::propulsion::reset_execution(ecs);
-    force_projection::reset_execution(ecs);
-    aerodynamics::reset_execution(ecs);
-    sensor_scan::reset_execution(ecs);
     // cannot repair those pipeline/iterator internals. Keep this world fenced;
     // its hosting process must be retired instead of certifying a reset.
     if (ecs.is_readonly() || ecs.is_deferred()) {
         throw std::logic_error(
             "SimulationKernel::reset cannot recover an unfinished native pipeline; "
-    aero_state::require_quiescent(ecs);
-    flight_dynamics::propulsion::require_quiescent(ecs);
-    force_projection::require_quiescent(ecs);
-    aerodynamics::require_quiescent(ecs);
-    sensor_scan::require_quiescent(ecs);
-    ship_motion::require_quiescent(ecs);
-    submarine_motion::require_quiescent(ecs);
             "recreate the host process");
-    aero_state::require_quiescent(ecs);
-    flight_dynamics::propulsion::require_quiescent(ecs);
-    force_projection::require_quiescent(ecs);
-    aerodynamics::require_quiescent(ecs);
-    sensor_scan::require_quiescent(ecs);
-    ship_motion::require_quiescent(ecs);
-    submarine_motion::require_quiescent(ecs);
     }
     // Reject callback-time reset before retiring any physical entities/epochs.
     sensor_scan::require_resettable(ecs);
@@ -397,28 +264,20 @@ void SimulationKernel::reset(unsigned int seed) {
     // native preflight. This also covers world setup/layout resets.
     native_snapshot_incarnation_ =
         std::make_shared<const std::uint64_t>(next_native_runtime_lifecycle_generation());
+    child_of_partition_cache_.clear();
+    station_relation_cache_.clear();
+    station_relation_writers_.clear();
     if (IEngagementEventStore *store = engagement_event_store()) {
-    aero_state::require_quiescent(ecs);
-    flight_dynamics::propulsion::require_quiescent(ecs);
-    force_projection::require_quiescent(ecs);
-    aerodynamics::require_quiescent(ecs);
-    sensor_scan::require_quiescent(ecs);
-    ship_motion::require_quiescent(ecs);
-    submarine_motion::require_quiescent(ecs);
         store->clear();
-    aero_state::require_quiescent(ecs);
-    flight_dynamics::propulsion::require_quiescent(ecs);
-    force_projection::require_quiescent(ecs);
-    aerodynamics::require_quiescent(ecs);
-    sensor_scan::require_quiescent(ecs);
-    ship_motion::require_quiescent(ecs);
-    submarine_motion::require_quiescent(ecs);
     }
 
     // Delete all simulation entities (tagged with SimObject)
     // This is safer than delete_with<Transform> as it won't affect
     // potential non-simulation entities (e.g., UI, config singletons)
     ecs.delete_with<SimObject>();
+
+    ship_motion::reset_execution(ecs);
+    submarine_motion::reset_execution(ecs);
 
     if (execution_profile_ == runtime::systems::BuiltinExecutionProfile::MechanismReferenceV1) {
         ecs.set<runtime::mechanisms::reference_physics::FailureState>({});
@@ -429,21 +288,7 @@ void SimulationKernel::reset(unsigned int seed) {
 
     rng.seed(seed);
     // Episode identity restarts with the episode: serials are 1..N in creation order after
-    aero_state::require_quiescent(ecs);
-    flight_dynamics::propulsion::require_quiescent(ecs);
-    force_projection::require_quiescent(ecs);
-    aerodynamics::require_quiescent(ecs);
-    sensor_scan::require_quiescent(ecs);
-    ship_motion::require_quiescent(ecs);
-    submarine_motion::require_quiescent(ecs);
     // every reset, and draws mix the reset seed. The constructor reaches this through its
-    aero_state::require_quiescent(ecs);
-    flight_dynamics::propulsion::require_quiescent(ecs);
-    force_projection::require_quiescent(ecs);
-    aerodynamics::require_quiescent(ecs);
-    sensor_scan::require_quiescent(ecs);
-    ship_motion::require_quiescent(ecs);
-    submarine_motion::require_quiescent(ecs);
     // default reset(42), which is also the seed `rng` is given there, so a kernel used before
     // any explicit reset already stamps.
     ecs.set<StableIdentityState>({1, static_cast<std::uint64_t>(seed)});
@@ -460,21 +305,7 @@ void SimulationKernel::step() {
             "SimulationKernel::step() cannot run while an exact-stage trace frame is active");
     }
     if (ecs.is_readonly() || ecs.is_deferred()) {
-    aero_state::require_quiescent(ecs);
-    flight_dynamics::propulsion::require_quiescent(ecs);
-    force_projection::require_quiescent(ecs);
-    aerodynamics::require_quiescent(ecs);
-    sensor_scan::require_quiescent(ecs);
-    ship_motion::require_quiescent(ecs);
-    submarine_motion::require_quiescent(ecs);
         throw std::logic_error(
-    aero_state::require_quiescent(ecs);
-    flight_dynamics::propulsion::require_quiescent(ecs);
-    force_projection::require_quiescent(ecs);
-    aerodynamics::require_quiescent(ecs);
-    sensor_scan::require_quiescent(ecs);
-    ship_motion::require_quiescent(ecs);
-    submarine_motion::require_quiescent(ecs);
             "SimulationKernel::step cannot resume an unfinished native pipeline; "
             "recreate the host process");
     }
@@ -491,13 +322,6 @@ void SimulationKernel::step() {
     };
     // Direct native callers share the batch fail-stop rule: a latched reference
     // fault must not run legacy systems or advance the world clock on retry.
-    aero_state::require_quiescent(ecs);
-    flight_dynamics::propulsion::require_quiescent(ecs);
-    force_projection::require_quiescent(ecs);
-    aerodynamics::require_quiescent(ecs);
-    sensor_scan::require_quiescent(ecs);
-    ship_motion::require_quiescent(ecs);
-    submarine_motion::require_quiescent(ecs);
     require_reference_healthy();
     aero_state::require_quiescent(ecs);
     flight_dynamics::propulsion::require_quiescent(ecs);
@@ -674,9 +498,17 @@ void SimulationKernel::add_zone(const std::string &name, double x, double y, dou
 void SimulationKernel::set_wind(double speed_mps, double dir_from_deg, double shear_mps_per_km) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("set_wind");
-    world_state_mutated_ = true;
+    if (!runtime::environment::WindFieldParameters{speed_mps, dir_from_deg, shear_mps_per_km}
+             .finite())
+        throw std::invalid_argument("wind Field requires finite parameters");
     if (IEnvironmentModel *model = environment_model()) {
+        const auto source = model->wind_field_source_reference();
+        if (!wind_field_writer_.expired() && source && wind_field_writer_source_ &&
+            wind_field_writer_source_->same_current_source(
+                source->within_scope(native_snapshot_incarnation_)))
+            throw std::logic_error("wind Field already has an admitted setup writer");
         model->set_wind(speed_mps, dir_from_deg, shear_mps_per_km);
+        world_state_mutated_ = true;
     }
 }
 
@@ -701,6 +533,7 @@ Vec3 SimulationKernel::get_sun_direction() const {
 void SimulationKernel::set_terrain_type(const std::string &terrain_type) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("set_terrain_type");
+    require_terrain_resource_unreserved();
     world_state_mutated_ = true;
     if (IEnvironmentModel *model = environment_model()) {
         model->set_terrain_type(terrain_type);
@@ -710,6 +543,7 @@ void SimulationKernel::set_terrain_type(const std::string &terrain_type) {
 bool SimulationKernel::load_eastern_plain_terrain_fixture(const std::string &fixture_root) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("load_eastern_plain_terrain_fixture");
+    require_terrain_resource_unreserved();
     if (IEnvironmentModel *model = environment_model()) {
         const bool loaded = environment::load_eastern_plain_terrain_fixture(*model, fixture_root);
         if (loaded) {
@@ -909,6 +743,14 @@ void SimulationKernel::set_geodetic_anchor(double latitude_deg, double longitude
     }
     auto composition_lock = acquire_composition_operation();
     ensure_active("set_geodetic_anchor");
+    require_terrain_resource_unreserved();
+    if (const auto *model = environment_model()) {
+        const auto source = model->wind_field_source_reference();
+        if (!wind_field_writer_.expired() && source && wind_field_writer_source_ &&
+            wind_field_writer_source_->same_current_source(
+                source->within_scope(native_snapshot_incarnation_)))
+            throw std::logic_error("frame change conflicts with an admitted wind Field writer");
+    }
     world_state_mutated_ = true;
     if (IEnvironmentModel *model = environment_model()) {
         model->set_geodetic_anchor(anchor);
@@ -995,6 +837,18 @@ SimulationKernel::ConstWorldLease SimulationKernel::acquire_world_lease() const 
     return ConstWorldLease(std::move(composition_lock), ecs);
 }
 
+bool SimulationKernel::owns_reference_physics_state(std::uint64_t entity_id) const {
+    auto lock = acquire_composition_operation();
+    ensure_active("owns_reference_physics_state");
+    // Never resolve profile-specific type IDs in a default Flecs world.
+    if (execution_profile_ != runtime::systems::BuiltinExecutionProfile::MechanismReferenceV1)
+        return false;
+    namespace reference = runtime::mechanisms::reference_physics;
+    const auto entity = ecs.entity(entity_id);
+    return entity.is_valid() &&
+           (entity.has<reference::ThermalModel>() || entity.has<reference::MotionModel>());
+}
+
 std::optional<runtime::mechanisms::reference_physics::RoomTemperatureReadout>
 SimulationKernel::capture_room_temperature_readout(const WorldEntityRef &ref) const {
     auto operation_lock = acquire_composition_operation();
@@ -1067,6 +921,175 @@ SimulationKernel::capture_terrain_elevation_readout(std::uint64_t world_index, d
     if (!std::isfinite(elevation)) return std::nullopt;
     return runtime::environment::TerrainElevationReadout{
         world_index, source->within_scope(native_snapshot_incarnation_), x_m, y_m, elevation};
+}
+
+std::optional<runtime::environment::TerrainElevationRegion>
+SimulationKernel::capture_terrain_elevation_region(
+    std::uint64_t world_index, runtime::environment::TerrainCellBounds bounds) const {
+    auto operation_lock = acquire_composition_operation();
+    ensure_active("capture_terrain_elevation_region");
+    if (!bounds.nonempty() || !native_snapshot_incarnation_ || exact_stage_trace_frame_active_ ||
+        ecs.is_readonly() || ecs.is_deferred())
+        return std::nullopt;
+    auto *model = environment_model();
+    if (!model) return std::nullopt;
+    auto region = model->read_terrain_elevation_region(bounds);
+    if (!region || region->bounds() != bounds) return std::nullopt;
+    const auto current = model->terrain_elevation_source_reference();
+    if (!current || !region->source().same_current_source(*current)) return std::nullopt;
+    return region->within_scope(world_index, native_snapshot_incarnation_);
+}
+
+std::optional<runtime::environment::WindFieldReadout>
+SimulationKernel::capture_wind_field(std::uint64_t world_index, double altitude_m) const {
+    auto lock = acquire_composition_operation();
+    ensure_active("capture_wind_field");
+    if (!std::isfinite(altitude_m))
+        throw std::invalid_argument("wind readout requires finite altitude in metres");
+    if (!native_snapshot_incarnation_ || exact_stage_trace_frame_active_ || ecs.is_readonly() ||
+        ecs.is_deferred())
+        return std::nullopt;
+    auto *model = environment_model();
+    if (!model) return std::nullopt;
+    const auto source = model->wind_field_source_reference();
+    if (!source) return std::nullopt;
+    const auto wind = model->get_atmosphere_at(0.0, 0.0, altitude_m).wind_velocity;
+    if (!std::isfinite(wind.x) || !std::isfinite(wind.y) || !std::isfinite(wind.z))
+        return std::nullopt;
+    return runtime::environment::WindFieldReadout{
+        world_index, source->within_scope(native_snapshot_incarnation_), altitude_m, wind};
+}
+
+runtime::environment::WindFieldWriter
+SimulationKernel::bind_wind_field_writer(std::string writer_id,
+                                         const runtime::environment::WindFieldReadout &expected) {
+    auto lock = acquire_composition_operation();
+    ensure_active("bind_wind_field_writer");
+    if (writer_id.empty()) throw std::invalid_argument("wind writer requires an explicit label");
+    const auto current = capture_wind_field(expected.world_index(), expected.altitude_m());
+    if (!current || !current->same_current_source(expected))
+        throw std::invalid_argument("wind writer source is not current");
+    if (!wind_field_writer_.expired() && wind_field_writer_source_ &&
+        wind_field_writer_source_->same_current_source(current->source()))
+        throw std::logic_error("wind Field already has an admitted setup writer");
+    auto authority = std::make_shared<const int>(0);
+    auto source = current->source();
+    runtime::environment::WindFieldWriter writer(std::move(writer_id), *current, authority);
+    wind_field_writer_source_ = std::move(source);
+    wind_field_writer_ = authority;
+    return writer;
+}
+
+runtime::environment::WindFieldAdmission
+SimulationKernel::commit_wind_field(const runtime::environment::WindFieldParameters &parameters,
+                                    const runtime::environment::WindFieldWriter &writer) {
+    using Admission = runtime::environment::WindFieldAdmission;
+    auto lock = acquire_composition_operation();
+    ensure_active("commit_wind_field");
+    const auto authority = wind_field_writer_.lock();
+    if (!authority || authority != writer.authority_) return Admission::SourceNotCurrent;
+    const auto current = capture_wind_field(writer.world_index(), writer.expected_.altitude_m());
+    if (!current || !current->same_current_source(writer.expected_))
+        return Admission::SourceNotCurrent;
+    if (!parameters.finite()) return Admission::InvalidParameters;
+    // The actual provider is the sole final publisher. Bypass the compatibility
+    // setter's reservation check only for this exact current owner-issued writer.
+    environment_model()->set_wind(parameters.speed_mps, parameters.direction_from_deg,
+                                  parameters.shear_mps_per_km);
+    world_state_mutated_ = true;
+    wind_field_writer_.reset();
+    wind_field_writer_source_.reset();
+    return Admission::Admitted;
+}
+
+void SimulationKernel::require_terrain_resource_unreserved() const {
+    const auto *model = environment_model();
+    const auto source = model ? model->terrain_elevation_source_reference() : std::nullopt;
+    if (!terrain_resource_writer_.expired() && source && terrain_resource_writer_source_ &&
+        terrain_resource_writer_source_->same_current_source(
+            source->within_scope(native_snapshot_incarnation_)))
+        throw std::logic_error("terrain Field already has an admitted setup writer");
+}
+
+runtime::environment::TerrainResourceAdmission SimulationKernel::admit_terrain_resource(
+    const runtime::environment::TerrainResourceRequest &request,
+    const runtime::environment::TerrainElevationReadout &expected) {
+    auto operation_lock = acquire_composition_operation();
+    ensure_active("admit_terrain_resource");
+    // The compatibility setup operation must not bypass an explicitly admitted
+    // writer for this same current Field publication. It grants no second writer.
+    const auto current =
+        capture_terrain_elevation_readout(expected.world_index(), expected.x_m(), expected.y_m());
+    if (!current || !current->same_current_source(expected)) {
+        return runtime::environment::TerrainResourceAdmission::SourceNotCurrent;
+    }
+    if (!terrain_resource_writer_.expired() && terrain_resource_writer_source_ && current &&
+        terrain_resource_writer_source_->same_current_source(current->source())) {
+        return runtime::environment::TerrainResourceAdmission::ResourceRejected;
+    }
+    // Existing ordinary facade/Scenario setup is a trusted native setup caller.
+    // It selects the same scoped binding, never a readout-as-permission shortcut.
+    const auto writer = bind_terrain_resource_writer("runtime.terrain_resource_setup", expected);
+    return commit_terrain_resource(request, writer);
+}
+
+runtime::environment::TerrainResourceAdmission SimulationKernel::publish_terrain_resource(
+    const runtime::environment::TerrainResourceRequest &request,
+    const runtime::environment::TerrainElevationReadout &expected) {
+    using Admission = runtime::environment::TerrainResourceAdmission;
+    // The same operation lock covers precondition, owned resource reads and the
+    // provider's single raster publication. A detached source label is not enough.
+    const auto current =
+        capture_terrain_elevation_readout(expected.world_index(), expected.x_m(), expected.y_m());
+    if (!current || !current->same_current_source(expected)) return Admission::SourceNotCurrent;
+    auto *model = environment_model();
+    if (model == nullptr) return Admission::UnsupportedBackend;
+    const auto result = environment::admit_terrain_resource(*model, request);
+    if (result == Admission::Admitted) world_state_mutated_ = true;
+    return result;
+}
+
+runtime::environment::TerrainResourceWriter SimulationKernel::bind_terrain_resource_writer(
+    std::string writer_id, const runtime::environment::TerrainElevationReadout &expected) {
+    auto operation_lock = acquire_composition_operation();
+    ensure_active("bind_terrain_resource_writer");
+    if (writer_id.empty()) throw std::invalid_argument("terrain writer requires an explicit label");
+    const auto current =
+        capture_terrain_elevation_readout(expected.world_index(), expected.x_m(), expected.y_m());
+    if (!current || !current->same_current_source(expected)) {
+        throw std::invalid_argument("terrain writer source is not current");
+    }
+    if (!terrain_resource_writer_.expired() && terrain_resource_writer_source_ &&
+        terrain_resource_writer_source_->same_current_source(current->source())) {
+        throw std::logic_error("terrain Field already has an admitted setup writer");
+    }
+    // Prepare all fallible values before publishing the one selected binding.
+    auto authority = std::make_shared<const int>(0);
+    auto source = current->source();
+    runtime::environment::TerrainResourceWriter writer(std::move(writer_id), *current, authority);
+    terrain_resource_writer_source_ = std::move(source);
+    terrain_resource_writer_ = authority;
+    return writer;
+}
+
+runtime::environment::TerrainResourceAdmission SimulationKernel::commit_terrain_resource(
+    const runtime::environment::TerrainResourceRequest &request,
+    const runtime::environment::TerrainResourceWriter &writer) {
+    auto operation_lock = acquire_composition_operation();
+    ensure_active("commit_terrain_resource");
+    const auto current_authority = terrain_resource_writer_.lock();
+    if (!current_authority || current_authority != writer.authority_) {
+        return runtime::environment::TerrainResourceAdmission::SourceNotCurrent;
+    }
+    // The existing Environment decoder is the sole final publisher. The writer
+    // can select only its bounded resource setup, not arbitrary Field values or
+    // layout, read/decision rights, another partition or native callbacks.
+    const auto outcome = publish_terrain_resource(request, writer.expected_);
+    if (outcome == runtime::environment::TerrainResourceAdmission::Admitted) {
+        terrain_resource_writer_.reset();
+        terrain_resource_writer_source_.reset();
+    }
+    return outcome;
 }
 
 double SimulationKernel::get_time_step() const {
