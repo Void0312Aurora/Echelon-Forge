@@ -18,4 +18,9 @@ struct StableEntitySerial {
 struct StableIdentityState {
     std::uint64_t next_serial;
     std::uint64_t episode_seed;
+
+    // A range check only. Liveness, uniqueness and scope are owner checks.
+    [[nodiscard]] bool in_serial_range(std::uint64_t serial) const noexcept {
+        return serial != 0 && serial < next_serial;
+    }
 };
