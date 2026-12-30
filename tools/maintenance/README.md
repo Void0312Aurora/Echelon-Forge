@@ -66,6 +66,15 @@ python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir
 python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir /tmp/room-definition --check
 ```
 
+Publication prints the receipt's raw SHA-256. Retain that digest independently.
+For a historical read, add `--room-receipt-sha256 <digest>` to `--check` (with
+optional `--check-room-header`) or `--room-header-out`. `read_pinned_room_artifact`
+checks the fixed source inventory, canonical receipt, format, graph identity and
+product bytes without compiling or opening receipt-supplied paths. It does not
+prove current-source reproduction, trust or distribution rights. Unpinned
+`--check` still performs the current-source check below. Neither replaces native
+admission.
+
 The first command compiles the existing repository-owned `room_temperature_graph`
 definition to its existing exact identity JSON, then publishes
 `room-temperature.graph.json` and `room-temperature.graph.receipt.json` together

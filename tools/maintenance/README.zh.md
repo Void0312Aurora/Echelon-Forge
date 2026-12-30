@@ -32,6 +32,12 @@ python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir
 python -S -B -m tools.maintenance.generate_reference_physics --room-artifact-dir /tmp/room-definition --check
 ```
 
+发布成功会输出收据原始字节的 SHA-256。需脱离当时的源文件读取时，使用独立保存的摘要，在上述
+`--check`（可加 `--check-room-header`）或 `--room-header-out` 命令中加入
+`--room-receipt-sha256 <digest>`。`read_pinned_room_artifact` 核对固定源清单、精确收据、格式、
+图身份和产品字节，不重编译、不开收据中的路径。该检查不证明当前源码可复现、来源可信或取得分发许可。
+不传摘要的 `--check` 仍执行下述当前源码检查，两条路径都不能代替原生准入。
+
 第一条指令编译既有仓库 owner 的 `room_temperature_graph` 定义，
 使用其现有精确身份 JSON 和维护中的产物发布器，一同发布
 `room-temperature.graph.json` 与 `room-temperature.graph.receipt.json`。
