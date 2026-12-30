@@ -194,15 +194,6 @@ class ScriptedCommandLink:
     end-to-end queue/delay/drop/TTL applies; there is no per-hop packet model.
     """
 
-    # Exact composed owners add their own fields to this set. Writer scopes
-    # and the live epoch are deliberately absent from _CommandLinkState.
-    _continuation_fields = frozenset({
-        "_node_ids", "_active_node_ids", "_command_edges", "_transport_edges", "_transport_routes",
-        "_legacy_edge_error", "_unavailable_edges", "_seed", "_rng", "_pending",
-        "_receipts", "_counts", "_sequence", "_last_clock_s", "_closed",
-        "_availability_epoch", "_edge_writers",
-    })
-
     def __init__(
         self,
         *,
@@ -292,13 +283,6 @@ class ScriptedCommandLink:
             raise ValueError("command-link clock moved backwards")
         self._last_clock_s = now
         return now
-
-    def _delivery_cursor(self, *, clock_s: float, diagnostic="command_link.ahead_of_consumer"):
-        """Local consumption boundary, excluding host sends and availability changes."""
-        self._require_open()
-        if not 0 <= self._last_clock_s <= clock_s:
-            raise RuntimeError(diagnostic)
-        return self._availability_epoch, self._counts["delivered"], self._counts["expired"]
 
     def send(
         self,

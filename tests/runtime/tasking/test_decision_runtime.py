@@ -1448,8 +1448,6 @@ def test_roster_transition_refuses_during_current_dispatch(dispatch):
 
 
 def test_same_clock_forced_decision_replaces_held_origin_and_missing_history_cannot_invent_it():
-    from dataclasses import replace
-
     agent = DecisionRuntimeAgent(_spec("navigator", period=1), _FakeModel())
     agent.reset()
     try:
@@ -1459,10 +1457,6 @@ def test_same_clock_forced_decision_replaces_held_origin_and_missing_history_can
         assert fresh.report.decision_index == held.report.decision_index == 2
         assert held.report.decision_clock_s == 0
         assert held.report.decision_observation_version == "source:2"
-        state = agent._capture_continuation_state()
-        assert state.last_decision_observation_version == "source:2"
-        with pytest.raises(ValueError, match="output_origin_mismatch"):
-            replace(state, last_decision_observation_version=None).validate()
         legacy = dict(vars(agent))
         del legacy["_last_decision_observation_version"]
         del agent._last_decision_observation_version
@@ -1470,7 +1464,6 @@ def test_same_clock_forced_decision_replaces_held_origin_and_missing_history_can
         with pytest.raises(RuntimeError, match="held_output_origin_unavailable"):
             agent.step(observation=4, clock_s=0.6, observation_version="poll:4")
         agent.reset()
-        assert agent._capture_continuation_state().last_decision_observation_version is None
         assert agent.step(observation=0, clock_s=0).report.decision_observation_version == ""
     finally:
         agent.close()

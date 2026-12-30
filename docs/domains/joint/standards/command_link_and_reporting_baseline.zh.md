@@ -133,8 +133,14 @@ common core 里的 `CommandLink` 应负责：
 
 `ScriptedCommandLink` 接受独立于 `command_edges` 的 `transport_edges`。省略时保留
 原 graph-scoped direct-link 兼容路径；显式空拓扑表示 disconnected，不自动发现路由。
-当前只支持 directed one-hop，未引入 relay/path finding/capacity/radio 模型，也不修改
-native DataLink/ROE。可达不等于 command permission 或 information-source visibility。
+直连边只有一跳。公共链路也可通过 `transport_routes={(source, target): (source, relay, ..., target)}`
+指定固定中继路径。每一跳必须是已声明的有向边，路径至少含一个中继，不得重复节点或与同一对端点的直连边竞争。
+全程只用一个信封，保留原发送者、延迟、TTL 和投递回执。任一跳不可用只取消受影响的排队消息，恢复后须重新发送。
+链路不自动寻路或改道，不模拟逐跳容量，也不授予指挥或信息读取权限。各领域须自行选择路径，不改变原生 DataLink/ROE。
+
+`bind_edge_availability_writer` 独占一组非空直连边。不同写入者的范围不得重叠，已保留的边也不能绕过写入者直接修改。
+`commit_edge_availability` 先核对整组边再更新。重置、关闭或成功恢复都会使旧写入者失效。
+分支继承可用性，不继承写入权；接收方须重新绑定。恢复失败不撤销原写入权。
 
 `ScriptedJointRuntimeConsumer` 在发布任一 target 前独立检查 graph command permission。
 可选、可信 owner `command_authorizer(source, target, payload, clock)` 在 issue、delivery
@@ -164,7 +170,7 @@ Transport receipt 记录 queue/drop/delivery/expiry/cancellation；Joint 另用�
 不删除组织、无关 traffic 或 command relation；恢复后需要重新发送。
 
 Link owner 的 process-local `snapshot`/`restore`/`fork` 覆盖已支持的完整 transport closure：
-endpoint/topology、availability、pending payload、TTL/delay、counter/receipt、sequence、
+端点、直连边、固定路径、可用性、pending payload、TTL/delay、counter/receipt、sequence、
 clock、seed 和 Python RNG。Payload 只接受 scalar/bytes、tuple/frozenset 及递归不可变
 frozen dataclass；mutable array/map、可能别名 mutable map 的 proxy 与任意 model object
 显式失败。Checkpoint 是 opaque、非序列化 history，不是当前 command grant；restore 先验证

@@ -648,35 +648,6 @@ class PolicyRuntimeBinding:
         """Private owner seam for a live scheduler assignment lookup."""
         return None if self._closed or self._reset_active else self._completed_reset_epoch
 
-    def _require_continuation_boundary(self) -> None:
-        self._require_open()
-        if type(self) is not PolicyRuntimeBinding or set(vars(self)) != {
-            "_policy", "_admission", "_model", "_checkpoint_resource_pin", "_closed",
-            "_completed_reset_epoch", "_reset_active", "_lifecycle_used", "_decision_depth",
-            "_scheduler_owners", "bounds", "timing", "optional_defaults",
-            "_observation_projector", "_action_values", "_action_authorizer", "_action_projector",
-        }:
-            raise TypeError("policy.continuation_owner_unsupported")
-        if self._reset_active or self._decision_depth:
-            raise RuntimeError("policy.continuation_in_progress")
-        if len(self._scheduler_owners) != 1 or self._has_known_model_alias():
-            raise RuntimeError("policy.continuation_shared_owner")
-        validate_policy_admission(self.policy, self.admission)
-
-    def _complete_continuation_restore(self) -> object:
-        """New live epoch after a concrete owner has prepared its private state.
-
-        This never loads/restores a model, copies a grant, or runs reset. It is
-        only the binding half of an owner-specific, unpublished fresh receiver.
-        """
-        self._require_continuation_boundary()
-        if self._lifecycle_used or self._completed_reset_epoch is not None:
-            raise RuntimeError("policy.continuation_requires_fresh_binding")
-        epoch = object()
-        self._lifecycle_used = True
-        self._completed_reset_epoch = epoch
-        return epoch
-
     def reset(self, *, context: Any) -> None:
         self._require_open()
         if self._reset_active:
@@ -813,7 +784,7 @@ class PolicyRuntimeBinding:
         self, action: Any, model_context: Mapping[str, Any], dt: float,
         check_input_and_assignment: Callable[[], None],
     ) -> None:
-        """One validation/authorization gate for a decision or selected restore."""
+        """Check the model output and current owner authority before projection."""
         action_values = self._action_values(action)
         check_input_and_assignment()
         errors = validate_policy_action(
