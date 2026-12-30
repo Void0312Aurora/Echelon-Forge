@@ -143,7 +143,14 @@ def main(argv: list[str] | None = None) -> int:
         "--room-header-out", type=Path,
         help="Generate a new room identity review fragment from a verified static product and current header",
     )
+    parser.add_argument(
+        "--room-receipt-sha256",
+        help="Select historical receipt and product bytes instead of recompiling current room sources",
+    )
     args = parser.parse_args(argv)
+    historical = args.room_receipt_sha256 is not None
+    if historical and (args.room_artifact_dir is None or not (args.check or args.room_header_out is not None)):
+        parser.error("--room-receipt-sha256 requires a room artifact read, never publication")
     if args.room_header_out is not None and (
         args.room_artifact_dir is None or args.check or args.check_room_header
     ):
@@ -152,12 +159,17 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--check-room-header requires --check and --room-artifact-dir")
     if args.room_artifact_dir is not None:
         from tools.maintenance.room_temperature_artifact import (
-            check_room_artifact, publish_room_artifact, read_verified_room_artifact,
+            publish_room_artifact, read_pinned_room_artifact, read_verified_room_artifact,
         )
 
         try:
+            if not args.check and args.room_header_out is None:
+                digest = publish_room_artifact(args.room_artifact_dir)
+                print(f"Published room definition static product and source receipt. Receipt SHA-256: {digest}")
+                return 0
+            verified = (read_pinned_room_artifact(args.room_artifact_dir, expected_receipt_sha256=args.room_receipt_sha256)
+                        if historical else read_verified_room_artifact(args.room_artifact_dir))
             if args.room_header_out is not None:
-                verified = read_verified_room_artifact(args.room_artifact_dir)
                 block = check_room_identity_header(verified)
                 from tools.maintenance.artifact_publication import publish_products
 
@@ -168,17 +180,15 @@ def main(argv: list[str] | None = None) -> int:
                     raise FileExistsError("room identity review fragment destination already exists")
                 publish_products(args.room_header_out.parent, {args.room_header_out.name: block})
                 print("Generated room identity review fragment from verified product.")
-            elif args.check:
+            else:
                 if args.check_room_header:
-                    verified = read_verified_room_artifact(args.room_artifact_dir)
                     check_room_identity_header(verified)
+                if historical:
+                    print("Verified pinned historical room product and receipt; current sources not checked.")
+                elif args.check_room_header:
                     print("Room static product, source receipt and generated room identity are current.")
                 else:
-                    check_room_artifact(args.room_artifact_dir)
                     print("Room definition static product and source receipt are current.")
-            else:
-                publish_room_artifact(args.room_artifact_dir)
-                print("Published room definition static product and source receipt.")
         except (OSError, ValueError) as exc:
             print(f"Room definition artifact verification/publication failed: {exc}", file=sys.stderr)
             return 1

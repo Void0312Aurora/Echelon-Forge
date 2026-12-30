@@ -52,6 +52,8 @@ struct StageNodeManifest {
     std::vector<std::string> diagnostic_trace_obligations;
     std::string facade_visibility;
     bool adapter_projection_allowed = false;
+
+    bool operator==(const StageNodeManifest &) const = default;
 };
 
 struct StageNodeManifestValidationResult {
@@ -560,6 +562,27 @@ enumerate_maintained_stage_node_manifests(composition_contracts::BuiltinExecutio
     return manifests;
 }
 
+// The P10 producer binds both readouts to the same committed window. A
+// diagnostic adapter with matching DTO names is not an equivalent producer.
+inline bool supports_exact_observation_export(const StageNodeManifest &node) {
+    return node.node_id == "observation_export.v1" && node.clock_domain == "window_export" &&
+           !node.adapter_projection_allowed && node.allowed_same_window_edges.empty() &&
+           validate_stage_node_manifest(node).valid && is_maintained_scheduler_truth(node) &&
+           contains_value(node.semantic_stage, "P10 ObservationExport") &&
+           node.facade_visibility == kFacadeVisibilityMaintainedExport &&
+           node.read_snapshot_policy == kReadSnapshotPolicyCommitted &&
+           node.write_commit_policy == kWriteCommitPolicyExportOnly &&
+           node.latency_policy == "export_after_window_commit" &&
+           node.sync_policy == "explicit_export" &&
+           contains_value(node.required_barriers, "window_commit") &&
+           contains_value(node.required_barriers, "export") &&
+           contains_value(node.output_packets, "ObservationBatchPacket") &&
+           contains_value(node.output_packets, "DiagnosticsTrace") &&
+           contains_value(node.diagnostic_trace_obligations, "source_snapshot_version") &&
+           contains_value(node.diagnostic_trace_obligations, "observation_packet_version") &&
+           contains_value(node.diagnostic_trace_obligations, "export_barrier_id");
+}
+
 inline const StageNodeManifest *
 find_stage_node_manifest(std::string_view node_id,
                          composition_contracts::BuiltinExecutionProfile profile) {
@@ -579,6 +602,33 @@ inline const StageNodeManifest *find_stage_node_manifest(std::string_view node_i
         return nullptr;
     }
     return &(*it);
+}
+
+// The three strict-window v1 contracts are frozen across the maintained
+// profiles. The seed constrains compatibility; only the selected catalog can
+// supply a writer. A second final writer cannot be hidden by a different id.
+inline const StageNodeManifest *
+selected_window_writer(const std::vector<StageNodeManifest> &catalog, std::string_view node_id) {
+    const auto *contract = find_stage_node_manifest(node_id);
+    if (!contract || !is_selected_slice_strict_clock_domain_node(*contract)) {
+        return nullptr;
+    }
+    const StageNodeManifest *selected = nullptr;
+    for (const auto &node : catalog) {
+        if (node.node_id == node_id) {
+            if (selected || node != *contract) {
+                return nullptr;
+            }
+            selected = &node;
+        } else if (is_maintained_scheduler_truth(node)) {
+            for (const auto &shard : contract->write_state_shards) {
+                if (contains_value(node.write_state_shards, shard)) {
+                    return nullptr;
+                }
+            }
+        }
+    }
+    return selected;
 }
 
 inline std::optional<StageNodeManifestValidationResult>

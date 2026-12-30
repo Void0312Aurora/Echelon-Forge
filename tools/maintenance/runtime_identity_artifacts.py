@@ -25,7 +25,7 @@ from python.runtime_contracts.runtime_identity_projection import (
     read_verified_runtime_identity,
     require_runtime_identity_profile,
 )
-from tools.maintenance.artifact_publication import publish_products
+from tools.maintenance.artifact_publication import publish_products, require_independent_outputs
 
 
 PAYLOAD_NAME = "identity.json"
@@ -49,13 +49,9 @@ def _selection(kind: str, schema_version: str, digest_profile: str, digest: str)
 
 
 def _refuse_aliases(inputs: list[Path], output_dir: Path) -> None:
-    for input_path in inputs:
-        for name in (PAYLOAD_NAME, DIGEST_NAME):
-            target = output_dir / name
-            if input_path.resolve() == target.resolve() or (
-                input_path.exists() and target.exists() and input_path.samefile(target)
-            ):
-                raise ValueError("identity artifact paths must not alias selected input files")
+    require_independent_outputs(
+        inputs, (output_dir / PAYLOAD_NAME, output_dir / DIGEST_NAME), label="identity artifact",
+    )
 
 
 def _read_bounded(path: Path, limit: int) -> bytes:

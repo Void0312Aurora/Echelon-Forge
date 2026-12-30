@@ -92,6 +92,29 @@ def test_check_rejects_tampered_body_and_reissued_receipt(tmp_path):
     assert product.read_bytes() == body
 
 
+@pytest.mark.parametrize("name", [artifact.PRODUCT, artifact.RECEIPT])
+def test_room_replacement_keeps_selected_source_independent(tmp_path, monkeypatch, name):
+    source_root = tmp_path / "inventory"
+    for relative in artifact._SOURCE_PATHS:
+        target = source_root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / relative, target)
+    monkeypatch.setattr(artifact, "_SOURCE_ROOT", source_root)
+    out = source_root / "published"
+    out.mkdir()
+    source = source_root / "python/mechanisms/reference_physics.py"
+    try:
+        (out / name).hardlink_to(source)
+    except OSError:
+        pytest.skip("Hard links are unavailable on this filesystem")
+    with pytest.raises(ValueError, match="alias selected input"):
+        artifact.publish_room_artifact(out)
+    assert list(out.iterdir()) == [out / name] and (out / name).samefile(source)
+    independent = source_root / "separate"
+    artifact.publish_room_artifact(independent)
+    assert artifact.read_verified_room_artifact(independent).data == (independent / artifact.PRODUCT).read_bytes()
+
+
 def test_check_refuses_changed_selected_source_inventory(tmp_path, monkeypatch):
     out = tmp_path / "out"
     artifact.publish_room_artifact(out)
@@ -296,3 +319,58 @@ def test_native_artifact_transport_rejects_wrong_graph_id(tmp_path):
     forged = replace(verified, graph_id="other.graph")
     with pytest.raises(ValueError, match="room artifact graph identity mismatch"):
         forged.to_native_artifact(object())
+
+
+def test_pinned_room_history_feeds_header_without_recompilation(tmp_path, monkeypatch):
+    out = tmp_path / "published"
+    pin = artifact.publish_room_artifact(out)
+    body, receipt = _body_receipt(out)
+    assert pin == hashlib.sha256(receipt).hexdigest()
+    monkeypatch.setattr(artifact, "_SOURCE_ROOT", tmp_path / "unavailable")
+    with pytest.raises(FileNotFoundError):
+        artifact.read_verified_room_artifact(out)
+    monkeypatch.setattr(artifact, "_compile", lambda: pytest.fail("historical read recompiled"))
+    selected = ["--room-artifact-dir", str(out), "--room-receipt-sha256", pin]
+    with pytest.raises(SystemExit):
+        generator.main(selected)
+    assert generator.main([*selected, "--check", "--check-room-header"]) == 0
+    fragment = tmp_path / "history.inc"
+    assert generator.main([*selected, "--room-header-out", str(fragment)]) == 0
+    saved = artifact.read_pinned_room_artifact(out, expected_receipt_sha256=pin)
+    (out / artifact.PRODUCT).write_bytes(body + b" ")
+    assert generator.main([*selected, "--check"]) == 1
+    assert saved.data == body and generator.check_room_identity_header(saved) == fragment.read_bytes()
+
+
+@pytest.mark.parametrize("change", ["pin", "source", "count", "profile", "extra", "path", "key", "schema", "duplicate"])
+def test_pinned_room_history_rejects_incomplete_or_incompatible_publications(tmp_path, change):
+    pin = artifact.publish_room_artifact(tmp_path)
+    body, receipt = _body_receipt(tmp_path)
+    data = json.loads(receipt)
+    source = next(iter(data["sources"]))
+    if change == "source":
+        del data["sources"][source]
+    elif change == "count":
+        data["sources"][source]["size_bytes"] = True
+    elif change == "profile":
+        data["sources"][source]["profile"] = "semantic-json"
+    elif change == "extra":
+        data["redistribution_authorized"] = True
+    elif change == "path":
+        data["product"]["file"] = "../outside"
+    elif change == "key":
+        data["key"]["exact_version"] = "2"
+    elif change == "schema":
+        graph = json.loads(body)
+        graph["schema_version"] = "unadmitted"
+        body = artifact.encode_codepoint_finite_json_bytes(graph)
+        data["product"].update(size_bytes=len(body), digest=hashlib.sha256(body).hexdigest())
+        (tmp_path / artifact.PRODUCT).write_bytes(body)
+    raw = artifact.encode_codepoint_finite_json_bytes(data)
+    if change == "duplicate":
+        raw = b'{"sources":{},' + raw[1:]
+    (tmp_path / artifact.RECEIPT).write_bytes(raw)
+    expected = "0" * 64 if change == "pin" else hashlib.sha256(raw).hexdigest()
+    assert expected != pin
+    with pytest.raises(ValueError):
+        artifact.read_pinned_room_artifact(tmp_path, expected_receipt_sha256=expected)
