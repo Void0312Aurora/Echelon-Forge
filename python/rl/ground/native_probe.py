@@ -21,7 +21,7 @@ ensure_repo_imports()
 import ef_py  # noqa: E402
 
 from .command import build_ground_infantry_mission_command
-from .fixture_resources import DEFAULT_FIXTURE_DIR
+from .fixture_resources import FixtureSource, SelectedGroundFixture, fixture_source
 from .infantry_proxy import GroundInfantryProxyError, normalize_ground_infantry_action
 
 
@@ -95,7 +95,7 @@ class GroundInfantryNativeProbe:
         self,
         *,
         database_dir: str | Path,
-        fixture_root: str | Path,
+        fixture_root: str | FixtureSource,
         include_field_overlay: bool = True,
         start_xy_m: tuple[float, float] = (400.0, 100.0),
         goal_xy_m: tuple[float, float] = (600.0, 100.0),
@@ -108,9 +108,13 @@ class GroundInfantryNativeProbe:
         target_xy_m: tuple[float, float] | None = None,
     ) -> None:
         self.database_dir = Path(database_dir)
-        self.fixture_root = Path(fixture_root)
+        if fixture_root is None:
+            raise ValueError("native probe requires an explicit fixture root or World selection")
+        self.fixture_root = fixture_source(fixture_root)
         if type(include_field_overlay) is not bool:
             raise ValueError("include_field_overlay must be a bool")
+        if isinstance(self.fixture_root, SelectedGroundFixture) and not include_field_overlay:
+            raise ValueError("selected Ground fixture requires the field overlay")
         self.include_field_overlay = include_field_overlay
         self.start_xy_m = (float(start_xy_m[0]), float(start_xy_m[1]))
         raw_waypoints = (goal_xy_m,) if waypoints_xy_m is None else tuple(waypoints_xy_m)
@@ -155,9 +159,9 @@ class GroundInfantryNativeProbe:
         self._target_entity_id: int | None = None
 
     @classmethod
-    def from_fixture(cls, fixture_dir: str | Path | None = None, **kwargs: Any) -> "GroundInfantryNativeProbe":
+    def from_fixture(cls, fixture_dir: str | FixtureSource | None = None, **kwargs: Any) -> "GroundInfantryNativeProbe":
         root = Path(__file__).resolve().parents[3]
-        fixture = Path(fixture_dir) if fixture_dir is not None else DEFAULT_FIXTURE_DIR
+        fixture = fixture_source(fixture_dir)
         return cls(
             database_dir=root / "examples" / "config" / "database",
             fixture_root=fixture,
@@ -350,9 +354,18 @@ class GroundInfantryNativeProbe:
 
     def _load_terrain(self, sim: Any) -> None:
         """Load only the relocated, fixed Eastern fixture and optional companion."""
-        if not sim.load_eastern_plain_terrain_fixture(str(self.fixture_root)):
+        if isinstance(self.fixture_root, SelectedGroundFixture):
+            # Never persist or reopen the source locator. Native Environment
+            # independently verifies the selected bytes on each new kernel.
+            with self.fixture_root.terrain.materialized_root() as root:
+                self._load_terrain_root(sim, root)
+        else:
+            self._load_terrain_root(sim, self.fixture_root)
+
+    def _load_terrain_root(self, sim: Any, root: Path) -> None:
+        if not sim.load_eastern_plain_terrain_fixture(str(root)):
             raise GroundInfantryNativeProbeError("native probe Eastern fixture load failed")
-        if self.include_field_overlay and not sim.load_eastern_plain_field_overlay(str(self.fixture_root)):
+        if self.include_field_overlay and not sim.load_eastern_plain_field_overlay(str(root)):
             raise GroundInfantryNativeProbeError("native probe field overlay load failed")
 
     def reset(self, *, seed: int = 42) -> tuple[dict[str, tuple[float, ...]], dict[str, Any]]:

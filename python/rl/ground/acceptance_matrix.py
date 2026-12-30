@@ -27,6 +27,7 @@ from .fixture_cases import (
     case_parameters_digest,
     derive_acceptance_cases,
 )
+from .fixture_resources import SelectedGroundFixture, fixture_source
 from .native_env import GroundInfantryNativeEnv
 from .native_probe import GroundInfantryNativeProbe
 
@@ -112,6 +113,7 @@ class CaseRollout:
     actions: tuple[tuple[float, ...], ...] | None
     # Canonical JSON line of each kept record, as hashed into ``digest``.
     record_lines: tuple[bytes, ...] | None = None
+    world_pin: tuple[str, str] | None = None
 
     @property
     def outcome(self) -> str:
@@ -126,18 +128,35 @@ class CaseRollout:
         return "unterminated"
 
 
-def _probe_for_case(case: FixtureCase, *, max_steps: int) -> GroundInfantryNativeProbe:
+def _world_pin(fixture: ArnisInfantryFixture | None) -> tuple[str, str] | None:
+    if fixture is None or not isinstance(fixture.fixture_dir, SelectedGroundFixture):
+        return None
+    pin = fixture.fixture_dir.world_pin
+    return pin.profile, pin.digest
+
+
+def _world_evidence(rollout: CaseRollout) -> dict[str, Any]:
+    if rollout.world_pin is None:
+        return {}
+    profile, digest = rollout.world_pin
+    return {"world_manifest_pin": {"profile": profile, "digest": digest}}
+
+
+def _probe_for_case(
+    case: FixtureCase, *, max_steps: int, fixture: ArnisInfantryFixture | None,
+) -> GroundInfantryNativeProbe:
     return GroundInfantryNativeProbe.from_fixture(
+        fixture_dir=None if fixture is None else fixture.fixture_dir,
         start_xy_m=case.start_xy_m,
         waypoints_xy_m=case.waypoints_xy_m,
         max_steps=max_steps,
     )
 
 
-def preflight_case(case: FixtureCase, *, seed: int) -> dict[str, Any]:
+def preflight_case(case: FixtureCase, *, seed: int, fixture: ArnisInfantryFixture | None = None) -> dict[str, Any]:
     """Native fixed-sequence validation verdict for a case (read-only)."""
 
-    probe = _probe_for_case(case, max_steps=1)
+    probe = _probe_for_case(case, max_steps=1, fixture=fixture)
     _observation, info = probe.reset(seed=seed)
     return dict(info["route_validation"])
 
@@ -149,7 +168,7 @@ def minimum_route_multiplier(preflight: Mapping[str, Any]) -> float:
     return min(multipliers) if multipliers else 0.0
 
 
-def case_step_budget(case: FixtureCase, *, seed: int) -> int:
+def case_step_budget(case: FixtureCase, *, seed: int, fixture: ArnisInfantryFixture | None = None) -> int:
     """Rollout horizon derived from native preflight evidence for the case.
 
     A passable route is budgeted at its worst sampled native multiplier. A
@@ -159,7 +178,7 @@ def case_step_budget(case: FixtureCase, *, seed: int) -> int:
     """
 
     if case.approach_xy_m is None:
-        preflight = preflight_case(case, seed=seed)
+        preflight = preflight_case(case, seed=seed, fixture=fixture)
         return rollout_step_budget(case.route_distance_m, minimum_route_multiplier(preflight))
     approach = replace(
         case,
@@ -167,7 +186,7 @@ def case_step_budget(case: FixtureCase, *, seed: int) -> int:
         expected_block_reason=None,
         waypoints_xy_m=(case.approach_xy_m,),
     )
-    approach_preflight = preflight_case(approach, seed=seed)
+    approach_preflight = preflight_case(approach, seed=seed, fixture=fixture)
     if not approach_preflight["passable"]:
         # The predicted dry approach is itself blocked natively, so the
         # rollout must block at once, within the blocked-step limit.
@@ -184,6 +203,7 @@ def run_case(
     *,
     seed: int,
     max_steps: int | None = None,
+    fixture: ArnisInfantryFixture | None = None,
     controller: Callable[[Mapping[str, Any]], np.ndarray] = heading_to_goal_action,
     keep_records: bool = False,
     compare_records: Sequence[Mapping[str, Any]] | None = None,
@@ -196,8 +216,8 @@ def run_case(
     """
 
     if max_steps is None:
-        max_steps = case_step_budget(case, seed=seed)
-    env = GroundInfantryNativeEnv(_probe_for_case(case, max_steps=max_steps))
+        max_steps = case_step_budget(case, seed=seed, fixture=fixture)
+    env = GroundInfantryNativeEnv(_probe_for_case(case, max_steps=max_steps, fixture=fixture))
     observation, info = env.reset(seed=seed)
     preflight = dict(info["route_validation"])
     digest = hashlib.sha256()
@@ -277,6 +297,7 @@ def run_case(
         records=tuple(kept) if keep_records else None,
         actions=tuple(actions) if keep_records else None,
         record_lines=tuple(kept_lines) if keep_records else None,
+        world_pin=_world_pin(fixture),
     )
 
 
@@ -321,6 +342,7 @@ def matrix_row(case: FixtureCase, rollout: CaseRollout) -> dict[str, Any]:
     preflight = rollout.preflight
     return {
         "case_id": case.case_id,
+        **_world_evidence(rollout),
         "category": case.category,
         "expected": case.expected,
         "expected_block_reason": case.expected_block_reason,
@@ -399,6 +421,7 @@ def replay_determinism(
     seed: int,
     alternate_seed: int,
     reference: CaseRollout | None = None,
+    fixture: ArnisInfantryFixture | None = None,
 ) -> dict[str, Any]:
     """Same-seed, probe-replay, and cross-seed determinism evidence for one case.
 
@@ -415,34 +438,37 @@ def replay_determinism(
       the reset seed changes.
     """
 
-    max_steps = case_step_budget(case, seed=seed)
+    if reference is not None and reference.world_pin != _world_pin(fixture):
+        raise ValueError("reference rollout belongs to a different World selection")
+    max_steps = case_step_budget(case, seed=seed, fixture=fixture)
     if reference is not None and (reference.case_id, reference.seed) != (case.case_id, seed):
         raise ValueError(
             f"{case.case_id}: reference rollout is {reference.case_id!r} seed {reference.seed}, not seed {seed}"
         )
-    first = run_case(case, seed=seed, max_steps=max_steps, keep_records=True)
+    first = run_case(case, fixture=fixture, seed=seed, max_steps=max_steps, keep_records=True)
     assert first.records is not None and first.actions is not None
     same_seed_identical = reference is not None and (
         reference.max_steps == max_steps and reference.digest == first.digest
     )
     first_divergent: int | None = None
     if not same_seed_identical:
-        second = run_case(case, seed=seed, max_steps=max_steps, compare_records=first.records)
+        second = run_case(case, fixture=fixture, seed=seed, max_steps=max_steps, compare_records=first.records)
         first_divergent = second.first_divergent_record
         if reference is None:
             same_seed_identical = second.digest == first.digest and first_divergent is None
-    probe = _probe_for_case(case, max_steps=max_steps)
+    probe = _probe_for_case(case, max_steps=max_steps, fixture=fixture)
     replayed = probe.replay(
         [GroundInfantryNativeEnv._probe_action(action) for action in first.actions],
         seed=seed,
     )
     env_traces = [record["trace"] for record in first.records]
     probe_identical = trace_digest(list(replayed)) == trace_digest(env_traces)
-    alternate = run_case(case, seed=alternate_seed, max_steps=max_steps, keep_records=True)
+    alternate = run_case(case, fixture=fixture, seed=alternate_seed, max_steps=max_steps, keep_records=True)
     assert alternate.records is not None
     cross_paths = sorted(_record_difference_paths(first, alternate))
     return {
         "case_id": case.case_id,
+        **_world_evidence(first),
         "seed": seed,
         "alternate_seed": alternate_seed,
         "records": len(first.records),
@@ -463,10 +489,12 @@ RolloutCache = MutableMapping[Hashable, CaseRollout]
 """Scripted default-horizon rollouts shared across reports (see :func:`cached_rollout`)."""
 
 
-def _rollout_key(case: FixtureCase, seed: int) -> Hashable:
+def _rollout_key(case: FixtureCase, seed: int, fixture: ArnisInfantryFixture | None) -> Hashable:
     # Every input that determines the scripted default-horizon rollout: the
     # reset seed, the route, and the block geometry the step budget reads.
+    source = fixture_source(None) if fixture is None else fixture.fixture_dir
     return (
+        _world_pin(fixture) if isinstance(source, SelectedGroundFixture) else source.resolve(),
         int(seed),
         case.case_id,
         case.start_xy_m,
@@ -476,7 +504,10 @@ def _rollout_key(case: FixtureCase, seed: int) -> Hashable:
     )
 
 
-def cached_rollout(case: FixtureCase, *, seed: int, rollouts: RolloutCache | None) -> CaseRollout:
+def cached_rollout(
+    case: FixtureCase, *, seed: int, rollouts: RolloutCache | None,
+    fixture: ArnisInfantryFixture | None = None,
+) -> CaseRollout:
     """Scripted default-horizon rollout of ``case``, reused from ``rollouts``.
 
     ``rollouts`` lets the acceptance matrix, the curriculum stages, and the
@@ -485,11 +516,13 @@ def cached_rollout(case: FixtureCase, *, seed: int, rollouts: RolloutCache | Non
     """
 
     if rollouts is None:
-        return run_case(case, seed=seed)
-    key = _rollout_key(case, seed)
+        return run_case(case, fixture=fixture, seed=seed)
+    key = _rollout_key(case, seed, fixture)
     rollout = rollouts.get(key)
+    if rollout is not None and rollout.world_pin != _world_pin(fixture):
+        raise ValueError("cached rollout belongs to a different World selection")
     if rollout is None:
-        rollout = rollouts[key] = run_case(case, seed=seed)
+        rollout = rollouts[key] = run_case(case, fixture=fixture, seed=seed)
     return rollout
 
 
@@ -510,7 +543,7 @@ def build_acceptance_matrix(
     cases = tuple(cases) if cases is not None else derive_acceptance_cases(
         fixture, goal_radius_m=CONTRACT_GOAL_RADIUS_M
     )
-    rows = [matrix_row(case, cached_rollout(case, seed=seed, rollouts=rollouts)) for case in cases]
+    rows = [matrix_row(case, cached_rollout(case, seed=seed, rollouts=rollouts, fixture=fixture)) for case in cases]
     summary: dict[str, dict[str, int]] = {}
     for row in rows:
         bucket = summary.setdefault(row["category"], {"cases": 0, "pass": 0, "fail": 0})

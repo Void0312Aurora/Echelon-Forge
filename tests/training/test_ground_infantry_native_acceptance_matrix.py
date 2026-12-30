@@ -207,3 +207,81 @@ def test_native_acceptance_matrix_pins_its_case_ids_and_case_parameters(matrix: 
     assert matrix["case_parameters_sha256"] == case_parameters_digest(matrix["cases"])
     assert matrix["case_parameters_sha256"] == case_parameters_digest(fresh)
     assert [case.as_dict() for case in fresh] == matrix["cases"]
+
+
+def test_selected_world_drives_ground_prediction_proxy_native_curriculum_and_replay(tmp_path, monkeypatch):
+    from python.rl.ground import GroundFieldProxy, SelectedGroundFixture, fixture_resources
+    from python.rl.ground.acceptance_matrix import replay_determinism
+    from python.rl.ground.curriculum import run_stage, stage_cases
+    from python.rl.ground.fixture_resources import FixtureResourceError
+    from python.rl.ground.native_probe import GroundInfantryNativeProbe
+    from tests.scenario.test_world_resource_bundle import _bundle, _ground_resources, _replace_input
+    from tests.scenario.test_world_resource_publication import _build, _request
+
+    resources = _ground_resources()
+    source = _request(tmp_path, resources)
+    result = _build(tmp_path, source)
+    for item in source["inputs"].values():
+        (tmp_path / item["path"]).unlink()
+    from python.scenario.world_resources import CompiledWorldBundle
+
+    checks = []
+    verify = CompiledWorldBundle.verify
+
+    def counted(bundle, expected):
+        checks.append(expected)
+        return verify(bundle, expected)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(CompiledWorldBundle, "verify", counted)
+        active = SelectedGroundFixture.read(tmp_path, result["selection_file"], sha256=result["selection_sha256"])
+    assert checks == [active.world_pin]
+    with pytest.raises(ValueError, match="pin_mismatch"):
+        SelectedGroundFixture.read(tmp_path, result["selection_file"], sha256="0" * 64)
+    baseline = _bundle(resources[:-1])
+    with pytest.raises(FixtureResourceError, match="Ground acceptance"):
+        SelectedGroundFixture(baseline, expected=baseline.declaration.content_pin)
+    with pytest.raises(ValueError, match="content_pin_mismatch"):
+        SelectedGroundFixture(baseline, expected=active.world_pin)
+    with pytest.raises(ValueError, match="requires the field overlay"):
+        GroundInfantryNativeProbe.from_fixture(active, include_field_overlay=False)
+    with pytest.raises(FixtureResourceError, match="unselected World"):
+        fixture_resources.read_fixture_snapshot(active, "preview/continuous_field_overlay.png")
+
+    # The previously admitted selection must survive both source and publication
+    # loss. An accidental default-root fallback must not produce a passing run.
+    for name in result["world_bundle"]["payload_files"]:
+        (tmp_path / name).unlink()
+    with pytest.raises((ValueError, OSError)):
+        SelectedGroundFixture.read(tmp_path, result["selection_file"], sha256=result["selection_sha256"])
+    monkeypatch.setattr(fixture_resources, "DEFAULT_FIXTURE_DIR", tmp_path / "no-checkout")
+    fixture = ArnisInfantryFixture(active)
+    proxy = GroundFieldProxy.from_fixture(active)
+    assert proxy.bundle_root is None and proxy.sample(400, 100).elevation_m is not None
+    assert proxy.acceptance == fixture.field_acceptance and proxy.overlay == fixture.overlay
+    proxy.overlay["entries"].clear()
+    assert fixture.overlay["entries"] and GroundFieldProxy.from_fixture(active).overlay == fixture.overlay
+    assert not proxy.landcover.flags.writeable and not fixture.landcover.flags.writeable
+    candidates, _ = stage_cases("S1_flat_waypoint", fixture=fixture)
+    case = min(candidates, key=lambda item: item.route_distance_m)
+    cache = {}
+    report = build_acceptance_matrix(seed=42, fixture=fixture, cases=(case,), rollouts=cache)
+    expected_pin = result["world_bundle"]["manifest_pin"]
+    assert report["valid"] and report["rows"][0]["world_manifest_pin"] == expected_pin
+    stage = run_stage("S1_flat_waypoint", seed=42, fixture=fixture, cases=(case,), rollouts=cache)
+    assert stage["valid"] and stage["rows"][0]["world_manifest_pin"] == expected_pin
+    assert len(cache) == 1
+    reference = cached_rollout(case, seed=42, rollouts=cache, fixture=fixture)
+    replay = replay_determinism(case, seed=42, alternate_seed=43, fixture=fixture, reference=reference)
+    assert replay["same_seed_identical"] and replay["probe_replay_identical"]
+    assert replay["world_manifest_pin"] == expected_pin
+    # A different World can legitimately have the same exact terrain and
+    # trace, but one selection's cache or receipt must not certify another.
+    changed = _replace_input(resources, "scenario.prefab", lambda v: v["entities"][0].update(name="Other"))
+    other = _bundle(changed)
+    alternate = ArnisInfantryFixture(SelectedGroundFixture(other, expected=other.declaration.content_pin))
+    second = cached_rollout(case, seed=42, rollouts=cache, fixture=alternate)
+    assert len(cache) == 2 and second is not reference and second.digest == reference.digest
+    assert second.world_pin != reference.world_pin
+    with pytest.raises(ValueError, match="different World selection"):
+        replay_determinism(case, seed=42, alternate_seed=43, fixture=alternate, reference=reference)
