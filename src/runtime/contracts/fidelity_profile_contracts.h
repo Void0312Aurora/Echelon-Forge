@@ -137,6 +137,38 @@ reject_fidelity_request(const FidelityProfileRequest &request, std::string_view 
     return result;
 }
 
+namespace detail {
+
+// A budget is a comparison contract, not evidence of physical accuracy. Only
+// its structured surfaces can back an exact claim; prose is never a model.
+struct ExactScope {
+    bool lifecycle = false;
+    bool observation = false;
+    bool trace = false;
+
+    [[nodiscard]] bool covered_by(const parity::ParityBudgetRecord &budget) const {
+        using parity::contains_value;
+        const auto &outputs = budget.budget_scope.output_families;
+        return budget.backend_profile_id == backend_profiles::kBackendProfileIdCpuExactReference &&
+               contains_value(outputs, "committed_snapshot") &&
+               budget.snapshot_versions.mode == "exact_identity" &&
+               contains_value(budget.sync_barriers, "window_commit") &&
+               contains_value(budget.sync_barriers, "export") &&
+               (!lifecycle || (budget.event_order.mode == "exact_identity" &&
+                               contains_value(budget.budget_scope.state_shards, "scheduler"))) &&
+               (!observation ||
+                (contains_value(outputs, "observation_packet") &&
+                 budget.observation_export.mode == "exact_envelope" &&
+                 budget.observation_export.payload_policy == "inherit_numeric_state" &&
+                 budget.numeric_state.mode == "exact")) &&
+               (!trace || (contains_value(outputs, "diagnostics_trace") &&
+                           budget.diagnostics_trace.mode == "exact_structured_ancestry" &&
+                           budget.diagnostics_trace.prose_policy == "diagnostics_only"));
+    }
+};
+
+} // namespace detail
+
 [[nodiscard]] inline FidelityProfileAdmissionResult
 admit_fidelity_profile_request(const FidelityProfileRequest &request) {
     if (is_blank(request.request_label)) {
@@ -239,6 +271,50 @@ admit_fidelity_profile_request(const FidelityProfileRequest &request) {
         return reject_fidelity_request(
             request, kFidelityProfileRejectionUnsupportedLabel,
             "only exact_evaluation is admitted by the exact-evaluation baseline gate");
+    }
+
+    detail::ExactScope scope;
+    for (const auto &family : request.model_family_scope) {
+        bool *selected = nullptr;
+        if (family == "P0-P10 semantic lifecycle") {
+            selected = &scope.lifecycle;
+        } else if (family == "observation_packet") {
+            selected = &scope.observation;
+        } else if (family == "diagnostics_trace") {
+            selected = &scope.trace;
+        } else {
+            return reject_fidelity_request(request, "fidelity_profile_model_family_not_maintained",
+                                           "unsupported model family: " + family);
+        }
+        if (std::exchange(*selected, true)) {
+            return reject_fidelity_request(request, "fidelity_profile_duplicate_model_family",
+                                           "duplicate model family: " + family);
+        }
+    }
+    const auto *budget = parity::find_parity_budget_record(request.parity_budget_ref);
+    if (!budget || !scope.covered_by(*budget)) {
+        return reject_fidelity_request(request, kFidelityProfileRejectionRequiresAcceptedBudget,
+                                       "selected parity budget does not cover the requested scope");
+    }
+    const auto &refs = request.facade_evidence_refs;
+    for (auto it = refs.begin(); it != refs.end(); ++it) {
+        const auto &ref = *it;
+        if (std::find(refs.begin(), it, ref) != it) {
+            return reject_fidelity_request(request, "fidelity_profile_duplicate_evidence",
+                                           "duplicate evidence: " + ref);
+        }
+        if (ref == "RuntimeFacade.capabilities" || ref == "RuntimeFacade.admit_fidelity_request") {
+            continue;
+        }
+        if (ref != "ObservationBatchPacket" && ref != "DiagnosticsTrace") {
+            return reject_fidelity_request(request, "fidelity_profile_evidence_not_maintained",
+                                           "unknown facade evidence: " + ref);
+        }
+        if ((ref == "ObservationBatchPacket" && !scope.observation) ||
+            (ref == "DiagnosticsTrace" && !scope.trace)) {
+            return reject_fidelity_request(request, "fidelity_profile_evidence_outside_model_scope",
+                                           "evidence outside requested scope: " + ref);
+        }
     }
 
     FidelityProfileAdmissionResult result{};
