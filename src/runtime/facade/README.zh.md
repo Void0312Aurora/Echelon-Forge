@@ -41,6 +41,70 @@ broadphase provider 注册仍由 backend 持有。生产绑定在编译期省略
 `import ef_py` 应正常工作，无需 bootstrap 调用、build-directory 环境变量或
 调用者添加 DLL 搜索路径。
 
+## Owner 签发的 observation publication
+
+独立 `read_wind_field(world_index, altitude_m)` 返回 Air 实际消费的 analytic wind-to vector
+owner-issued reading，不是已准入 Policy observation。`bind_wind_field_writer(id, expected)`
+只授可信 native whole-wind setup，`commit_wind_field(parameters, writer)` 显式返回 admitted、
+stale-source 或 invalid-parameters；terrain authority 独立。未支持 backend 显式失败，不伪造
+receipt。单位、normalization、currentness/reset/restore/continuation 见
+[owner 合同](../../models/environment/README.zh.md#独立-analytic-wind-field)。
+
+Pristine CPU setup 可经 `admit_unit_catalog(UnitCatalogRequest)` 和既有 backend
+content operation 选择独立 pin 的 native manifest。参见[目录合同](../../../docs/systems/content/unit_catalog_admission.md)：
+exact member、typed reference closure、全 World prepare 后 publication、保留资源供
+grow 使用、legacy loading 与有界进程内 selected-catalog branch。它不是通用资源服务或权限授予。
+
+`resolve_default_loadout_station(world_index, platform, store)` 读取指定 World 的
+实际 factory definition，返回携带 exact store 的最小 authored station，支持有序
+multi-store list。它与 spawn 共用 normalized definition，适用于 retained selected
+catalog 和 legacy loading，不 reopen JSON locator。空名、未知名、缺失 store、无效
+World、failed/stopped owner 和未支持 backend 均显式失败。这是 caller-serialized
+只读查询，结果为 detached configuration，不是 live inventory、weapon availability、
+currentness 或 action authority；实际发射仍经过普通 execution/release gate。
+
+`maintained_stage_node_manifests()` 仅在批次健康且有已认证的实际 World 证据时返回
+本后端所选阶段的副本（默认 3 个，参考物理 9 个），否则返回空集合。副本可用于核对
+契约，不证明阶段执行，也不授予权限。`run_window` 在输入注入前从后端的不可变清单
+选择 P7、P9 和 P10，要求与固定 v1 契约一致且每个分片只有唯一发布者。默认清单是
+兼容性约束，不为缺失的后端提供阶段。六个参考物理阶段仍由原生流水线调度，不会在
+门面再次执行。显式观察发布和精确保真度准入也检查同一 P10 发布者。
+
+`publish_observation_packet(ObservationBatchRequest)` 选择既有
+`observation_export.v1` final export owner，而非 physics writer。它返回不可变的
+`RuntimeObservationPublication`：ordered-ref/output-selection configuration digest、
+独立签发的 binding generation、单调 publication index、实际 native source step 和
+simulation timestamp 分别保留。Implementation 为
+`runtime.facade.observation_export.v1`；实际 source/execution authority 仍为原生准入
+composition，名称或 digest 不授予 read、decision 或 commit 权限。
+
+该显式路径只支持一个 World、唯一且存活的 kinematic entity，以及至少一种选定输出。
+读取前后复用完整 native snapshot expectation/validation owner，包含 exact settings、
+clock/RNG 和已准入 resource closure。该路径承担完整 codec 成本，不宣称 fast path 或
+性能提升。Reference physics、legacy mutable catalog、未支持 raster/overlay、unreflected
+component 等现有未支持 population 继续失败。原 detached
+`export_observation_packet` 行为保持原样，不获得 publication/freshness 语义。
+
+全部可能失败的准备发生在唯一 publication update 之前。准备失败不发布新值并保留旧
+owner slot；source 本身若已变化或失败，旧 receipt 依然过时。该操作不修改 native
+state，因此没有 native rollback 或 partial/unknown native commit 的声明。同一
+timestamp 的重复发布增加 publication，而非物理时间。只有选定 binding 的最新成功
+publication 为 current；configuration/World 改变后生成新 binding，即便随后重新
+选择旧配置也不复活旧 binding。Native mutation/step、reset/restore、failure/shutdown
+在 `observation_publication_is_current` 由实际 owner 独立复核。另一 World 的 reset
+不使当前 source 退役；移动 facade 保留 owner，销毁 facade 不因 receipt 被持有而
+延长 native state lifetime。
+
+操作仅为 in-process、caller-serialized，不是 concurrent lease 或 durable snapshot。
+Python 获得 detached deep-value packet copy，编辑它不修改不可变 publication 或
+native truth。Packet provenance 分别标明 binding/publication 与 native source step。
+该 owner-specific adoption 不选定通用 Dynamics executor，不改变 frozen stage
+manifest/graph，不赋予 diagnostics truth authority；damage contribution/final
+publisher、State permission 和 Agency closure 仍待后续实现。
+既有 Experiment `RuntimeFacadeAgentObservationProvider` 可通过显式
+`publication_request_factory` 选择该路径，在 numeric projection 前检查实际
+publication，失败不回退 detached export。原默认 reader 与 branch reader 保留各自契约。
+
 ## Native public owner identity (P4)
 
 既有实际原生 CPU facade 与 native branch 发布 v1 public value 形状；Python
@@ -58,7 +122,7 @@ kernel 生命周期 token**中的数值。reset、destructive restore、销毁�
 会使旧值失效；未 reset/移除的 sibling 维持自己的 generation。move 保持原 owner，
 新 branch/checkpoint 即使内容相同也有不同 incarnation。失败的 batch、已停止
 owner、作用域不匹配均拒绝。身份有效不等于 snapshot freshness 或 transfer
-准入，reference world transfer 仍未准入。
+准入。
 
 本阶段 public entity ref 仅支持实际 W2 已准入普通房间。`runtime_entity_ref(readout)`
 必须由原 owner 核验当前发布；entity_id 为完整、携带 generation 的 Flecs allocation
@@ -114,7 +178,7 @@ attempt 不产生已准入 public request/result；获取 provenance 失败也�
 失败 terminal-result owner。若其他 owner 在完成前准入 request，则仍须基于原
 义务解决失败 terminal ownership 及当前性/退休问题，不得沿用此次成功 completion
 资格作为证明。任意 Episode、host-control command、失败/异步/流式/历史结果、通用
-执行准入或 reference-world transfer 仍不受支持。公开 shape 不证明当前性、权限、
+执行准入仍不受支持。公开 shape 不证明当前性、权限、
 发布、迁移或 release ABI。
 
 ## Native snapshot owner 的当前性及恢复闭合
@@ -134,12 +198,66 @@ Current 仅表示该次检查时当前，不赋予持续 lease、转移权或其
 及 scenario-settings payload，并具有相同的实际 executable graph、domain
 mask、phase policy。scope-local incarnation、generation 和 Flecs id
 独立，未承诺转移任意 provider 状态或 manifest metadata。任何不一致均
-拒绝该 child，而不是发布非完整的 owner。继续拒绝原有不支持的
-MechanismReferenceV1 world transfer 和不可重现的 scenario settings。
+拒绝该 child，而不是发布非完整的 owner。即使是空世界，child 也按源的实际内建
+profile 创建。对 `MechanismReferenceV1` 的普通房间、加热房间和线性阻力，
+[引擎](../../core/engine/README.zh.md) 重新准入各绑定并恢复已提交反馈与时钟历史。
+空动作列表可推进分支；以 reference 实体为目标的飞行员指令在预检时失败，不消耗
+步数或增加写入者。读数、授权和旧 expectation 不随实体复制。未发布窗口、故障、
+reference 与独立 unit catalog 的组合、任意图和不可重现的设置仍不受支持。
 Python 还公开同一现有 guarded fork，返回原生结果的只读 status/diagnostic，
 通过一次性的 `take_branch()` 获取独立 child；拒绝或已取出的结果没有 child。
-不引入新的历史 restore 或调度能力，不扩大原有 profile/resource admission。重新导出有额外验证开销，不构成新的
+该 fork 接口本身不引入历史恢复或调度能力。重新导出有额外验证开销，不构成新的
 性能资格声明。
+
+Native branch `read_observation_packet(refs)` 经同一 logical-handle remap 按请求顺序
+返回 agent observation 和 instrument state，沿用既有 instrument read/default contract，
+不是新增 sensor 或权限面。默认 profile 可使用显式保留的选定 catalog；旧式可变定义
+加载仍在 snapshot admission 失败。
+
+多代分支和检查点使用[引擎](../../core/engine/README.zh.md)复核的两侧 World 捕获索引
+逐代映射原始调用句柄，不按本地短名或根路径猜测。不同父级的同名 `ChildOf`、嵌套
+的唯一子实体和既有组件引用沿用相同逻辑键。源分区读数或写权限不会转成子分支能力。
+
+来源检查包括[完整 SimObject 集合](../../core/engine/README.zh.md#分支复制中的本地实体身份)。
+即使每条可见记录与旧观测一致，只要存在查询隐藏的 `SimObject`，就不能捕获。
+受保护的当前性检查与分支操作返回 `SourceRejected`，不会确认旧预期有效，也不会发布
+只含可见子集的分支。
+
+迁移准入核对选定 World 实际安装的调度和自身发布的服务引用，不仅检查声明注册图。
+未结束的精确跟踪帧或延迟命令缓冲区会拒绝捕获，不替调用者提交。受保护的分支操作
+返回 `SourceRejected`，既有即时分支入口返回空指针。见[状态所有权与剩余限制](../../../docs/architecture/reference/world_state_ownership.zh.md)。
+
+## 整批原生检查点
+
+`capture_world_batch(expected, refs)` 捕获已认证默认 CPU 批次的全部 World。按索引提供
+每个 World 各自的当前 expectation。受控实体引用必须非空且按 `(world_index, entity_id)`
+互异，允许交错，也可以不选择某个 World 的实体；选择只决定返回的实体映射，不裁剪历史。
+捕获按固定顺序持有各 World 的快照锁并逐个复核。宿主仍须串行访问，不允许并发推进。
+
+`RuntimeFacade.restore_world_batch(checkpoint)` 在私有批次逐一重建并核对逻辑状态、时钟、
+随机流、事件、设置、资源与执行选择。全部完成后才交付新门面及原顺序的接收端引用。
+后续扩容继续使用已准入的共享目录；各 World 的可变状态不共享。`world_count` 表示
+检查点中的 World 数量，`same_state_as` 同时比较全部历史与逐槽选择。单 World 接口仍拒绝
+多 World 输入，不会暗中取第一个。此能力不包括通用多后端恢复、重置配方或训练器状态。
+
+## 单 World facade 检查点
+
+`capture_single_world(expected, entity_ids)` 要求唯一 World 的原生 expectation 当前有效，
+实体选择有序、非空、互异且可转移。支持已认证的默认 CPU 组合、全域和语义因果阶段，
+使用内建定义或已准入且保留的单位目录。旧式可变定义加载不参与转移。源端退役后仍可在
+进程内重复使用不透明的 `RuntimeNativeWorldCheckpoint`。它不是持久存档或持续访问权。
+
+即使步号不变，写入新事件也可能使原有 expectation 失效。分离事实中的 `event_cursor`
+仍跟随步号。受保护的分支和单 World 检查点另行保留[记录器历史](../../core/engine/native_engagement_history.cpp)，
+`same_state_as` 能区分同一步内的不同历史。导出接收端数据包时须用接收端自己的编号，
+不能沿用已退役源端的编号。
+
+`RuntimeFacade.restore_single_world(checkpoint)` 创建新 facade，按请求顺序一并返回接收端
+本地实体编号。区别于只推进动作的 branch，新 facade 也接纳普通批处理命令。共用原生
+codec 按已准入的执行图恢复并再次导出逻辑 World、RNG、时钟、场景设置及受支持资源。
+`same_state_as` 比较上述历史、步数、执行计划、目录身份及有序逻辑选择，不比较当前所有权
+或时效性。旧引用、写入者、授权和 Python 所有者均不随选择转移。宿主串行访问并在使用前
+绑定新的本地所有者。
 
 ## Owner-scoped State source readout
 
@@ -157,12 +275,56 @@ recreation 和 shrink/regrow 退休 enclosing World scope。独立 World/native 
 off-raster analytic fallback，不声明 measured paired sample、datum、coverage、coherent
 surface 或 move permission。
 
+`read_terrain_elevation_region(world_index, bounds)` 用 `TerrainCellBounds` 的半开列、行范围
+读取已准入的实测格点极值。解析回退、越界或后端未支持均无区域结果。`refine_terrain_elevation_region`
+只接纳同一当前来源的严格子集。`terrain_elevation_region_is_current` 复核 World、提供者、
+修订、几何及极值；精确存储置换后可用 `correspond_terrain_elevation_region` 获取新凭据。
+重新发布相同数据、重置或跨 World 均不对应。极值既不能代替单点写入前提，也不是重建或决策权限。
+
 `set_terrain_raster_layout` 只选择已准入 metric raster 的精确 storage permutation，
 不是新 source 或 numerical resolution。Environment owner 准备全部 array 后发布，
 仅推进 representation revision，不改变 logical elevation；回到旧 layout 不复活旧
-readout。Unsupported backend 或 analytic-only source 返回 false。Rich Environment
-query、raster-backed native transfer 未因此准入。适用 caller-serialized operation
+readout。Unsupported backend 或 analytic-only source 返回 false。该 readout 不授予 rich
+Environment query 或 transfer authority。独立 native snapshot/branch owner 支持精确
+selected Eastern terrain/settings pair，先私下准备 receiver 再独立重新导出核对。已加载且固定
+摘要的 Eastern 元数据层仅随完整历史迁移。它会使先前的快照预期和观察发布失效，但不使
+原本有效的高程读数失效。其他叠加层和栅格仍显式失败。适用 caller-serialized operation
 scope，而非 retained lease 或 transactional read/write API。
+
+### Native ChildOf 根 partition（仅 C++）
+
+`read_child_of_partition(WorldEntityRef)` 选择实际 top-level、有 stable serial 的
+SimObject，返回不可变 sorted child/parent index 和 `StateKind::Relation` source。
+选择不授予权限，不是 generic pair reader、hierarchy editor 或 portable identity。
+`parent_of(id)` 区分不存在的 member 与 root 的 zero parent。
+
+每次 read/currentness 都在 composition operation lock 下检查实际 native storage，
+验证后才复用 cache；既有 compatibility writer 没有 facade notification 合同。
+membership/parent/serial 变化退休已观察 index，独立 root/World 和纯 component 变化
+不影响该 index。Revision 是 observed index publication，不是 causal mutation journal；
+未被观察的相同值 remove/re-add ABA 不作检测。检查发现 selected partition 无效时淘汰
+cache，不发布 replacement。持有的 index 仍是可读历史，reset/destructive restore/
+销毁/recreation 退休实际 World scope。Cache 不进入 native ChildOf transfer bytes。
+
+Missing/non-root/unstamped selection、selected invalid serial、in-flight pipeline
+与 failed batch 走既有 owner fence。当前仅 C++，未新增 Python constructor/raw-world
+surface。操作仍 caller-serialized；generic permissions、conflicting writes/commit、
+multi-parent Relation 与 recursive World operator 仍开放。
+
+### 精确 metric-resource setup
+
+`admit_terrain_resource(request, expected)` 准入精确既有的 `eastern_plain.metric_terrain@1`，
+不是通用 raster importer。`TerrainResourceRequest` 明确选择 descriptor `ContentPin`、frame、
+datum、metre、固定 coverage 和仅作为 locator 的 resource root。Environment owner 独立验证
+完整 frozen file closure，在 private candidate 中解码后一次发布。
+
+CPU owner 在同一个 operation lock 下验证 `expected` elevation readout 并执行读取/发布。
+另一 owner/World、reset/retired scope、旧 logical 或 representation revision 返回
+`SourceNotCurrent`；错误 selection/bytes 保留原 state/revision/mutation flag。成功同值 replacement
+仍退休旧 logical readout，layout conversion 只改变 representation。其他 backend 保留显式
+unsupported 结果。仅显式的 `field_overlay_pin` 可选择固定 Eastern 元数据层；缺省只装载栅格，
+不从目录推断。提供方在同一未发布候选上核对并解码两者，成功才发布。不开放 Ground 能力，
+完整历史迁移与装载分开。
 
 ## 生成 detail 布局
 

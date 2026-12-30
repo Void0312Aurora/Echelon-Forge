@@ -69,3 +69,40 @@ def test_runtime_facade_provider_rejects_missing_surface_or_ref() -> None:
         RuntimeFacadeAgentObservationProvider(
             _MaintainedReader(), lambda _handle, _agent: None, ("pilot",)
         ).observation_refs()
+
+
+def test_publication_reader_requires_explicit_owner_and_never_falls_back():
+    class Publisher(_DirectFacade):
+        current = True
+        request = None
+
+        def publish_observation_packet(self, request):
+            self.request = request
+            return SimpleNamespace(packet=_packet(request.refs[0]))
+
+        def observation_publication_is_current(self, _publication):
+            return self.current
+
+        def export_observation_packet(self, refs):
+            raise AssertionError("selected publication must not fall back to detached export")
+
+    source = Publisher()
+    provider = RuntimeFacadeAgentObservationProvider(
+        source, _ref_factory, ("pilot",),
+        publication_request_factory=lambda refs, **kwargs: SimpleNamespace(refs=refs, **kwargs),
+    )
+    reader = provider.observation_packet_reader()
+    ref = provider.observation_refs()["pilot"]
+    packet = read_agent_observation_packet(reader, ref, agent_id="pilot", fields=("speed",))
+    assert packet.values.tolist() == [123.0]
+    assert source.request.include_agent_observations
+    assert not source.request.include_instrument_states
+    source.current = False
+    with pytest.raises(RuntimeCandidateError, match="no longer current"):
+        reader.read_observation_packet([ref])
+    with pytest.raises(RuntimeCandidateError, match="publication bindings"):
+        provider.observation_packet_reader(_DirectFacade())
+    with pytest.raises(RuntimeCandidateError, match="publication bindings"):
+        RuntimeFacadeAgentObservationProvider(
+            _DirectFacade(), _ref_factory, ("pilot",), publication_request_factory=lambda *_: None,
+        )

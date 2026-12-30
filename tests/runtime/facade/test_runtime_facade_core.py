@@ -193,6 +193,36 @@ class RuntimeFacadeCoreTests(unittest.TestCase):
     self.assertEqual(int(terrain.world_index), 0)
     self.assertEqual(str(terrain.terrain_type), "flat")
 
+  def test_fidelity_scope_rejects_unknown_duplicate_and_unrelated_evidence(self) -> None:
+    from tests.runtime.bindings.event_history_install_probe import exercise_fidelity_admission
+
+    exercise_fidelity_admission()
+
+  def test_fidelity_scope_needs_a_certified_realized_world_before_selecting_an_export(self) -> None:
+    from tests.runtime.bindings.event_history_install_probe import fidelity_request
+
+    request = fidelity_request()
+    empty = ef_py.RuntimeFacade(0)
+    development = ef_py.RuntimeFacade.create_development_composition(
+      1, domain_profile="core,ground", pipeline_phase_policy="legacy",
+    )
+    for facade in (empty, development):
+      with self.subTest(composition=facade.composition_certification_status()):
+        evidence = facade.export_composition_evidence()
+        self.assertFalse(evidence.available)
+        result = facade.admit_fidelity_request(request)
+        self.assertFalse(result.admitted)
+        self.assertFalse(result.baseline_exact_evaluation)
+        self.assertEqual(result.rejection_reason, "fidelity_profile_requires_realized_composition")
+        self.assertIn(evidence.error_code, result.errors)
+        self.assertFalse(result.evidence_refs)
+        self.assertEqual((result.selected_provider_family, result.selected_stage_node_id), ("none", ""))
+    empty.resize(1)
+    self.assertTrue(empty.admit_fidelity_request(request).admitted)
+    request.provider_family = "gpu"
+    self.assertEqual(development.admit_fidelity_request(request).rejection_reason,
+                     "exact_gpu_fidelity_requires_maintained_backend_profile")
+
   def test_runtime_facade_fidelity_admission_admits_reference_baseline(self) -> None:
     facade = ef_py.RuntimeFacade(1)
     request = ef_py.RuntimeFidelityRequest()
