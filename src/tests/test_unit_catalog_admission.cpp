@@ -67,10 +67,12 @@ struct CatalogFixture {
 
 TEST_SUITE("unit_catalog_admission") {
     TEST_CASE("shipped airbase catalog resolves the selected domain definition") {
-        const auto manifest = fs::path(EF_SOURCE_ROOT) / "examples/config/native_airbase_catalog.v1.json";
+        const auto manifest =
+            fs::path(EF_SOURCE_ROOT) / "examples/config/native_airbase_catalog.v1.json";
         const auto snapshot = content::read_unit_catalog(
             manifest.string(), "native.generic_airbase", "1",
-            {"raw-file-sha256.v1", "8e1463dc0530299475bfc3fb232196bfbfb04bfceecf9fb62107c629f7d6123c"});
+            {"raw-file-sha256.v1",
+             "8e1463dc0530299475bfc3fb232196bfbfb04bfceecf9fb62107c629f7d6123c"});
         REQUIRE(snapshot->definitions().size() == 1);
         CHECK(snapshot->definitions().front().name == "Generic_Airbase");
     }
@@ -94,9 +96,9 @@ TEST_SUITE("unit_catalog_admission") {
         SUBCASE("selected member replacement") {
             fixture.write("selected.json", "{}");
         }
-        CHECK_THROWS_AS((void)content::read_unit_catalog(
-                            request.manifest_path, request.catalog_id, request.exact_version,
-                            request.manifest_pin),
+        CHECK_THROWS_AS((void)content::read_unit_catalog(request.manifest_path, request.catalog_id,
+                                                         request.exact_version,
+                                                         request.manifest_pin),
                         std::invalid_argument);
     }
 
@@ -122,9 +124,9 @@ TEST_SUITE("unit_catalog_admission") {
             fixture.manifest["members"][0]["content_pin"]["profile"] = "other";
         }
         const auto request = fixture.request();
-        CHECK_THROWS_AS((void)content::read_unit_catalog(
-                            request.manifest_path, request.catalog_id, request.exact_version,
-                            request.manifest_pin),
+        CHECK_THROWS_AS((void)content::read_unit_catalog(request.manifest_path, request.catalog_id,
+                                                         request.exact_version,
+                                                         request.manifest_pin),
                         std::invalid_argument);
     }
 
@@ -147,9 +149,9 @@ TEST_SUITE("unit_catalog_admission") {
             fixture.add("duplicate.json", {{"name", "SelectedAircraft"}, {"type", "Facility"}});
         }
         const auto request = fixture.request();
-        CHECK_THROWS_AS((void)content::read_unit_catalog(
-                            request.manifest_path, request.catalog_id, request.exact_version,
-                            request.manifest_pin),
+        CHECK_THROWS_AS((void)content::read_unit_catalog(request.manifest_path, request.catalog_id,
+                                                         request.exact_version,
+                                                         request.manifest_pin),
                         std::invalid_argument);
     }
 }
