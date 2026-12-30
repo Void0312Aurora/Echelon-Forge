@@ -108,51 +108,6 @@ class DecisionRuntimeStep:
     report: DecisionRuntimeReport
 
 
-@dataclass(frozen=True)
-class _DecisionRuntimeContinuationState:
-    """Private scheduler facts; the selected domain owns the output/model codec."""
-
-    spec: DecisionRuntimeAgentSpec
-    episode_seed: int | None
-    reset_index: int
-    last_clock_s: float | None
-    last_decision_clock_s: float | None
-    last_decision_observation_version: str | None
-    next_decision_s: float
-    has_action: bool
-    decision_index: int
-
-    def validate(self) -> None:
-        if (
-            type(self.spec) is not DecisionRuntimeAgentSpec
-            or type(self.reset_index) is not int or self.reset_index <= 0
-            or type(self.decision_index) is not int or self.decision_index < 0
-            or type(self.has_action) is not bool
-            or (self.episode_seed is not None and type(self.episode_seed) is not int)
-        ):
-            raise ValueError("decision_runtime.continuation_state_invalid")
-        clocks = (self.last_clock_s, self.last_decision_clock_s, self.next_decision_s)
-        if any(
-            value is not None and (type(value) not in (int, float) or not isfinite(value) or value < 0)
-            for value in clocks
-        ) or self.next_decision_s is None:
-            raise ValueError("decision_runtime.continuation_clock_invalid")
-        if self.has_action:
-            if type(self.last_decision_observation_version) is not str:
-                raise ValueError("decision_runtime.continuation_output_origin_mismatch")
-            if (
-                self.decision_index == 0 or self.last_clock_s is None
-                or self.last_decision_clock_s is None
-                or self.last_decision_clock_s > self.last_clock_s
-                or self.next_decision_s != self.last_decision_clock_s + self.spec.decision_period_s
-            ):
-                raise ValueError("decision_runtime.continuation_output_clock_mismatch")
-        elif self.last_decision_observation_version is not None:
-            raise ValueError("decision_runtime.continuation_output_origin_mismatch")
-        elif self.decision_index or self.last_decision_clock_s is not None or self.next_decision_s != 0:
-            raise ValueError("decision_runtime.continuation_output_clock_mismatch")
-
-
 class DecisionRuntimeMemberReferenceError(RuntimeError):
     """A roster's current-member expectation or lifecycle transition was refused."""
 
@@ -182,10 +137,6 @@ class DecisionRuntimeMemberRef:
 
 class DecisionRuntimeAgent:
     """Schedule one registered decision model without owning domain payloads."""
-
-    # Non-owning alias evidence, like PolicyRuntimeBinding's known bindings;
-    # this is neither subject identity nor a membership/admission registry.
-    _known_agents: WeakValueDictionary[int, DecisionRuntimeAgent] = WeakValueDictionary()
 
     def __init__(self, spec: DecisionRuntimeAgentSpec, model: Policy) -> None:
         if not isinstance(spec, DecisionRuntimeAgentSpec):
@@ -218,7 +169,6 @@ class DecisionRuntimeAgent:
         self._last_action: Any = None
         self._has_action = False
         self._decision_index = 0
-        self._known_agents[id(self)] = self
 
     @property
     def spec(self) -> DecisionRuntimeAgentSpec:
@@ -248,12 +198,9 @@ class DecisionRuntimeAgent:
         return super().__reduce_ex__(protocol)
 
     def __setstate__(self, state) -> None:
-        # Preserve the supported legacy copy/pickle behavior while keeping its
-        # resulting known model aliases visible to concrete continuation owners.
         self.__dict__.update(state)
         # Never relabel a legacy unbound cache using a newer poll.
         self.__dict__.setdefault("_last_decision_observation_version", None)
-        self._known_agents[id(self)] = self
 
     @property
     def replay_identity(self) -> str:
@@ -326,78 +273,6 @@ class DecisionRuntimeAgent:
             raise RuntimeError(f"decision runtime agent is not running: {status}")
         if status != DECISION_RUNTIME_STATUS_RUNNING or self._member_reset_epoch is not epoch:
             raise RuntimeError("policy.runtime_assignment_changed")
-
-    def _require_continuation_boundary(self) -> None:
-        # No universal model/output serializer is implied by these private
-        # scheduler seams. The concrete integration must select its own codec
-        # and independently resolve current roster/resource ownership.
-        fields = {
-            "_spec", "_model", "_has_admitted_binding",
-            "_member_step_depth", "_member_reset_epoch", "_member_reset_active",
-            "_status", "episode_seed", "reset_index", "_last_clock_s",
-            "_last_decision_clock_s", "_last_decision_observation_version",
-            "_next_decision_s", "_last_action",
-            "_has_action", "_decision_index",
-        }
-        if self._has_admitted_binding:
-            fields.add("_member_rosters")
-        if type(self) is not DecisionRuntimeAgent or set(vars(self)) != fields:
-            raise TypeError("decision_runtime.continuation_owner_unsupported")
-        if self._member_step_depth or self._member_reset_active:
-            raise RuntimeError("decision_runtime.continuation_in_progress")
-        if self._has_admitted_binding:
-            self.model._require_continuation_boundary()
-
-    def _capture_continuation_state(self) -> _DecisionRuntimeContinuationState:
-        self._require_continuation_boundary()
-        if self.status != DECISION_RUNTIME_STATUS_RUNNING:
-            raise RuntimeError("decision_runtime.continuation_not_running")
-        self._require_step_assignment(self._member_reset_epoch)
-        state = _DecisionRuntimeContinuationState(
-            self.spec, self.episode_seed, self.reset_index, self._last_clock_s,
-            self._last_decision_clock_s, self._last_decision_observation_version, self._next_decision_s,
-            self._has_action, self._decision_index,
-        )
-        state.validate()
-        return state
-
-    def _restore_continuation_state(
-        self, state: _DecisionRuntimeContinuationState, *, action: Any,
-    ) -> None:
-        """Publish prepared domain state into a fresh concrete scheduler.
-
-        Bound Policies independently admit resources and issue a fresh epoch;
-        an unbound scripted model has neither an admission nor a grant to copy.
-        The concrete integration owns model/output codecs in both cases.
-        """
-        self._require_continuation_boundary()
-        if (
-            self.status != DECISION_RUNTIME_STATUS_READY or self.reset_index != 0
-            or (self._has_admitted_binding and (
-                self._member_rosters or self.model._lifecycle_used
-            ))
-        ):
-            raise RuntimeError("decision_runtime.continuation_requires_fresh_agent")
-        if type(state) is not _DecisionRuntimeContinuationState or state.spec != self.spec:
-            raise ValueError("decision_runtime.continuation_configuration_mismatch")
-        state.validate()
-        # Only this owner's capture issues these facts. The domain has already
-        # reconstructed and validated its complete held output without sharing
-        # mutable state or interpreting it as a fresh authorization.
-        if state.has_action != (action is not None):
-            raise ValueError("decision_runtime.continuation_output_mismatch")
-        epoch = self.model._complete_continuation_restore() if self._has_admitted_binding else None
-        self.episode_seed = state.episode_seed
-        self.reset_index = state.reset_index
-        self._last_clock_s = state.last_clock_s
-        self._last_decision_clock_s = state.last_decision_clock_s
-        self._last_decision_observation_version = state.last_decision_observation_version
-        self._next_decision_s = state.next_decision_s
-        self._has_action = state.has_action
-        self._decision_index = state.decision_index
-        self._last_action = action
-        self._member_reset_epoch = epoch
-        self._status = DECISION_RUNTIME_STATUS_RUNNING
 
     def reset(self, *, context: Any = None, episode_seed: int | None = None) -> None:
         if self.status == DECISION_RUNTIME_STATUS_CLOSED:
@@ -627,15 +502,12 @@ class DecisionRuntimeAgent:
 class DecisionRuntimeRoster:
     """Deterministic active-roster router for independent decision models."""
 
-    _known_rosters: WeakValueDictionary[int, DecisionRuntimeRoster] = WeakValueDictionary()
-
     def __init__(self, agents: Sequence[DecisionRuntimeAgent] = ()) -> None:
         self._agents: dict[str, DecisionRuntimeAgent] = {}
         self._member_transition_active = False
         self._operation_depth = 0
         for agent in agents:
             self.add(agent)
-        self._known_rosters[id(self)] = self
 
     @classmethod
     def from_registry(
@@ -749,38 +621,6 @@ class DecisionRuntimeRoster:
             ):
                 return True
         return False
-
-    def _require_independent_continuation_members(self, expected_ids: Sequence[str]) -> None:
-        """Private continuation preflight; concrete integrations own model codecs.
-
-        Only known maintained scheduler/roster/Policy aliases are discoverable;
-        this is not a proof against arbitrary external Python references.
-        """
-        if set(vars(self)) != {"_agents", "_member_transition_active", "_operation_depth"}:
-            raise TypeError("decision_runtime.continuation_roster_state_unsupported")
-        self._require_idle_transition()
-        if self._operation_depth:
-            raise RuntimeError("decision_runtime.continuation_in_progress")
-        if set(self._agents) != set(expected_ids):
-            raise TypeError("decision_runtime.continuation_roster_population_unsupported")
-        if len({id(agent.model) for agent in self._agents.values()}) != len(self._agents):
-            raise TypeError("decision_runtime.continuation_shared_model_unsupported")
-        for agent in self._agents.values():
-            if agent._has_admitted_binding:
-                self.independent_member(self.capture_member(agent.spec.agent_id))
-                if any(other is not agent and other.model is agent.model.model
-                       for other in tuple(DecisionRuntimeAgent._known_agents.values())):
-                    raise TypeError("decision_runtime.continuation_shared_model_unsupported")
-                continue
-            if any(other is not agent and other.model is agent.model
-                   for other in tuple(DecisionRuntimeAgent._known_agents.values())):
-                raise TypeError("decision_runtime.scripted_continuation_shared_model_unsupported")
-            if any(other is not self and any(member is agent for member in other._agents.values())
-                   for other in tuple(self._known_rosters.values())):
-                raise TypeError("decision_runtime.scripted_continuation_shared_member_unsupported")
-            if any(binding.model is agent.model
-                   for binding in tuple(PolicyRuntimeBinding._known_bindings.values())):
-                raise TypeError("decision_runtime.scripted_continuation_shared_binding_unsupported")
 
     def _validate_replacement(
         self, source: DecisionRuntimeAgent, destination: DecisionRuntimeAgent,
@@ -1044,10 +884,6 @@ class DecisionRuntimeRoster:
         if self._member_transition_active or any(agent._has_admitted_binding for agent in self._agents.values()):
             raise TypeError("decision_runtime.assignment_state_transfer_unsupported")
         return super().__reduce_ex__(protocol)
-
-    def __setstate__(self, state) -> None:
-        self.__dict__.update(state)
-        self._known_rosters[id(self)] = self
 
     def snapshot(self) -> tuple[DecisionRuntimeAgentSpec, ...]:
         """Return static roster specifications, not live scheduler/model state."""
