@@ -24,18 +24,27 @@
 #include "systems/domains/ground/movement_effects.h"
 #include "systems/domains/air/aero_state_system.h"
 #include "systems/domains/air/aerodynamics_system.h"
+#include "systems/systems/sensor_system.h"
 #include "systems/domains/air/propulsion_system.h"
 #include "systems/physics/force_system.h"
 #include "systems/domains/air/aero_state_system.h"
 #include "systems/domains/air/aerodynamics_system.h"
+#include "systems/systems/sensor_system.h"
 #include "systems/domains/air/propulsion_system.h"
 #include "systems/physics/force_system.h"
 #include "systems/domains/air/aero_state_system.h"
 #include "systems/domains/air/aerodynamics_system.h"
+#include "systems/systems/sensor_system.h"
 #include "systems/domains/air/propulsion_system.h"
 #include "systems/physics/force_system.h"
 #include "systems/domains/air/aero_state_system.h"
 #include "systems/domains/air/aerodynamics_system.h"
+#include "systems/systems/sensor_system.h"
+#include "systems/domains/air/propulsion_system.h"
+#include "systems/physics/force_system.h"
+#include "systems/domains/air/aero_state_system.h"
+#include "systems/domains/air/aerodynamics_system.h"
+#include "systems/systems/sensor_system.h"
 #include "systems/domains/air/propulsion_system.h"
 #include "systems/physics/force_system.h"
 
@@ -221,6 +230,16 @@ void SimulationKernel::set_missile_tuning(const MissileTuning &tuning) {
     }
     if (std::isfinite(tuning.target_tracker_beta) &&
         (tuning.target_tracker_beta < 0.0 || tuning.target_tracker_beta > 2.0)) {
+    // Reject callback-time reset before retiring any physical entities/epochs.
+    sensor_scan::require_resettable(ecs);
+    aerodynamics::require_resettable(ecs);
+    force_projection::require_resettable(ecs);
+    flight_dynamics::propulsion::require_resettable(ecs);
+    aero_state::reset_execution(ecs);
+    flight_dynamics::propulsion::reset_execution(ecs);
+    force_projection::reset_execution(ecs);
+    aerodynamics::reset_execution(ecs);
+    sensor_scan::reset_execution(ecs);
         throw std::invalid_argument("target_tracker_beta must be in [0, 2]");
     }
     if (std::isfinite(tuning.target_tracker_gamma) &&
@@ -229,6 +248,7 @@ void SimulationKernel::set_missile_tuning(const MissileTuning &tuning) {
     }
     missile_tuning_ = tuning;
     // Reject callback-time reset before retiring any physical entities/epochs.
+    sensor_scan::require_resettable(ecs);
     aerodynamics::require_resettable(ecs);
     force_projection::require_resettable(ecs);
     flight_dynamics::propulsion::require_resettable(ecs);
@@ -236,6 +256,7 @@ void SimulationKernel::set_missile_tuning(const MissileTuning &tuning) {
     flight_dynamics::propulsion::reset_execution(ecs);
     force_projection::reset_execution(ecs);
     aerodynamics::reset_execution(ecs);
+    sensor_scan::reset_execution(ecs);
     world_state_mutated_ = true;
 }
 
@@ -244,6 +265,7 @@ bool SimulationKernel::has_unfinished_native_pipeline() const {
     ensure_active("has_unfinished_native_pipeline");
     return ecs.is_readonly() || ecs.is_deferred();
     // Reject callback-time reset before retiring any physical entities/epochs.
+    sensor_scan::require_resettable(ecs);
     aerodynamics::require_resettable(ecs);
     force_projection::require_resettable(ecs);
     flight_dynamics::propulsion::require_resettable(ecs);
@@ -251,6 +273,7 @@ bool SimulationKernel::has_unfinished_native_pipeline() const {
     flight_dynamics::propulsion::reset_execution(ecs);
     force_projection::reset_execution(ecs);
     aerodynamics::reset_execution(ecs);
+    sensor_scan::reset_execution(ecs);
 }
 
 void SimulationKernel::reset(unsigned int seed) {
@@ -259,6 +282,7 @@ void SimulationKernel::reset(unsigned int seed) {
     // C++ exceptions escaping a Flecs callback can bypass its C cleanup and
     // leave a readonly world or an open defer scope. Clearing episode entities
     // Reject callback-time reset before retiring any physical entities/epochs.
+    sensor_scan::require_resettable(ecs);
     aerodynamics::require_resettable(ecs);
     force_projection::require_resettable(ecs);
     flight_dynamics::propulsion::require_resettable(ecs);
@@ -266,14 +290,21 @@ void SimulationKernel::reset(unsigned int seed) {
     flight_dynamics::propulsion::reset_execution(ecs);
     force_projection::reset_execution(ecs);
     aerodynamics::reset_execution(ecs);
+    sensor_scan::reset_execution(ecs);
     // cannot repair those pipeline/iterator internals. Keep this world fenced;
     // its hosting process must be retired instead of certifying a reset.
     if (ecs.is_readonly() || ecs.is_deferred()) {
         throw std::logic_error(
             "SimulationKernel::reset cannot recover an unfinished native pipeline; "
             "recreate the host process");
+    aero_state::require_quiescent(ecs);
+    flight_dynamics::propulsion::require_quiescent(ecs);
+    force_projection::require_quiescent(ecs);
+    aerodynamics::require_quiescent(ecs);
+    sensor_scan::require_quiescent(ecs);
     }
     // Reject callback-time reset before retiring any physical entities/epochs.
+    sensor_scan::require_resettable(ecs);
     aerodynamics::require_resettable(ecs);
     force_projection::require_resettable(ecs);
     flight_dynamics::propulsion::require_resettable(ecs);
@@ -281,16 +312,23 @@ void SimulationKernel::reset(unsigned int seed) {
     flight_dynamics::propulsion::reset_execution(ecs);
     force_projection::reset_execution(ecs);
     aerodynamics::reset_execution(ecs);
+    sensor_scan::reset_execution(ecs);
     // Retire prior expectations at the episode mutation boundary, after
     // native preflight. This also covers world setup/layout resets.
     native_snapshot_incarnation_ =
         std::make_shared<const std::uint64_t>(next_native_runtime_lifecycle_generation());
     if (IEngagementEventStore *store = engagement_event_store()) {
+    aero_state::require_quiescent(ecs);
+    flight_dynamics::propulsion::require_quiescent(ecs);
+    force_projection::require_quiescent(ecs);
+    aerodynamics::require_quiescent(ecs);
+    sensor_scan::require_quiescent(ecs);
         store->clear();
     aero_state::require_quiescent(ecs);
     flight_dynamics::propulsion::require_quiescent(ecs);
     force_projection::require_quiescent(ecs);
     aerodynamics::require_quiescent(ecs);
+    sensor_scan::require_quiescent(ecs);
     }
 
     // Delete all simulation entities (tagged with SimObject)
@@ -311,11 +349,13 @@ void SimulationKernel::reset(unsigned int seed) {
     flight_dynamics::propulsion::require_quiescent(ecs);
     force_projection::require_quiescent(ecs);
     aerodynamics::require_quiescent(ecs);
+    sensor_scan::require_quiescent(ecs);
     // every reset, and draws mix the reset seed. The constructor reaches this through its
     aero_state::require_quiescent(ecs);
     flight_dynamics::propulsion::require_quiescent(ecs);
     force_projection::require_quiescent(ecs);
     aerodynamics::require_quiescent(ecs);
+    sensor_scan::require_quiescent(ecs);
     // default reset(42), which is also the seed `rng` is given there, so a kernel used before
     // any explicit reset already stamps.
     ecs.set<StableIdentityState>({1, static_cast<std::uint64_t>(seed)});
@@ -336,11 +376,13 @@ void SimulationKernel::step() {
     flight_dynamics::propulsion::require_quiescent(ecs);
     force_projection::require_quiescent(ecs);
     aerodynamics::require_quiescent(ecs);
+    sensor_scan::require_quiescent(ecs);
         throw std::logic_error(
     aero_state::require_quiescent(ecs);
     flight_dynamics::propulsion::require_quiescent(ecs);
     force_projection::require_quiescent(ecs);
     aerodynamics::require_quiescent(ecs);
+    sensor_scan::require_quiescent(ecs);
             "SimulationKernel::step cannot resume an unfinished native pipeline; "
             "recreate the host process");
     }
@@ -361,11 +403,13 @@ void SimulationKernel::step() {
     flight_dynamics::propulsion::require_quiescent(ecs);
     force_projection::require_quiescent(ecs);
     aerodynamics::require_quiescent(ecs);
+    sensor_scan::require_quiescent(ecs);
     require_reference_healthy();
     aero_state::require_quiescent(ecs);
     flight_dynamics::propulsion::require_quiescent(ecs);
     force_projection::require_quiescent(ecs);
     aerodynamics::require_quiescent(ecs);
+    sensor_scan::require_quiescent(ecs);
     // Fixed timestep update
     // We pass the fixed delta_time to progress
     // This overrides the internal clock measuring
@@ -386,6 +430,7 @@ void SimulationKernel::step() {
     flight_dynamics::propulsion::require_quiescent(ecs);
     force_projection::require_quiescent(ecs);
     aerodynamics::require_quiescent(ecs);
+    sensor_scan::require_quiescent(ecs);
     require_reference_healthy();
 }
 

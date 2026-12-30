@@ -172,6 +172,11 @@ target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
 add_library(ef_flecs STATIC "${_ef_flecs_unit}")
 # Only the amalgamation needs the root header; consumers use the public headers.
 target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
+    VERBATIM
+)
+add_library(ef_flecs STATIC "${_ef_flecs_unit}")
+# Only the amalgamation needs the root header; consumers use the public headers.
+target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
 target_include_directories(ef_flecs SYSTEM PUBLIC
     "${flecs_SOURCE_DIR}/include"
 )
@@ -262,15 +267,21 @@ endfunction()
 # 4. nlohmann_json (Config Loading)
 ef_make_kernel_dependency_available(nlohmann_json)
 
+    src/systems/domains/air/aero_state_system.cpp
+    src/systems/domains/air/aerodynamics_system.cpp
+    src/systems/domains/air/propulsion_system.cpp
 # The generic C++20 foundation is also a standalone CMake entry. It never
+    src/systems/systems/sensor_system.cpp
 # discovers the domain dependencies above when configured directly.
 include(CTest)
+    src/systems/physics/force_system.cpp
 option(EF_KERNEL_WITH_JSON "Build the optional structural JSON reader" ON)
 add_subdirectory(native/kernel)
     src/systems/domains/air/aero_state_system.cpp
     src/systems/domains/air/aerodynamics_system.cpp
     src/systems/domains/air/propulsion_system.cpp
 if (NOT TARGET EchelonForge::kernel_json)
+    src/systems/systems/sensor_system.cpp
     message(FATAL_ERROR
         "The Runtime production build requires EF_KERNEL_WITH_JSON=ON. "
     src/systems/physics/force_system.cpp
@@ -280,6 +291,7 @@ endif()
     src/systems/domains/air/aerodynamics_system.cpp
     src/systems/domains/air/propulsion_system.cpp
 
+    src/systems/systems/sensor_system.cpp
 # --- Source Groups For Future Target Split ---
 set(EF_CORE_ENGINE_SOURCES
     src/systems/physics/force_system.cpp
@@ -289,6 +301,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/systems/domains/air/aerodynamics_system.cpp
     src/systems/domains/air/propulsion_system.cpp
     src/core/engine/simulation_kernel_services.cpp
+    src/systems/systems/sensor_system.cpp
     src/core/engine/simulation_kernel_weapon_release_service.cpp
     src/core/engine/simulation_kernel_command_surface.cpp
     src/systems/physics/force_system.cpp
@@ -298,6 +311,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/systems/domains/air/aerodynamics_system.cpp
     src/systems/domains/air/propulsion_system.cpp
     src/core/engine/simulation_kernel_observation_api.cpp
+    src/systems/systems/sensor_system.cpp
     src/core/engine/simulation_kernel_visual_api.cpp
     src/core/engine/simulation_kernel_weapon_api.cpp
     src/systems/physics/force_system.cpp
@@ -338,6 +352,7 @@ set_property(
     SOURCE
         src/core/engine/simulation_kernel_systems.cpp
         src/runtime/facade/runtime_facade_composition_evidence.cpp
+    src/content/unit_catalog.cpp
     APPEND PROPERTY OBJECT_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/contracts/composition/runtime_composition_evidence.v1.generated.h"
 )
@@ -521,11 +536,13 @@ interface_links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_authority_contracts,INTERFAC
 includes=$<JOIN:$<TARGET_PROPERTY:ef_runtime_authority_contracts,INCLUDE_DIRECTORIES>,|>
 interface_includes=$<JOIN:$<TARGET_PROPERTY:ef_runtime_authority_contracts,INTERFACE_INCLUDE_DIRECTORIES>,|>
 sources=$<JOIN:$<TARGET_PROPERTY:ef_runtime_authority_contracts,SOURCES>,|>
+    EchelonForge::kernel
 definitions=$<JOIN:$<TARGET_PROPERTY:ef_runtime_authority_contracts,COMPILE_DEFINITIONS>,|>
 composition_contract_type=$<TARGET_PROPERTY:ef_runtime_composition_contracts,TYPE>
 composition_contract_links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_composition_contracts,LINK_LIBRARIES>,|>
 composition_contract_interface_links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_composition_contracts,INTERFACE_LINK_LIBRARIES>,|>
 composition_contract_sources=$<JOIN:$<TARGET_PROPERTY:ef_runtime_composition_contracts,SOURCES>,|>
+target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
 ")
 
 # Evaluated at generate time, after all target mutations. The CTest verifier
@@ -1081,6 +1098,9 @@ target_include_directories(ef_runtime_authority_production_test PRIVATE
 )
 target_compile_definitions(ef_runtime_authority_production_test PRIVATE
     EF_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
+    src/tests/test_aero_state_publication.cpp
+    src/tests/test_aerodynamics_publication.cpp
+    src/tests/test_sensor_publication.cpp
 )
 
 add_executable(ef_runtime_authority_contract_test
@@ -1098,12 +1118,15 @@ target_link_libraries(ef_runtime_authority_contract_test PRIVATE
 target_include_directories(ef_runtime_authority_contract_test PRIVATE
     src/tests/test_aero_state_publication.cpp
     src/tests/test_aerodynamics_publication.cpp
+    src/tests/test_sensor_publication.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_compile_definitions(ef_runtime_authority_contract_test PRIVATE
     EF_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
 )
+    src/tests/test_force_publication.cpp
 add_dependencies(ef_runtime_authority_contract_test ef_runtime_authority_production_test)
+    src/tests/test_propulsion_publication.cpp
 
 target_link_libraries(ef_runtime_contracts_compile_test PRIVATE
     ef_runtime_contracts
@@ -1115,6 +1138,7 @@ add_test(NAME pinned_dependency_diagnostics_patch
     COMMAND "${Python_EXECUTABLE}" -B -m pytest -q --confcutdir=tests/architecture
     src/tests/test_aero_state_publication.cpp
     src/tests/test_aerodynamics_publication.cpp
+    src/tests/test_sensor_publication.cpp
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/build_system/test_pinned_dependency_diagnostics_patch.py"
 )
 set_tests_properties(pinned_dependency_diagnostics_patch PROPERTIES
@@ -1134,6 +1158,7 @@ target_link_libraries(ef_environment_terrain_point_test PRIVATE
     doctest::doctest
     src/tests/test_aero_state_publication.cpp
     src/tests/test_aerodynamics_publication.cpp
+    src/tests/test_sensor_publication.cpp
     nlohmann_json::nlohmann_json
     EchelonForge::kernel
 )
@@ -1153,6 +1178,7 @@ add_executable(ef_environment_fixture_data_probe src/tests/environment_fixture_d
 target_include_directories(ef_environment_fixture_data_probe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     src/tests/test_aero_state_publication.cpp
     src/tests/test_aerodynamics_publication.cpp
+    src/tests/test_sensor_publication.cpp
 target_link_libraries(ef_environment_fixture_data_probe PRIVATE nlohmann_json::nlohmann_json)
 endif()
 
