@@ -1,10 +1,10 @@
 #include "core/engine/world_batch_runtime.h"
+#include "core/engine/native_world_state_codec.h"
 #include "core/engine/parallel_for_index.h"
 
 #include "components/systems/data_link.h"
 #include "components/systems/sensor.h"
 #include "components/visual/visual_sensor.h"
-#include "components/physics/reference_physics.h"
 #include "core/engine/simulation_kernel_command_surface.h"
 #include "core/engine/world_batch_setup_helper.h"
 #include "core/engine/world_batch_visual_binding_compatibility_helper.h"
@@ -12,13 +12,18 @@
 #include "runtime/contracts/composition/resolved_execution_plan.v1.generated.h"
 #include "runtime/contracts/authority/runtime_authority_contract.h"
 #include "core/engine/default_executable_composition_graph.h"
+#include "core/interfaces/unit_factory.h"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <exception>
 #include <limits>
+#include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <thread>
+#include <unordered_map>
 
 namespace {
 
@@ -300,13 +305,130 @@ void WorldBatchRuntime::resize(size_t world_count) {
         worlds_.reserve(world_count);
         world_healthy_.reserve(world_count);
         world_failures_.reserve(world_count);
+        std::vector<std::unique_ptr<SimulationKernel>> staged;
+        staged.reserve(world_count - existing_count);
         for (size_t i = existing_count; i < world_count; ++i) {
-            worlds_.push_back(std::make_unique<SimulationKernel>(resolved_execution_plan_json_,
-                                                                 composition_options_));
+            auto world = std::make_unique<SimulationKernel>(resolved_execution_plan_json_,
+                                                            composition_options_);
+            if (unit_catalog_snapshot_) {
+                auto prepared = world->unit_factory()->prepare_unit_catalog(unit_catalog_snapshot_);
+                prepared->commit();
+                world->world_state_mutated_ = true;
+            }
+            staged.push_back(std::move(world));
+        }
+        // Construction/content preparation may throw. Publish only the complete
+        // growth after all new owners are ready; the append cannot allocate.
+        for (auto &world : staged) {
+            worlds_.push_back(std::move(world));
             world_healthy_.push_back(1);
             world_failures_.push_back(nullptr);
         }
     }
+}
+
+runtime::contracts::NativeWorldBatchCheckpoint
+WorldBatchRuntime::capture_world_batch(const std::vector<std::uint64_t> &steps,
+                                       const std::vector<WorldEntityRef> &refs) {
+    using Codec = runtime::contracts::NativeWorldStateCodec;
+    ensure_batch_healthy();
+    const auto count = world_count();
+    if (count == 0 || steps.size() != count || refs.empty() ||
+        execution_profile_ !=
+            runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility ||
+        domain_mask() != runtime::systems::ContributionDomain::All ||
+        pipeline_phase_policy() != runtime::systems::PipelinePhasePolicy::SemanticCausalPhases) {
+        throw std::invalid_argument(
+            "native checkpoint requires a default CPU batch and a selection");
+    }
+    std::vector<std::unordered_map<std::uint64_t, std::size_t>> slots(count);
+    for (std::size_t slot = 0; slot < refs.size(); ++slot) {
+        const auto &ref = refs[slot];
+        if (ref.world_index >= count || !ref.entity_id ||
+            !slots[ref.world_index].emplace(ref.entity_id, slot).second) {
+            throw std::invalid_argument(
+                "native checkpoint requires distinct nonzero World entity refs");
+        }
+    }
+
+    // Hosts serialize batch operations. Hold all source reservations in World
+    // order during the composite read, including Worlds without selected slots.
+    std::vector<std::unique_lock<std::recursive_mutex>> operations;
+    operations.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        auto &source = checked_world(i);
+        operations.push_back(Codec::acquire_snapshot_operation(source));
+        if (source.execution_profile() != execution_profile_ ||
+            source.domain_mask() != domain_mask() ||
+            source.pipeline_phase_policy() != pipeline_phase_policy() ||
+            Codec::retained_unit_catalog(source) != unit_catalog_snapshot_) {
+            throw std::logic_error("native checkpoint source differs from batch selection");
+        }
+    }
+    runtime::contracts::NativeWorldBatchCheckpoint checkpoint;
+    checkpoint.plan = resolved_execution_plan_json_;
+    checkpoint.catalog_identity = Codec::retained_unit_catalog_identity(checked_world(0));
+    checkpoint.worlds.reserve(count);
+    checkpoint.selection.resize(refs.size());
+    for (std::size_t i = 0; i < count; ++i) {
+        runtime::contracts::NativeLocalEntityIndex index;
+        checkpoint.worlds.push_back(Codec::capture_transfer(checked_world(i), steps[i], index));
+        for (const auto &[key, id] : index) {
+            const auto slot = slots[i].find(id);
+            if (slot == slots[i].end()) continue;
+            checkpoint.selection[slot->second] = {i, key};
+            slots[i].erase(slot);
+        }
+        if (!slots[i].empty())
+            throw std::invalid_argument("native checkpoint entity is not transferable");
+    }
+    return checkpoint;
+}
+
+std::vector<WorldEntityRef> WorldBatchRuntime::restore_world_batch(
+    const runtime::contracts::NativeWorldBatchCheckpoint &checkpoint) {
+    using Codec = runtime::contracts::NativeWorldStateCodec;
+    ensure_batch_healthy();
+    const auto count = world_count();
+    if (count == 0 || checkpoint.worlds.size() != count || unit_catalog_snapshot_ ||
+        checkpoint.plan != resolved_execution_plan_json_ || checkpoint.selection.empty()) {
+        throw std::invalid_argument("native checkpoint requires a fresh matching batch");
+    }
+    const auto &catalog = checkpoint.worlds.front().catalog;
+    std::vector<std::unordered_map<std::string, std::size_t>> slots(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        if (checked_world(i).world_state_mutated_ || checkpoint.worlds[i].catalog != catalog) {
+            throw std::invalid_argument(
+                "native checkpoint requires fresh Worlds and a shared catalog");
+        }
+    }
+    for (std::size_t slot = 0; slot < checkpoint.selection.size(); ++slot) {
+        const auto &[world, key] = checkpoint.selection[slot];
+        if (world >= count || key.empty() || !slots[world].emplace(key, slot).second) {
+            throw std::invalid_argument("native checkpoint invalid logical selection");
+        }
+    }
+    // This receiver is private until every native owner has restored and
+    // re-exported its state. A failed prefix is never installed into a live batch.
+    std::vector<WorldEntityRef> refs(checkpoint.selection.size());
+    for (std::size_t i = 0; i < count; ++i) {
+        try {
+            auto &receiver = checked_world(i);
+            const auto index = Codec::restore_transfer(receiver, checkpoint.worlds[i]);
+            if (Codec::retained_unit_catalog_identity(receiver) != checkpoint.catalog_identity) {
+                throw std::runtime_error("native checkpoint restored catalog mismatch");
+            }
+            for (const auto &[key, slot] : slots[i]) {
+                refs[slot] = WorldEntityRef{.world_index = i, .entity_id = index.at(key)};
+            }
+        } catch (...) {
+            record_world_failure(i, std::current_exception());
+            throw;
+        }
+    }
+    // Subsequent growth must use the same immutable selection as every receiver.
+    unit_catalog_snapshot_ = catalog;
+    return refs;
 }
 
 SimulationKernel &WorldBatchRuntime::checked_world(size_t index) {
@@ -655,6 +777,51 @@ WorldBatchRuntime::read_terrain_elevation(std::size_t world_index, double x_m, d
     return *source;
 }
 
+std::optional<runtime::environment::TerrainElevationRegion>
+WorldBatchRuntime::read_terrain_elevation_region(
+    std::size_t world_index, runtime::environment::TerrainCellBounds bounds) const {
+    ensure_batch_healthy();
+    if (world_index >= world_count()) return std::nullopt;
+    return checked_world(world_index).capture_terrain_elevation_region(world_index, bounds);
+}
+
+runtime::environment::WindFieldReadout WorldBatchRuntime::read_wind_field(std::size_t world_index,
+                                                                          double altitude_m) const {
+    ensure_batch_healthy();
+    const auto source = checked_world(world_index).capture_wind_field(world_index, altitude_m);
+    if (!source) throw std::invalid_argument("wind Field source is unavailable");
+    return *source;
+}
+
+bool WorldBatchRuntime::wind_field_readout_is_current(
+    const runtime::environment::WindFieldReadout &readout) const {
+    ensure_batch_healthy();
+    if (readout.world_index() >= world_count()) return false;
+    const auto current = checked_world(static_cast<std::size_t>(readout.world_index()))
+                             .capture_wind_field(readout.world_index(), readout.altitude_m());
+    return current && current->same_current_source(readout);
+}
+
+runtime::environment::WindFieldWriter
+WorldBatchRuntime::bind_wind_field_writer(std::string writer_id,
+                                          const runtime::environment::WindFieldReadout &expected) {
+    ensure_batch_healthy();
+    if (expected.world_index() >= world_count())
+        throw std::invalid_argument("wind writer World is not current");
+    return checked_world(static_cast<std::size_t>(expected.world_index()))
+        .bind_wind_field_writer(std::move(writer_id), expected);
+}
+
+runtime::environment::WindFieldAdmission
+WorldBatchRuntime::commit_wind_field(const runtime::environment::WindFieldParameters &parameters,
+                                     const runtime::environment::WindFieldWriter &writer) {
+    ensure_batch_healthy();
+    if (writer.world_index() >= world_count())
+        return runtime::environment::WindFieldAdmission::SourceNotCurrent;
+    return checked_world(static_cast<std::size_t>(writer.world_index()))
+        .commit_wind_field(parameters, writer);
+}
+
 bool WorldBatchRuntime::terrain_elevation_readout_is_current(
     const runtime::environment::TerrainElevationReadout &readout) const {
     ensure_batch_healthy();
@@ -669,6 +836,92 @@ bool WorldBatchRuntime::set_terrain_raster_layout(std::size_t world_index,
                                                   IEnvironmentModel::TerrainRasterLayout layout) {
     ensure_batch_healthy();
     return checked_world(world_index).set_terrain_raster_layout(layout);
+}
+
+runtime::environment::TerrainResourceAdmission WorldBatchRuntime::admit_terrain_resource(
+    const runtime::environment::TerrainResourceRequest &request,
+    const runtime::environment::TerrainElevationReadout &expected) {
+    ensure_batch_healthy();
+    if (expected.world_index() >= world_count()) {
+        return runtime::environment::TerrainResourceAdmission::SourceNotCurrent;
+    }
+    return checked_world(static_cast<std::size_t>(expected.world_index()))
+        .admit_terrain_resource(request, expected);
+}
+
+runtime::state::ChildOfPartitionReadout
+WorldBatchRuntime::read_child_of_partition(const WorldEntityRef &root) const {
+    ensure_batch_healthy();
+    const auto source =
+        checked_world(static_cast<std::size_t>(root.world_index)).capture_child_of_partition(root);
+    if (!source) throw std::invalid_argument("ChildOf partition requires a live stamped root");
+    return *source;
+}
+
+runtime::environment::TerrainResourceWriter WorldBatchRuntime::bind_terrain_resource_writer(
+    std::string writer_id, const runtime::environment::TerrainElevationReadout &expected) {
+    ensure_batch_healthy();
+    if (expected.world_index() >= world_count()) {
+        throw std::invalid_argument("terrain writer source World is not current");
+    }
+    return checked_world(static_cast<std::size_t>(expected.world_index()))
+        .bind_terrain_resource_writer(std::move(writer_id), expected);
+}
+
+runtime::environment::TerrainResourceAdmission WorldBatchRuntime::commit_terrain_resource(
+    const runtime::environment::TerrainResourceRequest &request,
+    const runtime::environment::TerrainResourceWriter &writer) {
+    ensure_batch_healthy();
+    if (writer.world_index() >= world_count()) {
+        return runtime::environment::TerrainResourceAdmission::SourceNotCurrent;
+    }
+    return checked_world(static_cast<std::size_t>(writer.world_index()))
+        .commit_terrain_resource(request, writer);
+}
+
+bool WorldBatchRuntime::child_of_partition_is_current(
+    const runtime::state::ChildOfPartitionReadout &readout) const {
+    ensure_batch_healthy();
+    if (readout.root().world_index >= world_count()) return false;
+    const auto current = checked_world(static_cast<std::size_t>(readout.root().world_index))
+                             .capture_child_of_partition(readout.root());
+    return current && current->same_current_source(readout);
+}
+
+runtime::naval::StationRelationReadout
+WorldBatchRuntime::read_station_relations(std::size_t world_index,
+                                          std::vector<std::uint64_t> source_ids) const {
+    ensure_batch_healthy();
+    const auto result =
+        checked_world(world_index).capture_station_relations(world_index, std::move(source_ids));
+    if (!result) throw std::invalid_argument("station relation requires live compatible sources");
+    return *result;
+}
+
+bool WorldBatchRuntime::station_relations_are_current(
+    const runtime::naval::StationRelationReadout &readout) const {
+    ensure_batch_healthy();
+    if (readout.world_index() >= world_count()) return false;
+    std::vector<std::uint64_t> ids;
+    for (const auto &edge : readout.edges())
+        ids.push_back(edge.entity_id);
+    const auto current = checked_world(readout.world_index())
+                             .capture_station_relations(readout.world_index(), std::move(ids));
+    return current && current->same_current_source(readout);
+}
+
+runtime::naval::StationRelationWriter WorldBatchRuntime::bind_station_relation_writer(
+    std::string writer_id, const runtime::naval::StationRelationReadout &expected) {
+    ensure_batch_healthy();
+    return checked_world(expected.world_index())
+        .bind_station_relation_writer(std::move(writer_id), expected);
+}
+
+void WorldBatchRuntime::commit_station_relations(
+    const runtime::naval::StationRelationWriter &writer,
+    const std::vector<runtime::naval::StationRelationUpdate> &updates) {
+    ensure_batch_healthy();
+    checked_world(writer.world_index()).commit_station_relations(writer, updates);
 }
 
 bool WorldBatchRuntime::try_get_entity_kinematics(const WorldEntityRef &ref,
@@ -719,12 +972,7 @@ bool WorldBatchRuntime::try_set_entity_kinematics(const WorldEntityRef &ref,
     // barrier. Accepting a legacy write here would change the sampling position
     // while retaining the old model state, then silently overwrite the write.
     // No state replacement protocol is admitted for this bounded package.
-    namespace reference = runtime::mechanisms::reference_physics;
-    // A default world must never implicitly register reference-only C++ types:
-    // their process-global cached ids may name unrelated entities in that world.
-    if (execution_profile_ ==
-            runtime::composition_contracts::BuiltinExecutionProfile::MechanismReferenceV1 &&
-        (entity.has<reference::ThermalModel>() || entity.has<reference::MotionModel>())) {
+    if (world.owns_reference_physics_state(ref.entity_id)) {
         return false;
     }
 
@@ -841,6 +1089,82 @@ void WorldBatchRuntime::step_worlds(const std::vector<uint64_t> &world_indices) 
         dispatch_failure = std::current_exception();
     }
     finalize_world_step_batch(worker_failures, std::move(dispatch_failure));
+}
+
+runtime::content::UnitCatalogResult
+WorldBatchRuntime::admit_unit_catalog(const runtime::content::UnitCatalogRequest &request) {
+    using namespace runtime::content;
+    UnitCatalogResult result;
+    // Serialized owner operation, not a concurrent lease. Hold every actual
+    // world owner while preparing all factory publications, then commit only
+    // after the complete selected closure and all target owners have admitted.
+    ensure_batch_healthy();
+    std::vector<std::unique_lock<std::recursive_mutex>> locks;
+    locks.reserve(worlds_.size());
+    try {
+        if (worlds_.empty() || unit_catalog_snapshot_) {
+            throw std::invalid_argument("unit_catalog.pristine_batch_required");
+        }
+        for (const auto &world : worlds_) {
+            locks.push_back(world->acquire_composition_operation());
+            world->ensure_active("admit_unit_catalog");
+            if (world->world_state_mutated_ || world->ecs.is_readonly() ||
+                world->ecs.is_deferred()) {
+                throw std::invalid_argument("unit_catalog.pristine_world_required");
+            }
+        }
+        auto snapshot = content::read_unit_catalog(request.manifest_path, request.catalog_id,
+                                                   request.exact_version, request.manifest_pin);
+        std::vector<std::unique_ptr<IUnitFactory::PreparedUnitCatalog>> prepared;
+        prepared.reserve(worlds_.size());
+        for (const auto &world : worlds_) {
+            auto *factory = world->unit_factory();
+            if (!factory) throw std::invalid_argument("unit_catalog.factory_unavailable");
+            prepared.push_back(factory->prepare_unit_catalog(snapshot));
+            if (!prepared.back()) throw std::logic_error("unit catalog factory prepared no result");
+        }
+        // Allocate all detached result fields before publishing any owner.
+        result.catalog_id = snapshot->catalog_id();
+        result.exact_version = snapshot->exact_version();
+        result.manifest_sha256 = snapshot->manifest_sha256();
+        result.definition_count = snapshot->definitions().size();
+        for (std::size_t i = 0; i < worlds_.size(); ++i) {
+            prepared[i]->commit();
+            worlds_[i]->world_state_mutated_ = true;
+        }
+        unit_catalog_snapshot_ = std::move(snapshot);
+        result.status = UnitCatalogAdmission::Admitted;
+    } catch (const std::invalid_argument &error) {
+        result.diagnostic = error.what();
+    }
+    return result;
+}
+
+int WorldBatchRuntime::resolve_default_loadout_station(std::size_t world_index,
+                                                       const std::string &platform,
+                                                       const std::string &store) const {
+    ensure_batch_healthy();
+    const auto &world = checked_world(world_index);
+    auto operation_lock = world.acquire_composition_operation();
+    world.ensure_active("resolve_default_loadout_station");
+    if (platform.empty() || store.empty()) {
+        throw std::invalid_argument("unit_loadout.nonempty_platform_and_store_required");
+    }
+    const auto *factory = world.unit_factory();
+    if (!factory) throw std::logic_error("unit_loadout.factory_unavailable");
+    const auto *definition = factory->get_definition(platform);
+    if (!definition) throw std::invalid_argument("unit_loadout.unknown_platform:" + platform);
+    // The same factory supplies spawn. Never reopen a locator or interpret a
+    // second JSON shape here, and never retain a pointer across owner operations.
+    std::optional<int> selected;
+    for (const auto &[station, stores] : definition->default_loadout) {
+        if (std::find(stores.begin(), stores.end(), store) != stores.end() &&
+            (!selected || station < *selected)) {
+            selected = station;
+        }
+    }
+    if (!selected) throw std::invalid_argument("unit_loadout.store_not_loaded:" + store);
+    return *selected;
 }
 
 bool WorldBatchRuntime::load_database(const std::string &path) {

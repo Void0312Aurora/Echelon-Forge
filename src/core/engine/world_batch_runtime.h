@@ -17,6 +17,14 @@
 #include "runtime/contracts/stage_node_manifest_registry.h"
 #include "runtime/contracts/world_batch_contracts.h"
 #include "runtime/contracts/platform_capability_contracts.h"
+#include "runtime/contracts/content/unit_catalog_admission.h"
+
+namespace content {
+class UnitCatalogSnapshot;
+}
+namespace runtime::contracts {
+struct NativeWorldBatchCheckpoint;
+}
 
 struct WorldEntityKinematics {
     double x = 0.0;
@@ -106,14 +114,59 @@ class WorldBatchRuntime {
         const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
     [[nodiscard]] runtime::environment::TerrainElevationReadout
     read_terrain_elevation(std::size_t world_index, double x_m, double y_m) const;
+    [[nodiscard]] std::optional<runtime::environment::TerrainElevationRegion>
+    read_terrain_elevation_region(std::size_t world_index,
+                                  runtime::environment::TerrainCellBounds bounds) const;
+    [[nodiscard]] runtime::environment::WindFieldReadout read_wind_field(std::size_t world_index,
+                                                                         double altitude_m) const;
+    [[nodiscard]] bool
+    wind_field_readout_is_current(const runtime::environment::WindFieldReadout &readout) const;
+    [[nodiscard]] runtime::environment::WindFieldWriter
+    bind_wind_field_writer(std::string writer_id,
+                           const runtime::environment::WindFieldReadout &expected);
+    runtime::environment::WindFieldAdmission
+    commit_wind_field(const runtime::environment::WindFieldParameters &parameters,
+                      const runtime::environment::WindFieldWriter &writer);
     [[nodiscard]] bool terrain_elevation_readout_is_current(
         const runtime::environment::TerrainElevationReadout &readout) const;
     bool set_terrain_raster_layout(std::size_t world_index,
                                    IEnvironmentModel::TerrainRasterLayout layout);
+    runtime::environment::TerrainResourceAdmission
+    admit_terrain_resource(const runtime::environment::TerrainResourceRequest &request,
+                           const runtime::environment::TerrainElevationReadout &expected);
+    // Trusted native setup owner selects one exact replacement contributor.
+    // Binding explicitly grants only this setup write; source/read identities
+    // and Policy decisions never imply it. Operations remain caller-serialized.
+    [[nodiscard]] runtime::environment::TerrainResourceWriter
+    bind_terrain_resource_writer(std::string writer_id,
+                                 const runtime::environment::TerrainElevationReadout &expected);
+    runtime::environment::TerrainResourceAdmission
+    commit_terrain_resource(const runtime::environment::TerrainResourceRequest &request,
+                            const runtime::environment::TerrainResourceWriter &writer);
+    [[nodiscard]] runtime::state::ChildOfPartitionReadout
+    read_child_of_partition(const WorldEntityRef &root) const;
+    [[nodiscard]] bool
+    child_of_partition_is_current(const runtime::state::ChildOfPartitionReadout &readout) const;
+    [[nodiscard]] runtime::naval::StationRelationReadout
+    read_station_relations(std::size_t world_index, std::vector<std::uint64_t> source_ids) const;
+    [[nodiscard]] bool
+    station_relations_are_current(const runtime::naval::StationRelationReadout &readout) const;
+    [[nodiscard]] runtime::naval::StationRelationWriter
+    bind_station_relation_writer(std::string writer_id,
+                                 const runtime::naval::StationRelationReadout &expected);
+    void
+    commit_station_relations(const runtime::naval::StationRelationWriter &writer,
+                             const std::vector<runtime::naval::StationRelationUpdate> &updates);
     bool try_get_entity_kinematics(const WorldEntityRef &ref, WorldEntityKinematics *state) const;
     bool try_set_entity_kinematics(const WorldEntityRef &ref, const WorldEntityKinematics &state);
     RecentEngagementEvents export_recent_engagement_events(size_t world_index) const;
     [[nodiscard]] std::vector<WorldCompositionDiagnostics> composition_diagnostics() const;
+
+    [[nodiscard]] runtime::contracts::NativeWorldBatchCheckpoint
+    capture_world_batch(const std::vector<std::uint64_t> &steps,
+                        const std::vector<WorldEntityRef> &refs);
+    [[nodiscard]] std::vector<WorldEntityRef>
+    restore_world_batch(const runtime::contracts::NativeWorldBatchCheckpoint &checkpoint);
 
     // Raw escape hatch only. Maintained facade code should
     // use batch-owned helper methods instead of keeping raw SimulationKernel handles.
@@ -126,6 +179,11 @@ class WorldBatchRuntime {
 
     bool load_database(const std::string &path);
     bool load_unit_definitions(const std::string &path, std::string *error = nullptr);
+    runtime::content::UnitCatalogResult
+    admit_unit_catalog(const runtime::content::UnitCatalogRequest &request);
+    [[nodiscard]] int resolve_default_loadout_station(std::size_t world_index,
+                                                      const std::string &platform,
+                                                      const std::string &store) const;
     void set_time_step(double dt);
     void clear_zones_batch(const std::vector<uint64_t> &world_indices = {});
     std::vector<uint64_t> spawn_units_batch(const std::vector<WorldSpawnRequest> &requests);
@@ -226,6 +284,7 @@ class WorldBatchRuntime {
     runtime::composition_contracts::BuiltinExecutionProfile execution_profile_ =
         runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility;
     std::vector<std::unique_ptr<SimulationKernel>> worlds_;
+    std::shared_ptr<const content::UnitCatalogSnapshot> unit_catalog_snapshot_;
     size_t worker_threads_ = 1;
     mutable bool batch_healthy_ = true;
     mutable bool global_batch_failure_ = false;

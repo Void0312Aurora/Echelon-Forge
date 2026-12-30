@@ -4,6 +4,7 @@
 #include "runtime/facade/internal/testing/runtime_facade_test_access.h"
 #include "runtime/facade/runtime_facade_internal.h"
 #include "echelon_forge/kernel/hash.h"
+#include "runtime/contracts/composition/mechanism_reference_execution_plan.v1.generated.h"
 #include "runtime/contracts/composition/resolved_execution_plan.v1.generated.h"
 
 #include <algorithm>
@@ -11,11 +12,11 @@
 #include <cmath>
 #include <limits>
 #include <memory>
-#include <nlohmann/json.hpp>
 #include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -44,22 +45,23 @@ bool valid_pilot_action(const PilotAction &action) {
            action.jammer_mode >= -1 && action.jammer_mode <= 2;
 }
 
-std::vector<std::uint8_t> bytes(const std::string &value) {
-    return {value.begin(), value.end()};
-}
-
-RuntimeNativeSnapshotFacts snapshot_for(SimulationKernel &kernel, std::uint64_t step) {
-    const std::string world = runtime::contracts::serialize_native_world_state(kernel);
-    const std::string rng = runtime::contracts::serialize_native_rng_state(kernel);
+RuntimeNativeSnapshotFacts snapshot_facts_for(std::uint64_t step, const std::string &world,
+                                              const std::string &rng, std::uint64_t seed) {
     return {
         .step = step,
         .state_digest = echelon_forge::kernel::sha256_hex(world),
         .event_cursor = step,
         .rng_digest = echelon_forge::kernel::sha256_hex(rng),
         .terminated = false,
-        .episode_seed =
-            nlohmann::json::parse(world).at("identity").at("episode_seed").get<std::uint64_t>(),
+        .episode_seed = seed,
     };
+}
+
+RuntimeNativeSnapshotFacts snapshot_for(SimulationKernel &kernel, std::uint64_t step) {
+    const auto world = runtime::contracts::NativeWorldStateCodec::capture_world(kernel);
+    return snapshot_facts_for(step, world.payload,
+                              runtime::contracts::serialize_native_rng_state(kernel),
+                              world.episode_seed);
 }
 
 using EntityRemap = std::unordered_map<std::uint64_t, std::uint64_t>;
@@ -78,92 +80,46 @@ ClonedKernel clone_kernel(SimulationKernel &source, std::uint64_t step) {
     // from comparison through clone. Neither contract makes facade-level
     // sequence counters or branch ownership multi-thread safe.
     auto operation = runtime::contracts::NativeWorldStateCodec::acquire_snapshot_operation(source);
-    std::unordered_map<std::string, std::uint64_t> source_ids_by_name;
-    {
-        auto lease = source.acquire_world_lease();
-        lease.world().query<SimObject>().each([&](flecs::entity entity, const SimObject &) {
-            std::string name = entity.name() != nullptr ? entity.name() : "";
-            if (name.empty() || name.starts_with('#')) {
-                name = "p4b-simobject-" + std::to_string(entity.id());
-            }
-            source_ids_by_name.emplace(std::move(name), static_cast<std::uint64_t>(entity.id()));
-        });
-    }
-    const std::string world = runtime::contracts::serialize_native_world_state(source);
-    const std::string rng = runtime::contracts::serialize_native_rng_state(source);
-    // The native codec requires a nonzero barrier sequence even for the
-    // initial step-zero snapshot. This branch barrier is local to the child;
-    // it does not claim a candidate-host episode barrier.
-    const std::string clock =
-        runtime::contracts::serialize_native_clock_state(source, step, step + 1);
-    const std::string settings = runtime::contracts::serialize_native_scenario_settings(source);
+    using Codec = runtime::contracts::NativeWorldStateCodec;
+    runtime::contracts::NativeLocalEntityIndex original;
+    const auto transfer = Codec::capture_transfer(source, step, original);
 
-    // Preserve the source kernel's admitted composition (domain mask and
-    // pipeline phase policy) on the generated default execution plan before
-    // restoring reflected ECS state, RNG, clock, and scenario settings.
-    // Non-default execution profiles (e.g. MechanismReferenceV1) fail closed
-    // in serialize_native_world_state(source) above.
+    // Select from the actual native owner, never from caller-supplied profile
+    // text or the component population (an empty reference world is distinct).
+    using Profile = runtime::composition_contracts::BuiltinExecutionProfile;
+    std::string_view plan;
+    switch (source.execution_profile()) {
+    case Profile::DefaultCompatibility:
+        plan = runtime::contracts::generated::kDefaultResolvedExecutionPlanJson;
+        break;
+    case Profile::MechanismReferenceV1:
+        plan = runtime::contracts::generated::kMechanismReferenceResolvedExecutionPlanJson;
+        break;
+    default:
+        throw std::runtime_error("native child branch has no admitted execution plan");
+    }
     const SimulationKernelCompositionOptions composition_options{
         .domain_mask = source.domain_mask(),
         .phase_policy = source.pipeline_phase_policy(),
     };
-    auto child = std::make_shared<SimulationKernel>(
-        std::string(runtime::contracts::generated::kDefaultResolvedExecutionPlanJson),
-        composition_options);
-    if (!runtime::contracts::restore_native_world_state(*child, bytes(world))) {
-        throw std::runtime_error("native child branch could not restore world state");
-    }
-    if (!runtime::contracts::restore_native_rng_state(*child, bytes(rng))) {
-        throw std::runtime_error("native child branch could not restore RNG state");
-    }
-    if (!runtime::contracts::restore_native_clock_state(*child, bytes(clock))) {
-        throw std::runtime_error("native child branch could not restore clock state");
-    }
-    if (!runtime::contracts::restore_native_scenario_settings(*child, bytes(settings))) {
-        throw std::runtime_error("native child branch could not restore scenario settings");
-    }
-
-    // A successful individual restore is not sufficient to publish a
-    // state-transfer owner. Re-export the actual child through the same
-    // admitted codecs, requiring the original canonical contents and
-    // executable composition before handing an independent world to the
-    // caller. The existing default execution-graph admission permits
-    // distinct manifest metadata; compare the existing projected graph,
-    // not an unrelated manifest identity. Local incarnation/generation and
-    // Flecs entity ids are not transferred; the world codec projects logical
-    // entity identities.
-    if (runtime::contracts::serialize_native_world_state(*child) != world ||
-        runtime::contracts::serialize_native_rng_state(*child) != rng ||
-        runtime::contracts::serialize_native_clock_state(*child, step, step + 1) != clock ||
-        runtime::contracts::serialize_native_scenario_settings(*child) != settings ||
-        child->executable_composition_graph_sha256() !=
-            source.executable_composition_graph_sha256() ||
+    auto child = std::make_shared<SimulationKernel>(std::string(plan), composition_options);
+    const auto restored = Codec::restore_transfer(*child, transfer);
+    if (child->execution_profile() != source.execution_profile() ||
         child->domain_mask() != source.domain_mask() ||
         child->pipeline_phase_policy() != source.pipeline_phase_policy()) {
         throw std::runtime_error("native child branch did not reproduce admitted source state");
     }
 
-    const auto document = nlohmann::json::parse(world);
-    if (!document.contains("results") || !document.at("results").is_array()) {
-        throw std::runtime_error("native child branch world state has no entity identities");
+    // Keys are unique in each codec capture but need not be Flecs paths: a
+    // unique descendant keeps its short key, and repeated names are scoped.
+    if (original.size() != restored.size()) {
+        throw std::runtime_error("native child branch entity population mismatch");
     }
     EntityRemap remap;
-    remap.reserve(document.at("results").size());
-    auto lease = child->acquire_world_lease();
-    for (const auto &result : document.at("results")) {
-        if (!result.is_object() || !result.contains("name") || !result.at("name").is_string()) {
-            throw std::runtime_error("native child branch entity identity is malformed: " +
-                                     result.dump());
-        }
-        const auto name = result.at("name").get_ref<const std::string &>();
-        const auto source_id = source_ids_by_name.find(name);
-        if (source_id == source_ids_by_name.end()) {
-            throw std::runtime_error("native child branch entity identity has no source owner: " +
-                                     name);
-        }
-        const auto entity = lease.world().lookup(name.c_str());
-        if (!entity.is_valid() || !entity.is_alive() || !entity.has<SimObject>() ||
-            !remap.emplace(source_id->second, static_cast<std::uint64_t>(entity.id())).second) {
+    remap.reserve(original.size());
+    for (const auto &[key, source_id] : original) {
+        const auto target = restored.find(key);
+        if (target == restored.end() || !remap.emplace(source_id, target->second).second) {
             throw std::runtime_error("native child branch entity identity was not restored");
         }
     }
@@ -208,14 +164,27 @@ class RuntimeNativeSnapshotExpectationAccess {
         RuntimeNativeSnapshotExpectation result;
         result.incarnation_ =
             runtime::contracts::NativeWorldStateCodec::snapshot_incarnation(source);
-        result.facts_ = read_runtime_native_snapshot_facts(source, step);
-        const auto clock = runtime::contracts::serialize_native_clock_state(source, step, step + 1);
-        const auto settings = runtime::contracts::serialize_native_scenario_settings(source);
+        // Bind the same locked history and canonical entity keys that a fork
+        // would consume. Detached facts intentionally keep the old cursor.
+        runtime::contracts::NativeLocalEntityIndex index;
+        const auto transfer =
+            runtime::contracts::NativeWorldStateCodec::capture_transfer(source, step, index);
+        const auto &execution = transfer.execution;
+        const auto &scenario = transfer.scenario;
+        result.facts_ =
+            snapshot_facts_for(step, transfer.world, transfer.rng, transfer.episode_seed);
+        if (!result.facts_.well_formed()) {
+            throw std::runtime_error("native identity owner produced malformed snapshot facts");
+        }
+        const std::string catalog_identity =
+            runtime::contracts::NativeWorldStateCodec::retained_unit_catalog_identity(source);
         result.transfer_identity_ = echelon_forge::kernel::sha256_hex(
-            result.facts_.state_digest + result.facts_.rng_digest +
-            echelon_forge::kernel::sha256_hex(clock) + echelon_forge::kernel::sha256_hex(settings) +
-            source.resolved_composition_sha256() + source.executable_composition_graph_sha256() +
-            std::to_string(source.world_composition_generation()));
+            result.facts_.state_digest + result.facts_.rng_digest + transfer.events.identity +
+            echelon_forge::kernel::sha256_hex(transfer.clock) +
+            echelon_forge::kernel::sha256_hex(scenario.settings) +
+            echelon_forge::kernel::sha256_hex(scenario.terrain) + execution.resolved_composition +
+            execution.executable_graph + execution.scheduler_topology +
+            std::to_string(source.world_composition_generation()) + catalog_identity);
         if (result.incarnation_.expired()) {
             throw std::logic_error("native snapshot owner incarnation is retired");
         }
@@ -329,7 +298,6 @@ RuntimeFacadeNativeBranch::RuntimeFacadeNativeBranch(RuntimeFacadeNativeBranch &
     default;
 RuntimeFacadeNativeBranch &
 RuntimeFacadeNativeBranch::operator=(RuntimeFacadeNativeBranch &&) noexcept = default;
-RuntimeFacadeNativeBranch::~RuntimeFacadeNativeBranch() = default;
 
 bool RuntimeFacadeNativeBranch::valid() const noexcept {
     return state_ != nullptr && state_->valid && state_->kernel != nullptr;
@@ -471,6 +439,7 @@ bool RuntimeFacadeNativeBranch::step_pilot_actions(
             for (const auto &[entity_id, _action] : translated) {
                 const auto entity = lease.world().entity(entity_id);
                 if (!entity.is_valid() || !entity.is_alive() || !entity.has<SimObject>() ||
+                    state_->kernel->owns_reference_physics_state(entity_id) ||
                     entity.get<Transform>() == nullptr || entity.get<Velocity>() == nullptr) {
                     return false;
                 }
@@ -532,6 +501,7 @@ RuntimeFacadeNativeBranch::read_observation_packet(const std::vector<WorldEntity
             // the child-local Flecs id is an implementation detail.
             observation.id = ref.entity_id;
             packet.agent_observations.push_back(std::move(observation));
+            packet.instrument_states.push_back(state_->kernel->get_instrument_state(*entity_id));
         }
         if (!packet.agent_observations.empty()) {
             packet.source_time_s = packet.agent_observations.front().sim_time;
