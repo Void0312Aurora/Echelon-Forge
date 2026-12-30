@@ -8,6 +8,9 @@
 
 #include <cmath>
 #include <memory>
+#include <algorithm>
+#include <array>
+#include <limits>
 
 namespace {
 
@@ -26,6 +29,192 @@ model_over(const terrain_raster_fixture::SyntheticRaster &raster) {
 } // namespace
 
 TEST_SUITE("terrain_line_of_sight") {
+    TEST_CASE("recursive elevation summaries partition actual logical cells with exact extrema") {
+        using Index = environment::ElevationPartitionIndex;
+        const auto at = [](int col, int row) {
+            return static_cast<double>((col * 19 + row * 7) % 31 - 15);
+        };
+        Index index(67, 45, at);
+        const auto &nodes = index.nodes();
+        REQUIRE(nodes.size() > 7);
+        CHECK(nodes.front().bounds == Index::Bounds{0, 0, 67, 45});
+        for (const auto &node : nodes) {
+            const auto b = node.bounds;
+            double minimum = std::numeric_limits<double>::infinity();
+            double maximum = -minimum;
+            for (int row = b.first_row; row < b.end_row; ++row) {
+                for (int col = b.first_column; col < b.end_column; ++col) {
+                    minimum = std::min(minimum, at(col, row));
+                    maximum = std::max(maximum, at(col, row));
+                }
+            }
+            CHECK(node.minimum_m == minimum);
+            CHECK(node.maximum_m == maximum);
+            REQUIRE(index.range(b, at).has_value());
+            CHECK(*index.range(b, at) == std::array<double, 2>{minimum, maximum});
+            if (node.leaf()) continue;
+            REQUIRE(node.children[0] < nodes.size());
+            REQUIRE(node.children[1] < nodes.size());
+            const auto left = nodes[node.children[0]].bounds;
+            const auto right = nodes[node.children[1]].bounds;
+            const bool horizontal = left.first_row == b.first_row && left.end_row == b.end_row &&
+                                    right.first_row == b.first_row && right.end_row == b.end_row &&
+                                    left.first_column == b.first_column &&
+                                    right.end_column == b.end_column &&
+                                    left.end_column == right.first_column;
+            const bool vertical =
+                left.first_column == b.first_column && left.end_column == b.end_column &&
+                right.first_column == b.first_column && right.end_column == b.end_column &&
+                left.first_row == b.first_row && right.end_row == b.end_row &&
+                left.end_row == right.first_row;
+            CHECK((horizontal || vertical));
+        }
+        for (int row = 0; row < 45; row += 3) {
+            for (int col = 0; col < 67; col += 5) {
+                const auto bounds =
+                    Index::Bounds{col, row, std::min(67, col + 19), std::min(45, row + 11)};
+                double minimum = std::numeric_limits<double>::infinity();
+                double maximum = -minimum;
+                for (int y = row; y < bounds.end_row; ++y) {
+                    for (int x = col; x < bounds.end_column; ++x) {
+                        minimum = std::min(minimum, at(x, y));
+                        maximum = std::max(maximum, at(x, y));
+                    }
+                }
+                CHECK(*index.range(bounds, at) == std::array<double, 2>{minimum, maximum});
+            }
+        }
+        int reads = 0;
+        const auto counted = [&](int col, int row) {
+            ++reads;
+            return at(col, row);
+        };
+        REQUIRE(index.range({0, 0, 67, 45}, counted).has_value());
+        CHECK(reads == 0); // a complete summary is used, not another raster scan
+        CHECK_FALSE(index.range({-1, 0, 1, 1}, at).has_value());
+        CHECK_FALSE(index.range({0, 0, 68, 45}, at).has_value());
+        CHECK_FALSE(index.range({1, 1, 1, 2}, at).has_value());
+        Index single(1, 1, at);
+        CHECK(single.nodes().size() == 1);
+        CHECK((*single.range({0, 0, 1, 1}, at))[0] == at(0, 0));
+    }
+
+    TEST_CASE("actual LOS index is disposable layout-independent and replacement-sensitive") {
+        using Access = environment::DefaultEnvironmentTestAccess;
+        auto raster = terrain_raster_fixture::east_west_ridge(100.0F, 0.0F);
+        auto model = model_over(raster);
+        auto sibling = model_over(raster);
+        CHECK_FALSE(Access::cached_elevation_partitions(*model));
+        const auto source = *model->terrain_elevation_source_reference();
+        CHECK(model->get_terrain_line_of_sight_observation(2, 10, 2, 18, 10, 2).status ==
+              Status::Visible);
+        const auto cached = Access::cached_elevation_partitions(*model);
+        REQUIRE(cached);
+        CHECK(source.same_current_source(*model->terrain_elevation_source_reference()));
+        CHECK_FALSE(Access::cached_elevation_partitions(*sibling));
+        model->set_wind(5, 20, 1);
+        model->add_zone("surface.only", 10, 10, 5, 5, 0, IEnvironmentModel::SurfaceType::Concrete);
+        REQUIRE(
+            model->set_terrain_raster_layout(IEnvironmentModel::TerrainRasterLayout::ColumnMajor));
+        CHECK(Access::cached_elevation_partitions(*model) == cached);
+        CHECK(model->get_terrain_line_of_sight_observation(2, 10, 2, 18, 10, 2).status ==
+              Status::Visible);
+        auto invalid = terrain_raster_fixture::raster_data(raster);
+        invalid.elevation.pop_back();
+        CHECK_FALSE(Access::replace_raster(*model, std::move(invalid)));
+        CHECK(Access::cached_elevation_partitions(*model) == cached);
+        model->set_terrain_type("flat");
+        CHECK(model->get_terrain_line_of_sight_observation(2, 10, 2, 18, 10, 2).status ==
+              Status::Unknown);
+        model->set_terrain_type("legacy");
+        CHECK(Access::cached_elevation_partitions(*model) == cached);
+        raster = terrain_raster_fixture::east_west_ridge(100.0F, 3.0F);
+        REQUIRE(Access::replace_raster(*model, terrain_raster_fixture::raster_data(raster)));
+        CHECK_FALSE(Access::cached_elevation_partitions(*model));
+        const auto blocked = model->get_terrain_line_of_sight_observation(2, 10, 2, 18, 10, 2);
+        CHECK(blocked.status == Status::Blocked);
+        CHECK(blocked.blocking_x == 10.0);
+        REQUIRE(Access::cached_elevation_partitions(*model));
+        CHECK(Access::cached_elevation_partitions(*model) != cached);
+        REQUIRE(sibling->get_terrain_line_of_sight_observation(2, 10, 2, 18, 10, 2).status ==
+                Status::Visible);
+        CHECK(Access::cached_elevation_partitions(*model) !=
+              Access::cached_elevation_partitions(*sibling));
+    }
+
+    TEST_CASE(
+        "indexed LOS matches original sampled first-blocker semantics on signed metric grids") {
+        for (const double step_y : {-3.0, 3.0}) {
+            auto raster = terrain_raster_fixture::inclined_plane(67, 45, 1.0, 100.0, 0.25, -0.5);
+            raster.origin_x = 10.0;
+            raster.origin_y = -20.0;
+            raster.step_x = 2.0;
+            raster.step_y = step_y;
+            raster.elevation = [](int col, int row) {
+                return 100.0F + static_cast<float>((col * 7 + row * 3) % 13) * 0.5F;
+            };
+            auto model = make_default_environment_model();
+            auto data = terrain_raster_fixture::raster_data(raster);
+            // The independent oracle uses the paired point contract, whose
+            // surface half requires its original declared WorldCover scheme.
+            data.surface_source = "ESA_WorldCover_2021_v200";
+            REQUIRE(
+                environment::DefaultEnvironmentTestAccess::replace_raster(*model, std::move(data)));
+            for (int trial = 0; trial < 150; ++trial) {
+                const double x1 = 10 + 2.0 * ((trial * 7) % 67);
+                const double y1 = -20 + step_y * ((trial * 11) % 45);
+                const double x2 = 10 + 2.0 * ((trial * 13 + 5) % 67);
+                const double y2 = -20 + step_y * ((trial * 17 + 3) % 45);
+                const double height = trial % 2 ? 0.25 : 20.0;
+                const double start =
+                    model->get_terrain_point_observation(x1, y1).elevation_m + height;
+                const double end =
+                    model->get_terrain_point_observation(x2, y2).elevation_m + height;
+                const auto intervals = std::max<std::size_t>(
+                    1, static_cast<std::size_t>(std::ceil(std::hypot(x2 - x1, y2 - y1) / 2.0)));
+                std::size_t evaluated = 0;
+                bool blocked = false;
+                double bx = 0, by = 0, bh = 0, br = 0, bd = 0;
+                for (std::size_t index = 1; index < intervals; ++index) {
+                    const double fraction =
+                        static_cast<double>(index) / static_cast<double>(intervals);
+                    const double x = x1 + (x2 - x1) * fraction;
+                    const double y = y1 + (y2 - y1) * fraction;
+                    const auto point = model->get_terrain_point_observation(x, y);
+                    REQUIRE(point.availability ==
+                            IEnvironmentModel::TerrainPointAvailability::Available);
+                    ++evaluated;
+                    const double ray = start + (end - start) * fraction;
+                    if (point.elevation_m > ray) {
+                        blocked = true;
+                        bx = x;
+                        by = y;
+                        bh = point.elevation_m;
+                        br = ray;
+                        bd = std::hypot(x2 - x1, y2 - y1) * fraction;
+                        break;
+                    }
+                }
+                for (const auto layout : {IEnvironmentModel::TerrainRasterLayout::RowMajor,
+                                          IEnvironmentModel::TerrainRasterLayout::ColumnMajor}) {
+                    REQUIRE(model->set_terrain_raster_layout(layout));
+                    const auto actual = model->get_terrain_line_of_sight_observation(
+                        x1, y1, height, x2, y2, height);
+                    CHECK(actual.status == (blocked ? Status::Blocked : Status::Visible));
+                    CHECK(actual.sample_count == evaluated);
+                    CHECK(actual.has_blocking_sample == blocked);
+                    if (blocked) {
+                        CHECK(actual.blocking_x == bx);
+                        CHECK(actual.blocking_y == by);
+                        CHECK(actual.blocking_terrain_height_m == bh);
+                        CHECK(actual.blocking_ray_height_m == br);
+                        CHECK(actual.blocking_distance_m == bd);
+                    }
+                }
+            }
+        }
+    }
+
     TEST_CASE("no measured raster is unknown, never visible") {
         auto model = make_default_environment_model();
         const auto procedural =

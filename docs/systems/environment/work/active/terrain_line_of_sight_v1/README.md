@@ -28,6 +28,15 @@ weapon release.
 - Procedural and `flat` profiles do not silently become measured terrain for
   this query.
 
+The default provider may prove the original samples clear with its private
+recursive logical-cell min/max index. The bound is exact for its source cells;
+an inconclusive bound falls back to the original sampled first-blocker path.
+The index is disposable, independent of raster storage order and never a coarse
+elevation reconstruction or separate truth/commit owner. `sample_count` denotes
+logical samples decided, not memory loads. See the
+[Environment owner contract](../../../../../../src/models/environment/README.md#recursive-elevation-query-partitions)
+for coverage, lifetime, replacement and transfer rules.
+
 The raster-edge contract is explicit:
 
 - line-of-sight reads raster cells only;

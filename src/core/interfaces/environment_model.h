@@ -4,6 +4,8 @@
 #include "components/physics/geodesy.h"
 #include "runtime/contracts/state_source_reference.h"
 #include "runtime/contracts/environment/terrain_raster_layout.h"
+#include "runtime/contracts/environment/terrain_elevation_region.h"
+#include "runtime/contracts/environment/wind_field_parameters.h"
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -113,6 +115,19 @@ class IEnvironmentModel {
     terrain_elevation_source_reference() const {
         return std::nullopt;
     }
+
+    // Optional source of the existing get_atmosphere_at wind vector only.
+    // Independent from terrain/ISA atmosphere, not a rich weather-query claim.
+    virtual std::optional<runtime::state::StateSourceReference>
+    wind_field_source_reference() const {
+        return std::nullopt;
+    }
+
+    // True when the provider has a selected external/metric terrain resource
+    // beyond its analytic default. State transfer must either export that
+    // resource through its owner closure or reject; it must not silently treat
+    // the live resource as equivalent to settings-only state.
+    virtual bool has_external_terrain_resource() const noexcept { return false; }
 
     using TerrainRasterLayout = runtime::environment::TerrainRasterLayout;
     // Exact storage permutation of an already admitted metric raster only.
@@ -302,6 +317,36 @@ class IEnvironmentModel {
                                           double /*from_height_above_terrain_m*/, double /*to_x*/,
                                           double /*to_y*/, double /*to_height_above_terrain_m*/) {
         return {};
+    }
+
+    // Owner-issued measured-cell range views. The optional default never
+    // promotes analytic fallback, unknown metadata or a scalar read to coverage.
+    virtual std::optional<runtime::environment::TerrainElevationRegion>
+    read_terrain_elevation_region(runtime::environment::TerrainCellBounds) const {
+        return std::nullopt;
+    }
+    [[nodiscard]] bool terrain_elevation_region_is_current(
+        const runtime::environment::TerrainElevationRegion &region) const {
+        const auto now = read_terrain_elevation_region(region.bounds());
+        return now && now->same_logical_region(region) &&
+               now->source().same_current_source(region.source());
+    }
+    [[nodiscard]] std::optional<runtime::environment::TerrainElevationRegion>
+    refine_terrain_elevation_region(const runtime::environment::TerrainElevationRegion &parent,
+                                    runtime::environment::TerrainCellBounds child) const {
+        if (child == parent.bounds() || !parent.bounds().contains(child) ||
+            !terrain_elevation_region_is_current(parent))
+            return std::nullopt;
+        return read_terrain_elevation_region(child);
+    }
+    // Only an exact logical-cell correspondence (e.g. storage permutation) is
+    // admitted. A new publication, frame/datum, provider or scope never matches.
+    [[nodiscard]] std::optional<runtime::environment::TerrainElevationRegion>
+    correspond_terrain_elevation_region(
+        const runtime::environment::TerrainElevationRegion &prior) const {
+        const auto now = read_terrain_elevation_region(prior.bounds());
+        if (!now || !now->same_logical_region(prior)) return std::nullopt;
+        return now;
     }
 
     virtual TerrainCell get_terrain_at(double x, double y) = 0;
@@ -633,7 +678,20 @@ class IEnvironmentModel {
     // Providers that cannot reproduce their settings exactly return false;
     // state transfer then fails closed instead of copying a partial state.
     virtual bool export_settings(Settings * /*out*/) const { return false; }
+    // Resource-aware transfer may use this only together with the provider's
+    // independently exported resource closure. It is deliberately separate
+    // from export_settings(): a settings object alone never claims to contain
+    // loaded raster, bundle, or overlay bytes.
     virtual bool restore_settings(const Settings & /*settings*/) { return false; }
+
+  protected:
+    static runtime::environment::TerrainElevationRegion
+    make_terrain_elevation_region(runtime::state::StateSourceReference source,
+                                  runtime::environment::TerrainCellBounds bounds,
+                                  runtime::environment::TerrainRegionSemantics semantics,
+                                  double minimum_m, double maximum_m) {
+        return {std::move(source), bounds, std::move(semantics), minimum_m, maximum_m};
+    }
 };
 
 // Geodetic position of a local-frame point in the world that owns `env`; falls
