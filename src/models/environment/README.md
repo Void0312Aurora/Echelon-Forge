@@ -75,3 +75,13 @@ is unchanged. An owner-approved typed metric-resource setup request, backend
 admission, atomic publication/failure behavior and ordinary facade consumer
 qualification must precede a positive public raster claim; exposing a fixture
 loader or bypassing unsupported transfer is not that implementation.
+
+### Independent analytic wind Field
+
+`wind_field_source_reference()` identifies the existing wind-to vector from
+`get_atmosphere_at`. The default provider tracks `environment.atmosphere.wind`
+separately from elevation. It uses the existing NAV-from direction, speed in m/s
+and linear altitude shear. A successful wind write or frame change retires prior
+wind references. Restoring settings with unchanged wind and frame preserves them.
+Nonfinite wind parameters fail before normalization or publication. Providers
+without the optional reference make no claim about wind freshness.

@@ -62,3 +62,11 @@ loaded raster/overlay settings export 与 native resource reconstruction 仍未�
 保持不变。正向 public raster 声明之前仍需 owner 批准的 typed metric-resource setup request、
 backend admission、原子 publication/failure 与普通 facade consumer qualification；
 公开 fixture loader 或绕过 unsupported transfer 不等于这些实现。
+
+### 独立 analytic wind Field
+
+`wind_field_source_reference()` 标识 `get_atmosphere_at` 已有的风速向量。默认模型对
+`environment.atmosphere.wind` 与地形高程分别记录修订。风向仍按 NAV 来向解释，风速
+单位为 m/s，风切变随高度线性变化。成功写入风场或改变坐标锚点后旧引用失效；恢复设置时
+若风场与锚点均不变则保留引用。非有限参数在归一化或发布前被拒绝。未实现该可选接口的
+模型不提供风场时效性保证。

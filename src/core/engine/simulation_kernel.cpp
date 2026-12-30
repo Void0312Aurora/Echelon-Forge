@@ -451,9 +451,12 @@ void SimulationKernel::add_zone(const std::string &name, double x, double y, dou
 void SimulationKernel::set_wind(double speed_mps, double dir_from_deg, double shear_mps_per_km) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("set_wind");
-    world_state_mutated_ = true;
+    if (!runtime::environment::WindFieldParameters{speed_mps, dir_from_deg, shear_mps_per_km}
+             .finite())
+        throw std::invalid_argument("wind Field requires finite parameters");
     if (IEnvironmentModel *model = environment_model()) {
         model->set_wind(speed_mps, dir_from_deg, shear_mps_per_km);
+        world_state_mutated_ = true;
     }
 }
 
