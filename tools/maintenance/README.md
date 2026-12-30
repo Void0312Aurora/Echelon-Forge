@@ -32,6 +32,29 @@
   inspection and optional staged copy of explicitly pinned metadata and opaque bytes;
   see the [static handoff contract](../../python/tasking_contracts/policy_checkpoint_resource.md).
 
+## Local publication and replacement
+
+The [staged publisher](artifact_publication.py) snapshots one selection of
+named byte strings. It checks each write count and compares the complete
+staged set with the selected bytes before installing any output. A short
+write, different content or trailing bytes stop installation. A failed
+replacement attempts to restore the original files; an incomplete rollback
+reports the recovery directory. A cleanup error **after** installation is
+reported separately: inspect the installed files before retrying. Serialize
+writers and readers during replacement. This is not crash recovery or an
+atomic view of an existing directory for concurrent readers.
+
+`produce` may refresh its own ten files in an existing directory. Keep them
+separate from the selected package descriptor, profile definition and bundle,
+overlays, bundle members and executing producer source inventory. The CLI
+checks the actual selected files, including relocated inputs and hard links,
+even if bytes currently match. Sharing a parent directory is fine; unrelated
+files are preserved. The same file separation applies to detached identity
+pairs and room definition products. `generate` remains the explicit in-place
+graph writer. Recording copies and `--verified-out` still need new destinations.
+These local publications neither replace a live instance nor establish rights
+to distribute the results; the [release gate](../../docs/specifications/engineering/release_and_dependency_policy.md#third-party-and-asset-gate) applies separately.
+
 ## Room-only static definition identity artifacts
 
 The existing reference identity generator has a separate, explicit maintenance
