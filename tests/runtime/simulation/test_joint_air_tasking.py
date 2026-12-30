@@ -15,6 +15,7 @@ from python.simulation import create_scenario_backend  # noqa: E402
 from python.simulation.facade_batch import FacadeBatchBackend  # noqa: E402
 from python.simulation.joint.air_tasking import AirAgencyTaskRuntime, AirNavigationTask  # noqa: E402
 from python.simulation.joint.air_reporting import AirAgencyReportSource  # noqa: E402
+from python.simulation.joint.air_task_replay import AirTaskReplayCheckpoint  # noqa: E402
 from python.tasking_contracts.common.command_link import ScriptedCommandLink  # noqa: E402
 from python.tasking_contracts.joint.agency_lifecycle import (  # noqa: E402
     JointAgencyOwner, JointAssignment, JointEndpointRef, JointHostRef,
@@ -758,3 +759,770 @@ def test_explicit_replacement_failure_retains_acceptance_and_allows_corrected_re
         _grant_competing_task(agency, positions, source, subject)
     receiver.accept(other, replace_command=selected)
     assert receiver.step().tasks["pilot"] is other.payload
+
+
+def _handoff(runtime, agency, positions, **overrides):
+    options = dict(task_graph=runtime._router.task_graph,
+                   entity_key_by_node=dict(runtime._keys),
+                   position_by_node={"pilot": positions["pilot"]},
+                   authorize_continuation=lambda _tasks, _clock: True)
+    options.update(overrides)
+    return runtime.handoff(agency, **options)
+
+
+def _facts(backend):
+    facts = backend.facade.native_snapshot_facts(0)
+    return tuple(getattr(facts, name) for name in (
+        "step", "state_digest", "event_cursor", "rng_digest", "terminated", "episode_seed"))
+
+
+@pytest.mark.parametrize("native_task", [0.2], indirect=True)
+def test_published_navigation_actions_are_detached_across_handoff(native_task):
+    import numpy as np
+
+    backend, agency, positions, link, source = native_task
+    accepted = _accept(link, source, deadline=2.0)
+    first = source.step().decisions["pilot"]
+    assert first.report.action_source == "decided"
+    expected = first.action.tobytes()
+    before = _facts(backend)
+    first.action[0] = 0.5 if first.action[0] != 0.5 else -0.5
+    assert first.action.tobytes() != expected
+    assert _facts(backend) == before
+    held = source.step().decisions["pilot"]
+    assert held.report.action_source == "held"
+    assert held.report.observation_version != first.report.observation_version
+    assert held.report.decision_observation_version == first.report.observation_version
+    assert held.report.decision_clock_s == first.report.clock_s < held.report.clock_s
+    assert held.action.tobytes() == expected
+    assert not np.shares_memory(first.action, held.action)
+    assert not np.shares_memory(held.action, source._agents["pilot"]._last_action)
+    held.action[1] = 0.5 if held.action[1] != 0.5 else -0.5
+    destination = JointAgencyOwner.restore_continuation(agency.capture_continuation())
+    receiver = None
+    try:
+        receiver = _handoff(source, destination, positions)
+        assert receiver.accepted_commands["pilot"] is accepted
+        assert receiver.accepted_tasks["pilot"].valid_until_s == 2.0
+        key = backend.entity_keys[0]
+        publisher = AirAgencyReportSource(receiver, destination, source_position=positions["pilot"], entity_key=key)
+        completed = receiver.step()
+        resumed = completed.decisions["pilot"]
+        execution = completed.execution_reports[key]
+        emitted = publisher.emit(report_id="handoff:held", clock_s=execution.observation_clock_s,
+                                 classification="public", confidence=1)
+        assert emitted.payload["decision_observation_version"] == first.report.observation_version
+        assert emitted.payload["observation_version"] == resumed.report.observation_version
+        assert emitted.payload["decision_clock_s"] == first.report.clock_s
+        assert first.report.clock_s < held.report.clock_s < execution.prior_clock_s < emitted.observation_clock_s
+        assert resumed.report.action_source == "held"
+        assert resumed.report.decision_index == first.report.decision_index
+        assert resumed.action.tobytes() == expected
+        resumed.action.fill(0.125)
+        next_poll = receiver.step().decisions["pilot"]
+        assert next_poll.report.action_source == "held"
+        assert next_poll.action.tobytes() == expected
+        assert not np.shares_memory(next_poll.action, receiver._agents["pilot"]._last_action)
+    finally:
+        if receiver is not None:
+            receiver.close()
+        destination.close()
+
+
+@pytest.mark.parametrize("native_task", [0.0, 0.2], indirect=True)
+def test_accepted_task_handoff_preserves_future_native_and_private_state(native_task):
+    import numpy as np
+
+    backend, agency, positions, link, source = native_task
+    accepted = _accept(link, source, deadline=2.0)
+    for _ in range(2):
+        source.step()
+    old_agent = source._agents["pilot"]
+    scheduler = old_agent._capture_continuation_state()
+    controller = old_agent.model.snapshot()._state
+    old_action = old_agent._last_action
+    held = old_action.copy()
+    before = _facts(backend)
+    restored_agency = JointAgencyOwner.restore_continuation(agency.capture_continuation())
+    receiver = None
+    try:
+        receiver = _handoff(source, restored_agency, positions)
+        assert source._closed and source._report_epoch is None
+        assert source.accepted_tasks == {} and source.execution_reports == {}
+        assert receiver.backend is backend and _facts(backend) == before
+        new_agent = receiver._agents["pilot"]
+        assert new_agent is not old_agent and new_agent.model is not old_agent.model
+        assert new_agent._capture_continuation_state() == scheduler
+        assert new_agent.model.snapshot()._state == controller
+        np.testing.assert_array_equal(new_agent._last_action, held)
+        assert not np.shares_memory(new_agent._last_action, old_action)
+        assert receiver._accepted_order == {("director", "pilot"): (0, accepted.sequence)}
+        assert receiver.accepted_commands["pilot"] is accepted
+        assert source.accepted_commands == {}
+        with pytest.raises(RuntimeError, match="closed_or_incomplete"):
+            source.step()
+        # No old command grant is restored; accepted local work does not need it.
+        assert not restored_agency.authorize_command("director", "pilot", 0.1, scope="platform_control")
+        with pytest.raises(ValueError, match="duplicate_or_out_of_order"):
+            receiver.accept(replace(accepted, expires_at_s=2))
+        with pytest.raises(ValueError, match="Agency command scope rejected"):
+            receiver.accept(replace(accepted, sequence=2, expires_at_s=2))
+        for _ in range(4):
+            result = receiver.step()
+        assert result.decisions["pilot"].report.decision_index > scheduler.decision_index
+        assert receiver.accepted_tasks["pilot"] is accepted.payload
+        assert backend.snapshot().observations[0].sim_time > 0.1
+    finally:
+        if receiver is not None:
+            receiver.close()
+        restored_agency.close()
+
+
+@pytest.mark.parametrize("native_task", [0.2], indirect=True)
+def test_execution_handoff_native_future_matches_uninterrupted_run(native_task):
+    backend, agency, positions, link, source = native_task
+    _accept(link, source, deadline=2)
+    for _ in range(3):
+        source.step()
+    # A fresh replay of the actual provider is the comparison, not captured
+    # expected numbers or a second implementation of the control law.
+    expected = []
+    for _ in range(8):
+        result = source.step()
+        expected.append((_facts(backend), result.decisions["pilot"].action.tobytes(),
+                         result.decisions["pilot"].report))
+    graph = source._router.task_graph
+    source.close()
+    # Native completed-step sequence is monotonic across reset. Compare two
+    # genuinely fresh native owners, not a rewound clock with a later cursor.
+    replay_backend = _native_backend()
+    replay_backend.reset()
+    replay = AirAgencyTaskRuntime(
+        replay_backend, agency, task_graph=graph, entity_key_by_node={"pilot": replay_backend.entity_keys[0]},
+        position_by_node={"pilot": positions["pilot"]}, decision_period_s=0.2,
+    )
+    child_agency = JointAgencyOwner.restore_continuation(agency.capture_continuation())
+    receiver = None
+    try:
+        replay_link = ScriptedCommandLink(active_node_ids=("director", "pilot"),
+                                          command_edges=(("director", "pilot"),))
+        try:
+            _accept(replay_link, replay, deadline=2)
+        finally:
+            replay_link.close()
+        for _ in range(3):
+            replay.step()
+        receiver = _handoff(replay, child_agency, positions)
+        for facts, action, report in expected:
+            actual = receiver.step().decisions["pilot"]
+            assert (_facts(replay_backend), actual.action.tobytes(), actual.report) == (facts, action, report)
+    finally:
+        replay.close()
+        if receiver is not None:
+            receiver.close()
+        child_agency.close()
+        replay_backend.close()
+
+
+def test_disconnected_handoff_keeps_deadline_and_needs_fresh_command_rights_after_recovery(native_task):
+    backend, agency, positions, link, source = native_task
+    accepted = _accept(link, source, deadline=0.2)
+    source.step()
+    for position in positions.values():
+        agency.set_endpoint_available(position, available=False, clock_s=0.05)
+    child_agency = JointAgencyOwner.restore_continuation(agency.capture_continuation())
+    receiver = None
+    try:
+        receiver = _handoff(source, child_agency, positions)
+        receiver.step()
+        for position in positions.values():
+            child_agency.set_endpoint_available(position, available=True, clock_s=0.1)
+        replacement = replace(accepted, sequence=2, expires_at_s=1,
+                              payload=AirNavigationTask("recovery", 90, 1500, 200, 2))
+        with pytest.raises(ValueError, match="Agency command scope rejected"):
+            receiver.accept(replacement)
+        receiver.step()
+        receiver.step()
+        before = _facts(backend)
+        with pytest.raises(ValueError, match="task.expired"):
+            receiver.step()
+        assert _facts(backend) == before
+        child_agency.issue_command_grant(
+            grant_id="fresh", grantor=child_agency.assignment_for_node("director").subject,
+            source_position=positions["director"], target_position=positions["pilot"],
+            scope="platform_control", clock_s=0.2, valid_until_s=2,
+        )
+        receiver.accept(replacement)
+        assert receiver.step().tasks["pilot"].task_id == "recovery"
+    finally:
+        if receiver is not None:
+            receiver.close()
+        child_agency.close()
+
+
+@pytest.mark.parametrize("failure", ["deny", "raise", "same_owner", "selection", "rehost",
+                                      "custom_model", "custom_runtime", "order", "acceptance", "expired", "cancel"])
+def test_failed_task_handoff_preserves_original_executor(native_task, failure):
+    backend, agency, positions, link, source = native_task
+    _accept(link, source, deadline=0.05 if failure == "expired" else 2)
+    source.step()
+    candidate = JointAgencyOwner.restore_continuation(agency.capture_continuation())
+    args = {}
+    if failure == "deny":
+        args["authorize_continuation"] = lambda *_: False
+    elif failure == "raise":
+        def fail(*_):
+            raise RuntimeError("admission failed")
+        args["authorize_continuation"] = fail
+    elif failure == "selection":
+        args["entity_key_by_node"] = {"pilot": (0, backend.entity_keys[0][1] + 1)}
+    elif failure == "rehost":
+        candidate.rehost(positions["pilot"], expected_assignment_revision=1,
+                         host=JointHostRef("native-air", "new", "2"),
+                         endpoint=JointEndpointRef("native-air", "new", "2"), clock_s=0.05)
+    elif failure == "custom_model":
+        source._agents["pilot"].model.custom_state = 1
+    elif failure == "custom_runtime":
+        source.custom_state = 1
+    elif failure == "order":
+        source._accepted_order[("director", "pilot")] = (0, True)
+    elif failure == "acceptance":
+        source._accepted_commands["pilot"] = replace(source._accepted_commands["pilot"], sequence=99)
+    elif failure == "cancel":
+        source.cancel("pilot")
+    before, tasks, reports = _facts(backend), source.accepted_tasks, source.execution_reports
+    try:
+        with pytest.raises((ValueError, RuntimeError, TypeError)):
+            _handoff(source, agency if failure == "same_owner" else candidate, positions, **args)
+        assert not source._closed and not source._operation_active
+        assert _facts(backend) == before and source.accepted_tasks == tasks
+        assert source.execution_reports is reports
+        if failure not in {"expired", "cancel"}:
+            assert source.step().snapshot.observations[0].sim_time > 0.05
+    finally:
+        candidate.close()
+
+
+@pytest.mark.parametrize("changed", ["native", "private", "assignment"])
+def test_handoff_rechecks_native_and_private_owners_after_admission_and_cleans_prepared_models(native_task, monkeypatch, changed):
+    from python.tasking_contracts.air.execution import AirScriptedExecutionModel
+
+    backend, agency, positions, link, source = native_task
+    _accept(link, source, deadline=2)
+    source.step()
+    child = JointAgencyOwner.restore_continuation(agency.capture_continuation())
+    retired = []
+    close = AirScriptedExecutionModel.close
+
+    def observe_close(model):
+        retired.append(model)
+        close(model)
+
+    monkeypatch.setattr(AirScriptedExecutionModel, "close", observe_close)
+
+    def reenter(_tasks, _clock):
+        with pytest.raises(RuntimeError, match="operation_in_progress"):
+            source.step()
+        with pytest.raises(RuntimeError, match="operation_in_progress"):
+            source.cancel("pilot")
+        with pytest.raises(RuntimeError, match="operation_in_progress"):
+            _handoff(source, child, positions)
+        with pytest.raises(RuntimeError, match="operation_in_progress"):
+            source.close()
+        # An external direct owner mutation is not rolled back. It must prevent
+        # publication even when it leaves the task's checked scalar fields equal.
+        if changed == "native":
+            backend.facade.step_batch()
+        elif changed == "private":
+            source._agents["pilot"].model.stable_ctrl._alt_int += 0.1
+        else:
+            child.rehost(positions["pilot"], expected_assignment_revision=1,
+                         host=JointHostRef("native-air", "new", "2"),
+                         endpoint=JointEndpointRef("native-air", "new", "2"), clock_s=0.05)
+        return True
+
+    try:
+        with pytest.raises((ValueError, RuntimeError), match="changed_during_preparation|organization mismatch"):
+            _handoff(source, child, positions, authorize_continuation=reenter)
+        assert not source._closed and source._agents["pilot"].model not in retired
+        assert len(retired) == 1 and retired[0]._closed
+    finally:
+        child.close()
+
+
+def test_task_handoff_retires_report_source_and_requires_new_completed_step(native_task):
+    backend, agency, positions, link, source = native_task
+    _accept(link, source, deadline=2)
+    reports = AirAgencyReportSource(source, agency, source_position=positions["pilot"],
+                                   entity_key=backend.entity_keys[0])
+    source.step()
+    now = backend.snapshot().observations[0].sim_time
+    historical = reports.emit(report_id="before", clock_s=now, classification="public", confidence=1)
+    child = JointAgencyOwner.restore_continuation(agency.capture_continuation())
+    receiver = None
+    try:
+        receiver = _handoff(source, child, positions)
+        with pytest.raises(RuntimeError, match="closed_or_incomplete"):
+            reports.emit(report_id="stale", clock_s=now, classification="public", confidence=1)
+        fresh = AirAgencyReportSource(receiver, child, source_position=positions["pilot"],
+                                     entity_key=backend.entity_keys[0])
+        with pytest.raises(ValueError, match="no_completed_step"):
+            fresh.emit(report_id="not-new", clock_s=now, classification="public", confidence=1)
+        receiver.step()
+        now = backend.snapshot().observations[0].sim_time
+        after = fresh.emit(report_id="after", clock_s=now, classification="public", confidence=1)
+        assert after.payload["step_index"] == historical.payload["step_index"] + 1
+        assert historical.payload["step_index"] == 1
+    finally:
+        if receiver is not None:
+            receiver.close()
+        child.close()
+
+
+@pytest.fixture
+def replay_prefix(native_task, monkeypatch):
+    """Replay only the actual facade inputs. No second Policy supplies receiver state."""
+    backend, agency, positions, link, source = native_task
+    tape = []
+    submit, advance = backend.submit_mission_commands, backend.step
+
+    def record_command(values):
+        submit(values)
+        tape.append(("submit_mission_commands", dict(values)))
+
+    def record_action(values):
+        result = advance(values)
+        tape.append(("step", dict(values)))
+        return result
+
+    with monkeypatch.context() as hooks:
+        hooks.setattr(backend, "submit_mission_commands", record_command)
+        hooks.setattr(backend, "step", record_action)
+        accepted = _accept(link, source, deadline=0.4)
+        source.step()
+        source.step()
+    assert [method for method, _ in tape] == ["submit_mission_commands", "step", "step"]
+    expected = _facts(backend)
+    agency.set_endpoint_available(positions["pilot"], available=False, clock_s=0.1)
+    history = AirTaskReplayCheckpoint(source)
+    selection = dict(task_graph=source._router.task_graph, entity_key_by_node=dict(source._keys),
+                     position_by_node={"pilot": positions["pilot"]}, authorize_continuation=lambda *_: True)
+    destinations = []
+
+    def replay():
+        target = _native_backend()
+        owner = JointAgencyOwner.restore_continuation(history.organization)
+        destinations.append((target, owner))
+        target.reset()
+        for method, values in tape:
+            getattr(target, method)(values)
+        assert _facts(target) == expected
+        assert target.facade.runtime_world_ref(0) != source._worlds[0]
+        return target, owner
+
+    try:
+        yield history, selection, replay, accepted
+    finally:
+        history.close()
+        for target, owner in destinations:
+            target.close()
+            owner.close()
+
+
+@pytest.mark.parametrize("native_task", [0.0, 0.2], indirect=True)
+def test_task_replay_resumes_only_local_history_on_independent_native_worlds(native_task, replay_prefix):
+    import numpy as np
+
+    backend, agency, positions, link, source = native_task
+    history, selection, replay, accepted = replay_prefix
+    before = _facts(backend)
+    expected = []
+    for _ in range(6):
+        step = source.step()
+        pilot = step.decisions["pilot"]
+        expected.append((_facts(backend), pilot.report, pilot.action.tobytes(), step.execution_reports))
+    with pytest.raises(ValueError, match="task.expired"):
+        source.step()
+    source.close()
+    link.close()
+    agency.close()
+    backend.close()
+    children = []
+    try:
+        for _ in range(2):
+            target, owner = replay()
+            votes = []
+
+            def authorize(tasks, now):
+                assert tasks == {"pilot": accepted.payload} and now > accepted.expires_at_s
+                with pytest.raises(TypeError):
+                    tasks["pilot"] = None
+                votes.append(now)
+                return True
+
+            child = history.resume(target, owner, **dict(selection, authorize_continuation=authorize))
+            children.append((child, owner))
+            assert len(votes) == 1 and _facts(target) == before
+            assert child.accepted_commands["pilot"] == accepted
+            assert child.accepted_commands["pilot"] is not accepted
+            assert child.execution_reports == {}
+            with pytest.raises(ValueError, match="world_already_published"):
+                history.resume(target, owner, **selection)
+        first, second = (item[0] for item in children)
+        assert first.accepted_commands["pilot"] is not second.accepted_commands["pilot"]
+        assert not np.shares_memory(first._agents["pilot"]._last_action, second._agents["pilot"]._last_action)
+        history.close()
+        for child, owner in children:
+            with pytest.raises(ValueError, match="duplicate_or_out_of_order"):
+                child.accept(replace(accepted, expires_at_s=2))
+            for facts, report, action, reports in expected:
+                result = child.step()
+                decision = result.decisions["pilot"]
+                assert (_facts(child.backend), decision.report, decision.action.tobytes()) == (facts, report, action)
+                assert result.execution_reports == reports
+            frozen = _facts(child.backend)
+            with pytest.raises(ValueError, match="task.expired"):
+                child.step()
+            assert _facts(child.backend) == frozen
+            owner.set_endpoint_available(positions["pilot"], available=True, clock_s=0.4)
+            incoming = replace(accepted, sequence=2, expires_at_s=2,
+                               payload=AirNavigationTask("fresh", 65, 1500, 210, 2))
+            with pytest.raises(ValueError, match="replacement_selection_changed"):
+                child.accept(incoming, replace_command=accepted)
+            with pytest.raises(ValueError, match="Agency command scope rejected"):
+                child.accept(incoming)
+            owner.issue_command_grant(
+                grant_id="destination", grantor=owner.assignment_for_node("director").subject,
+                source_position=positions["director"], target_position=positions["pilot"],
+                scope="platform_control", clock_s=0.4, valid_until_s=2,
+            )
+            child.accept(incoming, replace_command=child.accepted_commands["pilot"])
+            assert child.step().tasks["pilot"].task_id == "fresh"
+    finally:
+        for child, _ in children:
+            child.close()
+
+
+@pytest.mark.parametrize("failure", ["deny", "raise", "native", "reset", "assignment", "history", "held"])
+def test_task_replay_rechecks_admission_closes_models_and_keeps_source(native_task, replay_prefix, monkeypatch, failure):
+    from python.tasking_contracts.air.execution import AirScriptedExecutionModel
+
+    backend, _agency, positions, _link, source = native_task
+    history, selection, replay, _accepted = replay_prefix
+    target, owner = replay()
+    before = _facts(backend)
+    prepared, closed = [], []
+    prepare, close = AirAgencyTaskRuntime._prepare_receiver, AirScriptedExecutionModel.close
+
+    def observe(*args, **kwargs):
+        prepared.append(prepare(*args, **kwargs))
+        return prepared[-1]
+
+    def retire(model):
+        closed.append(model)
+        close(model)
+
+    def admission(_tasks, now):
+        with pytest.raises(RuntimeError, match="replay_preparation_in_progress"):
+            history.resume(target, owner, **selection)
+        if failure == "raise":
+            raise RuntimeError("external admission failure")
+        if failure == "native":
+            target.facade.step_batch()
+        elif failure == "reset":
+            target.reset()
+        elif failure == "assignment":
+            owner.rehost(positions["pilot"], expected_assignment_revision=1,
+                         host=JointHostRef("native-air", "changed", "2"),
+                         endpoint=JointEndpointRef("native-air", "changed", "2"), clock_s=now)
+        elif failure == "history":
+            history.close()
+        elif failure == "held":
+            prepared[0]._agents["pilot"]._last_action.fill(0.125)
+        return failure != "deny"
+
+    with monkeypatch.context() as hooks:
+        hooks.setattr(AirAgencyTaskRuntime, "_prepare_receiver", staticmethod(observe))
+        hooks.setattr(AirScriptedExecutionModel, "close", retire)
+        with pytest.raises((ValueError, RuntimeError), match=(
+                "continuation_not_authorized|external admission failure|native_advanced_outside_executor|"
+                "native_owner_changed|native_world_changed|organization mismatch|replay_checkpoint_closed|"
+                "replay_boundary_mismatch")):
+            history.resume(target, owner, **dict(selection, authorize_continuation=admission))
+    assert len(prepared) == len(closed) == 1 and prepared[0]._closed and closed[0]._closed
+    assert not source._closed and _facts(backend) == before
+    if failure == "history":
+        with pytest.raises(RuntimeError, match="replay_checkpoint_closed"):
+            history.resume(target, owner, **selection)
+    else:
+        target, owner = replay()
+        child = history.resume(target, owner, **selection)
+        try:
+            child.step()
+            source.step()
+            assert _facts(target) == _facts(backend)
+        finally:
+            child.close()
+
+
+def test_task_replay_rejects_wrong_selection_and_mixed_clocks_before_admission(native_task, replay_prefix):
+    import copy
+    import pickle
+
+    backend, agency, _positions, _link, source = native_task
+    history, selection, replay, _accepted = replay_prefix
+    target, owner = replay()
+    for clone in (copy.copy, copy.deepcopy, pickle.dumps):
+        with pytest.raises(TypeError, match="process_local_checkpoint"):
+            clone(history)
+    votes = []
+    selection["authorize_continuation"] = lambda *_: votes.append(True) or True
+    with pytest.raises(ValueError, match="independent_replayed_world"):
+        history.resume(backend, owner, **selection)
+    with pytest.raises(ValueError, match="independent receiver"):
+        history.resume(target, agency, **selection)
+    with pytest.raises(ValueError, match="selection_mismatch"):
+        history.resume(target, owner, **dict(selection, entity_key_by_node={"pilot": (0, 1)}))
+    target.facade.step_batch()
+    with pytest.raises(ValueError, match="replay_boundary_mismatch"):
+        history.resume(target, owner, **selection)
+    assert not votes
+    backend.facade.step_batch()
+    with pytest.raises(ValueError, match="native_advanced_outside_executor"):
+        AirTaskReplayCheckpoint(source)
+    assert not source._operation_active
+    with pytest.raises(ValueError, match="native_advanced_outside_executor"):
+        source.step()
+
+
+@pytest.fixture
+def retained_navigation(tmp_path):
+    from tests.runtime.bindings.test_unit_catalog_admission import _catalog, _setup
+
+    request, _ = _catalog(tmp_path, [{"name": "SelectedAircraft", "type": "Aircraft"}])
+    backend = FacadeBatchBackend(catalog_request=request, setup_factory=lambda _: _setup(1))
+    # Exercise a noninitial World generation and a consumed, not a reopenable,
+    # Content source. The receiver must never run the spawn recipe again.
+    backend.reset()
+    (tmp_path / "selected.json").write_text("withdrawn after admission")
+    yield from _navigation_runtime(backend, 0.2)
+
+
+def _restore_selection(runtime, positions):
+    return dict(task_graph=runtime._router.task_graph, slot_by_node={"pilot": 0},
+                position_by_node={"pilot": positions["pilot"]}, authorize_continuation=lambda *_: True)
+
+
+def _change_wind(backend):
+    import ef_py
+    from tests.runtime.bindings.test_wind_field import _parameters
+
+    facade = backend.facade
+    before = facade.read_wind_field(0, 1000.0)
+    writer = facade.bind_wind_field_writer("test.navigation.wind", before)
+    assert facade.commit_wind_field(_parameters(), writer) == ef_py.WindFieldAdmission.Admitted
+    assert not facade.wind_field_readout_is_current(before)
+
+
+def test_task_checkpoint_restores_without_input_prefix_and_preserves_deadline(retained_navigation, tmp_path):
+    import numpy as np
+
+    backend, agency, positions, link, source = retained_navigation
+    accepted = _accept(link, source, deadline=0.4)
+    source.step()
+    source.step()
+    old_world = backend.facade.runtime_world_ref(0)
+    source_key = source.entity_key_by_node["pilot"]
+    options = _restore_selection(source, positions)
+    agency.set_endpoint_available(positions["pilot"], available=False, clock_s=0.1)
+    history = AirTaskReplayCheckpoint(source, include_world=True)
+    start = backend.capture_single_world()
+    expected = []
+    for _ in range(6):
+        step = source.step()
+        expected.append((backend.capture_single_world(), step.decisions["pilot"], step.execution_reports[source_key]))
+    assert {item[1].report.action_source for item in expected} == {"held", "decided"}
+    with pytest.raises(ValueError, match="task.expired"):
+        source.step()
+    source.close()
+    agency.close()
+    link.close()
+    backend.close()
+    (tmp_path / "manifest.json").write_text("withdrawn after capture")
+    children, owners = [], []
+    try:
+        for _ in range(2):
+            owner = JointAgencyOwner.restore_continuation(history.organization)
+            owners.append(owner)
+            child = history.restore(owner, **options)
+            children.append(child)
+            assert not child.backend.facade.runtime_world_ref_is_current(old_world)
+            assert start.same_state_as(child.backend.capture_single_world())
+            assert child.accepted_commands["pilot"] == accepted
+            assert child.accepted_commands["pilot"] is not accepted
+            assert not child.execution_reports
+            with pytest.raises(RuntimeError, match="no setup recipe"):
+                child.backend.reset()
+            with pytest.raises(RuntimeError, match="no setup recipe"):
+                child.backend.seed(1)
+            assert start.same_state_as(child.backend.capture_single_world())
+        first, second = children
+        assert not first.backend.facade.runtime_world_ref_is_current(second.backend.facade.runtime_world_ref(0))
+        assert not np.shares_memory(first._agents["pilot"]._last_action, second._agents["pilot"]._last_action)
+        history.close()
+        for child, owner in zip(children, owners):
+            key = child.entity_key_by_node["pilot"]
+            assert key == child.backend.entity_keys[0]
+            with pytest.raises(TypeError):
+                child.entity_key_by_node["pilot"] = source_key
+            with pytest.raises(ValueError, match="duplicate_or_out_of_order"):
+                child.accept(replace(accepted, expires_at_s=2))
+            assert not owner.snapshot(positions["pilot"]).endpoint_available
+            for index, (world, decision, report) in enumerate(expected):
+                if index == 1:
+                    now = child.current_snapshot.observations[0].sim_time
+                    owner.set_endpoint_available(positions["pilot"], available=True, clock_s=now)
+                    publisher = AirAgencyReportSource(child, owner, source_position=positions["pilot"], entity_key=key)
+                    with pytest.raises(ValueError, match="no_completed_step"):
+                        publisher.emit(report_id="past", clock_s=now, classification="public", confidence=1)
+                actual = child.step()
+                assert actual.decisions["pilot"].report == decision.report
+                assert actual.decisions["pilot"].action.tobytes() == decision.action.tobytes()
+                assert actual.execution_reports[key] == replace(report, entity_key=key)
+                assert world.same_state_as(child.backend.capture_single_world())
+                if index == 1:
+                    current = publisher.emit(report_id="fresh", clock_s=report.observation_clock_s,
+                                             classification="public", confidence=1)
+                    assert current.payload["entity_key"] == key and current.payload["step_index"] == 4
+            with pytest.raises(ValueError, match="task.expired"):
+                child.step()
+            assert expected[-1][0].same_state_as(child.backend.capture_single_world())
+            replacement = replace(accepted, sequence=2, expires_at_s=2,
+                                  payload=AirNavigationTask("new", 85, 1400, 190, 2))
+            with pytest.raises(ValueError, match="replacement_selection_changed"):
+                child.accept(replacement, replace_command=accepted)
+            with pytest.raises(ValueError, match="Agency command scope rejected"):
+                child.accept(replacement)
+            owner.issue_command_grant(
+                grant_id="destination", grantor=owner.assignment_for_node("director").subject,
+                source_position=positions["director"], target_position=positions["pilot"],
+                scope="platform_control", clock_s=0.4, valid_until_s=2,
+            )
+            child.accept(replacement, replace_command=child.accepted_commands["pilot"])
+            assert child.step().tasks["pilot"] == replacement.payload
+            if child is first:
+                assert start.same_state_as(second.backend.capture_single_world())
+    finally:
+        history.close()
+        for child in children:
+            child.close()
+            child.backend.close()
+        for owner in owners:
+            owner.close()
+
+
+@pytest.mark.parametrize("failure", ["wind", "deny", "history", "held", "agency"])
+def test_task_checkpoint_rechecks_admission_and_disposes_unpublished_world(retained_navigation, failure, monkeypatch):
+    backend, _agency, positions, link, source = retained_navigation
+    _accept(link, source)
+    source.step()
+    before = backend.capture_single_world()
+    history = AirTaskReplayCheckpoint(source, include_world=True)
+    destination = JointAgencyOwner.restore_continuation(history.organization)
+    options = _restore_selection(source, positions)
+    prepared = []
+    prepare = AirAgencyTaskRuntime._prepare_receiver
+
+    def observe(*args, **kwargs):
+        prepared.append(prepare(*args, **kwargs))
+        return prepared[-1]
+
+    def vote(tasks, now):
+        assert tasks == source.accepted_tasks and now == source.current_snapshot.observations[0].sim_time
+        with pytest.raises(RuntimeError, match="replay_preparation_in_progress"):
+            history.restore(destination, **options)
+        if failure == "wind":
+            target = prepared[0].backend
+            facts = _facts(target)
+            _change_wind(target)
+            assert _facts(target) == facts
+        elif failure == "history":
+            history.close()
+        elif failure == "held":
+            prepared[0]._agents["pilot"]._last_action.fill(0.125)
+        elif failure == "agency":
+            destination.rehost(positions["pilot"], expected_assignment_revision=1,
+                               host=JointHostRef("native-air", "new", "2"),
+                               endpoint=JointEndpointRef("native-air", "new", "2"), clock_s=now)
+        return failure != "deny"
+
+    errors = {"wind": "replay_native_history_mismatch", "deny": "continuation_not_authorized",
+              "history": "replay_checkpoint_closed", "held": "replay_boundary_mismatch",
+              "agency": "organization mismatch"}
+    try:
+        with monkeypatch.context() as hooks:
+            hooks.setattr(AirAgencyTaskRuntime, "_prepare_receiver", staticmethod(observe))
+            with pytest.raises((ValueError, RuntimeError), match=errors[failure]):
+                history.restore(destination, **dict(options, authorize_continuation=vote))
+        failed, = prepared
+        assert failed._closed and failed._agents["pilot"].model._closed and failed.backend._closed
+        assert before.same_state_as(backend.capture_single_world())
+        if failure not in ("history", "agency"):
+            retry = history.restore(destination, **options)
+            try:
+                retry.step()
+                source.step()
+                assert backend.capture_single_world().same_state_as(retry.backend.capture_single_world())
+            finally:
+                retry.close()
+                retry.backend.close()
+    finally:
+        destination.close()
+        history.close()
+
+
+def test_task_checkpoint_strict_replay_rejects_changed_settings_before_vote(retained_navigation):
+    backend, agency, positions, link, source = retained_navigation
+    _accept(link, source)
+    source.step()
+    history = AirTaskReplayCheckpoint(source, include_world=True)
+    owner = JointAgencyOwner.restore_continuation(history.organization)
+    target = FacadeBatchBackend.restore_single_world(backend.capture_single_world())
+    options = _restore_selection(source, positions)
+    votes = []
+    options["authorize_continuation"] = lambda *_: votes.append(True) or True
+    try:
+        for slot in (False, 1, -1, 0.0):
+            with pytest.raises(ValueError, match="replay_slot_mismatch"):
+                history.restore(owner, **dict(options, slot_by_node={"pilot": slot}))
+        with pytest.raises(ValueError, match="independent receiver"):
+            history.restore(agency, **options)
+        _change_wind(target)
+        assert _facts(target) == _facts(backend)
+        options.pop("slot_by_node")
+        with pytest.raises(ValueError, match="replay_native_history_mismatch"):
+            history.resume(target, owner, entity_key_by_node={"pilot": target.entity_keys[0]}, **options)
+        assert not votes and not target._closed
+    finally:
+        target.close()
+        owner.close()
+        history.close()
+
+
+def test_task_checkpoint_never_silently_downgrades_legacy_catalog(native_task):
+    backend, _agency, positions, link, source = native_task
+    _accept(link, source)
+    source.step()
+    before = _facts(backend)
+    with pytest.raises(RuntimeError, match="built-in or retained"):
+        AirTaskReplayCheckpoint(source, include_world=True)
+    assert _facts(backend) == before and not source._operation_active
+    history = AirTaskReplayCheckpoint(source)
+    owner = JointAgencyOwner.restore_continuation(history.organization)
+    try:
+        with pytest.raises(ValueError, match="native_checkpoint_required"):
+            history.restore(owner, **_restore_selection(source, positions))
+        source.step()
+    finally:
+        history.close()
+        owner.close()
