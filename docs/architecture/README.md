@@ -7,7 +7,9 @@ Start with the living single-page **[Architecture Overview](overview.md)** for t
 ## Contents
 
 - **[Architecture Overview](overview.md)** — Current C++/Python layering, execution routes (`facade_batch` and `world_batch`), and enforced invariants.
+- **[Cross-domain identity, ownership and lifecycle](../decisions/cross_domain_ownership_adr.md)** — Shared decisions for World, Agency and resource governance.
 - **[Specialized Contracts & Proposals](standards/README.md)** — Owner-local simulation, domain, and presentation contracts; proposed ADRs retain their status. General engineering belongs in the [typed documentation map](../README.md); the accepted [Policy decision (#238)](../decisions/policy_observation_action_contract_adr.md) is separate.
+- **[World state ownership and transfer boundaries](reference/world_state_ownership.md)** — Executable component census, other persistent owners, refusal paths and evidence.
 - **[Information-State Truth-Leak Inventory](reference/information_state_truth_leak_inventory.md)** ([中文](reference/information_state_truth_leak_inventory.zh.md)) — Reference inventory documentation, not a live gate; code-only observation-view export checks live in `tests/architecture/information_state/test_observation_view_exports.py`.
 - **[Bounded Native Reference Implementation & Evidence Record](work/issues/rfc458_native_reference_implementation.md)** ([中文](work/issues/rfc458_native_reference_implementation.zh.md), [manifest](work/issues/rfc458_native_reference_evidence_manifest.json)) — Protected specialized boundary, `#490` Ground-endurance `native_probe_only` decision, and frozen evidence pinned to release `rfc458-hei-evidence-20261207`. Paths and manifest remain intact under #498; a future split requires a separate owner decision, not a generic directory move.
 

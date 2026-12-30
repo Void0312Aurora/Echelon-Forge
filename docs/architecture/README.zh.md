@@ -7,7 +7,9 @@
 ## 目录内容
 
 - **[架构总览](overview.md)** — 当前分层架构、双入口路线（`facade_batch` 与 `world_batch`）及自动化架构守卫。
+- **[跨领域语义身份、所有权与生命周期](../decisions/cross_domain_ownership_adr.zh.md)** — World、Agency 和资源治理的共同决策。
 - **[专业契约与提案](standards/README.md)** — owner 本地仿真、领域与展示契约，proposed ADR 保留原状态。通用工程见[类型化导航](../README.zh.md)；已接受的 [Policy 决策（#238）](../decisions/policy_observation_action_contract_adr.zh.md)独立维护。
+- **[World 状态所有权与迁移边界](reference/world_state_ownership.zh.md)** — 可执行组件核验、其他持久状态所有者、拒绝路径与证据。
 - **[信息状态真值泄漏清单](reference/information_state_truth_leak_inventory.zh.md)**（[English](reference/information_state_truth_leak_inventory.md)）— 参考清单文档，而非活跃门禁；仅针对代码的观测视图导出检查位于 `tests/architecture/information_state/test_observation_view_exports.py`。
 - **[受限原生参考实现与证据记录](work/issues/rfc458_native_reference_implementation.zh.md)**（[English](work/issues/rfc458_native_reference_implementation.md)、[manifest](work/issues/rfc458_native_reference_evidence_manifest.json)）— 受保护专业边界、`#490` Ground 耐力 `native_probe_only` 裁决及发布包 `rfc458-hei-evidence-20261207` 的冻结证据。#498 保留路径与 manifest；后续拆分须单独 owner 决策，而非通用目录搬迁。
 
