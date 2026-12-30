@@ -47,6 +47,7 @@ class SessionManager:
         # Worker callbacks can report status while the transition lock drains
         # their task. Never wait for a worker while holding this short lock.
         self._publication_lock = threading.Lock()
+        self._status_revision = 0
 
     def list_scenarios(self, roots: Iterable[str] | None = None) -> list[str]:
         search_roots = list(roots or ["scenarios"])
@@ -67,10 +68,10 @@ class SessionManager:
     def list_profiles(self) -> list[dict]:
         return list_viz_profiles()
 
-    def list_asset_registries(self) -> list[dict]:
+    def list_asset_registries(self, *, selected: LoadedAssetRegistry | None = None) -> list[dict]:
         registries = list_asset_registries()
         # A custom registry outside the shipped root stays selectable while it is active.
-        current = self.asset_registry
+        current = self.asset_registry if selected is None else selected
         if all(row["path"] != current["path"] for row in registries):
             registries.append({
                 "path": current["path"], "name": current["name"],
@@ -122,26 +123,35 @@ class SessionManager:
 
     def status_payload(self) -> dict:
         with self._publication_lock:
-            session = self.session
+            # Order the whole snapshot at capture, not after slow discovery or
+            # socket delivery. A session update need not change the registry.
+            self._status_revision += 1
+            revision = self._status_revision
+            session = self.session.status_payload() if self.session is not None else None
             profile = self.current_profile
             registry = self.asset_registry
             geometry = self._scene_geometry_status()
         return {
+            "status_revision": revision,
             "loaded": session is not None,
-            "session": session.status_payload() if session is not None else None,
+            "session": session,
             "scenarios": self.list_scenarios(),
             "profiles": self.list_profiles(),
-            "asset_registries": self.list_asset_registries(),
+            "asset_registries": self.list_asset_registries(selected=registry),
             "profile": deepcopy(profile["summary"]) if profile is not None else None,
             "asset_registry": deepcopy(dict(registry)),
             "scene_geometry": geometry,
         }
 
     def emit_status(self) -> None:
-        self.socketio.emit("viz_app_status", self.status_payload())
-        session = self.session
-        if session is not None:
-            self.socketio.emit("viz_session_status", session.status_payload())
+        status = self.status_payload()
+        self.socketio.emit("viz_app_status", status)
+        # Keep the session-only feed for older clients, but never resample a
+        # different session between the two emits.
+        if status["session"] is not None:
+            self.socketio.emit("viz_session_status", {
+                **status["session"], "status_revision": status["status_revision"],
+            })
 
     def load_session(self, scenario: str, overrides: dict | None = None) -> VizSession:
         selection = _Presentation(load_asset_registry())
@@ -273,7 +283,8 @@ class SessionManager:
             if self.session is None:
                 return
             self.session.stop()
-            self.session = None
+            with self._publication_lock:
+                self.session = None
             self._drain_tasks(timeout_s=5.0)
             self.emit_status()
 
@@ -305,8 +316,9 @@ class SessionManager:
 
     def shutdown(self, *, timeout_s: float = 5.0) -> None:
         with self._transition_lock:
-            session = self.session
-            self.session = None
+            with self._publication_lock:
+                session = self.session
+                self.session = None
             if session is not None:
                 session.stop()
             self._drain_tasks(timeout_s=timeout_s)

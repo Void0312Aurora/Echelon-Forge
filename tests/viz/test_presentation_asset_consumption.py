@@ -449,3 +449,30 @@ def test_shared_body_preserves_distinct_credits_but_one_key_cannot_change_descri
     assert a["provenance"] == {"source_ref": "test-authored", "license": "Apache-2.0"}
     assert b["provenance"] == {"source_ref": "alternate-source", "license": "Apache-2.0"}
     assert a["resource_owner_ref"] == b["resource_owner_ref"] == "tests.viz"
+
+
+def test_status_revision_orders_session_changes_without_reloading_assets(tmp_path, monkeypatch):
+    from examples.viz.app.server import build_arg_parser, create_app
+
+    app, socket, manager = create_app(build_arg_parser().parse_args([]))
+    monkeypatch.setattr(socket, "start_background_task", lambda fn: None)
+    client = socket.test_client(app)
+    try:
+        manager.load_session("local.json")
+        before = manager.status_payload()
+        client.get_received()
+        manager.pause_current()
+        full, session_event = client.get_received()
+        assert (full["name"], session_event["name"]) == ("viz_app_status", "viz_session_status")
+        paused = full["args"][0]
+        assert paused["session"]["paused"] and not before["session"]["paused"]
+        assert session_event["args"][0] == {**paused["session"], "status_revision": paused["status_revision"]}
+        with pytest.raises(FileNotFoundError):
+            manager.load_asset_registry_only(str(tmp_path / "absent.json"))
+        manager.stop_current()
+        stopped = app.test_client().get("/api/viz/status").json
+        assert stopped["session"] is None
+        assert before["status_revision"] < paused["status_revision"] < stopped["status_revision"]
+        assert before["asset_registry"] == paused["asset_registry"] == stopped["asset_registry"]
+    finally:
+        client.disconnect()
