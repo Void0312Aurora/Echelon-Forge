@@ -162,6 +162,11 @@ target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
 add_library(ef_flecs STATIC "${_ef_flecs_unit}")
 # Only the amalgamation needs the root header; consumers use the public headers.
 target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
+    VERBATIM
+)
+add_library(ef_flecs STATIC "${_ef_flecs_unit}")
+# Only the amalgamation needs the root header; consumers use the public headers.
+target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
 target_include_directories(ef_flecs SYSTEM PUBLIC
     "${flecs_SOURCE_DIR}/include"
 )
@@ -262,9 +267,12 @@ if (NOT TARGET EchelonForge::kernel_json)
         "The Runtime production build requires EF_KERNEL_WITH_JSON=ON. "
         "Configure native/kernel directly for the supported core-only standalone build.")
 endif()
+    src/systems/domains/air/aero_state_system.cpp
+    src/systems/domains/air/propulsion_system.cpp
 
 # --- Source Groups For Future Target Split ---
 set(EF_CORE_ENGINE_SOURCES
+    src/systems/physics/force_system.cpp
     src/core/engine/simulation_kernel.cpp
     src/core/engine/simulation_kernel_engagement_event_store.cpp
     src/systems/domains/air/aero_state_system.cpp
@@ -272,6 +280,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/core/engine/simulation_kernel_services.cpp
     src/core/engine/simulation_kernel_weapon_release_service.cpp
     src/core/engine/simulation_kernel_command_surface.cpp
+    src/systems/physics/force_system.cpp
     src/core/engine/simulation_kernel_systems.cpp
     src/core/engine/simulation_kernel_command_api.cpp
     src/systems/domains/air/aero_state_system.cpp
@@ -279,6 +288,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/core/engine/simulation_kernel_observation_api.cpp
     src/core/engine/simulation_kernel_visual_api.cpp
     src/core/engine/simulation_kernel_weapon_api.cpp
+    src/systems/physics/force_system.cpp
     src/core/engine/simulation_kernel_damage_debug_api.cpp
     src/core/engine/exact_stage_inventory.cpp
     src/core/engine/world_batch_gpu_compatibility.cpp
@@ -340,6 +350,7 @@ set(EF_CORE_MISSION_EPISODE_SOURCES
 )
 
 set(EF_CORE_MISSION_EPISODE_DETAIL_SOURCES
+    src/content/unit_catalog.cpp
     src/core/mission/episode/detail/episode_reward_breakdown.cpp
 )
 
@@ -523,11 +534,13 @@ sources=$<JOIN:$<TARGET_PROPERTY:ef_runtime_contracts,SOURCES>,|>
 # Both static and shared production routes consume this one implementation.
 add_library(ef_runtime_composition_adapter STATIC
     ${EF_RUNTIME_COMPOSITION_ADAPTER_SOURCES}
+    EchelonForge::kernel
 )
 target_include_directories(ef_runtime_composition_adapter PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_compile_features(ef_runtime_composition_adapter PUBLIC cxx_std_20)
+target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
 target_link_libraries(ef_runtime_composition_adapter PUBLIC
     EchelonForge::kernel
 )
@@ -1083,6 +1096,7 @@ ef_make_kernel_dependency_available(doctest)
 
 add_test(NAME pinned_dependency_diagnostics_patch
     COMMAND "${Python_EXECUTABLE}" -B -m pytest -q --confcutdir=tests/architecture
+    src/tests/test_aero_state_publication.cpp
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/build_system/test_pinned_dependency_diagnostics_patch.py"
 )
 set_tests_properties(pinned_dependency_diagnostics_patch PROPERTIES
@@ -1104,7 +1118,9 @@ target_link_libraries(ef_environment_terrain_point_test PRIVATE
 )
 target_include_directories(ef_environment_terrain_point_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_definitions(ef_environment_terrain_point_test PRIVATE
+    src/tests/test_force_publication.cpp
     EF_ENVIRONMENT_TESTING
+    src/tests/test_propulsion_publication.cpp
     EF_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
 )
 add_test(NAME environment_terrain_point COMMAND ef_environment_terrain_point_test)
@@ -1120,6 +1136,7 @@ endif()
 
 set(EF_TEST_SOURCES
     src/tests/test_main.cpp
+    src/tests/test_force_publication.cpp
     src/tests/test_runtime_warning_contracts.cpp
     src/tests/test_propulsion_publication.cpp
     src/tests/test_damage_intersection_bounds.cpp
@@ -1139,6 +1156,7 @@ set(EF_TEST_SOURCES
     src/tests/test_naval_damage_response.cpp
     src/tests/test_timestep_contract.cpp
     src/tests/test_ship_maneuvering.cpp
+    src/tests/test_force_publication.cpp
     src/tests/test_embarked_air_ops_system.cpp
     src/tests/test_propulsion_publication.cpp
     src/tests/test_world_cv_alpha_beta_tracker.cpp
@@ -1152,6 +1170,7 @@ set(EF_TEST_SOURCES
     src/tests/test_structural_failure_system.cpp
     src/tests/test_control_surface_damage_coupling.cpp
     src/tests/test_acoustic_model.cpp
+    src/tests/test_force_system.cpp
     src/tests/test_propulsion_logistics.cpp
     src/tests/test_world_batch_backend_contract.cpp
     # Only the CUDA-resident suites without a second home stay here.  The
