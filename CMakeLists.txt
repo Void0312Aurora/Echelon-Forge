@@ -272,6 +272,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/systems/systems/data_link_system.cpp
     src/systems/systems/track_manager_system.cpp
     src/systems/physics/reference_physics_systems.cpp
+    src/systems/physics/force_system.cpp
     src/core/engine/state_transfer_component_reflection.cpp
     src/core/engine/legacy_snapshot_migrator.cpp
     src/core/engine/native_world_state_codec.cpp
@@ -1128,6 +1129,7 @@ set(EF_TEST_SOURCES
     src/tests/test_control_surface_damage_coupling.cpp
     src/tests/test_acoustic_model.cpp
     src/tests/test_force_system.cpp
+    src/tests/test_force_publication.cpp
     src/tests/test_propulsion_logistics.cpp
     src/tests/test_propulsion_publication.cpp
     src/tests/test_world_batch_backend_contract.cpp
