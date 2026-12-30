@@ -1,6 +1,11 @@
 #include "content/unit_definition_loader.h"
 
 #include "content/content_compile_passes.h"
+#include "content/unit_catalog.h"
+#include "echelon_forge/kernel/declarations.h"
+#include "echelon_forge/kernel/graph.h"
+
+#include <unordered_set>
 
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -2748,6 +2753,159 @@ load_vulnerability_evidence_descriptors(const std::string &root_path, bool *succ
         }
     }
     return descriptors;
+}
+
+bool parse_selected_unit_catalog_members(const std::vector<content::UnitCatalogMember> &members,
+                                         std::vector<UnitDefinition> &out_definitions,
+                                         std::string *error) {
+    const auto reject = [&](std::string message) {
+        if (error) *error = std::move(message);
+        return false;
+    };
+    VulnerabilityEvidenceDescriptorMap evidence;
+    for (const auto &member : members) {
+        if (member.kind != "vulnerability_evidence") continue;
+        const auto root = nlohmann::json::parse(member.bytes);
+        if (!root.is_object()) return reject("evidence_object_required:" + member.path);
+        VulnerabilityEvidenceDescriptor descriptor{};
+        parse_vulnerability_evidence_descriptor(root, descriptor);
+        if (descriptor.dataset_id.empty() || descriptor.target_type.empty()) {
+            return reject("evidence_identity_required:" + member.path);
+        }
+        if (!evidence.emplace(descriptor.dataset_id, std::move(descriptor)).second) {
+            return reject("evidence_identity_duplicate:" + member.path);
+        }
+    }
+    std::vector<UnitDefinition> definitions;
+    for (const auto &member : members) {
+        if (member.kind != "unit_definitions") continue;
+        const auto root = nlohmann::json::parse(member.bytes);
+        const auto strict_reference_fields = [&](const nlohmann::json &entry) {
+            if (!entry.is_object() || !entry.contains("name") || !entry["name"].is_string() ||
+                entry["name"].get<std::string>().empty())
+                return false;
+            for (const auto *field : {"sensor_ref", "engine_ref", "ew_suite_ref"}) {
+                if (entry.contains(field) &&
+                    (!entry[field].is_string() || entry[field].get<std::string>().empty()))
+                    return false;
+            }
+            if (entry.contains("sensor_refs")) {
+                if (!entry["sensor_refs"].is_array()) return false;
+                for (const auto &ref : entry["sensor_refs"]) {
+                    if (!ref.is_string() || ref.get<std::string>().empty()) return false;
+                }
+                // The legacy mapper's array branch skips the inline sensor.
+                if (entry.contains("sensor")) return false;
+            }
+            if (entry.contains("embarked_air_ops")) {
+                const auto &ops = entry["embarked_air_ops"];
+                if (!ops.is_object()) return false;
+                if (ops.contains("helo_unit_name") &&
+                    (!ops["helo_unit_name"].is_string() ||
+                     ops["helo_unit_name"].get<std::string>().empty()))
+                    return false;
+            }
+            if (entry.contains("default_loadout")) {
+                if (!entry["default_loadout"].is_object()) return false;
+                for (const auto &[station, stores] : entry["default_loadout"].items()) {
+                    if (station.empty() || station.front() == '0' ||
+                        station.find_first_not_of("0123456789") != std::string::npos)
+                        return false;
+                    if (stores.is_string()) {
+                        if (stores.get<std::string>().empty()) return false;
+                    } else if (stores.is_array() && !stores.empty()) {
+                        for (const auto &store : stores) {
+                            if (!store.is_string() || store.get<std::string>().empty())
+                                return false;
+                        }
+                    } else
+                        return false;
+                }
+            }
+            // The legacy mapper currently does not interpret these fields.
+            // Strict selection must not quietly claim to have closed them.
+            return !entry.contains("rcs_profile_ref") && !entry.contains("rcs");
+        };
+        if (!root.is_object()) return reject("definition_document_invalid:" + member.path);
+        if (root.contains("units")) {
+            if (!root["units"].is_array() || root["units"].empty() || root.contains("name") ||
+                root.contains("type"))
+                return reject("definition_document_invalid:" + member.path);
+            for (const auto &entry : root["units"]) {
+                if (!strict_reference_fields(entry))
+                    return reject("definition_reference_shape_invalid:" + member.path);
+            }
+        } else if (!strict_reference_fields(root)) {
+            return reject("definition_reference_shape_invalid:" + member.path);
+        }
+        if (!parse_unit_document(root, definitions, error, &evidence)) {
+            return false;
+        }
+    }
+    if (definitions.empty()) return reject("definitions_required");
+    namespace kernel = echelon_forge::kernel;
+    kernel::DeclarationIndex index;
+    const auto key = [](const std::string &name) {
+        return kernel::DeclarationKey{"content.unit_definition", name, std::nullopt};
+    };
+    for (std::size_t i = 0; i < definitions.size(); ++i) {
+        const auto &def = definitions[i];
+        if (def.name.empty()) return reject("definition_name_required");
+        const auto added =
+            index.register_raw({key(def.name), std::to_string(static_cast<int>(def.type)),
+                                "content.unit_catalog", std::nullopt, i});
+        if (!added) return reject("definition_duplicate:" + def.name);
+    }
+    const auto frozen = index.freeze();
+    if (!frozen) throw std::logic_error("unit catalog declaration freeze failed");
+    std::vector<kernel::ExplicitReference> references;
+    std::vector<std::string> nodes;
+    std::vector<kernel::DependencyEdge> materialization_edges;
+    for (const auto &def : definitions) {
+        nodes.push_back(def.name);
+        const auto add = [&](const std::string &slot, const std::string &target, UnitType type) {
+            references.push_back({key(def.name), slot, key(target),
+                                  std::to_string(static_cast<int>(type)), std::nullopt});
+        };
+        if (!def.sensor_ref.empty()) add("sensor", def.sensor_ref, UnitType::Sensor);
+        for (std::size_t i = 0; i < def.sensor_refs.size(); ++i) {
+            add("sensor:" + std::to_string(i), def.sensor_refs[i], UnitType::Sensor);
+        }
+        if (!def.engine_ref.empty()) add("engine", def.engine_ref, UnitType::Engine);
+        if (!def.ew_suite_ref.empty()) add("ew", def.ew_suite_ref, UnitType::EWSuite);
+        if (!def.rcs_profile_ref.empty()) add("rcs", def.rcs_profile_ref, UnitType::RCSProfile);
+        for (const auto &[station, stores] : def.default_loadout) {
+            for (std::size_t i = 0; i < stores.size(); ++i) {
+                add("store:" + std::to_string(station) + ":" + std::to_string(i), stores[i],
+                    UnitType::Missile);
+            }
+        }
+        if (def.has_embarked_air_ops && def.embarked_air_ops.enabled &&
+            !def.embarked_air_ops.helo_unit_name.empty()) {
+            const auto &target = def.embarked_air_ops.helo_unit_name;
+            add("embarked_air", target, UnitType::Aircraft);
+            materialization_edges.push_back({target, def.name});
+        }
+        if (def.has_aircraft_vulnerability &&
+            !def.aircraft_vulnerability.evidence_dataset_ref.empty()) {
+            const auto found = evidence.find(def.aircraft_vulnerability.evidence_dataset_ref);
+            if (found == evidence.end() || found->second.target_type != def.name) {
+                return reject("evidence_dependency_missing_or_wrong_target:" + def.name);
+            }
+        }
+    }
+    const auto bound = kernel::bind_explicit(frozen.value(), references);
+    if (!bound.valid()) {
+        return reject("definition_dependency_invalid:" + bound.issues.front().consumer.local_id +
+                      ":" + bound.issues.front().slot);
+    }
+    // Only recursively materialized children need a DAG; ordinary name relations
+    // are not automatically execution dependencies.
+    if (!kernel::order_dependencies(nodes, materialization_edges).valid()) {
+        return reject("materialization_cycle");
+    }
+    out_definitions = std::move(definitions);
+    return true;
 }
 
 namespace content_compile {
