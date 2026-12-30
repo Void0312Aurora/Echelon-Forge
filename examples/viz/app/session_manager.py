@@ -1,15 +1,25 @@
 from __future__ import annotations
 
 import argparse
+from copy import deepcopy
+from dataclasses import dataclass
 import os
 import threading
 import time
 from typing import Iterable
 
-from examples.viz.app.asset_registry import list_asset_registries, load_asset_registry
+from examples.viz.app.asset_registry import list_asset_registries, load_asset_registry, parse_registry_pin
+from examples.viz.app.presentation_assets import LoadedAssetRegistry
 from examples.viz.app.profile_loader import list_viz_profiles, load_viz_profile
 from examples.viz.runtime.scene_geometry import load_scene_geometry_payload
 from examples.viz.runtime.viz_session import VizSession
+
+
+@dataclass(frozen=True)
+class _Presentation:
+    registry: LoadedAssetRegistry
+    profile: dict | None = None
+    geometry: dict | None = None
 
 
 class SessionManager:
@@ -19,6 +29,9 @@ class SessionManager:
         self.session: VizSession | None = None
         self.current_profile: dict | None = None
         self.asset_registry = load_asset_registry()
+        # A retry is a new load, not a new content identity. Publish both
+        # together with the selected bodies in one registry pointer.
+        self.asset_registry["load_generation"] = 1
         self.scene_geometry: dict | None = None
         # Bumped on every scene-geometry (re)load; part of the cache key so
         # frontends refetch even across bundles with colliding declared ids.
@@ -31,6 +44,9 @@ class SessionManager:
         # Serializes session transitions (load/stop/shutdown): concurrent
         # threaded socket handlers must never race two replacements.
         self._transition_lock = threading.Lock()
+        # Worker callbacks can report status while the transition lock drains
+        # their task. Never wait for a worker while holding this short lock.
+        self._publication_lock = threading.Lock()
 
     def list_scenarios(self, roots: Iterable[str] | None = None) -> list[str]:
         search_roots = list(roots or ["scenarios"])
@@ -67,6 +83,20 @@ class SessionManager:
         registry = self.asset_registry
         return registry.verified_assets.get(digest)
 
+    def asset_registry_payload(self) -> dict:
+        # Only detached display metadata crosses the status/HTTP boundary.
+        return deepcopy(dict(self.asset_registry))
+
+    def _install_registry_locked(self, staged: LoadedAssetRegistry) -> None:
+        staged["load_generation"] = self.asset_registry["load_generation"] + 1
+        self.asset_registry = staged
+
+    def _install_presentation_locked(self, selection: _Presentation) -> None:
+        self.current_profile = selection.profile
+        self._install_registry_locked(selection.registry)
+        self.scene_geometry = selection.geometry
+        self._scene_geometry_generation += 1
+
     def current(self) -> VizSession | None:
         return self.session
 
@@ -91,27 +121,20 @@ class SessionManager:
         }
 
     def status_payload(self) -> dict:
-        session = self.session
-        if session is None:
-            return {
-                "loaded": False,
-                "session": None,
-                "scenarios": self.list_scenarios(),
-                "profiles": self.list_profiles(),
-                "asset_registries": self.list_asset_registries(),
-                "profile": self.current_profile["summary"] if isinstance(self.current_profile, dict) else None,
-                "asset_registry": self.asset_registry,
-                "scene_geometry": self._scene_geometry_status(),
-            }
+        with self._publication_lock:
+            session = self.session
+            profile = self.current_profile
+            registry = self.asset_registry
+            geometry = self._scene_geometry_status()
         return {
-            "loaded": True,
-            "session": session.status_payload(),
+            "loaded": session is not None,
+            "session": session.status_payload() if session is not None else None,
             "scenarios": self.list_scenarios(),
             "profiles": self.list_profiles(),
             "asset_registries": self.list_asset_registries(),
-            "profile": self.current_profile["summary"] if isinstance(self.current_profile, dict) else None,
-            "asset_registry": self.asset_registry,
-            "scene_geometry": self._scene_geometry_status(),
+            "profile": deepcopy(profile["summary"]) if profile is not None else None,
+            "asset_registry": deepcopy(dict(registry)),
+            "scene_geometry": geometry,
         }
 
     def emit_status(self) -> None:
@@ -121,10 +144,13 @@ class SessionManager:
             self.socketio.emit("viz_session_status", session.status_payload())
 
     def load_session(self, scenario: str, overrides: dict | None = None) -> VizSession:
+        selection = _Presentation(load_asset_registry())
         with self._transition_lock:
-            return self._load_session_locked(scenario, overrides)
+            return self._load_session_locked(scenario, overrides, selection=selection)
 
-    def _load_session_locked(self, scenario: str, overrides: dict | None = None) -> VizSession:
+    def _load_session_locked(
+        self, scenario: str, overrides: dict | None = None, *, selection: _Presentation | None = None,
+    ) -> VizSession:
         base = argparse.Namespace(**vars(self.default_args)) if self.default_args is not None else argparse.Namespace()
         setattr(base, "scenario", str(scenario))
         if overrides:
@@ -156,8 +182,24 @@ class SessionManager:
             status_callback=self.emit_status,
             session_id=self._session_generation,
         )
-        self.session = session
-        task = self.socketio.start_background_task(session.run_loop)
+        # The first status (including an immediate worker callback) must pair
+        # the new scenario with its own selection, never the retired profile.
+        with self._publication_lock:
+            previous = _Presentation(self.asset_registry, self.current_profile, self.scene_geometry)
+            previous_generation = self._scene_geometry_generation
+            self.session = session
+            if selection is not None:
+                self._install_presentation_locked(selection)
+        try:
+            task = self.socketio.start_background_task(session.run_loop)
+        except Exception:
+            with self._publication_lock:
+                self.session = None  # the prior worker already stopped
+                self.current_profile = previous.profile
+                self.asset_registry = previous.registry
+                self.scene_geometry = previous.geometry
+                self._scene_geometry_generation = previous_generation
+            raise
         self._tasks.append(task)
         self.emit_status()
         return session
@@ -169,19 +211,16 @@ class SessionManager:
         # never leave one profile's metadata paired with another scenario.
         profile = load_viz_profile(profile_ref)
         registry_ref = str(profile.get("asset_registry") or "").strip()
-        staged_registry = load_asset_registry(registry_ref or None)
+        pin = parse_registry_pin(profile["asset_registry_pin"]) if "asset_registry_pin" in profile else None
+        staged_registry = load_asset_registry(registry_ref or None, expected_pin=pin)
         snapshot_id = str(profile.get("scene_geometry_snapshot") or "").strip()
         staged_geometry = load_scene_geometry_payload(snapshot_id) if snapshot_id else None
 
         with self._transition_lock:
             session = self._load_session_locked(
-                profile["scenario"], overrides=profile.get("session_overrides")
+                profile["scenario"], overrides=profile.get("session_overrides"),
+                selection=_Presentation(staged_registry, profile, staged_geometry),
             )
-            # The session started; commit the staged metadata with it.
-            self.current_profile = profile
-            self.asset_registry = staged_registry
-            self.scene_geometry = staged_geometry
-            self._scene_geometry_generation += 1
 
         startup = profile.get("startup", {}) if isinstance(profile, dict) else {}
         try:
@@ -195,12 +234,20 @@ class SessionManager:
         return session
 
     def clear_profile_selection(self) -> None:
-        self.current_profile = None
-        self.asset_registry = load_asset_registry()
-        self.scene_geometry = None
+        staged = load_asset_registry()
+        with self._transition_lock, self._publication_lock:
+            self._install_presentation_locked(_Presentation(staged))
 
     def load_asset_registry_only(self, registry_ref: str) -> None:
-        self.asset_registry = load_asset_registry(registry_ref)
+        # An explicitly pinned profile constrains the picker too, including aliases.
+        # Replacing or clearing that profile is the explicit release of its pin.
+        profile = self.current_profile
+        pin = parse_registry_pin(profile["asset_registry_pin"]) if profile and "asset_registry_pin" in profile else None
+        staged = load_asset_registry(registry_ref, expected_pin=pin)
+        with self._transition_lock, self._publication_lock:
+            if self.current_profile is not profile:
+                raise ValueError("viz.presentation.profile_changed_during_selection")
+            self._install_registry_locked(staged)
         self.emit_status()
 
     def start_current(self) -> None:
