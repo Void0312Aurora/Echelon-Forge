@@ -140,6 +140,24 @@ step 在入口捕获自身已完成的 token，在调用 owner 前和发布输�
 这不提供通用 callback 重入、并发同步、model 副作用回滚或撤回已返回给独立持有者的值。
 单独使用 binding 的契约仍不要求使用前 reset，既有非 binding 调度器的行为不变。
 
+已接纳 scheduler 构造时，在注册 assignment 前核验选定 Policy identity；descriptor
+声明 decision cadence 时还须精确匹配。未声明 cadence 时仍由既有 scheduler 选择，
+不将 Policy cadence 等同于 native physical step。同一已接纳 scheduler 同步递归 `step`
+在第二次进入 model 前被拦下，并不引入并发执行。
+
+进入 projector/model 前的静态输入校验失败仍允许修正请求。进入不透明 observation projector、
+model、action extractor、authorizer 或 output projector 后若异常传播，私有状态被视为
+unknown，而非已回滚；scheduler 使入口 assignment 及 held output 失效，传播原异常，
+要求完成 reset 后再 retry 或 continuation。Callback 期间已完成的新 scheduler reset
+属于独立 assignment，不受旧调用失败牵连；terminal close 仍优先。Standalone binding
+与 legacy unbound scheduler 保留其明确 owner 行为。
+
+`DecisionRuntimeReport.clock_s` 和 `observation_version` 记录本次轮询；
+`decision_clock_s` 和 `decision_observation_version` 记录实际产生该动作的决策。
+沿用动作时只更新轮询信息；在同一时刻强制重新决策也能更新动作来源。
+缺少原观察标识时不能用当前轮询标识补写。已进入策略后的失败使原任职回到
+`READY`，重新 `reset` 前不得复用旧动作。这些报告字段不提供状态恢复接口。
+
 现有 owner 中的状态按下述边界区分：
 
 | 状态 | Owner 与处置 |
