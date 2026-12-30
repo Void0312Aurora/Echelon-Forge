@@ -8,17 +8,16 @@
 
 #include <vector>
 
-inline Sensor make_unit_definition_default_sensor_preset(
-    double max_range,
-    double fov_deg,
-    double scan_period,
-    double detection_prob,
-    double bearing_noise_std,
-    double range_noise_std,
-    double track_memory_s,
-    double aspect_influence,
-    int sensor_type
-) {
+namespace content {
+struct UnitCatalogMember;
+}
+
+inline Sensor make_unit_definition_default_sensor_preset(double max_range, double fov_deg,
+                                                         double scan_period, double detection_prob,
+                                                         double bearing_noise_std,
+                                                         double range_noise_std,
+                                                         double track_memory_s,
+                                                         double aspect_influence, int sensor_type) {
     Sensor sensor = make_unit_definition_default_sensor();
     sensor.max_range = max_range;
     sensor.fov_deg = fov_deg;
@@ -34,6 +33,11 @@ inline Sensor make_unit_definition_default_sensor_preset(
     return sensor;
 }
 
-bool load_unit_definitions_json(const std::string& path,
-                                std::vector<UnitDefinition>& out_definitions,
-                                std::string* error);
+bool load_unit_definitions_json(const std::string &path,
+                                std::vector<UnitDefinition> &out_definitions, std::string *error);
+
+// Strict selected-member ingress, reusing the same domain parsers without
+// reopening paths. Required references must close inside the selected members.
+bool parse_selected_unit_catalog_members(const std::vector<content::UnitCatalogMember> &members,
+                                         std::vector<UnitDefinition> &out_definitions,
+                                         std::string *error);

@@ -1,0 +1,157 @@
+#include "content/unit_catalog.h"
+#include "echelon_forge/kernel/hash.h"
+#include "runtime/contracts/content/unit_catalog_admission.h"
+
+#include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <utility>
+
+namespace {
+namespace fs = std::filesystem;
+using nlohmann::json;
+namespace kernel = echelon_forge::kernel;
+
+struct CatalogFixture {
+    fs::path root;
+    json manifest{{"schema_version", "echelon_forge.unit_catalog.v1"},
+                  {"catalog_id", "engineering.selected_catalog"},
+                  {"exact_version", "1"},
+                  {"members", json::array()}};
+
+    CatalogFixture() {
+        static std::atomic<std::uint64_t> sequence{0};
+        root = fs::temp_directory_path() /
+               ("ef-unit-catalog-" +
+                std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "-" +
+                std::to_string(++sequence));
+        fs::create_directories(root);
+    }
+    ~CatalogFixture() {
+        std::error_code error;
+        fs::remove_all(root, error);
+    }
+    void write(const std::string &path, const std::string &bytes) const {
+        std::ofstream output(root / path, std::ios::binary);
+        output << bytes;
+        REQUIRE(output.good());
+    }
+    void add(const std::string &path, const json &document,
+             const std::string &kind = "unit_definitions") {
+        const auto bytes = document.dump();
+        write(path, bytes);
+        manifest["members"].push_back(
+            {{"path", path},
+             {"kind", kind},
+             {"content_pin",
+              {{"profile", "raw-file-sha256.v1"}, {"digest", kernel::sha256_hex(bytes)}}}});
+    }
+    runtime::content::UnitCatalogRequest request() {
+        const auto bytes = manifest.dump();
+        write("manifest.json", bytes);
+        return {(root / "manifest.json").string(),
+                "engineering.selected_catalog",
+                "1",
+                {"raw-file-sha256.v1", kernel::sha256_hex(bytes)}};
+    }
+    void simple() {
+        add("selected.json",
+            {{"name", "SelectedFacility"}, {"type", "Facility"}, {"health", {{"max_hp", 73.0}}}});
+    }
+};
+} // namespace
+
+TEST_SUITE("unit_catalog_admission") {
+    TEST_CASE("shipped airbase catalog resolves the selected domain definition") {
+        const auto manifest =
+            fs::path(EF_SOURCE_ROOT) / "examples/config/native_airbase_catalog.v1.json";
+        const auto snapshot = content::read_unit_catalog(
+            manifest.string(), "native.generic_airbase", "1",
+            {"raw-file-sha256.v1",
+             "8e1463dc0530299475bfc3fb232196bfbfb04bfceecf9fb62107c629f7d6123c"});
+        REQUIRE(snapshot->definitions().size() == 1);
+        CHECK(snapshot->definitions().front().name == "Generic_Airbase");
+    }
+
+    TEST_CASE("independently selected manifest identity and member bytes must match") {
+        CatalogFixture fixture;
+        fixture.simple();
+        auto request = fixture.request();
+        SUBCASE("wrong manifest pin") {
+            request.manifest_pin.digest = std::string(64, '0');
+        }
+        SUBCASE("wrong profile") {
+            request.manifest_pin.profile = "canonical-json.v1";
+        }
+        SUBCASE("wrong identity") {
+            request.catalog_id = "other";
+        }
+        SUBCASE("wrong version") {
+            request.exact_version = "2";
+        }
+        SUBCASE("selected member replacement") {
+            fixture.write("selected.json", "{}");
+        }
+        CHECK_THROWS_AS((void)content::read_unit_catalog(request.manifest_path, request.catalog_id,
+                                                         request.exact_version,
+                                                         request.manifest_pin),
+                        std::invalid_argument);
+    }
+
+    TEST_CASE("manifest role shape duplicates and path closure fail before publication") {
+        CatalogFixture fixture;
+        fixture.simple();
+        SUBCASE("duplicate member") {
+            fixture.manifest["members"].push_back(fixture.manifest["members"][0]);
+        }
+        SUBCASE("unsupported role") {
+            fixture.manifest["members"][0]["kind"] = "research";
+        }
+        SUBCASE("parent traversal") {
+            fixture.manifest["members"][0]["path"] = "../selected.json";
+        }
+        SUBCASE("unknown fields") {
+            fixture.manifest["also_read_directory"] = true;
+        }
+        SUBCASE("wrong schema") {
+            fixture.manifest["schema_version"] = "other";
+        }
+        SUBCASE("member wrong pin profile") {
+            fixture.manifest["members"][0]["content_pin"]["profile"] = "other";
+        }
+        const auto request = fixture.request();
+        CHECK_THROWS_AS((void)content::read_unit_catalog(request.manifest_path, request.catalog_id,
+                                                         request.exact_version,
+                                                         request.manifest_pin),
+                        std::invalid_argument);
+    }
+
+    TEST_CASE(
+        "duplicate unit names and wrong or missing dependencies do not use ambient builtins") {
+        CatalogFixture fixture;
+        fixture.add(
+            "platform.json",
+            {{"name", "SelectedAircraft"}, {"type", "Aircraft"}, {"engine_ref", "SelectedEngine"}});
+        SUBCASE("missing target") {}
+        SUBCASE("ambient builtin target") {
+            fixture.add(
+                "engine.json",
+                {{"name", "SelectedEngine"}, {"type", "Aircraft"}, {"sensor_ref", "Aircraft"}});
+        }
+        SUBCASE("wrong target kind") {
+            fixture.add("engine.json", {{"name", "SelectedEngine"}, {"type", "Sensor"}});
+        }
+        SUBCASE("duplicate declaration") {
+            fixture.add("duplicate.json", {{"name", "SelectedAircraft"}, {"type", "Facility"}});
+        }
+        const auto request = fixture.request();
+        CHECK_THROWS_AS((void)content::read_unit_catalog(request.manifest_path, request.catalog_id,
+                                                         request.exact_version,
+                                                         request.manifest_pin),
+                        std::invalid_argument);
+    }
+}

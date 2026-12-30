@@ -26,3 +26,18 @@ owns a maintained C++ ground command/tasking subdomain or full ground runtime.
 ## Dependency Direction
 
 `core/engine` and `models/core` may consume `content/`. `content/` does not depend on `core/engine`, `runtime/facade`, or `interfaces/python`.
+
+The selected unit-catalog owner consumes the independent Kernel byte/hash,
+structural JSON, declaration binding and finite dependency helpers. Only those
+explicit ingress implementation edges are admitted; domain interpretation stays
+in the existing unit-definition mapper, not Kernel or a second resolver.
+
+## Selected native unit catalogs
+
+[Catalog admission](../../docs/systems/content/unit_catalog_admission.md) adds an
+explicit `echelon_forge.unit_catalog.v1` consumer beside legacy file/directory
+loading. An independently selected raw manifest pin fixes the ordered inventory
+of raw-pinned unit-definition and optional vulnerability-evidence members.
+There is no directory discovery, last-file-wins rule, ambient built-in reference
+fallback, Research promotion or network acquisition on this path. Required typed
+definition/evidence references close before issuing the immutable snapshot.

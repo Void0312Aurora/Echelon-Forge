@@ -355,6 +355,7 @@ set(EF_MODEL_DEFAULT_SOURCES
 set(EF_CONTENT_SOURCES
     src/content/unit_definition_loader.cpp
     src/content/content_compile_passes.cpp
+    src/content/unit_catalog.cpp
 )
 
 set(EF_RUNTIME_COMPOSITION_CONTRACT_SOURCES
@@ -538,11 +539,13 @@ target_include_directories(ef_content PUBLIC
 )
 
 target_link_libraries(ef_content PUBLIC
+    EchelonForge::kernel
     flecs::flecs
     spdlog::spdlog
     nlohmann_json::nlohmann_json
     Threads::Threads
 )
+target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
 
 # --- Core Library ---
 add_library(ef_core STATIC
@@ -1097,6 +1100,7 @@ set(EF_TEST_SOURCES
     src/tests/test_simulation_kernel_smoke.cpp
     src/tests/test_components_basic.cpp
     src/tests/test_content_compile_passes.cpp
+    src/tests/test_unit_catalog_admission.cpp
     src/tests/test_aero_physics_common.cpp
     src/tests/test_submarine_bathymetry.cpp
     src/tests/test_acoustic_active_mode.cpp

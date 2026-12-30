@@ -1,0 +1,15 @@
+{
+  "schema_version": "echelon_forge.unit_catalog.v1",
+  "catalog_id": "native.generic_airbase",
+  "exact_version": "1",
+  "members": [
+    {
+      "path": "database/facilities/generic_airbase.json",
+      "kind": "unit_definitions",
+      "content_pin": {
+        "profile": "raw-file-sha256.v1",
+        "digest": "2221f88069f3f688ae5108c2c2f79c37b49cecc79eece4d9f4ad9530b2c74510"
+      }
+    }
+  ]
+}
