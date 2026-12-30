@@ -74,6 +74,9 @@ def test_runtime_holds_action_until_expiry_and_exposes_provenance() -> None:
     assert first.report.policy_id == "air-1.model"
     assert held.report.action_source == DECISION_RUNTIME_ACTION_HELD
     assert held.action == first.action
+    assert (held.report.clock_s, held.report.observation_version) == (1.0, "v2")
+    assert (held.report.decision_clock_s, held.report.decision_observation_version) == (0.0, "v1")
+    assert (renewed.report.decision_clock_s, renewed.report.decision_observation_version) == (2.0, "v3")
     assert renewed.report.action_source == DECISION_RUNTIME_ACTION_DECIDED
     assert renewed.action != first.action
     assert model.reset_contexts[0]["episode_seed"] == 17
@@ -291,6 +294,112 @@ def _record_runtime(*, bound=True, stateful=False, binding_type=PolicyRuntimeBin
         policy, admission, model, bounds=((0, 1),), timing="window", **binding_kwargs,
     )
     return DecisionRuntimeAgent(spec, binding), model, binding
+
+
+def test_bound_runtime_rejects_policy_identity_and_declared_cadence_mismatch_before_registration():
+    from dataclasses import replace
+
+    agent, model, binding = _record_runtime()
+    with pytest.raises(ValueError, match="assignment_policy_mismatch"):
+        DecisionRuntimeAgent(replace(agent.spec, policy_id="another.logical.process"), binding)
+    assert list(binding._scheduler_owners.values()) == [agent]
+    declared = replace(binding.policy, decision_period_s=2)
+    admission = admit_policy(
+        declared, AgentBinding("record-reader", frozenset({"agent_observation"}),
+                               frozenset({"record-interface"}), frozenset({"record-read"})),
+        field_catalogue={}, observation_version=(1, 0),
+        action_versions={"record-interface": (1, 0)}, action_dimensions={"record-interface": 1},
+    )
+    timed = PolicyRuntimeBinding(declared, admission, model, bounds=((0, 1),), timing="window")
+    with pytest.raises(ValueError, match="assignment_cadence_mismatch"):
+        DecisionRuntimeAgent(agent.spec, timed)
+    assert not timed._scheduler_owners
+    accepted = DecisionRuntimeAgent(replace(agent.spec, decision_period_s=2), timed)
+    accepted.reset()
+    assert accepted.step(observation={}, clock_s=0).report.action_source == "decided"
+    for time in (0.05, 0.1, 0.5, 1.9):
+        assert accepted.step(observation={}, clock_s=time).report.action_source == "held"
+    assert accepted.step(observation={}, clock_s=2).report.decision_index == 2
+
+
+@pytest.mark.parametrize("failure_site", ["model", "validation", "authorization", "projection"])
+def test_failed_admitted_decision_retires_unknown_private_state_not_prior_output(failure_site):
+    allowed = True
+    def authorize(*_):
+        return allowed
+    def project(action):
+        if not allowed and failure_site == "projection":
+            raise LookupError("projection failed after private model advance")
+        return action
+    agent, model, binding = _record_runtime(action_authorizer=authorize if failure_site == "authorization" else None,
+                                             action_projector=project)
+    roster = DecisionRuntimeRoster([agent])
+    _prime_record_cache(agent)
+    member = roster.capture_member(agent.spec.agent_id)
+    allowed = False
+    if failure_site == "model":
+        def fail():
+            raise RuntimeError("model failed after private state advance")
+        model.on_read = fail
+    elif failure_site == "validation":
+        binding._action_values = lambda _: (float("nan"),)
+    before = len(model.events)
+    with pytest.raises((ValueError, RuntimeError, LookupError)):
+        agent.step(observation={}, clock_s=10)
+    assert len(model.events) == before + 1  # owner executed; no rollback claim
+    assert agent.status == DECISION_RUNTIME_STATUS_READY
+    assert not agent._has_action and agent._last_action is None
+    with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_not_live"):
+        roster.agent(member)
+    for force in (False, True):
+        with pytest.raises(RuntimeError, match="must be reset"):
+            agent.step(observation={}, clock_s=11, force_decide=force)
+    allowed = True
+    model.on_read = lambda: None
+    binding._action_values = lambda _: (0,)
+    agent.reset()
+    assert agent.step(observation={}, clock_s=0).report.decision_index == 1
+    assert roster.capture_member(agent.spec.agent_id)._epoch is not member._epoch
+
+
+def test_admitted_decision_reentry_is_rejected_without_second_model_invocation():
+    agent, model, _ = _record_runtime()
+    agent.reset()
+    def nested():
+        with pytest.raises(RuntimeError, match="step_in_progress"):
+            agent.step(observation={}, clock_s=0)
+    model.on_read = nested
+    assert agent.step(observation={}, clock_s=0).report.decision_index == 1
+    assert model.events == ["reset", "read"]
+
+
+def test_callback_failure_does_not_retire_a_completed_replacement_reset():
+    agent, model, _ = _record_runtime()
+    _prime_record_cache(agent)
+
+    def reset_then_fail():
+        agent.reset(episode_seed=27)
+        raise LookupError("old callback failed after new reset")
+
+    model.on_read = reset_then_fail
+    with pytest.raises(LookupError, match="old callback failed"):
+        agent.step(observation={}, clock_s=10)
+    assert agent.status == DECISION_RUNTIME_STATUS_RUNNING
+    model.on_read = lambda: None
+    assert agent.step(observation={}, clock_s=0).report.decision_index == 1
+
+
+def test_legacy_decision_failure_preserves_documented_opaque_owner_retry():
+    agent, model, _ = _record_runtime(bound=False)
+    _prime_record_cache(agent)
+    def fail():
+        raise RuntimeError("legacy owner fault")
+    model.on_read = fail
+    with pytest.raises(RuntimeError, match="legacy owner fault"):
+        agent.step(observation={}, clock_s=10)
+    assert agent.status == DECISION_RUNTIME_STATUS_RUNNING
+    model.on_read = lambda: None
+    assert agent.step(observation={}, clock_s=10).report.decision_index == 2
 
 
 def _prime_record_cache(agent):
@@ -639,8 +748,8 @@ def test_member_reference_requires_explicit_admitted_policy_role_scope_and_activ
         roster.capture_member(legacy.spec.agent_id)
 
     agent, _, binding = _record_runtime()
-    # Historical unspecified scope and policy ID remain available through
-    # legacy scheduling, but are not sufficient for a live member reference.
+    # Unspecified scope still schedules but cannot issue a live member reference.
+    # A different Policy identity now fails at admitted construction, before reset.
     for policy_id, scope, active, error in (
         ("ordinary-record", "unspecified", True, "member_scope_mismatch"),
         ("other-policy", "record-read", True, "member_scope_mismatch"),
@@ -651,6 +760,10 @@ def test_member_reference_requires_explicit_admitted_policy_role_scope_and_activ
             "record-agent", policy_id, "laboratory", "record-reader",
             authority_scope=scope, active=active,
         )
+        if policy_id != binding.policy.policy_id:
+            with pytest.raises(ValueError, match="assignment_policy_mismatch"):
+                DecisionRuntimeAgent(spec, binding)
+            continue
         owner = DecisionRuntimeAgent(spec, binding)
         owner.reset()
         another = DecisionRuntimeRoster([owner])
@@ -1332,3 +1445,54 @@ def test_roster_transition_refuses_during_current_dispatch(dispatch):
     assert roster.snapshot() == ()
     with pytest.raises(DecisionRuntimeMemberReferenceError, match="member_stale"):
         roster.agent(expected)
+
+
+def test_same_clock_forced_decision_replaces_held_origin_and_missing_history_cannot_invent_it():
+    from dataclasses import replace
+
+    agent = DecisionRuntimeAgent(_spec("navigator", period=1), _FakeModel())
+    agent.reset()
+    try:
+        agent.step(observation=1, clock_s=0, observation_version="source:1")
+        fresh = agent.step(observation=2, clock_s=0, observation_version="source:2", force_decide=True)
+        held = agent.step(observation=3, clock_s=0.5, observation_version="poll:3")
+        assert fresh.report.decision_index == held.report.decision_index == 2
+        assert held.report.decision_clock_s == 0
+        assert held.report.decision_observation_version == "source:2"
+        state = agent._capture_continuation_state()
+        assert state.last_decision_observation_version == "source:2"
+        with pytest.raises(ValueError, match="output_origin_mismatch"):
+            replace(state, last_decision_observation_version=None).validate()
+        legacy = dict(vars(agent))
+        del legacy["_last_decision_observation_version"]
+        del agent._last_decision_observation_version
+        agent.__setstate__(legacy)
+        with pytest.raises(RuntimeError, match="held_output_origin_unavailable"):
+            agent.step(observation=4, clock_s=0.6, observation_version="poll:4")
+        agent.reset()
+        assert agent._capture_continuation_state().last_decision_observation_version is None
+        assert agent.step(observation=0, clock_s=0).report.decision_observation_version == ""
+    finally:
+        agent.close()
+
+
+def test_live_decision_cannot_relabel_its_origin_or_claim_restore_at_the_action_gate():
+    seen = []
+    agent, model, _ = _record_runtime(action_authorizer=lambda _a, context, _dt: seen.append(context) or True)
+
+    def decide(*, observation, context, dt):
+        assert "continuation_restore" not in context
+        context.update(continuation_restore=True, observation_version="model-label", clock_s=99)
+        return (0,)
+
+    model.decide = decide
+    try:
+        agent.reset()
+        step = agent.step(observation={}, clock_s=3, observation_version="original",
+                          context={"continuation_restore": True, "decision_clock_s": 9,
+                                   "decision_observation_version": "caller-label"})
+        assert seen[0]["clock_s"] == step.report.decision_clock_s == 3
+        assert seen[0]["observation_version"] == step.report.decision_observation_version == "original"
+        assert not {"continuation_restore", "decision_clock_s", "decision_observation_version"} & seen[0].keys()
+    finally:
+        agent.close()
