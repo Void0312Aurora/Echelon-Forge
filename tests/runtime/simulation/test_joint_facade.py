@@ -16,6 +16,7 @@ from python.tasking_contracts.air.registry import AIR_SCRIPTED_MODEL_REGISTRY
 from python.tasking_contracts.joint.coordination import (
     JOINT_SCRIPTED_MODEL_REGISTRY,
     SCRIPTED_JOINT_TASK_GRAPH_VERSION,
+    ScriptedJointCoordinationIntent,
     ScriptedJointTaskGraph,
 )
 from python.tasking_contracts.joint.runtime import ScriptedJointRuntimeConsumer
@@ -294,4 +295,42 @@ def test_fractional_link_due_boundary_routes_to_actual_native_owner():
         with pytest.raises(ValueError, match="expired"):
             router.route(delivered, clock_s=1.1)
     finally:
+        backend.close()
+
+
+def test_native_command_router_rejects_relabelled_intents_before_any_grant_or_builder():
+    from dataclasses import replace
+    from python.tasking_contracts.joint.command_link import ScriptedJointCommandLink
+
+    graph = _graph()
+    backend = FacadeBatchBackend(database_path=DATABASE, setup_factory=_setup)
+    link = ScriptedJointCommandLink(graph)
+    calls = []
+    try:
+        key = backend.reset().entity_keys[0]
+        router = JointFacadeCommandRouter(
+            backend, entity_key_by_node={"air:lead": key}, task_graph=graph,
+            command_builder_by_node={"air:lead": lambda item: calls.append("builder") or _air_command(item)},
+            command_authorizer=lambda *_: calls.append("grant") or True,
+        )
+        intent = ScriptedJointCoordinationIntent(
+            "joint:director", graph.graph_id, graph.task_group_id, graph.coordination_mode,
+            ("air:lead",), 0, "decision:0", "available", "task_graph_coordination",
+        )
+        before = backend.read_command_chain()["mission_commands"][0].shared_core.command_code
+        for wrong in (replace(intent, task_group_id=4), replace(intent, coordination_mode="other"),
+                      replace(intent, target_node_ids=("naval:screen",)), replace(intent, producer_id="air:lead"),
+                      replace(intent, clock_s=0.2)):
+            link.send(source_node_id="joint:director", target_node_id="air:lead", payload=wrong, clock_s=0, delay_s=1)
+        for item in link.deliver(clock_s=1):
+            with pytest.raises(ValueError, match="mismatched coordination intent"):
+                router.route((item,), clock_s=1)
+        assert calls == []
+        assert backend.read_command_chain()["mission_commands"][0].shared_core.command_code == before
+        link.send(source_node_id="joint:director", target_node_id="air:lead", payload=intent, clock_s=1)
+        assert router.route(link.deliver(clock_s=1), clock_s=1) == ("air:lead",)
+        assert "builder" in calls and "grant" in calls
+        assert backend.read_command_chain()["mission_commands"][0].shared_core.command_code == 2
+    finally:
+        link.close()
         backend.close()

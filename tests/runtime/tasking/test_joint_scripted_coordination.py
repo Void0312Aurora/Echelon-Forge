@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -10,6 +12,7 @@ from python.tasking_contracts.joint.coordination import (
     JOINT_SCRIPTED_MODEL_REGISTRY,
     SCRIPTED_JOINT_TASK_GRAPH_VERSION,
     ScriptedJointCoordinationIntent,
+    ScriptedJointCoordinationModel,
     ScriptedJointTaskGraph,
 )
 from python.tasking_contracts.joint.runtime import ScriptedJointRuntimeConsumer
@@ -429,8 +432,6 @@ def _intent():
 
 
 def test_joint_authorized_disconnected_and_reachable_unauthorized_are_distinct():
-    from dataclasses import replace
-
     consumer = _consumer(transport_edges=(("joint:director", "naval:screen"),))
     try:
         with pytest.raises(ValueError, match="undeclared transport edge"):
@@ -444,6 +445,43 @@ def test_joint_authorized_disconnected_and_reachable_unauthorized_are_distinct()
         assert consumer.command_link.deliver(clock_s=0) == (report,)
         assert consumer.graph.allows_command("joint:director", "air:lead")
         assert not consumer.graph.allows_command("joint:director", "naval:screen")
+    finally:
+        consumer.close()
+
+
+def test_joint_selected_relay_does_not_grant_intermediate_command_authority(monkeypatch):
+    consumer = _consumer(
+        transport_edges=(("joint:director", "naval:screen"), ("naval:screen", "air:lead")),
+        transport_routes={("joint:director", "air:lead"): ("joint:director", "naval:screen", "air:lead")},
+    )
+    observations = {"air:lead": {"instruments": np.zeros(31, dtype=np.float32),
+                                "mission": np.asarray([1, 90, 1000, 120], dtype=np.float32)},
+                    "naval:screen": None, "joint:director": {}}
+    received = []
+    model = consumer.roster.agent("air:lead").model
+    decide = model.decide
+
+    def witness(*, observation, context, dt):
+        received.append(tuple(context["joint_command_inbox"]))
+        return decide(observation=observation, context=context, dt=dt)
+
+    monkeypatch.setattr(model, "decide", witness)
+    try:
+        consumer.reset(context_by_node={"air:lead": {"observation": observations["air:lead"]}})
+        consumer.step(observations=observations, clock_s=0)
+        sent, = consumer.route_intent(_intent(), clock_s=0.1, delay_s=0.1)
+        consumer.step(observations=observations, clock_s=0.2)
+        assert consumer.pending_command_inboxes == {"air:lead": (sent,)}
+        assert not consumer.graph.allows_command("naval:screen", "air:lead")
+        # Revoking a hop after transport delivery still fences slower consumers.
+        consumer.command_link.set_edge_available("naval:screen", "air:lead", available=False, clock_s=0.2)
+        consumer.step(observations=observations, clock_s=1)
+        assert received[-1] == () and consumer.pending_command_inboxes == {}
+        assert consumer.command_rejections[-1].reason == "transport_unavailable_before_consumption"
+        consumer.command_link.set_edge_available("naval:screen", "air:lead", available=True, clock_s=1)
+        fresh, = consumer.route_intent(_intent(), clock_s=1)
+        consumer.step(observations=observations, clock_s=2)
+        assert received[-1] == (fresh,) and fresh.source_node_id == "joint:director"
     finally:
         consumer.close()
 
@@ -479,7 +517,9 @@ def test_current_owner_rechecks_scope_at_issue_delivery_and_inbox_consumption(mo
         consumer.command_link.restore(checkpoint)
         with pytest.raises(ValueError, match="command edge"):
             consumer.route_intent(_intent(), clock_s=1)
-        with pytest.raises(TypeError, match="state_transfer_unsupported"):
+        # The witness adds custom instance state. The actual Air codec still
+        # rejects that unsupported closure rather than silently dropping it.
+        with pytest.raises(TypeError, match="checkpoint_custom_state_unsupported"):
             consumer.snapshot()
     finally:
         consumer.close()
@@ -497,8 +537,6 @@ def test_joint_transport_fork_preserves_actual_adapter_and_graph_without_model_s
 
 @pytest.mark.parametrize("failure", ["authority", "transport"])
 def test_joint_preflights_all_targets_before_publishing_any(failure):
-    from dataclasses import replace
-
     graph_data = _graph()
     graph_data["authority_edges"][1] = {
         "parent_node_id": "joint:director", "child_node_id": "naval:screen", "relationship": "commands",
@@ -603,5 +641,135 @@ def test_external_envelope_inbox_is_rejected_before_transport_mutation():
         assert consumer.route_intent(_intent(), clock_s=0)[0].sequence == 2
         with pytest.raises(ValueError, match="owner-reserved"):
             consumer.reset(context_by_node=contexts)
+    finally:
+        consumer.close()
+
+
+@pytest.mark.parametrize("group", [True, False, 17.0, 17.9, "17", None, 0, -1])
+def test_group_identity_never_coerces_to_another_command_scope(group):
+    raw = _graph()
+    graph = ScriptedJointTaskGraph.from_mapping(raw)
+    for target in (raw, *raw["nodes"]):
+        target["task_group_id"] = group
+    with pytest.raises(ValueError, match="positive integer"):
+        ScriptedJointTaskGraph.from_mapping(raw)
+    with pytest.raises(ValueError, match="positive integer"):
+        replace(graph, task_group_id=group)
+    with pytest.raises(ValueError, match="positive integer"):
+        replace(graph.nodes[0], task_group_id=group)
+
+
+@pytest.mark.parametrize("missing", ["node_id", "role_id", "service_profile", "payload_ref", "authority_scope", "domain"])
+def test_missing_node_identity_does_not_become_the_literal_none(missing):
+    raw = _graph()
+    del raw["nodes"][1][missing]
+    with pytest.raises(ValueError, match=missing):
+        ScriptedJointTaskGraph.from_mapping(raw)
+
+
+def test_typed_graph_replacements_recheck_version_membership_and_support_endpoints():
+    raw = _graph()
+    graph = ScriptedJointTaskGraph.from_mapping(raw)
+    lead, screen, director = graph.nodes
+    command, support = graph.authority_edges
+    for field, value, reason in [
+        ("version", "scripted_joint_task_graph.v2", "unsupported joint task graph version"),
+        ("graph_id", None, "graph_id"), ("nodes", (lead, director), "unknown node"),
+        ("nodes", (lead, director, director), "unique"),
+        ("nodes", (lead, screen, replace(director, active=False)), "exactly one active"),
+        ("nodes", (replace(lead, task_group_id=18), screen, director), "task_group_id"),
+        ("authority_edges", (replace(support, supported_node_id="absent"),), "support edge"),
+        ("authority_edges", (replace(command, child_node_id="absent"),), "unknown node"),
+    ]:
+        with pytest.raises(ValueError, match=reason):
+            replace(graph, **{field: value})
+    with pytest.raises(TypeError, match="typed nodes"):
+        replace(graph, nodes=(raw["nodes"][0], screen, director))
+    with pytest.raises(TypeError, match="typed edges"):
+        replace(graph, authority_edges=raw["authority_edges"])
+    with pytest.raises(ValueError, match="unsupported joint task graph relationship"):
+        replace(support, relationship="delegates")
+    assert graph.command_target_ids(director.node_id) == (lead.node_id,)
+
+
+def test_admitted_graph_snapshots_mutable_lists_and_does_not_rebind_live_link_or_policy():
+    original = ScriptedJointTaskGraph.from_mapping(_graph())
+    edges, nodes = list(original.authority_edges), list(original.nodes)
+    selected = replace(original, nodes=nodes, authority_edges=edges)
+    model = ScriptedJointCoordinationModel()
+    link = ScriptedJointCommandLink(selected)
+    try:
+        model.reset(context={"task_graph": selected})
+        edges[1] = replace(edges[1], relationship="commands", supporting_node_id=None, supported_node_id=None)
+        nodes.clear()
+        assert selected == original and selected.command_target_ids("joint:director") == ("air:lead",)
+        assert all(not hasattr(value, "__dict__") for value in (selected, *selected.nodes, *selected.authority_edges))
+        for kind in ("delegates", "commmands", "transports", None):
+            incoming = _graph()
+            incoming["authority_edges"][0]["relationship"] = kind
+            with pytest.raises(ValueError, match="relationship"):
+                model.reset(context={"task_graph": incoming})
+        intent = model.decide(observation={}, context={}, dt=0.1)
+        assert intent.target_node_ids == ("air:lead",)
+        with pytest.raises(ValueError, match="undeclared command edge"):
+            link.send(source_node_id=intent.producer_id, target_node_id="naval:screen", payload=intent, clock_s=0)
+        assert not link.pending
+        issued = link.send(source_node_id=intent.producer_id, target_node_id="air:lead", payload=intent, clock_s=0)
+        assert link.deliver(clock_s=0) == (issued,)
+    finally:
+        model.close()
+        link.close()
+
+
+def test_derived_graph_cannot_replace_the_declared_permission_view():
+    class OtherGraph(ScriptedJointTaskGraph):
+        def command_target_ids(self, source_node_id):
+            return ("naval:screen",)
+
+    graph = OtherGraph.from_mapping(_graph())
+    with pytest.raises(TypeError, match="ScriptedJointTaskGraph"):
+        ScriptedJointCommandLink(graph)
+    with pytest.raises(TypeError, match="ScriptedJointTaskGraph"):
+        ScriptedJointRuntimeConsumer(graph, registries={})
+    with pytest.raises(TypeError, match="task_graph"):
+        ScriptedJointCoordinationModel().reset(context={"task_graph": graph})
+
+
+@pytest.mark.parametrize("change", [
+    {"graph_id": "different"}, {"task_group_id": 18}, {"task_group_id": 17.0},
+    {"coordination_mode": "different"}, {"clock_s": 2.0}, {"clock_s": float("nan")},
+    {"authority_scope": "platform_control"}, {"communication_state": "unavailable"},
+    {"target_node_ids": (" air:lead",)}, {"target_node_ids": ["air:lead"]},
+])
+def test_runtime_rejects_wrong_intent_selection_before_callbacks_and_transport(change):
+    calls = []
+    consumer = _consumer(command_authorizer=lambda *args: calls.append(args) or True)
+    try:
+        with pytest.raises(ValueError, match="intent graph or issue context"):
+            consumer.route_intent(replace(_intent(), **change), clock_s=1)
+        assert not calls and not consumer.command_link.receipts and not consumer.command_link.pending
+        issued, = consumer.route_intent(_intent(), clock_s=0.1)
+        assert issued.sequence == 1 and len(calls) == 1
+    finally:
+        consumer.close()
+
+
+def test_direct_transport_cannot_relabel_typed_intent_before_inbox_or_after_delay():
+    calls = []
+    consumer = _consumer(command_authorizer=lambda *args: calls.append(args) or True)
+    observation = {"instruments": np.zeros(31, dtype=np.float32),
+                   "mission": np.asarray([1, 90, 1000, 120], dtype=np.float32)}
+    try:
+        consumer.reset(context_by_node={"air:lead": {"observation": observation}})
+        wrong = [replace(_intent(), task_group_id=18), replace(_intent(), producer_id="naval:screen"),
+                 replace(_intent(), target_node_ids=("naval:screen",)), replace(_intent(), clock_s=0.25)]
+        messages = tuple(consumer.command_link.send(
+            source_node_id="joint:director", target_node_id="air:lead", payload=action,
+            clock_s=0, delay_s=0.5,
+        ) for action in wrong)
+        consumer.step(observations={"air:lead": observation, "naval:screen": None, "joint:director": {}}, clock_s=0.5)
+        assert consumer.last_delivered_commands == messages
+        assert tuple(row.envelope for row in consumer.command_rejections) == messages
+        assert not calls and not consumer.pending_command_inboxes
     finally:
         consumer.close()
