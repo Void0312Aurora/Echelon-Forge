@@ -1,6 +1,9 @@
 #include <doctest/doctest.h>
 
 #include "components/physics/dynamics.h"
+#include "components/physics/forces.h"
+#include "components/physics/performance.h"
+#include "components/domains/air/platform/flight_dynamics_tuning.h"
 #include "components/physics/control_law.h"
 #include "components/physics/control_surface.h"
 #include "components/physics/instruments.h"
