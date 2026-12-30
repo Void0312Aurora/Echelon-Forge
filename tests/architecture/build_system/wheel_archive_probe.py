@@ -1,7 +1,7 @@
 """Static wheel integrity and exact installed source/resource qualification.
 
-The production check covers all four installed source/resource roots, the two scripted
-Air policy files, two native artifacts and backend metadata. Import/runtime behavior remains a separate probe.
+The production check covers installed source roots, exact selected resources,
+two native artifacts and backend metadata. Runtime remains a separate probe.
 """
 from __future__ import annotations
 
@@ -16,16 +16,13 @@ from pathlib import Path, PurePosixPath
 import subprocess
 import zipfile
 
+from python.composition.byte_facts import read_raw_file_snapshot
 from tests.architecture.composition.authoring_owner_consumer import REPOSITORY_ONLY_RESOURCES
 from tests.architecture.build_system.repository_only_sdist_probe import verify_production_archive_scope
-from tools.architecture.source_distribution_inventory import _digest, _git, _relative_parts
-
-# Keep in sync with the exact two-file install rule in CMakeLists.txt. The rest
-# of examples/policies stays repository-only.
-INSTALLED_POLICY_RESOURCES = (
-    "examples/policies/air_execution_scripted.checkpoint.v1.json",
-    "examples/policies/air_execution_scripted.v1.json",
+from tests.architecture.build_system.source_only_sdist_probe import (
+    PRODUCTION_RESOURCE_MEMBERS, PRODUCTION_SOURCE_ROOTS,
 )
+from tools.architecture.source_distribution_inventory import _git, _relative_parts
 
 
 def inspect_record(archive: zipfile.ZipFile) -> dict[str, tuple[str, int]]:
@@ -85,6 +82,14 @@ def inspect_record(archive: zipfile.ZipFile) -> dict[str, tuple[str, int]]:
 def verify_common_source(
     root: Path, wheel: Path, revision: str, excluded: tuple[str, ...],
 ) -> dict[str, object]:
+    report, _, _ = _verify_wheel_snapshot(root, wheel, revision, excluded)
+    return report
+
+
+def _verify_wheel_snapshot(
+    root: Path, wheel: Path, revision: str, excluded: tuple[str, ...],
+) -> tuple[dict[str, object], dict[str, tuple[str, int]], str]:
+    """One source of the archive digest, common checks and complete member facts."""
     commit = _git(root, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}").decode().strip()
     expected = [
         name for name in _git(
@@ -94,8 +99,10 @@ def verify_common_source(
     ]
     if not {"python/__init__.py", "python/composition/__init__.py"}.issubset(expected):
         raise ValueError("common source controls missing in selected revision")
-    with zipfile.ZipFile(wheel) as archive:
+    snapshot = read_raw_file_snapshot(wheel)
+    with zipfile.ZipFile(io.BytesIO(snapshot.data)) as archive:
         inventory = inspect_record(archive)
+        record, = (name for name in archive.namelist() if name.count("/") == 1 and name.endswith(".dist-info/RECORD"))
     actual = {
         name for name in inventory if name.endswith(".py") and (
             name == "python/__init__.py" or name.startswith("python/composition/")
@@ -114,31 +121,26 @@ def verify_common_source(
     tracked = set(_git(root, "ls-tree", "-r", "-z", "--name-only", commit).decode("utf-8").split("\0"))
     if not set(excluded).issubset(tracked):
         raise ValueError("repository-only resource is not tracked at selected revision")
-    with wheel.open("rb") as stream:
-        wheel_sha256 = _digest(stream, "sha256")
     return {
         "wheel_archive_integrity": "passed",
         "revision": commit,
-        "wheel_sha256": wheel_sha256,
+        "wheel_sha256": snapshot.sha256,
         "record_hashed_members": len(inventory),
         "exact_common_source_members": {name: inventory[name][0] for name in sorted(expected)},
         "repository_only_resources_absent": len(excluded),
         "full_wheel_qualification": False,
-    }
+    }, inventory, record.rsplit("/", 1)[0]
 
 
 def verify_production_wheel(
     root: Path, wheel: Path, revision: str, excluded: tuple[str, ...],
-    source_archive: Path | None = None,
+    source_archive: Path | None = None, *, expected_archive_sha256: str | None = None,
 ) -> dict[str, object]:
     """Bind every installed source/resource byte to Git, not just common code."""
-    report = verify_common_source(root, wheel, revision, excluded)
+    if source_archive is None and expected_archive_sha256 is not None:
+        raise ValueError("source archive required for a producer digest")
+    report, inventory, metadata_root = _verify_wheel_snapshot(root, wheel, revision, excluded)
     commit = report["revision"]
-    source_roots = ("python/", "gym_envs/", "examples/config/", "scenarios/")
-
-    def installed_source(name: str) -> bool:
-        return name.startswith(source_roots) or name in INSTALLED_POLICY_RESOURCES
-
     entries = _git(root, "ls-tree", "-r", "-z", commit).split(b"\0")
     expected = {}
     for entry in entries:
@@ -147,17 +149,19 @@ def verify_production_wheel(
         metadata, raw_path = entry.split(b"\t", 1)
         mode, kind, oid = metadata.decode("ascii").split()
         path = raw_path.decode("utf-8")
-        if (installed_source(path) and path not in excluded) or path == "LICENSE":
+        if ((path.startswith(PRODUCTION_SOURCE_ROOTS) or path in PRODUCTION_RESOURCE_MEMBERS)
+                and path not in excluded) or path == "LICENSE":
             if kind != "blob" or mode not in {"100644", "100755"}:
                 raise ValueError(f"unsupported installed source entry: {path}")
             expected[path] = oid
     if "LICENSE" not in expected:
         raise ValueError("production source license is missing")
-    with zipfile.ZipFile(wheel) as archive:
-        inventory = inspect_record(archive)
-        records = [name for name in archive.namelist() if name.endswith(".dist-info/RECORD")]
-    metadata_root = records[0].rsplit("/", 1)[0]
-    actual_source = {name for name in inventory if installed_source(name)}
+    if not PRODUCTION_RESOURCE_MEMBERS.issubset(expected):
+        raise ValueError("production selected Policy resources missing in selected revision")
+    actual_source = {
+        name for name in inventory
+        if name.startswith(PRODUCTION_SOURCE_ROOTS) or name in PRODUCTION_RESOURCE_MEMBERS
+    }
     expected_source = set(expected) - {"LICENSE"}
     if actual_source != expected_source:
         raise ValueError(f"wheel installed source/resource inventory mismatch: {sorted(actual_source ^ expected_source)}")
@@ -200,8 +204,11 @@ def verify_production_wheel(
         raise ValueError("production native artifacts and metadata must be nonempty")
 
     if source_archive is not None:
-        source_inventory = verify_production_archive_scope(root, source_archive, commit, excluded)
+        source_inventory = verify_production_archive_scope(
+            root, source_archive, commit, excluded, expected_archive_sha256=expected_archive_sha256,
+        )
         report["source_archive_sha256"] = source_inventory["archive_sha256"]
+        report["source_archive_producer_pin_verified"] = expected_archive_sha256 is not None
     report.update({
         "exact_installed_source_members": dict(sorted(source_hashes.items())),
         "native_artifacts": {name: {"sha256": inventory[name][0], "bytes": inventory[name][1]}
@@ -218,9 +225,11 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[3])
     parser.add_argument("--revision", default="HEAD")
     parser.add_argument("--source-archive", type=Path)
+    parser.add_argument("--source-archive-sha256", help="Exact producer digest from the selected source stage")
     args = parser.parse_args()
     print(json.dumps(verify_production_wheel(
         args.root, args.wheel, args.revision, REPOSITORY_ONLY_RESOURCES, args.source_archive,
+        expected_archive_sha256=args.source_archive_sha256,
     ), indent=2))
     return 0
 

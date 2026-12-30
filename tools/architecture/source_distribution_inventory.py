@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import subprocess
 import tarfile
@@ -54,7 +55,7 @@ def _tracked_files(root: Path, commit: str) -> dict[str, tuple[str, bool]]:
 
 
 def compare_source_distribution(
-    root: Path, archive: Path, revision: str = "HEAD"
+    root: Path, archive: Path | bytes, revision: str = "HEAD"
 ) -> dict[str, object]:
     commit = _git(root, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}")
     commit = commit.decode("ascii").strip()
@@ -64,7 +65,10 @@ def compare_source_distribution(
     files = {}
     seen = set()
     directory = None
-    with archive.open("rb") as raw, tarfile.open(fileobj=raw, mode="r:*") as source:
+    # A staging caller retains these same compressed bytes for extraction.
+    # The neutral CLI also inventories one read, independent of later path changes.
+    data = archive if isinstance(archive, bytes) else archive.read_bytes()
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as source:
         for member in source:
             parts = _relative_parts(member.name)
             if directory is None:
@@ -86,8 +90,6 @@ def compare_source_distribution(
             # Git's executable bit represents owner execution, not an archive
             # that only grants execution to group or other users (e.g. 0641).
             files[PurePosixPath(*parts[1:]).as_posix()] = (oid, bool(member.mode & 0o100))
-        raw.seek(0)
-        archive_sha256 = _digest(raw, "sha256")
     if not files:
         raise ValueError("source archive contains no regular files")
     regular_members = {f"{directory}/{file}" for file in files}
@@ -98,7 +100,7 @@ def compare_source_distribution(
     common = tracked.keys() & files.keys()
     return {
         "revision": commit,
-        "archive_sha256": archive_sha256,
+        "archive_sha256": hashlib.sha256(data).hexdigest(),
         "tracked_file_count": len(tracked),
         "archive_file_count": len(files),
         "included_tracked_count": len(common),

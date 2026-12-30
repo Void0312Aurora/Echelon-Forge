@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.architecture.build_system.source_only_sdist_probe import PRODUCTION_RESOURCE_MEMBERS
+
 
 ROOT = Path(__file__).resolve().parents[3]
 PROBE = Path("tests/architecture/build_system/source_only_sdist_probe.py")
@@ -174,9 +176,10 @@ def _production_receipt(fixture: tuple[Path, Path, Path, Path]) -> tuple[Path, P
     data = root / "examples/config/database/sample.json"
     data.parent.mkdir(parents=True)
     data.write_bytes(b'{"units":[]}\n')
-    policy = root / "examples/policies/sample.json"
-    policy.parent.mkdir(parents=True)
-    policy.write_bytes(b'{"version":1}\n')
+    for name in PRODUCTION_RESOURCE_MEMBERS:
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((ROOT / name).read_bytes())
     report = json.loads(receipt.read_text(encoding="utf-8"))
     report.update({
         "production_archive_scope": "passed",
@@ -184,8 +187,9 @@ def _production_receipt(fixture: tuple[Path, Path, Path, Path]) -> tuple[Path, P
             **{path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
                for path in (root / "python").rglob("*")
                if path.is_file() and "__pycache__" not in path.parts},
-            **{path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
-               for path in (data, policy)},
+            data.relative_to(root).as_posix(): hashlib.sha256(data.read_bytes()).hexdigest(),
+            **{name: hashlib.sha256((root / name).read_bytes()).hexdigest()
+               for name in PRODUCTION_RESOURCE_MEMBERS},
         },
         "native_artifacts": {},
     })
@@ -202,7 +206,7 @@ def test_installed_mode_verifies_complete_production_members_when_supplied(
     assert json.loads(result.stdout)["verified_installed_production_source_members"] > 1
 
 
-@pytest.mark.parametrize("change", ["modify", "omit", "extra", "extra-policy"])
+@pytest.mark.parametrize("change", ["modify", "omit", "extra"])
 def test_installed_mode_rejects_production_resource_drift(
     extracted_root: Path, installed_fixture: tuple[Path, Path, Path, Path], change: str,
 ) -> None:
@@ -211,10 +215,35 @@ def test_installed_mode_rejects_production_resource_drift(
         data.write_bytes(b"changed")
     elif change == "omit":
         data.unlink()
-    elif change == "extra-policy":
-        (data.parents[2] / "policies/extra.json").write_bytes(b"extra")
     else:
         (data.parent / "extra.json").write_bytes(b"extra")
+    result = _run_installed(extracted_root, installed_fixture)
+    assert result.returncode != 0
+    assert "installed production source/resource" in result.stderr
+
+
+@pytest.mark.parametrize("member", sorted(PRODUCTION_RESOURCE_MEMBERS))
+@pytest.mark.parametrize("change", ["modify", "omit", "extra", "relocate", "receipt-omission"])
+def test_installed_mode_checks_exact_selected_policy_resource_inventory(
+    extracted_root: Path, installed_fixture: tuple[Path, Path, Path, Path],
+    member: str, change: str,
+) -> None:
+    receipt, _ = _production_receipt(installed_fixture)
+    root = installed_fixture[3]
+    selected = root / member
+    if change == "modify":
+        selected.write_bytes(b"changed")
+    elif change == "omit":
+        selected.unlink()
+    elif change == "extra":
+        selected.with_name("unselected.json").write_bytes(b"extra")
+    elif change == "relocate":
+        selected.rename(selected.with_name("wrong-location.json"))
+    else:
+        report = json.loads(receipt.read_text(encoding="utf-8"))
+        del report["exact_installed_source_members"][member]
+        receipt.write_text(json.dumps(report), encoding="utf-8")
+        selected.unlink()
     result = _run_installed(extracted_root, installed_fixture)
     assert result.returncode != 0
     assert "installed production source/resource" in result.stderr

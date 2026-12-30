@@ -261,6 +261,33 @@ def test_source_stage_rejects_executable_mode_drift_before_extracting(
     assert not destination.exists()
 
 
+def test_source_stage_extracts_admitted_bytes_after_location_is_republished(
+    strict_checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    archive = _strict_archive(tmp_path / "source.tar.gz", b"unit example\n")
+    selected = hashlib.sha256(archive.read_bytes()).hexdigest()
+    verify = sdist_wheel_stage.verify_production_archive_scope
+
+    def publish_next_after_admission(*args, **kwargs):
+        inventory = verify(*args, **kwargs)
+        _strict_archive(archive, b"a later publication\n")
+        return inventory
+
+    monkeypatch.setattr(sdist_wheel_stage, "verify_production_archive_scope", publish_next_after_admission)
+    source, inventory = extract_verified_source(
+        strict_checkout, archive, tmp_path / "selected", "HEAD", ("sample.txt",),
+        expected_archive_sha256=selected,
+    )
+    assert inventory["archive_sha256"] == selected != hashlib.sha256(archive.read_bytes()).hexdigest()
+    assert (source / "README.md").read_bytes() == b"unit example\n"
+    with pytest.raises(ValueError, match="SHA-256 differs"):
+        extract_verified_source(
+            strict_checkout, archive, tmp_path / "later", "HEAD", ("sample.txt",),
+            expected_archive_sha256=selected,
+        )
+    assert not (tmp_path / "later").exists()
+
+
 @pytest.mark.parametrize("changed_field", [
     None, "revision", "tree", "sha256", "null", "empty", "short", "uppercase", "nonhex", "number", "missing",
 ])
@@ -299,11 +326,15 @@ def test_source_stage_checks_same_revision_archive_handoff(
     monkeypatch.setattr(sys, "argv", [
         "stage", "--root", str(checkout), "--stage", str(stage), "--receipt", str(receipt),
         "--source-archive", str(archive), "--source-receipt", str(producer_path),
+        "--github-env", str(tmp_path / "handoff.env"),
     ])
     if changed_field is None:
         assert sdist_wheel_stage.main() == 0
         result = json.loads(receipt.read_text(encoding="utf-8"))
         assert result["source_archive_origin"] == "verified-handoff"
+        env = dict(line.split("=", 1) for line in (tmp_path / "handoff.env").read_text().splitlines())
+        assert env["CMO_SDIST_SHA256"] == producer["inventory"]["archive_sha256"]
+        assert Path(env["CMO_SDIST_PATH"]) == archive.resolve()
         assert result["inventory"] == compare_source_distribution(checkout, archive)
         assert (Path(result["source_root"]) / "README.md").read_bytes() == b"unit example\n"
         assert not (stage / "archive").exists()
@@ -317,6 +348,7 @@ def test_source_stage_checks_same_revision_archive_handoff(
             sdist_wheel_stage.main()
         assert not receipt.exists()
         assert not (stage / "extracted").exists()
+        assert not (tmp_path / "handoff.env").exists()
     assert archive.read_bytes() == archive_bytes
 
 

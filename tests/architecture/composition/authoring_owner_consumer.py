@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import importlib
 import importlib.util
+import io
 import json
 from pathlib import Path
 import sys
@@ -60,12 +61,6 @@ REPOSITORY_ONLY_RESOURCES = (
 )
 
 
-def _sha256(path: Path) -> str:
-    from python.composition.byte_facts import raw_file_facts
-
-    return raw_file_facts(path)[0]
-
-
 def _linux_backend_paths(maps: str) -> set[Path]:
     loaded = set()
     for line in maps.splitlines():
@@ -84,10 +79,21 @@ def _linux_backend_paths(maps: str) -> set[Path]:
     return loaded
 
 
+def _verify_installed_catalog(archive: zipfile.ZipFile, repo: Path, package_root: Path) -> None:
+    """Check installed data against the selected wheel and source, without interpreting research records."""
+    members = [name for name in archive.namelist() if name.startswith("examples/config/database/") and name.endswith(".json")]
+    assert members, "installed unit catalog is empty"
+    for name in members:
+        source = (repo / name).resolve(strict=True)
+        installed = (package_root / name).resolve(strict=True)
+        assert source.is_relative_to(repo) and installed.is_relative_to(package_root), name
+        assert archive.read(name) == installed.read_bytes() == source.read_bytes(), name
+
+
 def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
     import python as installed_package
     import ef_py
-    from python.composition.byte_facts import raw_file_facts
+    from python.composition.byte_facts import raw_file_facts, read_raw_file_snapshot
     from python.content.platform_blueprint import (
         HardpointContract, LoadoutSelection, ModuleRecord, ModuleSelection,
         PlatformBlueprint, resolve_platform_assembly,
@@ -126,7 +132,8 @@ def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
         "python.scenario.environment_substrate.projection_setup",
         "python.scenario.environment_substrate._eastern_plain_fixture_data",
     )
-    with zipfile.ZipFile(wheel) as archive:
+    selected_wheel = read_raw_file_snapshot(wheel)
+    with zipfile.ZipFile(io.BytesIO(selected_wheel.data)) as archive:
         assert archive.testzip() is None
         assert archive.read(extension.relative_to(package_root).as_posix()) == extension.read_bytes()
         names = archive.namelist()
@@ -143,10 +150,12 @@ def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
             path = Path(module.__file__).resolve()
             assert path.is_relative_to(package_root), path
             relative = path.relative_to(package_root).as_posix()
-            assert archive.read(relative) == path.read_bytes() == (repo / relative).read_bytes(), relative
-            observations[module_name] = {"path": relative, "sha256": _sha256(path)}
+            installed = read_raw_file_snapshot(path)
+            assert archive.read(relative) == installed.data == (repo / relative).read_bytes(), relative
+            observations[module_name] = {"path": relative, "sha256": installed.sha256}
         results["installed_source_and_wheel_bytes"] = observations
         results["wheel_member_count"] = len(names)
+        _verify_installed_catalog(archive, repo, package_root)
 
         backends = [name for name in names if name in {
             "ef_facade_backend.dll", "lib/libef_facade_backend.so", "lib/libef_facade_backend.dylib",
@@ -154,11 +163,12 @@ def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
         assert len(backends) == 1, backends
         backend_path = (package_root / backends[0]).resolve(strict=True)
         assert backend_path.is_relative_to(package_root)
-        assert archive.read(backends[0]) == backend_path.read_bytes()
+        backend = read_raw_file_snapshot(backend_path)
+        assert archive.read(backends[0]) == backend.data
         if sys.platform.startswith("linux"):
             loaded = _linux_backend_paths(Path("/proc/self/maps").read_text())
             assert loaded == {backend_path}, loaded
-        results["installed_native_backend"] = {"path": backends[0], "sha256": _sha256(backend_path)}
+        results["installed_native_backend"] = {"path": backends[0], "sha256": backend.sha256}
 
     from dataclasses import replace
 
@@ -268,7 +278,7 @@ def main(repo: Path, wheel: Path, manifests: Path, receipt: Path) -> None:
 
     receipt.parent.mkdir(parents=True, exist_ok=True)
     receipt.write_text(json.dumps({
-        "wheel": wheel.name, "wheel_sha256": _sha256(wheel),
+        "wheel": wheel.name, "wheel_sha256": selected_wheel.sha256,
         "python_prefix": sys.prefix, "native_extension": str(extension),
         "results": results,
     }, indent=2, sort_keys=True) + "\n", encoding="utf-8")

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import csv
+import gzip
 import hashlib
 import io
 from pathlib import Path
@@ -13,11 +14,12 @@ import zipfile
 
 import pytest
 
-from tests.architecture.build_system import repository_only_sdist_probe
+from tests.architecture.build_system import repository_only_sdist_probe, wheel_archive_probe
 from tests.architecture.build_system.sdist_wheel_stage import extract_verified_source
-from tests.architecture.composition.authoring_owner_consumer import _linux_backend_paths
+from tests.architecture.build_system.source_only_sdist_probe import PRODUCTION_RESOURCE_MEMBERS
+from tests.architecture.composition.authoring_owner_consumer import _linux_backend_paths, _verify_installed_catalog
 from tests.architecture.build_system.wheel_archive_probe import (
-    INSTALLED_POLICY_RESOURCES, inspect_record, verify_common_source, verify_production_wheel,
+    inspect_record, verify_common_source, verify_production_wheel,
 )
 
 
@@ -139,7 +141,7 @@ def production_source(source: tuple[Path, dict[str, bytes]]) -> tuple[Path, dict
         "gym_envs/reader.py": b"VALUE = 8\n",
         "examples/config/database/sample.json": b'{"units":[]}\n',
         "scenarios/test/sample.json": b'{"entities":[]}\n',
-        **{name: b'{"version":1}\n' for name in INSTALLED_POLICY_RESOURCES},
+        **{name: b'{"version":1}\n' for name in sorted(PRODUCTION_RESOURCE_MEMBERS)},
         REPOSITORY_ONLY_POLICY: b"repository example\n",
     }
     for name, raw in added.items():
@@ -161,6 +163,33 @@ def production_source(source: tuple[Path, dict[str, bytes]]) -> tuple[Path, dict
     }
 
 
+def test_production_receipt_binds_native_and_common_members_to_one_wheel(
+    production_source: tuple[Path, dict[str, bytes]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo, files = production_source
+    wheel = _wheel(tmp_path / "production.whl", files)
+    selected = hashlib.sha256(wheel.read_bytes()).hexdigest()
+    backend = "lib/libef_facade_backend.so"
+    inspections = []
+
+    def publish_next_after_record(archive):
+        inventory = inspect_record(archive)
+        inspections.append(inventory[backend])
+        _wheel(wheel, {**files, backend: b"next build"})
+        return inventory
+
+    with monkeypatch.context() as patch:
+        patch.setattr(wheel_archive_probe, "inspect_record", publish_next_after_record)
+        result = verify_production_wheel(repo, wheel, "HEAD", ("repository-only.txt",))
+    facts = hashlib.sha256(files[backend]).hexdigest(), len(files[backend])
+    assert inspections == [facts]
+    assert result["wheel_sha256"] == selected != hashlib.sha256(wheel.read_bytes()).hexdigest()
+    assert result["native_artifacts"][backend] == {"sha256": facts[0], "bytes": facts[1]}
+    next_result = verify_production_wheel(repo, wheel, "HEAD", ("repository-only.txt",))
+    assert next_result["native_artifacts"][backend]["sha256"] == hashlib.sha256(b"next build").hexdigest()
+    assert next_result["wheel_sha256"] == hashlib.sha256(wheel.read_bytes()).hexdigest()
+
+
 def test_production_inventory_covers_every_installed_source_and_resource(
     production_source: tuple[Path, dict[str, bytes]], tmp_path: Path,
 ) -> None:
@@ -180,7 +209,7 @@ def test_production_inventory_covers_every_installed_source_and_resource(
     "python/scenario/reader.py", "gym_envs/reader.py",
     "python/simulation/composition/contracts/sample.json",
     "examples/config/database/sample.json", "scenarios/test/sample.json",
-    *INSTALLED_POLICY_RESOURCES,
+    *sorted(PRODUCTION_RESOURCE_MEMBERS),
 ])
 @pytest.mark.parametrize("operation", ["omit", "change"])
 def test_production_inventory_rejects_owner_or_resource_drift(
@@ -265,8 +294,24 @@ def test_all_strict_source_admissions_share_controls_and_scope(
         elif caller == "source-stage":
             extract_verified_source(repo, source_archive, tmp_path / "extracted", "HEAD", ("repository-only.txt",))
         else:
-            result = verify_production_wheel(repo, wheel, "HEAD", ("repository-only.txt",), source_archive)
-            assert result["source_archive_sha256"] == hashlib.sha256(source_archive.read_bytes()).hexdigest()
+            selected = hashlib.sha256(source_archive.read_bytes()).hexdigest()
+            result = verify_production_wheel(
+                repo, wheel, "HEAD", ("repository-only.txt",), source_archive, expected_archive_sha256=selected,
+            )
+            assert result["source_archive_sha256"] == selected
+            assert result["source_archive_producer_pin_verified"] is True
+            # Same Git bytes and controls, but not the compressed input that was extracted.
+            original = source_archive.read_bytes()
+            source_archive.write_bytes(gzip.compress(gzip.decompress(original), mtime=1))
+            unpinned = verify_production_wheel(repo, wheel, "HEAD", ("repository-only.txt",), source_archive)
+            assert unpinned["source_archive_producer_pin_verified"] is False
+            assert unpinned["source_archive_sha256"] != selected
+            with pytest.raises(ValueError, match="SHA-256 differs"):
+                verify_production_wheel(
+                    repo, wheel, "HEAD", ("repository-only.txt",), source_archive, expected_archive_sha256=selected,
+                )
+            with pytest.raises(ValueError, match="source archive required"):
+                verify_production_wheel(repo, wheel, "HEAD", ("repository-only.txt",), expected_archive_sha256=selected)
 
     if change == "none":
         verify()
@@ -281,6 +326,22 @@ def test_all_strict_source_admissions_share_controls_and_scope(
         with pytest.raises(ValueError, match=reason):
             verify()
         assert not (tmp_path / "extracted").exists()
+
+
+def test_installed_catalog_checks_bytes_without_interpreting_source_references(tmp_path: Path) -> None:
+    repo, installed = tmp_path / "source", tmp_path / "installed"
+    member = "examples/config/database/sample.json"
+    raw = b'{"name":"sample","_provenance":{"sources":["p5-sample","C:/author/notes.md"]}}'
+    for root in (repo, installed):
+        (root / member).parent.mkdir(parents=True)
+        (root / member).write_bytes(raw)
+    with zipfile.ZipFile(_wheel(tmp_path / "sample.whl", {member: raw})) as archive:
+        _verify_installed_catalog(archive, repo, installed)
+        for root in (repo, installed):
+            (root / member).write_bytes(b"{}")
+            with pytest.raises(AssertionError, match="sample.json"):
+                _verify_installed_catalog(archive, repo, installed)
+            (root / member).write_bytes(raw)
 
 
 def test_linux_maps_parser_preserves_spaces_and_exact_backend_name(tmp_path: Path) -> None:

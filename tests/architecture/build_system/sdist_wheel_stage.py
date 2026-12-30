@@ -6,6 +6,7 @@ step must build the returned source_root, not the original Git checkout.
 from __future__ import annotations
 
 import argparse
+import io
 import json
 from pathlib import Path
 import re
@@ -25,14 +26,15 @@ def extract_verified_source(
     excluded: tuple[str, ...],
     *, expected_archive_sha256: str | None = None,
 ) -> tuple[Path, dict[str, object]]:
-    inventory = verify_production_archive_scope(root, archive, revision, excluded)
-    if (expected_archive_sha256 is not None
-            and inventory["archive_sha256"] != expected_archive_sha256):
-        raise ValueError("source archive SHA-256 differs from producer receipt")
+    # Do not reopen the location after admission: it may now name another build.
+    data = archive.read_bytes()
+    inventory = verify_production_archive_scope(
+        root, data, revision, excluded, expected_archive_sha256=expected_archive_sha256,
+    )
     destination.mkdir(parents=True, exist_ok=False)
     # The inventory has already rejected links, unsafe/duplicate members and
     # multiple roots. Copy regular bytes only; preserve executable mode.
-    with tarfile.open(archive, "r:*") as source:
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as source:
         for member in source:
             parts = _relative_parts(member.name)
             path = destination.joinpath(*parts)
@@ -147,7 +149,8 @@ def main() -> int:
     if args.github_env:
         with args.github_env.open("a", encoding="utf-8") as stream:
             for name, value in {
-                "CMO_SDIST_PATH": archive, "CMO_SDIST_ROOT": source, "CMO_SDIST_OUTSIDE": outside,
+                "CMO_SDIST_PATH": archive, "CMO_SDIST_SHA256": inventory["archive_sha256"],
+                "CMO_SDIST_ROOT": source, "CMO_SDIST_OUTSIDE": outside,
             }.items():
                 stream.write(f"{name}={value}\n")
     print(json.dumps(receipt, indent=2))

@@ -50,10 +50,13 @@ def verify_scope(
 
 
 def verify_production_archive_scope(
-    root: Path, archive: Path, revision: str, repository_only: tuple[str, ...],
+    root: Path, archive: Path | bytes, revision: str, repository_only: tuple[str, ...],
+    *, expected_archive_sha256: str | None = None,
 ) -> dict[str, object]:
     """Apply the one strict qualification contract; generic inventory stays neutral."""
     inventory = compare_source_distribution(root, archive, revision)
+    if expected_archive_sha256 is not None and inventory["archive_sha256"] != expected_archive_sha256:
+        raise ValueError("source archive SHA-256 differs from producer receipt")
     # Prove the positive controls belong to the exact Git tree, rather than
     # inferring existence from their absence in a list of discrepancies.
     for control in REQUIRED_SOURCE_CONTROLS:
