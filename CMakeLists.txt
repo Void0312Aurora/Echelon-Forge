@@ -129,10 +129,10 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/SanderMertens/flecs.git
     GIT_TAG        eeb9eaa64243536c5d5c19279c9c305a52d0b9b3 # v4.0.0
     SOURCE_SUBDIR  __cmo_no_upstream_cmake_project__
-set(_ef_flecs_patch "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/flecs_exact_json_precision.cmake")
-# Apply the pinned clock/JSON fix once to a build-local translation unit.
-# Neither downloaded nor caller-supplied dependency trees are writable inputs.
-set(_ef_flecs_patch "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/flecs_exact_json_precision.cmake")
+    ${EF_FETCHCONTENT_PIN_MODE}
+)
+FetchContent_MakeAvailable(flecs)
+
 # Apply the pinned clock/JSON fix once to a build-local translation unit.
 # Neither downloaded nor caller-supplied dependency trees are writable inputs.
 set(_ef_flecs_patch "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/flecs_exact_json_precision.cmake")
@@ -142,56 +142,6 @@ add_custom_command(
     COMMAND "${CMAKE_COMMAND}" "-DFLECS_SOURCE_FILE=${flecs_SOURCE_DIR}/flecs.c"
             "-DFLECS_OUTPUT_FILE=${_ef_flecs_unit}" -P "${_ef_flecs_patch}"
     DEPENDS "${flecs_SOURCE_DIR}/flecs.c" "${_ef_flecs_patch}"
-    VERBATIM
-)
-add_library(ef_flecs STATIC "${_ef_flecs_unit}")
-# Only the amalgamation needs the root header; consumers use the public headers.
-target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
-    VERBATIM
-)
-add_library(ef_flecs STATIC "${_ef_flecs_unit}")
-# Only the amalgamation needs the root header; consumers use the public headers.
-target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
-    VERBATIM
-)
-add_library(ef_flecs STATIC "${_ef_flecs_unit}")
-# Only the amalgamation needs the root header; consumers use the public headers.
-target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
-    VERBATIM
-)
-add_library(ef_flecs STATIC "${_ef_flecs_unit}")
-# Only the amalgamation needs the root header; consumers use the public headers.
-target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
-    VERBATIM
-)
-add_library(ef_flecs STATIC "${_ef_flecs_unit}")
-# Only the amalgamation needs the root header; consumers use the public headers.
-target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
-    VERBATIM
-)
-add_library(ef_flecs STATIC "${_ef_flecs_unit}")
-# Only the amalgamation needs the root header; consumers use the public headers.
-target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
-    VERBATIM
-)
-add_library(ef_flecs STATIC "${_ef_flecs_unit}")
-# Only the amalgamation needs the root header; consumers use the public headers.
-target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
-    VERBATIM
-)
-add_library(ef_flecs STATIC "${_ef_flecs_unit}")
-# Only the amalgamation needs the root header; consumers use the public headers.
-target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
-    VERBATIM
-)
-add_library(ef_flecs STATIC "${_ef_flecs_unit}")
-# Only the amalgamation needs the root header; consumers use the public headers.
-target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
-    VERBATIM
-)
-add_library(ef_flecs STATIC "${_ef_flecs_unit}")
-# Only the amalgamation needs the root header; consumers use the public headers.
-target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
     VERBATIM
 )
 add_library(ef_flecs STATIC "${_ef_flecs_unit}")
@@ -251,13 +201,11 @@ execute_process(
 FetchContent_Declare(
     nanobind
     GIT_REPOSITORY https://github.com/wjakob/nanobind.git
-    src/core/engine/simulation_kernel_relations.cpp
     GIT_TAG        80a30c8efb093b14f0e744bc7f6a9ef34beb3f7f # v1.9.2
     PATCH_COMMAND  "${CMAKE_COMMAND}"
                    "-DNANOBIND_DEFS_HEADER=<SOURCE_DIR>/include/nanobind/nb_defs.h"
                    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/nanobind_mingw_visibility.cmake"
            COMMAND "${CMAKE_COMMAND}"
-    src/core/engine/simulation_kernel_relations.cpp
                    "-DNANOBIND_SOURCE_DIR=<SOURCE_DIR>"
                    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/pinned_dependency_diagnostics.cmake"
     ${EF_FETCHCONTENT_PIN_MODE}
@@ -268,131 +216,73 @@ FetchContent_MakeAvailable(nanobind)
 execute_process(
     COMMAND "${CMAKE_COMMAND}"
         "-DNANOBIND_DEFS_HEADER=${nanobind_SOURCE_DIR}/include/nanobind/nb_defs.h"
-    src/systems/domains/air/aero_state_system.cpp
-    src/systems/domains/air/aerodynamics_system.cpp
-    src/systems/domains/air/propulsion_system.cpp
-    src/systems/domains/naval/ship_motion_system.cpp
-    src/systems/domains/naval/submarine_motion_system.cpp
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/nanobind_mingw_visibility.cmake"
-    src/systems/systems/sensor_system.cpp
     COMMAND_ERROR_IS_FATAL ANY
 )
-    src/systems/physics/force_system.cpp
 execute_process(
     COMMAND "${CMAKE_COMMAND}" "-DNANOBIND_SOURCE_DIR=${nanobind_SOURCE_DIR}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/pinned_dependency_diagnostics.cmake"
-    src/core/engine/native_engagement_history.cpp
-    src/core/engine/native_reference_physics_transfer.cpp
-    src/systems/domains/air/aero_state_system.cpp
-    src/systems/domains/air/aerodynamics_system.cpp
-    src/systems/domains/air/propulsion_system.cpp
-    src/systems/domains/naval/ship_motion_system.cpp
-    src/systems/domains/naval/submarine_motion_system.cpp
     COMMAND_ERROR_IS_FATAL ANY
-    src/systems/systems/sensor_system.cpp
 )
 
-    src/systems/physics/force_system.cpp
 function(ef_binding_dependency_headers target_name)
     # nanobind intentionally uses zero-length arrays on GCC/Clang. Treat only
-    src/systems/domains/air/aero_state_system.cpp
-    src/systems/domains/air/aerodynamics_system.cpp
-    src/systems/domains/air/propulsion_system.cpp
-    src/systems/domains/naval/ship_motion_system.cpp
-    src/systems/domains/naval/submarine_motion_system.cpp
     # that external header tree as SYSTEM; project TUs retain -Wpedantic. Keep
-    src/systems/systems/sensor_system.cpp
     # MSVC includes ordinary so the C4864 spelling repair remains observable.
     if (NOT MSVC)
-    src/systems/physics/force_system.cpp
         target_include_directories(${target_name} SYSTEM PRIVATE "${nanobind_SOURCE_DIR}/include")
     endif()
-    src/systems/domains/air/aero_state_system.cpp
-    src/systems/domains/air/aerodynamics_system.cpp
-    src/systems/domains/air/propulsion_system.cpp
-    src/systems/domains/naval/ship_motion_system.cpp
-    src/systems/domains/naval/submarine_motion_system.cpp
 endfunction()
-    src/systems/systems/sensor_system.cpp
 
 # 4. nlohmann_json (Config Loading)
-    src/systems/physics/force_system.cpp
 ef_make_kernel_dependency_available(nlohmann_json)
 
-    src/systems/domains/air/aero_state_system.cpp
-    src/systems/domains/air/aerodynamics_system.cpp
-    src/systems/domains/air/propulsion_system.cpp
-    src/systems/domains/naval/ship_motion_system.cpp
-    src/systems/domains/naval/submarine_motion_system.cpp
 # The generic C++20 foundation is also a standalone CMake entry. It never
-    src/systems/systems/sensor_system.cpp
 # discovers the domain dependencies above when configured directly.
 include(CTest)
-    src/systems/physics/force_system.cpp
 option(EF_KERNEL_WITH_JSON "Build the optional structural JSON reader" ON)
 add_subdirectory(native/kernel)
-    src/systems/domains/air/aero_state_system.cpp
-    src/systems/domains/air/aerodynamics_system.cpp
-    src/systems/domains/air/propulsion_system.cpp
-    src/systems/domains/naval/ship_motion_system.cpp
-    src/systems/domains/naval/submarine_motion_system.cpp
 if (NOT TARGET EchelonForge::kernel_json)
-    src/systems/systems/sensor_system.cpp
     message(FATAL_ERROR
         "The Runtime production build requires EF_KERNEL_WITH_JSON=ON. "
-    src/systems/physics/force_system.cpp
         "Configure native/kernel directly for the supported core-only standalone build.")
 endif()
-    src/systems/domains/air/aero_state_system.cpp
-    src/systems/domains/air/aerodynamics_system.cpp
-    src/systems/domains/air/propulsion_system.cpp
-    src/systems/domains/naval/ship_motion_system.cpp
-    src/systems/domains/naval/submarine_motion_system.cpp
 
-    src/systems/systems/sensor_system.cpp
 # --- Source Groups For Future Target Split ---
 set(EF_CORE_ENGINE_SOURCES
-    src/systems/physics/force_system.cpp
     src/core/engine/simulation_kernel.cpp
+    src/core/engine/simulation_kernel_relations.cpp
     src/core/engine/simulation_kernel_engagement_event_store.cpp
-    src/systems/domains/air/aero_state_system.cpp
-    src/systems/domains/air/aerodynamics_system.cpp
-    src/systems/domains/air/propulsion_system.cpp
-    src/systems/domains/naval/ship_motion_system.cpp
-    src/systems/domains/naval/submarine_motion_system.cpp
     src/core/engine/simulation_kernel_services.cpp
-    src/systems/systems/sensor_system.cpp
     src/core/engine/simulation_kernel_weapon_release_service.cpp
     src/core/engine/simulation_kernel_command_surface.cpp
-    src/systems/physics/force_system.cpp
-    src/content/unit_catalog.cpp
     src/core/engine/simulation_kernel_systems.cpp
     src/core/engine/simulation_kernel_command_api.cpp
-    src/systems/domains/air/aero_state_system.cpp
-    src/systems/domains/air/aerodynamics_system.cpp
-    src/systems/domains/air/propulsion_system.cpp
-    src/systems/domains/naval/ship_motion_system.cpp
-    src/systems/domains/naval/submarine_motion_system.cpp
     src/core/engine/simulation_kernel_observation_api.cpp
-    src/systems/systems/sensor_system.cpp
     src/core/engine/simulation_kernel_visual_api.cpp
     src/core/engine/simulation_kernel_weapon_api.cpp
-    src/systems/physics/force_system.cpp
     src/core/engine/simulation_kernel_damage_debug_api.cpp
-    src/content/unit_catalog.cpp
     src/core/engine/exact_stage_inventory.cpp
     src/core/engine/world_batch_gpu_compatibility.cpp
     src/core/engine/world_batch_runtime.cpp
     src/core/engine/default_executable_composition_graph.cpp
     src/core/engine/system_contribution_registry.cpp
     src/systems/combat/damage_system_common.cpp
+    src/systems/domains/air/aero_state_system.cpp
+    src/systems/domains/air/aerodynamics_system.cpp
+    src/systems/domains/air/propulsion_system.cpp
+    src/systems/domains/naval/ship_motion_system.cpp
+    src/systems/domains/naval/submarine_motion_system.cpp
     src/systems/systems/data_link_system.cpp
+    src/systems/systems/sensor_system.cpp
     src/systems/systems/track_manager_system.cpp
     src/systems/physics/reference_physics_systems.cpp
+    src/systems/physics/force_system.cpp
     src/core/engine/state_transfer_component_reflection.cpp
     src/core/engine/legacy_snapshot_migrator.cpp
     src/core/engine/native_world_state_codec.cpp
-    src/content/unit_catalog.cpp
+    src/core/engine/native_engagement_history.cpp
+    src/core/engine/native_reference_physics_transfer.cpp
     src/core/engine/native_scenario_settings_codec.cpp
     src/runtime/providers/default_simulation_provider_catalog.cpp
 )
@@ -405,7 +295,6 @@ set_property(
     SOURCE
         src/runtime/providers/default_simulation_provider_catalog.cpp
         src/runtime/facade/internal/world_batch_backend_provider.cpp
-    src/content/unit_catalog.cpp
     APPEND PROPERTY OBJECT_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/contracts/composition/default_compatibility_manifest.v1.generated.h"
 )
@@ -418,7 +307,6 @@ set_property(
     SOURCE
         src/core/engine/simulation_kernel_systems.cpp
         src/runtime/facade/runtime_facade_composition_evidence.cpp
-    src/content/unit_catalog.cpp
     APPEND PROPERTY OBJECT_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/contracts/composition/runtime_composition_evidence.v1.generated.h"
 )
@@ -431,7 +319,6 @@ set(EF_CORE_MISSION_RUNTIME_SOURCES
     src/core/mission/runtime/execution_observation_runtime.cpp
     src/core/mission/runtime/mission_runtime.cpp
     src/core/mission/runtime/execution_step_runtime.cpp
-    src/content/unit_catalog.cpp
     src/core/mission/runtime/execution_episode_runtime.cpp
     src/core/mission/runtime/reward_runtime.cpp
     src/core/mission/runtime/objective_runtime.cpp
@@ -444,7 +331,6 @@ set(EF_CORE_MISSION_EPISODE_SOURCES
 )
 
 set(EF_CORE_MISSION_EPISODE_DETAIL_SOURCES
-    src/content/unit_catalog.cpp
     src/core/mission/episode/detail/episode_reward_breakdown.cpp
 )
 
@@ -457,7 +343,6 @@ set(EF_CORE_MISSION_SOURCES
 set(EF_RUNTIME_FACADE_SOURCES
     src/runtime/facade/internal/flecs_cpu_backend.cpp
     src/runtime/facade/internal/world_batch_backend_provider.cpp
-    src/content/unit_catalog.cpp
     src/runtime/facade/runtime_facade.cpp
     src/runtime/facade/runtime_facade_composition_evidence.cpp
     src/runtime/facade/runtime_facade_config.cpp
@@ -470,18 +355,17 @@ set(EF_RUNTIME_FACADE_SOURCES
 
 set(EF_MODEL_DEFAULT_SOURCES
     src/models/weapons/default_effects_model.cpp
-    src/content/unit_catalog.cpp
     src/models/systems/default_sensor_model.cpp
     src/models/systems/default_acoustic_model.cpp
     src/models/environment/default_environment_model.cpp
     src/models/domains/air/default_control_model.cpp
     src/models/weapons/default_guidance_model.cpp
-    src/content/unit_catalog.cpp
 )
 
 set(EF_CONTENT_SOURCES
     src/content/unit_definition_loader.cpp
     src/content/content_compile_passes.cpp
+    src/content/unit_catalog.cpp
 )
 
 set(EF_RUNTIME_COMPOSITION_CONTRACT_SOURCES
@@ -549,13 +433,11 @@ target_link_libraries(ef_runtime_identity_artifacts PUBLIC
 )
 target_link_libraries(ef_runtime_identity_artifacts PRIVATE
     EchelonForge::kernel_json
-    EchelonForge::kernel
     nlohmann_json::nlohmann_json
 )
 
 add_executable(ef_runtime_identity_artifact_check
     src/tools/runtime_identity_artifact_check.cpp
-target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
 )
 target_include_directories(ef_runtime_identity_artifact_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ef_runtime_identity_artifact_check PRIVATE ef_runtime_identity_artifacts)
@@ -565,13 +447,11 @@ target_link_libraries(ef_runtime_identity_artifact_check PRIVATE ef_runtime_iden
 # JSON/admission vocabulary private and never acquires lifecycle construction.
 add_library(ef_runtime_composition_contracts STATIC
     ${EF_RUNTIME_COMPOSITION_CONTRACT_SOURCES}
-    EchelonForge::kernel
 )
 target_include_directories(ef_runtime_composition_contracts PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_compile_features(ef_runtime_composition_contracts PUBLIC cxx_std_20)
-target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
 target_link_libraries(ef_runtime_composition_contracts PRIVATE
     EchelonForge::kernel
     EchelonForge::kernel_json
@@ -580,13 +460,11 @@ target_link_libraries(ef_runtime_composition_contracts PRIVATE
 
 # Authority validates canonical bytes and detached digests through the read-only
 # contract boundary. Provider catalog, realization and publication are excluded.
-    EchelonForge::kernel
 add_library(ef_runtime_authority_contracts STATIC
     src/runtime/contracts/authority/runtime_authority_contract.h
     src/runtime/contracts/authority/runtime_authority_contract.cpp
     src/runtime/contracts/authority/authority_metadata.generated.h
 )
-target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
 target_include_directories(ef_runtime_authority_contracts PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
@@ -595,13 +473,11 @@ target_link_libraries(ef_runtime_authority_contracts PUBLIC
     EchelonForge::kernel
 )
 target_link_libraries(ef_runtime_authority_contracts PRIVATE
-    EchelonForge::kernel
     EchelonForge::kernel_json
     ef_runtime_composition_contracts
     nlohmann_json::nlohmann_json
 )
 file(GENERATE
-target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
     OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ef_runtime_authority_boundary_manifest.txt"
     CONTENT
 "type=$<TARGET_PROPERTY:ef_runtime_authority_contracts,TYPE>
@@ -610,13 +486,11 @@ interface_links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_authority_contracts,INTERFAC
 includes=$<JOIN:$<TARGET_PROPERTY:ef_runtime_authority_contracts,INCLUDE_DIRECTORIES>,|>
 interface_includes=$<JOIN:$<TARGET_PROPERTY:ef_runtime_authority_contracts,INTERFACE_INCLUDE_DIRECTORIES>,|>
 sources=$<JOIN:$<TARGET_PROPERTY:ef_runtime_authority_contracts,SOURCES>,|>
-    EchelonForge::kernel
 definitions=$<JOIN:$<TARGET_PROPERTY:ef_runtime_authority_contracts,COMPILE_DEFINITIONS>,|>
 composition_contract_type=$<TARGET_PROPERTY:ef_runtime_composition_contracts,TYPE>
 composition_contract_links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_composition_contracts,LINK_LIBRARIES>,|>
 composition_contract_interface_links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_composition_contracts,INTERFACE_LINK_LIBRARIES>,|>
 composition_contract_sources=$<JOIN:$<TARGET_PROPERTY:ef_runtime_composition_contracts,SOURCES>,|>
-target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
 ")
 
 # Evaluated at generate time, after all target mutations. The CTest verifier
@@ -625,14 +499,11 @@ file(GENERATE
     OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ef_runtime_contracts_boundary_manifest.txt"
     CONTENT
 "type=$<TARGET_PROPERTY:ef_runtime_contracts,TYPE>
-    EchelonForge::kernel
 links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_contracts,LINK_LIBRARIES>,|>
 interface_links=$<JOIN:$<TARGET_PROPERTY:ef_runtime_contracts,INTERFACE_LINK_LIBRARIES>,|>
-# The public selected-resource request uses the kernel ContentPin value.
-target_link_libraries(ef_facade PUBLIC EchelonForge::kernel)
+includes=$<JOIN:$<TARGET_PROPERTY:ef_runtime_contracts,INCLUDE_DIRECTORIES>,|>
 interface_includes=$<JOIN:$<TARGET_PROPERTY:ef_runtime_contracts,INTERFACE_INCLUDE_DIRECTORIES>,|>
 sources=$<JOIN:$<TARGET_PROPERTY:ef_runtime_contracts,SOURCES>,|>
-target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
 ")
 
 # --- Runtime Composition Lifecycle Adapter ---
@@ -641,13 +512,11 @@ target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
 # Both static and shared production routes consume this one implementation.
 add_library(ef_runtime_composition_adapter STATIC
     ${EF_RUNTIME_COMPOSITION_ADAPTER_SOURCES}
-    EchelonForge::kernel
 )
 target_include_directories(ef_runtime_composition_adapter PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_compile_features(ef_runtime_composition_adapter PUBLIC cxx_std_20)
-target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
 target_link_libraries(ef_runtime_composition_adapter PUBLIC
     EchelonForge::kernel
 )
@@ -656,13 +525,11 @@ target_link_libraries(ef_runtime_composition_adapter PRIVATE
     nlohmann_json::nlohmann_json
 )
 
-    EchelonForge::kernel
 # --- Content Library (T3 first physical link-unit split, I46) ---
 # content/ is the cleanest T3 leaf layer: its only maintained include edges are
 # to the header-only components/ group plus its own content/ headers, and its sole
 # translation unit (unit_definition_loader.cpp, ~1.9k lines) references no
 # engine/mission/facade symbol.  Compiling it into its own static archive gives
-target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
 # T3 a real, independently buildable/profilable link unit while keeping every
 # consumer's include spelling ("content/...") unchanged -- ef_content re-exports
 # the same src/ public include directory ef_core does, so no source file moves.
@@ -671,26 +538,24 @@ target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
 # only third-party json/spdlog plus its own header-only content headers, so
 # there is no back-edge and therefore no MinGW single-pass link-order hazard.
 # The third-party link set mirrors ef_core's so the TU compiles in a
-    EchelonForge::kernel
 # byte-identical environment to its previous in-ef_core compilation (flecs and
 # Threads arrive transitively through the components/ headers content includes).
 add_library(ef_content STATIC
     ${EF_CONTENT_SOURCES}
 )
-target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
 
-    EchelonForge::kernel
 target_include_directories(ef_content PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
 target_link_libraries(ef_content PUBLIC
-target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
+    EchelonForge::kernel
     flecs::flecs
     spdlog::spdlog
     nlohmann_json::nlohmann_json
     Threads::Threads
 )
+target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
 
 # --- Core Library ---
 add_library(ef_core STATIC
@@ -763,7 +628,8 @@ target_link_libraries(ef_facade PUBLIC
     nlohmann_json::nlohmann_json
     Threads::Threads
 )
-target_link_libraries(ef_facade PRIVATE EchelonForge::kernel)
+# The public selected-resource request uses the kernel ContentPin value.
+target_link_libraries(ef_facade PUBLIC EchelonForge::kernel)
 
 # Production Python uses a private shared backend so its extension link map
 # contains one facade-owned import unit instead of publishing ef_core or the
@@ -789,11 +655,6 @@ target_link_libraries(ef_facade_backend PRIVATE
     flecs::flecs
     spdlog::spdlog
     nlohmann_json::nlohmann_json
-        # RuntimeFacade's public header exposes kernel ContentPin in the
-        # selected Environment request. Keep that transitive header contract
-        # available to production binding translation units as well as the
-        # backend that implements the operation.
-        EchelonForge::kernel
     Threads::Threads
 )
 install(TARGETS ef_facade_backend
@@ -882,7 +743,6 @@ set(EF_PYTHON_BINDING_SOURCES
 set(EF_PYTHON_DIAGNOSTICS_BINDING_SOURCES ${EF_PYTHON_BINDING_SOURCES})
 if (EF_PRODUCTION_FACADE_ONLY)
     list(FILTER EF_PYTHON_BINDING_SOURCES EXCLUDE REGEX "bindings_core|bindings_gpu|bindings_runtime\.cpp$|bindings_runtime_engine\.cpp$")
-    EchelonForge::kernel
     # The maintained scenario/world-batch path needs only the core enum DTOs;
     # keep the SimulationKernel and diagnostic core slices quarantined.
     list(APPEND EF_PYTHON_BINDING_SOURCES
@@ -903,7 +763,6 @@ if (EF_PRODUCTION_FACADE_ONLY)
         # The broadphase provider/registrar is backend-owned. Its implementation
         # stays in ef_facade_backend; production bindings do not call its helpers.
     )
-    EchelonForge::kernel
 endif()
 
 # --- Python Module ---
@@ -930,6 +789,11 @@ if (EF_PRODUCTION_FACADE_ONLY)
     )
     target_link_libraries(ef_py PRIVATE
         ef_facade_backend
+        # RuntimeFacade's public header exposes kernel ContentPin in the
+        # selected Environment request. Keep that transitive header contract
+        # available to production binding translation units as well as the
+        # backend that implements the operation.
+        EchelonForge::kernel
         flecs::flecs
         spdlog::spdlog
         nlohmann_json::nlohmann_json
@@ -1018,6 +882,7 @@ target_include_directories(ef_cuda_resident_backend PUBLIC
 )
 target_link_libraries(ef_cuda_resident_backend PUBLIC
     flecs::flecs
+    EchelonForge::kernel
 )
 target_compile_definitions(ef_cuda_resident_backend PRIVATE
     $<$<BOOL:${EF_ENABLE_CUDA_RESIDENT_BACKEND}>:EF_ENABLE_CUDA_RESIDENT_BACKEND=1>
@@ -1038,6 +903,7 @@ target_include_directories(ef_cuda_resident_full_window_runner PUBLIC
 )
 target_link_libraries(ef_cuda_resident_full_window_runner PUBLIC
     flecs::flecs
+    EchelonForge::kernel
 )
 
 add_library(ef_gpu_experiments STATIC ${EF_GPU_EXPERIMENT_SOURCES})
@@ -1118,11 +984,7 @@ target_link_libraries(ef_gpu_comm_candidate_probe PRIVATE
 )
 
 add_executable(ef_gpu_visual_candidate_probe EXCLUDE_FROM_ALL
-    src/tests/test_unit_catalog_admission.cpp
     src/tools/experimental/gpu_probes/gpu_visual_candidate_probe.cpp
-    src/tests/test_aero_state_publication.cpp
-    src/tests/test_aerodynamics_publication.cpp
-    src/tests/test_sensor_publication.cpp
 )
 target_link_libraries(ef_gpu_visual_candidate_probe PRIVATE
     ef_gpu_experiments
@@ -1133,89 +995,63 @@ target_link_libraries(ef_gpu_visual_candidate_probe PRIVATE
 if (BUILD_TESTING)
 # Focused native consumer. It intentionally links only the public contracts
 # target; a passing build proves the identity DTO shell has no engine, facade,
-    src/tests/test_ship_motion_publication.cpp
 # Flecs, binding-runtime, JSON, or Cordis compile/link dependency.
 add_executable(ef_runtime_contracts_compile_test
     src/tests/test_runtime_identity_contracts.cpp
 )
 
 add_executable(ef_runtime_identity_artifacts_test
-    src/tests/test_aero_state_publication.cpp
-    src/tests/test_aerodynamics_publication.cpp
-    src/tests/test_sensor_publication.cpp
     src/tests/test_main.cpp
     src/tests/test_runtime_identity_artifacts.cpp
 )
 target_include_directories(ef_runtime_identity_artifacts_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    src/tests/test_force_publication.cpp
 target_link_libraries(ef_runtime_identity_artifacts_test PRIVATE
-    src/tests/test_propulsion_publication.cpp
     ef_runtime_identity_artifacts
     doctest::doctest
 )
 add_dependencies(ef_runtime_identity_artifacts_test ef_runtime_identity_artifact_check)
 
-    src/tests/test_ship_motion_publication.cpp
 # Retained historical plan vectors use a separately compiled qualification
 # archive. The compile definition is private, and no production target links it.
 add_library(ef_runtime_authority_qualification_contracts STATIC
     src/runtime/contracts/authority/runtime_authority_contract.cpp
 )
-    src/tests/test_aero_state_publication.cpp
-    src/tests/test_aerodynamics_publication.cpp
-    src/tests/test_sensor_publication.cpp
 target_include_directories(ef_runtime_authority_qualification_contracts PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_compile_features(ef_runtime_authority_qualification_contracts PUBLIC cxx_std_20)
 target_compile_definitions(ef_runtime_authority_qualification_contracts PRIVATE
-    src/tests/test_force_publication.cpp
     EF_RUNTIME_AUTHORITY_QUALIFICATION
-    src/tests/test_propulsion_publication.cpp
 )
 target_link_libraries(ef_runtime_authority_qualification_contracts PUBLIC
     EchelonForge::kernel
 )
-    src/tests/test_ship_motion_publication.cpp
-    src/tests/test_child_of_partition.cpp
 target_link_libraries(ef_runtime_authority_qualification_contracts PRIVATE
     EchelonForge::kernel_json
     ef_runtime_composition_contracts
     nlohmann_json::nlohmann_json
 )
-    src/tests/test_aero_state_publication.cpp
-    src/tests/test_aerodynamics_publication.cpp
-    src/tests/test_sensor_publication.cpp
 
 add_executable(ef_runtime_authority_production_test
     src/tests/test_main.cpp
     src/tests/test_runtime_authority_production.cpp
 )
-    src/tests/test_force_publication.cpp
 target_link_libraries(ef_runtime_authority_production_test PRIVATE
-    src/tests/test_propulsion_publication.cpp
     ef_runtime_authority_contracts
     doctest::doctest
     nlohmann_json::nlohmann_json
 )
-    src/tests/test_ship_motion_publication.cpp
 target_include_directories(ef_runtime_authority_production_test PRIVATE
-    src/tests/test_child_of_partition.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_compile_definitions(ef_runtime_authority_production_test PRIVATE
     EF_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
-    src/tests/test_aero_state_publication.cpp
-    src/tests/test_aerodynamics_publication.cpp
-    src/tests/test_sensor_publication.cpp
 )
 
 add_executable(ef_runtime_authority_contract_test
     src/tests/test_main.cpp
     src/tests/test_runtime_authority_contract.cpp
-    src/tests/test_force_publication.cpp
     src/tests/test_runtime_authority_unicode.cpp
-    src/tests/test_propulsion_publication.cpp
     src/tests/test_runtime_composition_validation.cpp
 )
 target_link_libraries(ef_runtime_authority_contract_test PRIVATE
@@ -1225,17 +1061,12 @@ target_link_libraries(ef_runtime_authority_contract_test PRIVATE
     nlohmann_json::nlohmann_json
 )
 target_include_directories(ef_runtime_authority_contract_test PRIVATE
-    src/tests/test_aero_state_publication.cpp
-    src/tests/test_aerodynamics_publication.cpp
-    src/tests/test_sensor_publication.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_compile_definitions(ef_runtime_authority_contract_test PRIVATE
     EF_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
 )
-    src/tests/test_force_publication.cpp
 add_dependencies(ef_runtime_authority_contract_test ef_runtime_authority_production_test)
-    src/tests/test_propulsion_publication.cpp
 
 target_link_libraries(ef_runtime_contracts_compile_test PRIVATE
     ef_runtime_contracts
@@ -1245,17 +1076,12 @@ ef_make_kernel_dependency_available(doctest)
 
 add_test(NAME pinned_dependency_diagnostics_patch
     COMMAND "${Python_EXECUTABLE}" -B -m pytest -q --confcutdir=tests/architecture
-    src/tests/test_aero_state_publication.cpp
-    src/tests/test_aerodynamics_publication.cpp
-    src/tests/test_sensor_publication.cpp
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/build_system/test_pinned_dependency_diagnostics_patch.py"
 )
 set_tests_properties(pinned_dependency_diagnostics_patch PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" LABELS "qualification;release;build-system")
 
-    src/tests/test_force_publication.cpp
 # The terrain point candidate is tested against the actual provider without
-    src/tests/test_propulsion_publication.cpp
 # pulling in the simulation kernel, Ground systems, bindings or the GPU compatibility provider.
 if (NOT EF_PRODUCTION_FACADE_ONLY)
 add_executable(ef_environment_terrain_point_test
@@ -1265,17 +1091,12 @@ add_executable(ef_environment_terrain_point_test
 )
 target_link_libraries(ef_environment_terrain_point_test PRIVATE
     doctest::doctest
-    src/tests/test_aero_state_publication.cpp
-    src/tests/test_aerodynamics_publication.cpp
-    src/tests/test_sensor_publication.cpp
     nlohmann_json::nlohmann_json
     EchelonForge::kernel
 )
 target_include_directories(ef_environment_terrain_point_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_definitions(ef_environment_terrain_point_test PRIVATE
-    src/tests/test_force_publication.cpp
     EF_ENVIRONMENT_TESTING
-    src/tests/test_propulsion_publication.cpp
     EF_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
 )
 add_test(NAME environment_terrain_point COMMAND ef_environment_terrain_point_test)
@@ -1285,24 +1106,23 @@ set_tests_properties(environment_terrain_point PROPERTIES LABELS "fast;native")
 # resealing a digest. Python compares this test-only view with mirror/originals.
 add_executable(ef_environment_fixture_data_probe src/tests/environment_fixture_data_probe.cpp)
 target_include_directories(ef_environment_fixture_data_probe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    src/tests/test_aero_state_publication.cpp
-    src/tests/test_aerodynamics_publication.cpp
-    src/tests/test_sensor_publication.cpp
 target_link_libraries(ef_environment_fixture_data_probe PRIVATE nlohmann_json::nlohmann_json)
 endif()
 
 set(EF_TEST_SOURCES
     src/tests/test_main.cpp
-    src/tests/test_force_publication.cpp
     src/tests/test_runtime_warning_contracts.cpp
-    src/tests/test_propulsion_publication.cpp
     src/tests/test_damage_intersection_bounds.cpp
     src/tests/test_queue_reflection_offsets.cpp
     src/core/engine/testing/simulation_kernel_composition_test_access.cpp
     src/tests/test_simulation_kernel_smoke.cpp
     src/tests/test_components_basic.cpp
     src/tests/test_content_compile_passes.cpp
+    src/tests/test_unit_catalog_admission.cpp
     src/tests/test_aero_physics_common.cpp
+    src/tests/test_aero_state_publication.cpp
+    src/tests/test_aerodynamics_publication.cpp
+    src/tests/test_sensor_publication.cpp
     src/tests/test_submarine_bathymetry.cpp
     src/tests/test_acoustic_active_mode.cpp
     src/tests/test_geodesy.cpp
@@ -1313,9 +1133,8 @@ set(EF_TEST_SOURCES
     src/tests/test_naval_damage_response.cpp
     src/tests/test_timestep_contract.cpp
     src/tests/test_ship_maneuvering.cpp
-    src/tests/test_force_publication.cpp
+    src/tests/test_ship_motion_publication.cpp
     src/tests/test_embarked_air_ops_system.cpp
-    src/tests/test_propulsion_publication.cpp
     src/tests/test_world_cv_alpha_beta_tracker.cpp
     src/tests/test_air_perception_qualification.cpp
     src/tests/test_reference_physics_execution.cpp
@@ -1328,7 +1147,9 @@ set(EF_TEST_SOURCES
     src/tests/test_control_surface_damage_coupling.cpp
     src/tests/test_acoustic_model.cpp
     src/tests/test_force_system.cpp
+    src/tests/test_force_publication.cpp
     src/tests/test_propulsion_logistics.cpp
+    src/tests/test_propulsion_publication.cpp
     src/tests/test_world_batch_backend_contract.cpp
     # Only the CUDA-resident suites without a second home stay here.  The
     # lifecycle, state, device-consumer, performance and replay translation
@@ -1356,11 +1177,13 @@ set(EF_TEST_SOURCES
     src/tests/test_air_ew_native.cpp
     src/tests/test_simulation_kernel_rng_stream.cpp
     src/tests/test_native_world_state_codec.cpp
+    src/tests/test_child_of_partition.cpp
 )
 if (NOT EF_PRODUCTION_FACADE_ONLY)
     list(APPEND EF_TEST_SOURCES
         src/core/engine/testing/simulation_kernel_terrain_test_access.cpp
         src/tests/test_terrain_line_of_sight.cpp
+        src/tests/test_terrain_elevation_regions.cpp
         src/tests/test_environment_raster_boundary.cpp
         src/tests/test_ground_direct_fire_line_of_sight.cpp
         src/tests/test_environment_fixture_transactions.cpp
@@ -1424,9 +1247,7 @@ if (MSVC)
     target_compile_definitions(ef_test PRIVATE _USE_MATH_DEFINES)
     target_compile_definitions(ef_native_system_fault_probe PRIVATE _USE_MATH_DEFINES)
 endif()
-add_test(NAME ship_motion_publication COMMAND ef_test --test-suite=ship_motion_publication)
 
-    ship_motion_publication
 # The composition lifecycle test is intentionally focused. It links only the isolated
 # lifecycle library and doctest, so passing this target cannot be mistaken for
 # constructor, system, backend, binding, or Cordis integration.
@@ -1449,9 +1270,7 @@ target_include_directories(ef_composition_lifecycle_test PRIVATE
 target_compile_definitions(ef_composition_lifecycle_test PRIVATE
     EF_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
 )
-add_test(NAME ship_motion_publication COMMAND ef_test --test-suite=ship_motion_publication)
 
-    ship_motion_publication
 # Runtime conformance seam: Python-produced request, lock, manifest, and
 # profile-projection artifacts must survive native revalidation, then exercise
 # the production default provider composition for one native step.
@@ -1472,9 +1291,7 @@ target_include_directories(ef_runtime_composition_conformance_test PRIVATE
 # Backend provider admission: the generated default backend request must be admitted
 # by the native provider catalog, while diagnostics-only, candidate, unknown,
 # or capability-mismatched requests fail before any backend factory runs.
-add_test(NAME ship_motion_publication COMMAND ef_test --test-suite=ship_motion_publication)
 add_executable(ef_backend_provider_migration_test
-    ship_motion_publication
     src/tests/test_main.cpp
     src/tests/test_backend_provider_migration.cpp
 )
@@ -1495,9 +1312,7 @@ else()
         doctest::doctest
         nlohmann_json::nlohmann_json
     )
-add_test(NAME ship_motion_publication COMMAND ef_test --test-suite=ship_motion_publication)
 endif()
-    ship_motion_publication
 target_include_directories(ef_backend_provider_migration_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
@@ -1518,7 +1333,6 @@ add_executable(ef_composition_evidence_test
 if (UNIX AND NOT APPLE)
     target_link_libraries(ef_composition_evidence_test PRIVATE
         -Wl,--start-group
-    ship_motion_publication
         ef_facade
         ef_core
         ef_gpu_experiments
@@ -1544,7 +1358,6 @@ target_compile_definitions(ef_composition_evidence_test PRIVATE
 # Focused target for CUDA-on resident-backend validation. It deliberately avoids
 # the full ef_core graph, whose current MSVC portability debt is unrelated to the
 # RB3-RB7 lifecycle, state-barrier, Phase A/B, Phase-D, and device-view contracts.
-    ship_motion_publication
 add_executable(ef_cuda_resident_lifecycle_test
     src/tests/test_main.cpp
     src/tests/test_cuda_resident_backend_lifecycle.cpp
@@ -1568,7 +1381,6 @@ target_include_directories(ef_cuda_resident_lifecycle_test PRIVATE
 # pre-existing MSVC portability debt. Its CPU lane is the separately pinned
 # fixed-air fixture oracle used by the CUDA CPU-reference tests, not a second
 # maintained backend. Shadow results never route into RuntimeFacade or state.
-    ship_motion_publication
 add_executable(ef_cuda_resident_replay_test
     src/tests/test_main.cpp
     src/runtime/facade/internal/cuda_resident/cuda_resident_replay_harness.cpp
@@ -1592,7 +1404,6 @@ target_link_libraries(ef_cuda_resident_full_window_test PRIVATE
     ef_cuda_resident_backend
     ef_cuda_resident_full_window_runner
     doctest::doctest
-    ship_motion_publication
 )
 target_include_directories(ef_cuda_resident_full_window_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -1614,7 +1425,9 @@ add_test(NAME world_batch_runtime COMMAND ef_test --test-suite=world_batch_runti
 set_tests_properties(world_batch_runtime PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 add_test(NAME reference_physics_admission COMMAND ef_test --test-suite=reference_physics_admission)
 add_test(NAME reference_physics_execution COMMAND ef_test --test-suite=reference_physics_execution)
+add_test(NAME ship_motion_publication COMMAND ef_test --test-suite=ship_motion_publication)
 set_tests_properties(reference_physics_admission reference_physics_execution
+    ship_motion_publication
     PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 add_test(NAME cuda_resident_lifecycle COMMAND ef_cuda_resident_lifecycle_test)
 add_test(NAME cuda_resident_replay COMMAND ef_cuda_resident_replay_test)
@@ -1706,6 +1519,7 @@ set_tests_properties(
 set_tests_properties(
     reference_physics_admission
     reference_physics_execution
+    ship_motion_publication
     PROPERTIES LABELS "qualification;native"
 )
 set_tests_properties(
