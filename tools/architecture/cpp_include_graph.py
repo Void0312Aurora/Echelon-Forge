@@ -465,6 +465,16 @@ def is_violation(edge: IncludeEdge) -> bool:
   if (edge.from_path == "src/models/core/default_unit_factory_preflight.cpp"
       and edge.to_path == "native/kernel/include/echelon_forge/kernel/declarations.h"):
     return False
+  # The selected catalog owner reuses structural JSON, byte facts and finite
+  # declaration/recursive-materialization mechanics below all domain layers.
+  # This does not admit kernel lifecycle or a general content/runtime dependency.
+  catalog_foundation_edges = {
+    "src/content/unit_catalog.cpp": {"declarations.h", "file_bytes.h", "hash.h", "json.h"},
+    "src/content/unit_definition_loader.cpp": {"declarations.h", "graph.h"},
+  }
+  if (edge.to_path.startswith("native/kernel/include/echelon_forge/kernel/")
+      and edge.to_path.rsplit("/", 1)[-1] in catalog_foundation_edges.get(edge.from_path, set())):
+    return False
   # The actual Native facade issues public host, incarnation, world and
   # admitted entity identities. Permit the selected identity vocabulary only
   # at the actual facade entry point. Shared batch/backend DTOs must not pull

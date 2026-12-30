@@ -9,11 +9,19 @@
 #include "core/interfaces/guidance_model.h"
 #include "core/interfaces/sensor_model.h"
 #include "core/interfaces/weapon_release_service.h"
+#include "core/interfaces/unit_factory.h"
 #include "runtime/providers/internal/default_simulation_provider_catalog_test_access.h"
 
 bool SimulationKernelCompositionTestAccess::rebuild_world_composition_for_testing(
     SimulationKernel &kernel, std::string_view barrier, std::string *error) {
     return kernel.rebuild_world_composition(barrier, error);
+}
+
+bool SimulationKernelCompositionTestAccess::load_factory_definitions_for_testing(
+    SimulationKernel &kernel, const std::string &path, std::string *error) {
+    auto guard = kernel.acquire_composition_operation();
+    kernel.ensure_active("testing_load_factory_definitions");
+    return kernel.unit_factory()->load_definitions(path, error);
 }
 
 SimulationKernelCompositionFailureProbeResult

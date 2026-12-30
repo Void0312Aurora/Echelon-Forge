@@ -815,6 +815,10 @@ class DefaultUnitFactory : public IUnitFactory {
 
   public:
     bool load_definitions(const std::string &path, std::string *error) override {
+        if (catalog_snapshot_) {
+            if (error) *error = "unit_catalog.legacy_mutation_not_admitted";
+            return false;
+        }
         std::vector<UnitDefinition> loaded;
         if (!load_unit_definitions_json(path, loaded, error)) {
             return false;
@@ -842,11 +846,18 @@ class DefaultUnitFactory : public IUnitFactory {
         return true;
     }
 
+    [[nodiscard]] std::unique_ptr<PreparedUnitCatalog>
+    prepare_unit_catalog(std::shared_ptr<const content::UnitCatalogSnapshot> snapshot) override;
+
+    [[nodiscard]] std::shared_ptr<const content::UnitCatalogSnapshot>
+    retained_unit_catalog() const noexcept override {
+        return catalog_snapshot_;
+    }
+
     [[nodiscard]] bool has_only_builtin_definitions() const noexcept override {
-        // Native branch rehydration currently reconstructs only the frozen
-        // default profile. Do not silently clone a selected mechanism world
-        // into that default factory or omit its model state.
-        return only_builtin_definitions_ && !reference_physics_enabled_;
+        // The branch constructs the same admitted built-in profile. Neither
+        // legacy overlays nor a selected catalog are built-in definitions.
+        return only_builtin_definitions_;
     }
 
     std::shared_ptr<const HitboxConfig>
@@ -887,6 +898,9 @@ class DefaultUnitFactory : public IUnitFactory {
 
   private:
     [[nodiscard]] std::string validate_default_loadout(const UnitDefinition &def) const;
+    [[nodiscard]] static std::string
+    validate_default_loadout(const UnitDefinition &def,
+                             const std::unordered_map<std::string, UnitDefinition> &definitions);
 
     std::unordered_map<std::string, UnitDefinition> definitions_;
     mutable std::mutex shared_profile_mutex_;
@@ -901,6 +915,7 @@ class DefaultUnitFactory : public IUnitFactory {
     mutable std::shared_ptr<const HitboxConfig> shared_ground_bootstrap_hitbox_;
     bool only_builtin_definitions_ = true;
     const bool reference_physics_enabled_ = false;
+    std::shared_ptr<const content::UnitCatalogSnapshot> catalog_snapshot_;
 
     std::shared_ptr<const HitboxConfig>
     resolve_shared_hitbox_config(const UnitDefinition &def) const {

@@ -129,10 +129,10 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/SanderMertens/flecs.git
     GIT_TAG        eeb9eaa64243536c5d5c19279c9c305a52d0b9b3 # v4.0.0
     SOURCE_SUBDIR  __cmo_no_upstream_cmake_project__
-    ${EF_FETCHCONTENT_PIN_MODE}
-)
-FetchContent_MakeAvailable(flecs)
 
+# Apply the pinned clock/JSON fix once to a build-local translation unit.
+# Neither downloaded nor caller-supplied dependency trees are writable inputs.
+set(_ef_flecs_patch "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/flecs_exact_json_precision.cmake")
 # Apply the pinned clock/JSON fix once to a build-local translation unit.
 # Neither downloaded nor caller-supplied dependency trees are writable inputs.
 set(_ef_flecs_patch "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/flecs_exact_json_precision.cmake")
@@ -142,6 +142,11 @@ add_custom_command(
     COMMAND "${CMAKE_COMMAND}" "-DFLECS_SOURCE_FILE=${flecs_SOURCE_DIR}/flecs.c"
             "-DFLECS_OUTPUT_FILE=${_ef_flecs_unit}" -P "${_ef_flecs_patch}"
     DEPENDS "${flecs_SOURCE_DIR}/flecs.c" "${_ef_flecs_patch}"
+    VERBATIM
+)
+add_library(ef_flecs STATIC "${_ef_flecs_unit}")
+# Only the amalgamation needs the root header; consumers use the public headers.
+target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
     VERBATIM
 )
 add_library(ef_flecs STATIC "${_ef_flecs_unit}")
@@ -350,6 +355,7 @@ set(EF_MODEL_DEFAULT_SOURCES
     src/models/environment/default_environment_model.cpp
     src/models/domains/air/default_control_model.cpp
     src/models/weapons/default_guidance_model.cpp
+    src/content/unit_catalog.cpp
 )
 
 set(EF_CONTENT_SOURCES
@@ -533,11 +539,13 @@ add_library(ef_content STATIC
     ${EF_CONTENT_SOURCES}
 )
 
+    EchelonForge::kernel
 target_include_directories(ef_content PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
 target_link_libraries(ef_content PUBLIC
+target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
     flecs::flecs
     spdlog::spdlog
     nlohmann_json::nlohmann_json

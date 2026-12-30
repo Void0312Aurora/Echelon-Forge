@@ -13,6 +13,7 @@
 
 #include "components/basic/common.h"
 #include "content/unit_definition.h"
+#include "content/unit_catalog.h"
 #include "runtime/contracts/platform_capability_contracts.h"
 
 struct SpawnParams {
@@ -28,6 +29,19 @@ struct ReferencePhysicsSpawnPlan;
 
 class IUnitFactory {
   public:
+    // Narrow content publication prepared by the selected factory. All parsing,
+    // allocation and domain admission precede this no-throw commit operation.
+    class PreparedUnitCatalog {
+      public:
+        virtual ~PreparedUnitCatalog() = default;
+        virtual void commit() noexcept = 0;
+    };
+
+    [[nodiscard]] virtual std::unique_ptr<PreparedUnitCatalog>
+    prepare_unit_catalog(std::shared_ptr<const content::UnitCatalogSnapshot>) {
+        throw std::invalid_argument("unit_catalog.factory_unsupported");
+    }
+
     class AdmittedSpawnPlan {
       public:
         [[nodiscard]] const runtime::platform_capabilities::ResolvedPlatformSpawnPlan &
@@ -123,9 +137,16 @@ class IUnitFactory {
         return false;
     }
 
-    // Native branches currently recreate the built-in factory. A provider
-    // must explicitly attest that this reproduces its definition state;
-    // loaded catalogs require a content owner/rehydration contract first.
+    // Process-local immutable resources may be shared by independent factory
+    // receivers. Only Content can issue this snapshot; legacy mutable loads
+    // have no retained closure and must not acquire one from a path or digest.
+    [[nodiscard]] virtual std::shared_ptr<const content::UnitCatalogSnapshot>
+    retained_unit_catalog() const noexcept {
+        return {};
+    }
+
+    // A provider must explicitly attest that reconstructing its profile's built-in
+    // factory reproduces its definition state without a retained selected catalog.
     [[nodiscard]] virtual bool has_only_builtin_definitions() const noexcept { return false; }
 
   protected:
