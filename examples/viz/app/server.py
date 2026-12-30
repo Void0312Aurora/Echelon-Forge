@@ -126,7 +126,6 @@ def create_app(args: argparse.Namespace):
                 return
             if not scenario:
                 return
-            manager.clear_profile_selection()
             manager.load_session(scenario)
         except Exception as exc:
             report_load_error(f"load {profile or scenario}", exc)
@@ -181,7 +180,6 @@ def create_app(args: argparse.Namespace):
                 scenario = current.scenario
             if not scenario:
                 return
-            manager.clear_profile_selection()
             manager.load_session(scenario)
         except Exception as exc:
             report_load_error(f"reload {profile or scenario}", exc)
@@ -200,7 +198,7 @@ def create_app(args: argparse.Namespace):
 
     @app.get("/api/viz/assets")
     def get_asset_registry():
-        return {"asset_registry": manager.asset_registry}
+        return {"asset_registry": manager.asset_registry_payload()}
 
     @app.get("/api/viz/scene_geometry")
     def get_scene_geometry():
@@ -219,7 +217,6 @@ def create_app(args: argparse.Namespace):
         scenario = str(payload.get("scenario", "")).strip()
         if not scenario:
             return {"ok": False, "error": "missing scenario"}, 400
-        manager.clear_profile_selection()
         manager.load_session(scenario)
         return {"ok": True, "status": manager.status_payload()}
 

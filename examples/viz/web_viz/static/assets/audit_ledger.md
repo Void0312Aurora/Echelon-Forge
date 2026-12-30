@@ -17,6 +17,21 @@ Attribution obligations are unchanged by retirement. The per-directory
 `ATTRIBUTION.md` files and `THIRD_PARTY_NOTICES.md` remain the credit records
 for the runtime GLB assets that are still shipped.
 
+Recovery note: the four UAV and missile `gltf/license.txt` and
+`intake_metadata.json` rows below measure CRLF checkouts. Their Git blobs use
+LF. To reproduce those eight historical measurements, read the pinned blobs
+as bytes, then convert LF to CRLF before comparing size and SHA-256. For the
+two UAV license files the **raw Git** identities are:
+
+| License text at the retirement pin | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `uav/audit/mq9_reaper_game_ready_aesthetic_modeler/gltf/license.txt` | 834 | `ef15458521bdaa66d3dd88867db12391fa14729a15f38df8bce8cdec2b62eeb9` |
+| `uav/audit/shahed_136_faintastic18/gltf/license.txt` | 668 | `6910c3be1be51f8db1433304253537e03f0eef190a9da75cea7b9feb5da9562d` |
+
+Both identify the same CC-BY-4.0 source and credit as the respective active
+GLB. This text comparison is not a conversion recipe for the runtime models.
+Do not normalize binary files or independently pinned descriptor bytes.
+
 ## Kept F-16 Source Files
 
 `air/audit/f16_c_falcon_carlos_maciel/gltf/` is still in the tree. The geometry
