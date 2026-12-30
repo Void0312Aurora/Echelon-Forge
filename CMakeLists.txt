@@ -182,6 +182,11 @@ target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
 add_library(ef_flecs STATIC "${_ef_flecs_unit}")
 # Only the amalgamation needs the root header; consumers use the public headers.
 target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
+    VERBATIM
+)
+add_library(ef_flecs STATIC "${_ef_flecs_unit}")
+# Only the amalgamation needs the root header; consumers use the public headers.
+target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
 target_include_directories(ef_flecs SYSTEM PUBLIC
     "${flecs_SOURCE_DIR}/include"
 )
@@ -262,15 +267,23 @@ execute_process(
 
 function(ef_binding_dependency_headers target_name)
     # nanobind intentionally uses zero-length arrays on GCC/Clang. Treat only
+    src/systems/domains/air/aero_state_system.cpp
+    src/systems/domains/air/aerodynamics_system.cpp
+    src/systems/domains/air/propulsion_system.cpp
+    src/systems/domains/naval/ship_motion_system.cpp
+    src/systems/domains/naval/submarine_motion_system.cpp
     # that external header tree as SYSTEM; project TUs retain -Wpedantic. Keep
+    src/systems/systems/sensor_system.cpp
     # MSVC includes ordinary so the C4864 spelling repair remains observable.
     if (NOT MSVC)
+    src/systems/physics/force_system.cpp
         target_include_directories(${target_name} SYSTEM PRIVATE "${nanobind_SOURCE_DIR}/include")
     endif()
     src/systems/domains/air/aero_state_system.cpp
     src/systems/domains/air/aerodynamics_system.cpp
     src/systems/domains/air/propulsion_system.cpp
     src/systems/domains/naval/ship_motion_system.cpp
+    src/systems/domains/naval/submarine_motion_system.cpp
 endfunction()
     src/systems/systems/sensor_system.cpp
 
@@ -282,6 +295,7 @@ ef_make_kernel_dependency_available(nlohmann_json)
     src/systems/domains/air/aerodynamics_system.cpp
     src/systems/domains/air/propulsion_system.cpp
     src/systems/domains/naval/ship_motion_system.cpp
+    src/systems/domains/naval/submarine_motion_system.cpp
 # The generic C++20 foundation is also a standalone CMake entry. It never
     src/systems/systems/sensor_system.cpp
 # discovers the domain dependencies above when configured directly.
@@ -293,6 +307,7 @@ add_subdirectory(native/kernel)
     src/systems/domains/air/aerodynamics_system.cpp
     src/systems/domains/air/propulsion_system.cpp
     src/systems/domains/naval/ship_motion_system.cpp
+    src/systems/domains/naval/submarine_motion_system.cpp
 if (NOT TARGET EchelonForge::kernel_json)
     src/systems/systems/sensor_system.cpp
     message(FATAL_ERROR
@@ -304,6 +319,7 @@ endif()
     src/systems/domains/air/aerodynamics_system.cpp
     src/systems/domains/air/propulsion_system.cpp
     src/systems/domains/naval/ship_motion_system.cpp
+    src/systems/domains/naval/submarine_motion_system.cpp
 
     src/systems/systems/sensor_system.cpp
 # --- Source Groups For Future Target Split ---
@@ -315,6 +331,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/systems/domains/air/aerodynamics_system.cpp
     src/systems/domains/air/propulsion_system.cpp
     src/systems/domains/naval/ship_motion_system.cpp
+    src/systems/domains/naval/submarine_motion_system.cpp
     src/core/engine/simulation_kernel_services.cpp
     src/systems/systems/sensor_system.cpp
     src/core/engine/simulation_kernel_weapon_release_service.cpp
@@ -326,6 +343,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/systems/domains/air/aerodynamics_system.cpp
     src/systems/domains/air/propulsion_system.cpp
     src/systems/domains/naval/ship_motion_system.cpp
+    src/systems/domains/naval/submarine_motion_system.cpp
     src/core/engine/simulation_kernel_observation_api.cpp
     src/systems/systems/sensor_system.cpp
     src/core/engine/simulation_kernel_visual_api.cpp
@@ -344,6 +362,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/core/engine/state_transfer_component_reflection.cpp
     src/core/engine/legacy_snapshot_migrator.cpp
     src/core/engine/native_world_state_codec.cpp
+    src/content/unit_catalog.cpp
     src/core/engine/native_scenario_settings_codec.cpp
     src/runtime/providers/default_simulation_provider_catalog.cpp
 )
@@ -527,11 +546,13 @@ target_link_libraries(ef_runtime_composition_contracts PRIVATE
 
 # Authority validates canonical bytes and detached digests through the read-only
 # contract boundary. Provider catalog, realization and publication are excluded.
+    EchelonForge::kernel
 add_library(ef_runtime_authority_contracts STATIC
     src/runtime/contracts/authority/runtime_authority_contract.h
     src/runtime/contracts/authority/runtime_authority_contract.cpp
     src/runtime/contracts/authority/authority_metadata.generated.h
 )
+target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
 target_include_directories(ef_runtime_authority_contracts PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
@@ -1087,6 +1108,9 @@ add_dependencies(ef_runtime_identity_artifacts_test ef_runtime_identity_artifact
 add_library(ef_runtime_authority_qualification_contracts STATIC
     src/runtime/contracts/authority/runtime_authority_contract.cpp
 )
+    src/tests/test_aero_state_publication.cpp
+    src/tests/test_aerodynamics_publication.cpp
+    src/tests/test_sensor_publication.cpp
 target_include_directories(ef_runtime_authority_qualification_contracts PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
@@ -1097,6 +1121,7 @@ target_compile_definitions(ef_runtime_authority_qualification_contracts PRIVATE
 target_link_libraries(ef_runtime_authority_qualification_contracts PUBLIC
     EchelonForge::kernel
 )
+    src/tests/test_ship_motion_publication.cpp
 target_link_libraries(ef_runtime_authority_qualification_contracts PRIVATE
     EchelonForge::kernel_json
     ef_runtime_composition_contracts
@@ -1110,7 +1135,9 @@ add_executable(ef_runtime_authority_production_test
     src/tests/test_main.cpp
     src/tests/test_runtime_authority_production.cpp
 )
+    src/tests/test_force_publication.cpp
 target_link_libraries(ef_runtime_authority_production_test PRIVATE
+    src/tests/test_propulsion_publication.cpp
     ef_runtime_authority_contracts
     doctest::doctest
     nlohmann_json::nlohmann_json
@@ -1384,7 +1411,9 @@ target_include_directories(ef_runtime_composition_conformance_test PRIVATE
 # Backend provider admission: the generated default backend request must be admitted
 # by the native provider catalog, while diagnostics-only, candidate, unknown,
 # or capability-mismatched requests fail before any backend factory runs.
+add_test(NAME ship_motion_publication COMMAND ef_test --test-suite=ship_motion_publication)
 add_executable(ef_backend_provider_migration_test
+    ship_motion_publication
     src/tests/test_main.cpp
     src/tests/test_backend_provider_migration.cpp
 )
@@ -1476,6 +1505,7 @@ target_include_directories(ef_cuda_resident_lifecycle_test PRIVATE
 # pre-existing MSVC portability debt. Its CPU lane is the separately pinned
 # fixed-air fixture oracle used by the CUDA CPU-reference tests, not a second
 # maintained backend. Shadow results never route into RuntimeFacade or state.
+    ship_motion_publication
 add_executable(ef_cuda_resident_replay_test
     src/tests/test_main.cpp
     src/runtime/facade/internal/cuda_resident/cuda_resident_replay_harness.cpp
