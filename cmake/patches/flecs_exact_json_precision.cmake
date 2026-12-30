@@ -2,10 +2,11 @@
 # The pinned amalgamation defaults to ten decimal places, which changes real
 # simulation doubles when the owner adapter decodes the snapshot with exact
 # double precision. Its JSON tokenizer also splits signed exponents and does
-# not bound numeric tokens. Patch only the formatter and JSON number reader.
+# not bound numeric tokens. The private copy also adds the exact clock setter.
 
-if (NOT DEFINED FLECS_SOURCE_FILE)
-    message(FATAL_ERROR "FLECS_SOURCE_FILE must be defined")
+if (NOT DEFINED FLECS_SOURCE_FILE OR NOT DEFINED FLECS_OUTPUT_FILE OR
+    FLECS_OUTPUT_FILE STREQUAL FLECS_SOURCE_FILE)
+    message(FATAL_ERROR "Provide distinct Flecs input and build output files")
 endif()
 if (NOT EXISTS "${FLECS_SOURCE_FILE}")
     message(FATAL_ERROR "Flecs source not found: ${FLECS_SOURCE_FILE}")
@@ -135,5 +136,5 @@ void ef_flecs_restore_clock(
     world->info.frame_count_total = frame_count_total;
 }]=] "clock restore setter")
 
-file(WRITE "${FLECS_SOURCE_FILE}" "${_flecs_source}")
+file(WRITE "${FLECS_OUTPUT_FILE}" "${_flecs_source}")
 message(STATUS "Flecs exact JSON precision patch: applied")

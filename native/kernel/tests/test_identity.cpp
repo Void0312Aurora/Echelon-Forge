@@ -50,7 +50,10 @@ TEST_SUITE("kernel_integer_identity") {
             CHECK(canonical("{\"a" + hex + "b\":\"" + hex + "c" + hex + "\"}") ==
                   "{\"a" + expected + "b\":\"" + expected + "c" + expected + "\"}");
         }
-        CHECK(canonical(R"("\u0022\u005c\u002f\/")") == R"("\"\\//")");
+        // Keep raw JSON containing // outside macros for the traditional MSVC preprocessor.
+        const auto escaped = canonical(R"("\u0022\u005c\u002f\/")");
+        const std::string expected_escapes = R"("\"\\//")";
+        CHECK(escaped == expected_escapes);
         // DEL, C1 controls and the JavaScript line separators stay literal UTF-8.
         CHECK(canonical(R"("\u007f\u0080\u2028\u2029")") ==
               "\"\x7f\xc2\x80\xe2\x80\xa8\xe2\x80\xa9\"");
