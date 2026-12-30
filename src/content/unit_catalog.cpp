@@ -36,12 +36,11 @@ std::string read_bytes(const fs::path &path) {
     return std::string(bytes.begin(), bytes.end());
 }
 
-nlohmann::json read_json(const std::string &bytes) {
+void validate_json(const std::string &bytes) {
     // Reuse the structural ingress for UTF-8 and decoded duplicate-key checks;
     // the existing content mapper remains the sole domain interpreter.
     const auto parsed = kernel::parse_json(bytes);
     require(static_cast<bool>(parsed), "json_invalid");
-    return nlohmann::json::parse(bytes);
 }
 
 void exact_fields(const nlohmann::json &value, std::initializer_list<const char *> fields) {
@@ -63,7 +62,8 @@ read_unit_catalog(const std::string &manifest_path, const std::string &catalog_i
         snapshot->manifest_bytes_ = read_bytes(path);
         snapshot->manifest_sha256_ = kernel::sha256_hex(snapshot->manifest_bytes_);
         require(snapshot->manifest_sha256_ == manifest_pin.digest, "manifest_pin_mismatch");
-        const auto manifest = read_json(snapshot->manifest_bytes_);
+        validate_json(snapshot->manifest_bytes_);
+        const auto manifest = nlohmann::json::parse(snapshot->manifest_bytes_);
         exact_fields(manifest, {"schema_version", "catalog_id", "exact_version", "members"});
         require(manifest.at("schema_version") == "echelon_forge.unit_catalog.v1",
                 "schema_version_unsupported");
@@ -99,7 +99,7 @@ read_unit_catalog(const std::string &manifest_path, const std::string &catalog_i
                     "member_path_outside_root:" + name);
             auto bytes = read_bytes(resolved);
             require(kernel::sha256_hex(bytes) == pin.digest, "member_pin_mismatch:" + name);
-            (void)read_json(bytes);
+            validate_json(bytes);
             snapshot->members_.push_back({name, kind, std::move(bytes)});
         }
         std::string error;
