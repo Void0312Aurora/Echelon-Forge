@@ -23,6 +23,9 @@
 #include "runtime/contracts/world_batch_contracts.h"
 #include "systems/domains/ground/movement_effects.h"
 #include "systems/domains/air/aero_state_system.h"
+#include "systems/domains/air/propulsion_system.h"
+#include "systems/domains/air/aero_state_system.h"
+#include "systems/domains/air/propulsion_system.h"
 
 #include <spdlog/spdlog.h>
 
@@ -227,6 +230,10 @@ void SimulationKernel::reset(unsigned int seed) {
     ensure_active("reset");
     // C++ exceptions escaping a Flecs callback can bypass its C cleanup and
     // leave a readonly world or an open defer scope. Clearing episode entities
+    // Reject callback-time reset before retiring any physical entities/epochs.
+    flight_dynamics::propulsion::require_resettable(ecs);
+    aero_state::reset_execution(ecs);
+    flight_dynamics::propulsion::reset_execution(ecs);
     // cannot repair those pipeline/iterator internals. Keep this world fenced;
     // its hosting process must be retired instead of certifying a reset.
     if (ecs.is_readonly() || ecs.is_deferred()) {
@@ -235,7 +242,9 @@ void SimulationKernel::reset(unsigned int seed) {
             "recreate the host process");
     }
     // Reject callback-time reset before retiring any physical entities/epochs.
+    flight_dynamics::propulsion::require_resettable(ecs);
     aero_state::reset_execution(ecs);
+    flight_dynamics::propulsion::reset_execution(ecs);
     // Retire prior expectations at the episode mutation boundary, after
     // native preflight. This also covers world setup/layout resets.
     native_snapshot_incarnation_ =
@@ -276,6 +285,8 @@ void SimulationKernel::step() {
     }
     if (ecs.is_readonly() || ecs.is_deferred()) {
         throw std::logic_error(
+    aero_state::require_quiescent(ecs);
+    flight_dynamics::propulsion::require_quiescent(ecs);
             "SimulationKernel::step cannot resume an unfinished native pipeline; "
             "recreate the host process");
     }
@@ -292,8 +303,11 @@ void SimulationKernel::step() {
     };
     // Direct native callers share the batch fail-stop rule: a latched reference
     // fault must not run legacy systems or advance the world clock on retry.
+    aero_state::require_quiescent(ecs);
+    flight_dynamics::propulsion::require_quiescent(ecs);
     require_reference_healthy();
     aero_state::require_quiescent(ecs);
+    flight_dynamics::propulsion::require_quiescent(ecs);
     // Fixed timestep update
     // We pass the fixed delta_time to progress
     // This overrides the internal clock measuring
@@ -311,6 +325,7 @@ void SimulationKernel::step() {
     // representation, including finite range and positive nonzero magnitude.
     ecs.progress(static_cast<ecs_ftime_t>(time_step));
     aero_state::require_quiescent(ecs);
+    flight_dynamics::propulsion::require_quiescent(ecs);
     require_reference_healthy();
 }
 

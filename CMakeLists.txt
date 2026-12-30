@@ -157,6 +157,11 @@ target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
 add_library(ef_flecs STATIC "${_ef_flecs_unit}")
 # Only the amalgamation needs the root header; consumers use the public headers.
 target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
+    VERBATIM
+)
+add_library(ef_flecs STATIC "${_ef_flecs_unit}")
+# Only the amalgamation needs the root header; consumers use the public headers.
+target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
 target_include_directories(ef_flecs SYSTEM PUBLIC
     "${flecs_SOURCE_DIR}/include"
 )
@@ -262,12 +267,15 @@ endif()
 set(EF_CORE_ENGINE_SOURCES
     src/core/engine/simulation_kernel.cpp
     src/core/engine/simulation_kernel_engagement_event_store.cpp
+    src/systems/domains/air/aero_state_system.cpp
+    src/systems/domains/air/propulsion_system.cpp
     src/core/engine/simulation_kernel_services.cpp
     src/core/engine/simulation_kernel_weapon_release_service.cpp
     src/core/engine/simulation_kernel_command_surface.cpp
     src/core/engine/simulation_kernel_systems.cpp
     src/core/engine/simulation_kernel_command_api.cpp
     src/systems/domains/air/aero_state_system.cpp
+    src/systems/domains/air/propulsion_system.cpp
     src/core/engine/simulation_kernel_observation_api.cpp
     src/core/engine/simulation_kernel_visual_api.cpp
     src/core/engine/simulation_kernel_weapon_api.cpp
@@ -344,6 +352,7 @@ set(EF_CORE_MISSION_SOURCES
 set(EF_RUNTIME_FACADE_SOURCES
     src/runtime/facade/internal/flecs_cpu_backend.cpp
     src/runtime/facade/internal/world_batch_backend_provider.cpp
+    src/content/unit_catalog.cpp
     src/runtime/facade/runtime_facade.cpp
     src/runtime/facade/runtime_facade_composition_evidence.cpp
     src/runtime/facade/runtime_facade_config.cpp
@@ -527,11 +536,13 @@ target_link_libraries(ef_runtime_composition_adapter PRIVATE
     nlohmann_json::nlohmann_json
 )
 
+    EchelonForge::kernel
 # --- Content Library (T3 first physical link-unit split, I46) ---
 # content/ is the cleanest T3 leaf layer: its only maintained include edges are
 # to the header-only components/ group plus its own content/ headers, and its sole
 # translation unit (unit_definition_loader.cpp, ~1.9k lines) references no
 # engine/mission/facade symbol.  Compiling it into its own static archive gives
+target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
 # T3 a real, independently buildable/profilable link unit while keeping every
 # consumer's include spelling ("content/...") unchanged -- ef_content re-exports
 # the same src/ public include directory ef_core does, so no source file moves.
@@ -1087,6 +1098,7 @@ add_executable(ef_environment_terrain_point_test
 )
 target_link_libraries(ef_environment_terrain_point_test PRIVATE
     doctest::doctest
+    src/tests/test_aero_state_publication.cpp
     nlohmann_json::nlohmann_json
     EchelonForge::kernel
 )
@@ -1109,6 +1121,7 @@ endif()
 set(EF_TEST_SOURCES
     src/tests/test_main.cpp
     src/tests/test_runtime_warning_contracts.cpp
+    src/tests/test_propulsion_publication.cpp
     src/tests/test_damage_intersection_bounds.cpp
     src/tests/test_queue_reflection_offsets.cpp
     src/core/engine/testing/simulation_kernel_composition_test_access.cpp
@@ -1127,6 +1140,7 @@ set(EF_TEST_SOURCES
     src/tests/test_timestep_contract.cpp
     src/tests/test_ship_maneuvering.cpp
     src/tests/test_embarked_air_ops_system.cpp
+    src/tests/test_propulsion_publication.cpp
     src/tests/test_world_cv_alpha_beta_tracker.cpp
     src/tests/test_air_perception_qualification.cpp
     src/tests/test_reference_physics_execution.cpp
