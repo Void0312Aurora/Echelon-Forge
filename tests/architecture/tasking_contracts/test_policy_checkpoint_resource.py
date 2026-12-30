@@ -331,6 +331,33 @@ def test_publication_rejects_a_selected_input_as_output(tmp_path: Path) -> None:
     assert "output must be a new directory" in result.stderr
 
 
+def test_publication_reports_no_success_if_staged_opaque_body_differs(tmp_path, monkeypatch, capsys):
+    descriptor, expected, body = (tmp_path / name for name in ("candidate", "expected", "body"))
+    metadata = _encode(_metadata().as_dict())
+    descriptor.write_bytes(metadata)
+    expected.write_bytes(metadata)
+    body.write_bytes(OPAQUE)
+    out = tmp_path / "verified"
+    args = ["--descriptor", str(descriptor), "--descriptor-sha256", _sha(metadata),
+            "--expected-metadata", str(expected), "--expected-metadata-sha256", _sha(metadata),
+            "--artifact", str(body), "--verified-out", str(out)]
+    write = Path.write_bytes
+
+    def damage_body(path, raw):
+        return write(path, b"!" + raw[1:] if path.name == "resource.bin" else raw)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(Path, "write_bytes", damage_body)
+        assert maintenance.main(args) == 1
+    report = capsys.readouterr()
+    assert not report.out and "resource.bin" in report.err
+    assert set(tmp_path.iterdir()) == {descriptor, expected, body}
+    assert body.read_bytes() == OPAQUE
+    assert maintenance.main(args) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "published_verified_static_bytes"
+    assert (out / "resource.bin").read_bytes() == OPAQUE
+
+
 def _owner_policy(*, checkpoint: PolicyCheckpoint | None) -> PolicyDescriptor:
     return PolicyDescriptor(
         "ordinary-record",
@@ -386,6 +413,63 @@ def _runtime_inputs():
         raw, OPAQUE, expected_descriptor_pin=pin, expected_metadata=checkpoint
     )
     return policy, _owner_admission(policy, binding), binding, pin, resource
+
+
+def test_descriptor_snapshot_uses_the_selected_buffer_for_parse_and_retention():
+    calls = []
+
+    class TaggedDescriptor(bytes):
+        def decode(self, *args, **kwargs):
+            calls.append("decode")
+            return super().decode(*args, **kwargs)
+
+    expected = _metadata()
+    raw = _encode(expected.as_dict())
+    tagged = TaggedDescriptor(raw)
+    pin = _pin(raw)
+    assert read_pinned_checkpoint_descriptor(tagged, expected_pin=pin) == expected
+    resource = verify_checkpoint_resource(
+        tagged, OPAQUE, expected_descriptor_pin=pin, expected_metadata=expected,
+    )
+    assert not calls
+    assert type(resource.descriptor_bytes) is bytes and resource.descriptor_bytes == raw
+    assert resource.descriptor == expected
+    with pytest.raises(ValueError, match="checkpoint_static_descriptor_bytes_invalid"):
+        read_pinned_checkpoint_descriptor(bytearray(raw), expected_pin=pin)
+
+
+@pytest.mark.parametrize("base", [bytes, bytearray])
+def test_artifact_snapshot_reaches_loader_as_buffer_not_custom_serialization(base):
+    calls = []
+
+    class FormattedRecord(base):
+        def __bytes__(self):
+            calls.append("format")
+            return b"formatted: " + memoryview(self).tobytes()
+
+    policy, admission, binding, pin, original = _runtime_inputs()
+    artifact = FormattedRecord(OPAQUE)
+    resource = verify_checkpoint_resource(
+        original.descriptor_bytes, artifact, expected_descriptor_pin=pin,
+        expected_metadata=policy.checkpoint,
+    )
+    if base is bytearray:
+        artifact.clear()
+    assert resource == original and type(resource.data) is bytes
+
+    def load(data):
+        assert type(data) is bytes
+        calls.append(data)
+        return _InertRecordOwner(calls)
+
+    runtime = PolicyRuntimeBinding.from_checkpoint_resource(
+        policy, admission, resource, expected_descriptor_pin=pin, expected_binding=binding,
+        owner_loader=load, bounds=((0, 1),), timing="window",
+    )
+    try:
+        assert calls == [OPAQUE]
+    finally:
+        runtime.close()
 
 
 def test_actual_owner_consumes_resource_after_common_gate_and_exact_verification(monkeypatch):
