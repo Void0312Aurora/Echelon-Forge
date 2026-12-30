@@ -14,7 +14,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import Path
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
@@ -28,6 +28,7 @@ from python.tasking_contracts.common.decision_runtime import (
 from ..backend import SimulationScenarioBackend
 from .action import build_pilot_action
 from .director import AirDirectorDecision, AirDirectorInput, AirScriptedDirector
+from .execution_report import AirExecutionReport, _execution_observations
 from .terminal import AirCombatTerminalState
 
 EntityKey = tuple[int, int]
@@ -46,6 +47,7 @@ class AirFacadeStepResult:
     terminal: AirCombatTerminalState | None
     replay_identities: tuple[str, ...]
     frame: "AirFacadeFrame"
+    execution_reports: Mapping[EntityKey, AirExecutionReport]
 
 
 @dataclass(frozen=True)
@@ -301,6 +303,21 @@ class AirFacadeScenarioRuntime:
         self._terminal: AirCombatTerminalState | None = None
         self._frames: list[AirFacadeFrame] = []
         self._closed = False
+        self._step_ready = False
+        self._report_epoch: object | None = None
+        self._execution_reports: Mapping[EntityKey, AirExecutionReport] = MappingProxyType({})
+
+    @property
+    def execution_reports(self) -> Mapping[EntityKey, AirExecutionReport]:
+        """Latest completed status, empty after reset or an incomplete step."""
+        return self._execution_reports
+
+    def _require_execution_report(self, report: AirExecutionReport, epoch: object) -> None:
+        self._require_open()
+        if self._report_epoch is not epoch or epoch is None:
+            raise ValueError("air.execution_report.episode_changed")
+        if type(report) is not AirExecutionReport or self._execution_reports.get(report.entity_key) is not report:
+            raise ValueError("air.execution_report.not_current_owner_output")
 
     @property
     def current_snapshot(self) -> Any:
@@ -322,6 +339,9 @@ class AirFacadeScenarioRuntime:
         """Seed and materialize a fresh provider episode."""
 
         self._require_open()
+        self._step_ready = False
+        self._report_epoch = None
+        self._execution_reports = MappingProxyType({})
         self._close_models()
         self.backend.seed(int(seed))
         current = self.backend.reset()
@@ -356,18 +376,25 @@ class AirFacadeScenarioRuntime:
         self._terminal = None
         self._frames = []
         self._align_terminal_roster(keys)
+        self._report_epoch = object()
+        self._step_ready = True
         return current
 
     def step(self) -> AirFacadeStepResult:
         """Execute one director -> command chain -> action -> provider step."""
 
         self._require_open()
+        if not self._step_ready:
+            raise RuntimeError("air.execution_report.reset_required_after_incomplete_step")
+        self._execution_reports = MappingProxyType({})
         current = self.current_snapshot
         if self._terminal is not None and self._terminal.status != "running":
             raise RuntimeError("Air scenario runtime cannot step after terminal evaluation")
         keys = tuple(current.entity_keys)
         if set(keys) != set(self._agents):
             raise RuntimeError("Air scenario runtime roster changed without reset")
+        self._step_ready = False
+        before = _execution_observations(current, keys)
         decisions: dict[EntityKey, AirDirectorDecision] = {}
         for index, key in enumerate(keys):
             decision = self.director.decide(
@@ -393,6 +420,7 @@ class AirFacadeScenarioRuntime:
         command_chain = self._read_command_chain()
         observations = self._scripted_observations()
         actions: dict[EntityKey, Any] = {}
+        scheduler_reports = {}
         step_action_norms: dict[EntityKey, tuple[float, float]] = {}
         for index, key in enumerate(keys):
             runtime_step = self._agents[key].step(
@@ -403,6 +431,7 @@ class AirFacadeScenarioRuntime:
                 force_decide=True,
             )
             raw_action = runtime_step.action
+            scheduler_reports[key] = runtime_step.report
             values = np.asarray(raw_action, dtype=np.float32).reshape(-1)
             self._action_history[key].extend(
                 (float(np.linalg.norm(values)), float(np.max(np.abs(values))))
@@ -418,6 +447,10 @@ class AirFacadeScenarioRuntime:
             )
 
         next_snapshot = self.backend.step(actions)
+        after = _execution_observations(next_snapshot, keys)
+        for key in keys:
+            if after[key][0] <= before[key][0]:
+                raise RuntimeError("air.execution_report.provider_clock_not_advanced")
         self._current = next_snapshot
         self._step_index += 1
         frame = _build_frame(
@@ -428,7 +461,21 @@ class AirFacadeScenarioRuntime:
         )
         self._frames.append(frame)
         self._terminal = self._evaluate_terminal()
-        return AirFacadeStepResult(
+        reports = MappingProxyType({
+            key: AirExecutionReport(
+                entity_key=key, step_index=self._step_index,
+                requested_command_code=int(decisions[key].mission_command.command_code),
+                task_id=int(decisions[key].task_order.task_id), phase_name=decisions[key].phase_name,
+                decision_index=scheduler_reports[key].decision_index,
+                action_source=scheduler_reports[key].action_source,
+                observation_version=scheduler_reports[key].observation_version,
+                decision_clock_s=scheduler_reports[key].decision_clock_s,
+                decision_observation_version=scheduler_reports[key].decision_observation_version,
+                prior_clock_s=before[key][0], observation_clock_s=after[key][0],
+                prior_position_m=before[key][1], position_m=after[key][1],
+            ) for key in keys
+        })
+        result = AirFacadeStepResult(
             step_index=self._step_index,
             snapshot=next_snapshot,
             decisions=dict(decisions),
@@ -437,7 +484,11 @@ class AirFacadeScenarioRuntime:
             terminal=self._terminal,
             replay_identities=self.replay_identities,
             frame=frame,
+            execution_reports=reports,
         )
+        self._execution_reports = reports
+        self._step_ready = True
+        return result
 
     def run(self, *, seed: int, steps: int) -> AirFacadeScenarioRun:
         """Run a bounded episode and return stable semantic evidence."""
@@ -476,7 +527,10 @@ class AirFacadeScenarioRuntime:
         self._close_models()
         self.backend.close()
         self._current = None
+        self._report_epoch = None
+        self._execution_reports = MappingProxyType({})
         self._closed = True
+        self._step_ready = False
 
     def _scripted_observations(self) -> tuple[dict[str, Any], ...]:
         builder = getattr(self.backend, "air_scripted_observations", None)

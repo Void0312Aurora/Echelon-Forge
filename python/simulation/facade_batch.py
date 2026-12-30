@@ -27,7 +27,8 @@ class FacadeBatchBackend:
     def __init__(
         self,
         *,
-        database_path: str,
+        database_path: str | None = None,
+        catalog_request: Any | None = None,
         setup_factory: SetupFactory | None = None,
         scenario_path: str | None = None,
         compiled_scenario: Any | None = None,
@@ -40,22 +41,52 @@ class FacadeBatchBackend:
             raise TypeError("facade batch setup_factory must be callable")
         if scenario_path is not None and compiled_scenario is not None:
             raise ValueError("facade batch accepts either scenario_path or compiled_scenario, not both")
+        if setup_factory is not None and (scenario_path is not None or compiled_scenario is not None):
+            raise ValueError("facade batch setup_factory conflicts with file or compiled scenario setup")
         if setup_factory is None and scenario_path is None and compiled_scenario is None:
             raise ValueError(
                 "facade batch requires setup_factory, scenario_path, or compiled_scenario"
             )
         if int(world_count) <= 0 or int(worker_threads) <= 0:
             raise ValueError("facade batch world_count and worker_threads must be positive")
+        if scenario_path is not None:
+            from python.scenario.compiler import ScenarioCompiler
+
+            compiled_scenario = ScenarioCompiler.compile_path(str(scenario_path))
+        selected_catalog = getattr(compiled_scenario, "unit_catalog", None)
+        selected_terrain = getattr(compiled_scenario, "terrain_resource", None)
+        if sum(value is not None for value in (database_path, catalog_request, selected_catalog)) != 1:
+            raise ValueError("facade batch requires exactly one database_path, catalog_request or compiled unit catalog")
+        if catalog_request is not None and not isinstance(catalog_request, ef_py.UnitCatalogRequest):
+            raise TypeError("facade batch catalog_request must be a native UnitCatalogRequest")
         config = ef_py.RuntimeBatchConfig()
         config.world_count = int(world_count)
         config.worker_threads = int(worker_threads)
         self.facade = ef_py.RuntimeFacade(config)
-        if not self.facade.load_database(str(database_path)):
+        if selected_catalog is not None:
+            from python.scenario.runtime.world_setup import admit_compiled_unit_catalog
+
+            admit_compiled_unit_catalog(self.facade, selected_catalog)
+        elif catalog_request is not None:
+            admitted = self.facade.admit_unit_catalog(catalog_request)
+            if not admitted.admitted():
+                raise ValueError(f"facade batch catalog rejected: {admitted.diagnostic}")
+        elif not self.facade.load_database(str(database_path)):
             raise RuntimeError(f"facade batch could not load database: {database_path}")
+        self._configure_episode(world_count, setup_factory, scenario_path, compiled_scenario,
+                                randomization_overrides, controlled_spawn_indices,
+                                selected_catalog=selected_catalog, selected_terrain=selected_terrain)
+
+    def _configure_episode(self, world_count, setup_factory, scenario_path, compiled_scenario,
+                           randomization_overrides, controlled_spawn_indices, *,
+                           selected_catalog=None, selected_terrain=None):
         self._world_count = int(world_count)
+        self._continuation_only = setup_factory is None and compiled_scenario is None and scenario_path is None
         self.setup_factory = setup_factory
         self.scenario_path = None if scenario_path is None else str(scenario_path)
         self.compiled_scenario = compiled_scenario
+        self._compiled_unit_catalog = selected_catalog
+        self._compiled_terrain_resource = selected_terrain
         self.randomization_overrides = (
             None if randomization_overrides is None else dict(randomization_overrides)
         )
@@ -67,8 +98,56 @@ class FacadeBatchBackend:
         self._ready = False
         self._closed = False
 
-    def seed(self, seed: int) -> tuple[int, ...]:
+    def capture_world_batch(self) -> ef_py.RuntimeNativeWorldCheckpoint:
+        """Capture every native World with the original ordered controlled refs."""
+        self._require_ready()
+        if self.facade.world_count() != self._world_count:
+            raise ValueError("facade batch checkpoint World count changed")
+        expected = [self.facade.native_snapshot_expectation(i) for i in range(self._world_count)]
+        return self.facade.capture_world_batch(expected, self._refs())
+
+    def capture_single_world(self) -> ef_py.RuntimeNativeWorldCheckpoint:
+        """Single-World compatibility selection; never project a larger cohort."""
+        self._require_ready()
+        if (self._world_count != 1 or self.facade.world_count() != 1
+                or any(world != 0 for world, _ in self._entity_keys)):
+            raise ValueError("facade batch checkpoint requires a single World")
+        return self.capture_world_batch()
+
+    @classmethod
+    def restore_world_batch(cls, checkpoint: ef_py.RuntimeNativeWorldCheckpoint) -> FacadeBatchBackend:
+        """Adopt a complete fresh batch. No spawn recipe or locator is transferred."""
+        if cls is not FacadeBatchBackend or type(checkpoint) is not ef_py.RuntimeNativeWorldCheckpoint:
+            raise TypeError("facade batch requires a native checkpoint")
+        facade, refs = ef_py.RuntimeFacade.restore_world_batch(checkpoint)
+        count = checkpoint.world_count
+        keys = tuple((item.world_index, item.entity_id) for item in refs)
+        if (not keys or facade.world_count() != count or len(set(keys)) != len(keys)
+                or any(not 0 <= world < count or entity <= 0 for world, entity in keys)):
+            raise RuntimeError("facade batch invalid restored entity selection")
+        receiver = cls.__new__(cls)
+        receiver.facade = facade
+        receiver._configure_episode(count, None, None, None, None, None)
+        receiver._entity_keys = keys
+        receiver._seeds = tuple(facade.native_snapshot_facts(i).episode_seed for i in range(count))
+        receiver._ready = True
+        return receiver
+
+    @classmethod
+    def restore_single_world(cls, checkpoint: ef_py.RuntimeNativeWorldCheckpoint) -> FacadeBatchBackend:
+        if cls is not FacadeBatchBackend or type(checkpoint) is not ef_py.RuntimeNativeWorldCheckpoint:
+            raise TypeError("facade batch requires a native single-World checkpoint")
+        if checkpoint.world_count != 1:
+            raise ValueError("facade batch checkpoint requires a single World")
+        return cls.restore_world_batch(checkpoint)
+
+    def _require_setup_recipe(self):
         self._require_open()
+        if self._continuation_only:
+            raise RuntimeError("restored facade batch has no setup recipe")
+
+    def seed(self, seed: int) -> tuple[int, ...]:
+        self._require_setup_recipe()
         value = int(seed) & 0xFFFFFFFF
         self._seeds = tuple((value + index) & 0xFFFFFFFF for index in range(self._world_count))
         return self._seeds
@@ -80,7 +159,7 @@ class FacadeBatchBackend:
         return self.facade.batch_failure_status()
 
     def reset(self) -> FacadeBatchSnapshot:
-        self._require_open()
+        self._require_setup_recipe()
         self._ready = False
         self._entity_keys = ()
         failure_status = self.facade.batch_failure_status()
@@ -108,13 +187,11 @@ class FacadeBatchBackend:
                 (int(spawns[index].world_index), entity_ids[index]) for index in indices
             )
         else:
-            from python.scenario.compiler import ScenarioCompiler
             from python.scenario.runtime import load_compiled_scenario_for_setup_target
 
+            # The constructor selected the product and admitted its content.
+            # Reset must not select a different product from a mutable path.
             compiled = self.compiled_scenario
-            if compiled is None:
-                compiled = ScenarioCompiler.compile_path(str(self.scenario_path))
-                self.compiled_scenario = compiled
             applied_worlds = load_compiled_scenario_for_setup_target(
                 self,
                 compiled,
@@ -151,10 +228,44 @@ class FacadeBatchBackend:
 
         return int(self._world_count)
 
+    def require_compiled_unit_catalog(self, catalog: Any) -> None:
+        """Reject setup of a different compiled content population before mutation."""
+        self._require_open()
+        selected = self._compiled_unit_catalog
+        if (selected is None or catalog.declaration != selected.declaration
+                or catalog.manifest.data != selected.manifest.data):
+            raise ValueError("facade batch compiled unit catalog selection mismatch")
+
+    def require_compiled_terrain_resource(self, terrain: Any, overrides: Any = None) -> None:
+        """Preflight before reset/spawn; selected bytes are not a native grant."""
+        from python.scenario.environment_substrate.terrain_resource import validate_terrain_scenario_context
+
+        self._require_open()
+        selected = self._compiled_terrain_resource
+        if (selected is None or terrain.declaration != selected.declaration
+                or terrain.descriptor.data != selected.descriptor.data
+                or (terrain.overlay is None) != (selected.overlay is None)
+                or (terrain.overlay is not None and terrain.overlay.data != selected.overlay.data)
+                or tuple((path, snapshot.data) for path, snapshot in terrain.members)
+                != tuple((path, snapshot.data) for path, snapshot in selected.members)):
+            raise ValueError("facade batch compiled metric terrain selection mismatch")
+        validate_terrain_scenario_context(self.compiled_scenario.merged_scenario_data.get("environment", {}), overrides)
+
+    def apply_compiled_terrain_resource(self, terrain: Any) -> None:
+        """After ordinary setup, admit through the real Environment writer.
+
+        This is not a cross-World transaction: a native failure leaves this reset
+        unready. Other backend instances and their Worlds are not touched.
+        """
+        from python.scenario.runtime.world_setup import admit_compiled_terrain
+
+        self.require_compiled_terrain_resource(terrain, self.randomization_overrides)
+        admit_compiled_terrain(self.facade, terrain, range(self._world_count))
+
     def apply_world_setup(self, request: Any) -> Any:
         """Apply a maintained setup request for the scenario materializer."""
 
-        self._require_open()
+        self._require_setup_recipe()
         return self.facade.apply_world_setup(request)
 
     def _validate_controlled_indices(self, spawn_count: int) -> tuple[int, ...]:

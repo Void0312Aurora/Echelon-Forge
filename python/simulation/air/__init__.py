@@ -34,6 +34,7 @@ from .engagement import (
     AirScriptedEngagementController,
 )
 from .runtime import AirEngagementRuntimeInput, AirScriptedEngagementRuntimeModel
+from .execution_report import AirExecutionReport
 from .scenario_runtime import (
     AirFacadeFrame,
     AirFacadeReplayReceipt,
@@ -48,6 +49,7 @@ from .coordination import AirScriptedRosterCoordinator, AirTargetAssignment
 from .terminal import AirCombatTerminalEvaluator, AirCombatTerminalState
 
 __all__ = [
+    "AirExecutionReport",
     "AIR_SCRIPTED_MAX_CONTACTS",
     "AIR_SCRIPTED_MAX_RWR",
     "AIR_SCRIPTED_MAX_ESM",

@@ -66,6 +66,28 @@ def test_air_scenario_runtime_owns_compiled_command_chain_and_terminal_lifecycle
         runtime.close()
 
 
+def test_air_step_exposes_native_post_step_execution_report_not_task_success() -> None:
+    backend = create_scenario_backend(
+        backend_id="facade_batch", database_path=DATABASE, scenario_path=SCENARIO,
+    )
+    runtime = AirFacadeScenarioRuntime(backend)
+    try:
+        runtime.reset(23)
+        result = runtime.step()
+        assert result.execution_reports == runtime.execution_reports
+        report = result.execution_reports[result.snapshot.entity_keys[0]]
+        assert report.step_index == 1
+        assert report.observation_clock_s > report.prior_clock_s
+        assert report.position_m == tuple(
+            float(getattr(result.snapshot.observations[0], name)) for name in ("x", "y", "z")
+        )
+        assert "success" not in report.__slots__
+        runtime.reset(24)
+        assert runtime.execution_reports == {}
+    finally:
+        runtime.close()
+
+
 def test_air_scenario_runtime_replays_compiled_path_semantics(tmp_path) -> None:
     traces = []
     for _ in range(2):
