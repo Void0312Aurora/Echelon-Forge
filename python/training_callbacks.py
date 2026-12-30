@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 import os
 
 import numpy as np
 from stable_baselines3.common.callbacks import BaseCallback
 
+from python.rl.sb3_checkpoint_resource import SB3CheckpointSelection
 from python.training.diagnostics import (
     TrainingEventDiagnosticsWindow,
     action_array_for_diagnostics,
@@ -308,6 +309,8 @@ class RewardPlateauEarlyStopCallback(BaseCallback):
         ema_alpha: float = 0.05,
         best_model_path: str | None = None,
         verbose: int = 0,
+        *,
+        save_checkpoint: Callable[[str, Any], SB3CheckpointSelection] | None = None,
     ):
         super().__init__(verbose=verbose)
         self.min_timesteps = int(min_timesteps)
@@ -316,31 +319,32 @@ class RewardPlateauEarlyStopCallback(BaseCallback):
         self.min_improvement = float(min_improvement)
         self.ema_alpha = float(ema_alpha)
         self.best_model_path = best_model_path
+        self._save_checkpoint = save_checkpoint
 
         self._next_check = 0
         self._ema_reward = None
         self._best_ema = None
         self._stale_checks = 0
-        self._best_saved = False
+        self.best_selection: SB3CheckpointSelection | None = None
 
     def _save_best_model(self) -> None:
         if not self.best_model_path:
             return
-        try:
-            d = os.path.dirname(self.best_model_path)
-            if d:
-                os.makedirs(d, exist_ok=True)
-            self.model.save(self.best_model_path)
-            self._best_saved = True
-        except Exception:
-            pass
+        if self._save_checkpoint is not None:
+            self.best_selection = self._save_checkpoint(self.best_model_path, self.model)
+            return
+        # Standalone callbacks retain their original model-only save path.
+        d = os.path.dirname(self.best_model_path)
+        if d:
+            os.makedirs(d, exist_ok=True)
+        self.model.save(self.best_model_path)
 
     def _on_training_start(self) -> None:
         self._next_check = int(self.check_every_timesteps)
         self._ema_reward = None
         self._best_ema = None
         self._stale_checks = 0
-        self._best_saved = False
+        self.best_selection = None
 
     def _current_reward_metric(self):
         ep_buf = getattr(self.model, "ep_info_buffer", None)
@@ -383,13 +387,13 @@ class RewardPlateauEarlyStopCallback(BaseCallback):
 
         if self.num_timesteps < self.min_timesteps:
             if self._best_ema is None or self._ema_reward > self._best_ema:
-                self._best_ema = float(self._ema_reward)
                 self._save_best_model()
+                self._best_ema = float(self._ema_reward)
             return True
 
         if self._best_ema is None:
-            self._best_ema = float(self._ema_reward)
             self._save_best_model()
+            self._best_ema = float(self._ema_reward)
             return True
 
         improvement = float(self._ema_reward - self._best_ema)
@@ -397,9 +401,9 @@ class RewardPlateauEarlyStopCallback(BaseCallback):
         self.logger.record("early_stop/stale_checks", int(self._stale_checks))
 
         if improvement > self.min_improvement:
+            self._save_best_model()
             self._best_ema = float(self._ema_reward)
             self._stale_checks = 0
-            self._save_best_model()
             return True
 
         self._stale_checks += 1

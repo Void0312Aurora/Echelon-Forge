@@ -53,10 +53,10 @@ def translate_launch_decision_config(
     if not isinstance(train_config, Mapping):
         raise LaunchDecisionConfigMigrationError("training config must be a mapping")
     translated = deepcopy(dict(train_config))
-    hyperparameters = translated.setdefault("hyperparameters", {})
+    hyperparameters = translated.get("hyperparameters", {})
     if not isinstance(hyperparameters, dict):
         raise LaunchDecisionConfigMigrationError("hyperparameters must be a mapping")
-    policy_kwargs = hyperparameters.setdefault("policy_kwargs", {})
+    policy_kwargs = hyperparameters.get("policy_kwargs", {})
     if not isinstance(policy_kwargs, dict):
         raise LaunchDecisionConfigMigrationError("hyperparameters.policy_kwargs must be a mapping")
 
@@ -132,6 +132,9 @@ def translate_launch_decision_config(
                 "requires an explicit migration_id"
             )
 
+    # Only an active migration may introduce fields in the locked execution config.
+    translated["hyperparameters"] = hyperparameters
+    hyperparameters["policy_kwargs"] = policy_kwargs
     policy_kwargs[LAUNCH_DECISION_CONTRACT_VERSION_KEY] = LAUNCH_DECISION_CONTRACT_SCHEMA_VERSION
     policy_kwargs["launch_decision_mode"] = resolved_mode.value
     if "launch_decision_owner_mode" in policy_kwargs:

@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import math
 import os
+from pathlib import Path
 
 from python.runtime_bootstrap import configure_repo_imports
 
@@ -41,20 +42,19 @@ from python.training.vec_env_factory import (  # noqa: E402
     print_test_only_preflight_runtime_summary,
 )
 from python.training.cooperative_policy_dispatch import (  # noqa: E402
+    CooperativePolicyDispatchError,
     CooperativeRouteLayout,
     CooperativeRoutePolicyDispatcher,
-    resolve_cooperative_policy_models,
+    resolve_cooperative_policy_loads,
 )
 from python.rl.policy_checkpoint import (  # noqa: E402
     LaunchDecisionMigrationError,
-    launch_decision_config_fingerprint,
-    launch_decision_surface_active,
-    validate_loaded_sb3_launch_decision_checkpoint,
-    validate_sb3_checkpoint_against_config,
-    write_sb3_launch_decision_sidecar,
+    prepare_sb3_checkpoint,
     load_sb3_policy,
+    initialize_sb3_policy_parameters,
 )
-from python.rl.policy_algo.model_contracts import resolve_launch_decision_contract  # noqa: E402
+from python.rl.sb3_checkpoint_resource import SB3CheckpointSelection  # noqa: E402
+from tools.maintenance.artifact_publication import publish_products  # noqa: E402
 
 __all__ = ["main"]
 
@@ -68,37 +68,14 @@ def _resolve_test_only_load_path(args: argparse.Namespace, exp_dir: str) -> str 
     return None
 
 
-def _validate_launch_decision_checkpoint_for_config(
-    checkpoint_path: str,
-    train_config: dict,
-) -> bool:
-    if not launch_decision_surface_active(train_config):
-        return True
-    try:
-        validate_sb3_checkpoint_against_config(checkpoint_path, train_config)
-    except LaunchDecisionMigrationError as exc:
-        print(f"Error: launch-decision checkpoint migration required: {exc}")
-        return False
-    return True
-
-
-def _launch_decision_contract_for_config(train_config: dict):
-    if not launch_decision_surface_active(train_config):
-        return None
-    return resolve_launch_decision_contract(train_config)
-
-
-def _write_launch_decision_sidecar(model_path: str, model, train_config: dict) -> None:
-    contract = _launch_decision_contract_for_config(train_config)
-    if contract is None:
-        return
-    write_sb3_launch_decision_sidecar(
-        model_path,
-        model=model,
-        owner_contract=contract,
-        source_config_fingerprint=launch_decision_config_fingerprint(train_config),
-        migration=train_config.get("launch_decision_migration"),
+def _save_training_checkpoint(
+    model_path: str, model, train_config: dict, *, save_kind: str | None = None,
+) -> SB3CheckpointSelection:
+    products, selection = prepare_sb3_checkpoint(
+        model_path, model=model, train_config=train_config, save_kind=save_kind,
     )
+    publish_products(Path(model_path).parent, products)
+    return selection
 
 
 def _build_launch_decision_checkpoint_callback(deps, *, save_freq: int, save_path: str, train_config: dict):
@@ -106,19 +83,23 @@ def _build_launch_decision_checkpoint_callback(deps, *, save_freq: int, save_pat
 
     class _LaunchDecisionCheckpointCallback(deps.CheckpointCallback):
         def _on_step(self) -> bool:
-            result = super()._on_step()
-            if result and self.n_calls % self.save_freq == 0:
-                checkpoint_path = os.path.join(
-                    self.save_path,
-                    f"{self.name_prefix}_{self.num_timesteps}_steps",
-                )
-                _write_launch_decision_sidecar(checkpoint_path, self.model, train_config)
-            return result
+            # SB3's default hook writes directly to the destination. Keep its
+            # cadence and filename, but install the selected members together.
+            if self.n_calls % self.save_freq == 0:
+                _save_training_checkpoint(self._checkpoint_path(extension="zip"), self.model, train_config)
+            return True
 
     return _LaunchDecisionCheckpointCallback(
         save_freq=save_freq,
         save_path=save_path,
         name_prefix="model",
+    )
+
+
+def _build_reward_plateau_checkpoint_callback(deps, *, train_config: dict, **options):
+    """Best-EMA output has the same required sidecar as periodic/final saves."""
+    return deps.RewardPlateauEarlyStopCallback(
+        **options, save_checkpoint=lambda path, model: _save_training_checkpoint(path, model, train_config),
     )
 
 
@@ -129,6 +110,14 @@ def main() -> int:
     bootstrap = prepare_training_bootstrap(args)
     if bootstrap is None:
         return 1
+    try:
+        return _run_training(args, bootstrap)
+    finally:
+        if getattr(bootstrap, "exp_lock", None) is not None:
+            bootstrap.exp_lock.close()
+
+
+def _run_training(args, bootstrap) -> int:
     train_config = bootstrap.train_config
     agent_layer = bootstrap.agent_layer
     env_settings = bootstrap.env_settings
@@ -143,17 +132,25 @@ def main() -> int:
     print_training_bootstrap_summary(bootstrap)
     warn_execution_visual_rollout_memory(bootstrap)
 
-    route_model_paths = (
-        resolve_cooperative_policy_models(train_config)
+    route_loads = (
+        resolve_cooperative_policy_loads(train_config, train_config_path=train_cfg_path)
         if agent_layer == "cooperative_execution"
         else {}
     )
-    test_only_load_path = _resolve_test_only_load_path(args, exp_dir) if args.test_only else None
-    if args.test_only and test_only_load_path is None and not route_model_paths:
+    if route_loads and (args.resume_path or getattr(args, "init_from", None)):
+        raise CooperativePolicyDispatchError("policy_models conflicts with resume or init_from checkpoints")
+    test_only_load_path = _resolve_test_only_load_path(args, exp_dir) if args.test_only and not route_loads else None
+    if args.test_only and test_only_load_path is None and not route_loads:
         print_test_only_preflight_runtime_summary(bootstrap)
         print("Error: --test_only requires --resume_path or a valid existing run directory with final_model.zip")
         return 1
 
+    receipt_pin = getattr(args, "checkpoint_receipt_sha256", None)
+    if receipt_pin is not None:
+        if route_loads or (args.test_only and getattr(args, "init_from", None)):
+            raise ValueError("checkpoint receipt requires one outer model, not routed models or unused initialization")
+        if not (test_only_load_path or args.resume_path or getattr(args, "init_from", None)):
+            raise ValueError("checkpoint receipt requires a selected input checkpoint")
     deps = load_training_dependencies()
 
     if agent_layer == "execution":
@@ -188,16 +185,13 @@ def main() -> int:
         # Test Mode
         if args.test_only:
             load_path = test_only_load_path
-            if not route_model_paths and not _validate_launch_decision_checkpoint_for_config(load_path, train_config):
-                exit_failure_reason = "training_test_only_validation_failed"
-                return 1
             route_models = {}
-            if route_model_paths:
-                for route, path in route_model_paths.items():
-                    resolved_path = path if os.path.isabs(path) else os.path.join(os.path.dirname(train_cfg_path), path)
-                    print(f"Loading route model for testing: route={route} path={os.path.abspath(resolved_path)}")
+            if route_loads:
+                for route, item in route_loads.items():
+                    print(f"Loading route model for testing: route={route} path={item.model_path}")
                     route_models[route] = load_sb3_policy(
-                        os.path.abspath(resolved_path),
+                        item.model_path, expected_config=item.expected_config, resource_selection=item.resource_selection,
+                        receipt_sha256=item.receipt_sha256,
                         algo=str(algo_name),
                         device=str(train_config.get("hyperparameters", {}).get("device", "auto")),
                     )
@@ -205,13 +199,10 @@ def main() -> int:
             else:
                 assert load_path is not None
                 print(f"Loading model for testing: {load_path}")
-                model = algo_cls.load(load_path, env=vec_env)
-            if not route_model_paths:
                 try:
-                    validate_loaded_sb3_launch_decision_checkpoint(
-                        load_path,
-                        model=model,
-                        expected_config=train_config,
+                    model = load_sb3_policy(
+                        load_path, algo=algo_name, env=vec_env, device="auto", expected_config=train_config,
+                        receipt_sha256=receipt_pin,
                     )
                 except LaunchDecisionMigrationError as exc:
                     print(f"Error: loaded launch-decision artifacts are incompatible: {exc}")
@@ -240,7 +231,7 @@ def main() -> int:
             return 0
 
         # 4. Training Setup
-        if route_model_paths:
+        if route_loads:
             print(
                 "Error: cooperative_execution.policy_models is currently an inference/test-only route surface; "
                 "synchronized multi-policy PPO training is not admitted by this entrypoint. "
@@ -263,16 +254,11 @@ def main() -> int:
         apply_policy_kwargs_feature_extractor_classes(hyperparams)
 
         if args.resume_path:
-            if not _validate_launch_decision_checkpoint_for_config(args.resume_path, train_config):
-                exit_failure_reason = "training_resume_validation_failed"
-                return 1
             print(f"Loading Checkpoint: {args.resume_path}")
-            model = algo_cls.load(args.resume_path, env=vec_env, tensorboard_log=log_dir)
             try:
-                validate_loaded_sb3_launch_decision_checkpoint(
-                    args.resume_path,
-                    model=model,
-                    expected_config=train_config,
+                model = load_sb3_policy(
+                    args.resume_path, algo=algo_name, env=vec_env, device="auto",
+                    tensorboard_log=log_dir, expected_config=train_config, receipt_sha256=receipt_pin,
                 )
             except LaunchDecisionMigrationError as exc:
                 print(f"Error: loaded launch-decision artifacts are incompatible: {exc}")
@@ -300,9 +286,15 @@ def main() -> int:
                     exit_failure_reason = "training_init_checkpoint_missing"
                     return 1
                 print(f"Initializing Parameters From: {init_path}")
-                model.set_parameters(init_path, exact_match=False, device=hyperparams.get("device", "auto"))
+                initialize_sb3_policy_parameters(
+                    model, init_path, algo=algo_name, device=hyperparams.get("device", "auto"),
+                    expected_config=train_config, receipt_sha256=receipt_pin,
+                )
             elif agent_layer in {"execution", "cooperative_execution"} and not args.no_init_safe_action_bias:
-                apply_safe_action_bias(model, env_settings["action_mode"], scenario_path, train_config=train_config)
+                apply_safe_action_bias(
+                    model, env_settings["action_mode"], train_config=train_config,
+                    initial_conditions=vec_env.initial_agent_conditions,
+                )
             elif agent_layer == "leader":
                 apply_leader_action_bias(model)
 
@@ -383,18 +375,19 @@ def main() -> int:
 
         early_stop_cfg = train_config.get("early_stop", {}) if isinstance(train_config.get("early_stop", {}), dict) else {}
         best_ema_ckpt = os.path.join(ckpt_dir, "best_ema_model.zip")
+        plateau = None
         if bool(early_stop_cfg.get("enabled", False)):
-            callbacks.append(
-                deps.RewardPlateauEarlyStopCallback(
-                    min_timesteps=int(early_stop_cfg.get("min_timesteps", 200_000)),
-                    check_every_timesteps=int(early_stop_cfg.get("check_every_timesteps", 20_000)),
-                    patience_checks=int(early_stop_cfg.get("patience_checks", 6)),
-                    min_improvement=float(early_stop_cfg.get("min_improvement", 0.5)),
-                    ema_alpha=float(early_stop_cfg.get("ema_alpha", 0.05)),
-                    best_model_path=os.path.join(ckpt_dir, "best_ema_model"),
-                    verbose=1,
-                )
+            plateau = _build_reward_plateau_checkpoint_callback(
+                deps, train_config=train_config,
+                min_timesteps=int(early_stop_cfg.get("min_timesteps", 200_000)),
+                check_every_timesteps=int(early_stop_cfg.get("check_every_timesteps", 20_000)),
+                patience_checks=int(early_stop_cfg.get("patience_checks", 6)),
+                min_improvement=float(early_stop_cfg.get("min_improvement", 0.5)),
+                ema_alpha=float(early_stop_cfg.get("ema_alpha", 0.05)),
+                best_model_path=best_ema_ckpt,
+                verbose=1,
             )
+            callbacks.append(plateau)
 
         callback = deps.CallbackList(callbacks) if len(callbacks) > 1 else checkpoint_callback
 
@@ -404,18 +397,17 @@ def main() -> int:
             model.learn(total_timesteps=total_timesteps, callback=callback, reset_num_timesteps=(not args.resume_path))
 
             final_path = os.path.join(exp_dir, "final_model")
-            export_best = bool(early_stop_cfg.get("enabled", False)) and bool(
-                early_stop_cfg.get("export_best_as_final", True)
-            )
-            if export_best and os.path.exists(best_ema_ckpt):
+            final_model = model
+            best = plateau.best_selection if plateau is not None else None
+            if best is not None and early_stop_cfg.get("export_best_as_final", True):
                 print(f"Saving final model from best EMA checkpoint: {best_ema_ckpt}")
-                best_model = algo_cls.load(best_ema_ckpt, env=vec_env, tensorboard_log=log_dir)
-                best_model.save(final_path)
-                _write_launch_decision_sidecar(final_path, best_model, train_config)
+                final_model = load_sb3_policy(
+                    best_ema_ckpt, algo=algo_name, env=vec_env, device="auto",
+                    tensorboard_log=log_dir, expected_config=train_config, resource_selection=best,
+                )
             else:
                 print(f"Saving final model to {final_path}")
-                model.save(final_path)
-                _write_launch_decision_sidecar(final_path, model, train_config)
+            _save_training_checkpoint(final_path, final_model, train_config)
             print("Training Complete.")
             vec_env.close()
             training_completed = True
@@ -423,8 +415,7 @@ def main() -> int:
             print("\nTraining Interrupted by User!")
             save_path = os.path.join(ckpt_dir, "interrupted_model")
             print(f"Saving emergency checkpoint to {save_path}...")
-            model.save(save_path)
-            _write_launch_decision_sidecar(save_path, model, train_config)
+            _save_training_checkpoint(save_path, model, train_config)
             print("Done.")
             exit_failure_reason = "training_interrupted"
             return 130
@@ -435,8 +426,7 @@ def main() -> int:
                 print(f"Non-finite probe report written to {report_path}")
             save_path = os.path.join(ckpt_dir, "nonfinite_probe_abort_model")
             print(f"Saving abort checkpoint to {save_path}...")
-            model.save(save_path)
-            _write_launch_decision_sidecar(save_path, model, train_config)
+            _save_training_checkpoint(save_path, model, train_config, save_kind="nonfinite_probe_abort")
             print("Done.")
             exit_failure_reason = "training_nonfinite_probe_abort"
             raise
@@ -445,12 +435,8 @@ def main() -> int:
             exit_failure_reason = f"training_exception:{type(exc).__name__}"
         raise
     finally:
-        try:
-            if not training_completed:
-                vec_env.close()
-        finally:
-            if getattr(bootstrap, "exp_lock", None) is not None:
-                bootstrap.exp_lock.close()
+        if not training_completed:
+            vec_env.close()
 
     return 0
 
