@@ -11,16 +11,26 @@ from __future__ import annotations
 import base64
 from copy import deepcopy
 import hashlib
+import io
 import json
-from pathlib import Path
+import math
+import os
 import zipfile
 from typing import Any, Mapping
 
+from python.composition.byte_facts import RawFileSnapshot
+from python.composition.declarations import ContentPin
+from python.composition.identity import reject_duplicate_json_pairs
+from python.composition.values import strict_json_equal
 from python.rl.policy_algo.model_contracts import (
     LaunchDecisionContractError,
     LaunchDecisionOwnerContract,
     launch_decision_surface_active,
     resolve_launch_decision_contract,
+)
+from python.rl.sb3_checkpoint_resource import (
+    SB3CheckpointReceipt, SB3CheckpointSelection, _SB3CheckpointSnapshot, _capture_sb3_checkpoint,
+    _sidecar_path, _zip_path, receipt_path,
 )
 
 
@@ -67,22 +77,15 @@ def _canonical_fingerprint(value: Any) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def _sidecar_path(model_path: str) -> Path:
-    return Path(model_path if model_path.endswith(".zip") else f"{model_path}.zip").with_suffix(
-        ".launch_decision.json"
-    )
+_STATE_MANIFESTS = ("state_dict_manifest", "optimizer_manifest", "replay_manifest")
+_SIDECAR_FIELDS = ("owner_contract", "source_config_fingerprint", *_STATE_MANIFESTS, "migration")
 
 
 def _manifest_only(envelope: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "schema_version": LAUNCH_DECISION_SIDECAR_SCHEMA_VERSION,
         "checkpoint_schema_version": envelope.get("schema_version"),
-        "owner_contract": envelope.get("owner_contract"),
-        "source_config_fingerprint": envelope.get("source_config_fingerprint"),
-        "state_dict_manifest": envelope.get("state_dict_manifest"),
-        "optimizer_manifest": envelope.get("optimizer_manifest"),
-        "replay_manifest": envelope.get("replay_manifest"),
-        "migration": envelope.get("migration"),
+        **{key: envelope[key] for key in _SIDECAR_FIELDS},
     }
 
 
@@ -414,15 +417,23 @@ def migrate_launch_decision_checkpoint_envelope(
     return migrated
 
 
-def inspect_sb3_launch_decision_checkpoint(model_path: str) -> dict[str, Any]:
+def inspect_sb3_launch_decision_checkpoint(model_path: str | _SB3CheckpointSnapshot) -> dict[str, Any]:
     """Read the serialized policy owner mode from an SB3 zip without loading tensors."""
 
-    zip_path = model_path if model_path.endswith(".zip") else f"{model_path}.zip"
+    zip_path = (
+        io.BytesIO(model_path.model.data) if isinstance(model_path, _SB3CheckpointSnapshot)
+        else _zip_path(model_path)
+    )
     try:
         with zipfile.ZipFile(zip_path, "r") as zf:
-            data = json.loads(zf.read("data").decode("utf-8"))
+            members = zf.namelist()
+            if len(set(members)) != len(members):
+                raise ValueError("duplicate ZIP member")
+            data = json.loads(zf.read("data").decode("utf-8"), object_pairs_hook=reject_duplicate_json_pairs)
     except Exception as exc:
         raise LaunchDecisionMigrationError(f"cannot inspect checkpoint data: {exc}") from exc
+    if not isinstance(data, dict):
+        raise LaunchDecisionMigrationError("checkpoint data must be an object")
     policy_kwargs = data.get("policy_kwargs", {})
     if not isinstance(policy_kwargs, Mapping):
         raise LaunchDecisionMigrationError("checkpoint data.policy_kwargs is not a mapping")
@@ -512,15 +523,29 @@ def _replay_state_for_model(model: Any) -> dict[str, Any]:
     }
 
 
-def write_sb3_launch_decision_sidecar(
-    model_path: str,
+def _check_policy_contract(policy: Any, expected: Mapping[str, Any], *, required: bool) -> None:
+    # Standalone manifest tools also support historical state-only witnesses.
+    # An executing launch policy must expose the contract it actually uses.
+    getter = getattr(policy, "get_launch_decision_owner_contract", None)
+    if getter is None and not required:
+        return
+    actual = getter() if callable(getter) else None
+    if not isinstance(actual, LaunchDecisionOwnerContract) or not strict_json_equal(actual.as_dict(), expected):
+        raise LaunchDecisionMigrationError(
+            "effective policy owner contract is missing or differs from the checkpoint; "
+            "declare the effective contributors explicitly or run a named migration"
+        )
+
+
+def _launch_sidecar_bytes(
     *,
     model: Any,
     owner_contract: LaunchDecisionOwnerContract | Mapping[str, Any],
     source_config_fingerprint: str | None = None,
     migration: Mapping[str, Any] | None = None,
-) -> str:
-    """Persist the compatibility envelope that SB3's zip does not contain."""
+    require_owner: bool = False,
+) -> bytes:
+    """Keep the standalone writer's v1 layout, including native newlines."""
 
     policy = getattr(model, "policy", None)
     if policy is None or not hasattr(policy, "state_dict"):
@@ -537,32 +562,107 @@ def write_sb3_launch_decision_sidecar(
         migration=migration,
     )
     sidecar = _manifest_only(envelope)
+    _check_policy_contract(policy, sidecar["owner_contract"], required=require_owner)
+    text = json.dumps(sidecar, indent=2, sort_keys=True) + "\n"
+    return text.replace("\n", os.linesep).encode("utf-8")
+
+
+def write_sb3_launch_decision_sidecar(
+    model_path: str,
+    *,
+    model: Any,
+    owner_contract: LaunchDecisionOwnerContract | Mapping[str, Any],
+    source_config_fingerprint: str | None = None,
+    migration: Mapping[str, Any] | None = None,
+) -> str:
+    """Persist only the compatibility envelope for an independently saved ZIP."""
+    raw = _launch_sidecar_bytes(
+        model=model, owner_contract=owner_contract, source_config_fingerprint=source_config_fingerprint,
+        migration=migration,
+    )
     destination = _sidecar_path(model_path)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(json.dumps(sidecar, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    if destination.write_bytes(raw) != len(raw):
+        raise OSError(f"short write for launch-decision sidecar: {destination}")
     return str(destination)
 
 
-def _read_sb3_launch_decision_sidecar(model_path: str) -> dict[str, Any]:
-    path = _sidecar_path(model_path)
-    if not path.exists():
-        raise LaunchDecisionMigrationError(
-            f"missing launch-decision checkpoint sidecar: {path}; "
-            "save a maintained compatibility envelope or run a named migration"
-        )
+def prepare_sb3_checkpoint(
+    model_path: str, *, model: Any, train_config: Mapping[str, Any], save_kind: str | None = None,
+) -> tuple[dict[str, bytes], SB3CheckpointSelection]:
+    """Serialize one training save without opening any destination.
+
+    The entry owns installation. These pins select the bytes just produced,
+    not an independently certified release or a claim of resumable World state.
+    Explicit save kinds include the receipt in the very same product set;
+    existing member-only callers never acquire extra outputs implicitly.
+    """
+    config = deepcopy(train_config)
+    launch = launch_decision_surface_active(config)
+    fingerprint = launch_decision_config_fingerprint(config) if launch or save_kind is not None else None
+    with io.BytesIO() as stream:
+        model.save(stream)
+        with zipfile.ZipFile(stream) as archive:
+            names = archive.namelist()
+            if (len(names) != len(set(names)) or not {"data", "policy.pth", "policy.optimizer.pth"}.issubset(names)
+                    or archive.testzip() is not None):
+                raise ValueError("sb3.checkpoint.invalid_training_archive")
+        body = RawFileSnapshot(_zip_path(model_path), stream.getvalue())
+    products = {body.path.name: body.data}
+    sidecar_pin = None
+    if launch:
+        sidecar = RawFileSnapshot(_sidecar_path(model_path), _launch_sidecar_bytes(
+            model=model, owner_contract=_contract_from_training_config(config),
+            source_config_fingerprint=fingerprint,
+            migration=config.get("launch_decision_migration"), require_owner=True,
+        ))
+        _validated_launch_pair(_SB3CheckpointSnapshot(body, sidecar), config)
+        products[sidecar.path.name] = sidecar.data
+        sidecar_pin = ContentPin("raw-file-sha256.v1", sidecar.sha256)
+    selection = SB3CheckpointSelection(ContentPin("raw-file-sha256.v1", body.sha256), sidecar_pin)
+    if save_kind is not None:
+        assert fingerprint is not None
+        products[receipt_path(model_path).name] = SB3CheckpointReceipt(
+            save_kind, type(model).__name__, model.num_timesteps, fingerprint, selection,
+        ).encode()
+    return products, selection
+
+
+def _read_sb3_launch_decision_sidecar(model_path: str | _SB3CheckpointSnapshot) -> dict[str, Any]:
+    if isinstance(model_path, _SB3CheckpointSnapshot):
+        if model_path.sidecar is None:
+            raise LaunchDecisionMigrationError("missing retained launch-decision checkpoint sidecar")
+        raw = model_path.sidecar.data
+        path = model_path.sidecar.path
+    else:
+        path = _sidecar_path(model_path)
+        if not path.exists():
+            raise LaunchDecisionMigrationError(
+                f"missing launch-decision checkpoint sidecar: {path}; "
+                "save a maintained compatibility envelope or run a named migration"
+            )
+        raw = path.read_bytes()
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(raw.decode("utf-8"), object_pairs_hook=reject_duplicate_json_pairs)
     except Exception as exc:
         raise LaunchDecisionMigrationError(f"invalid launch-decision checkpoint sidecar: {path}") from exc
+    if not isinstance(payload, dict):
+        raise LaunchDecisionMigrationError("launch-decision checkpoint sidecar must be an object")
     if payload.get("schema_version") != LAUNCH_DECISION_SIDECAR_SCHEMA_VERSION:
         raise LaunchDecisionMigrationError(
             f"unsupported launch-decision sidecar schema: {payload.get('schema_version')!r}"
         )
+    if payload.get("checkpoint_schema_version") != LAUNCH_DECISION_CHECKPOINT_SCHEMA_VERSION:
+        raise LaunchDecisionMigrationError("missing or unsupported checkpoint schema in launch-decision sidecar")
+    if payload.keys() != {"schema_version", "checkpoint_schema_version", *_SIDECAR_FIELDS}:
+        raise LaunchDecisionMigrationError("missing or unknown launch-decision checkpoint sidecar fields")
+    if not all(isinstance(payload[key], dict) for key in _STATE_MANIFESTS):
+        raise LaunchDecisionMigrationError("invalid launch-decision checkpoint sidecar manifests")
     return payload
 
 
 def validate_loaded_sb3_launch_decision_checkpoint(
-    model_path: str,
+    model_path: str | _SB3CheckpointSnapshot,
     *,
     model: Any,
     expected_config: Mapping[str, Any],
@@ -576,12 +676,17 @@ def validate_loaded_sb3_launch_decision_checkpoint(
             "reason": "non_launch_policy",
         }
 
-    metadata = validate_sb3_checkpoint_against_config(model_path, expected_config)
-    sidecar = _read_sb3_launch_decision_sidecar(model_path)
+    metadata, sidecar = _validated_launch_pair(model_path, expected_config)
+    _check_loaded_launch_model(model, sidecar, require_owner=False)
+    return metadata
+
+
+def _check_loaded_launch_model(model: Any, sidecar: Mapping[str, Any], *, require_owner: bool) -> None:
     policy = getattr(model, "policy", None)
     optimizer = getattr(policy, "optimizer", None) if policy is not None else None
     if policy is None or optimizer is None:
         raise LaunchDecisionMigrationError("loaded checkpoint has no policy/optimizer compatibility surface")
+    _check_policy_contract(policy, sidecar["owner_contract"], required=require_owner)
     actual = {
         "state_dict_manifest": _state_dict_manifest(policy.state_dict()),
         "optimizer_manifest": _optimizer_manifest(
@@ -590,16 +695,15 @@ def validate_loaded_sb3_launch_decision_checkpoint(
         "replay_manifest": _replay_manifest(_replay_state_for_model(model)),
     }
     for key, value in actual.items():
-        if sidecar.get(key) != value:
+        if not strict_json_equal(sidecar[key], value):
             raise LaunchDecisionMigrationError(
                 f"loaded checkpoint {key} differs from its sidecar; "
                 "restore the exact artifact or run a named migration"
             )
-    return metadata
 
 
 def validate_sb3_checkpoint_against_config(
-    model_path: str,
+    model_path: str | _SB3CheckpointSnapshot,
     train_config: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Fail closed when a checkpoint's owner mode differs from a run config."""
@@ -611,16 +715,22 @@ def validate_sb3_checkpoint_against_config(
             "reason": "non_launch_policy",
         }
 
+    metadata, _ = _validated_launch_pair(model_path, train_config)
+    return metadata
+
+
+def _validated_launch_pair(
+    model_path: str | _SB3CheckpointSnapshot, train_config: Mapping[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return the same decoded sidecar for configuration and loaded state checks."""
     metadata = inspect_sb3_launch_decision_checkpoint(model_path)
-    expected = _contract_from_training_config(train_config)
+    expected = _contract_from_training_config(train_config).as_dict()
     sidecar = _read_sb3_launch_decision_sidecar(model_path)
-    try:
-        sidecar_contract = LaunchDecisionOwnerContract.from_dict(sidecar["owner_contract"])
-    except (KeyError, TypeError, ValueError) as exc:
-        raise LaunchDecisionMigrationError("sidecar owner contract is invalid") from exc
-    if sidecar_contract.as_dict() != expected.as_dict() or metadata["owner_contract"] != expected.as_dict():
+    # Compare wire values directly. from_dict accepts defaults and coercions
+    # appropriate for internal builders, not for a persisted owner declaration.
+    if not strict_json_equal(sidecar["owner_contract"], expected) or metadata["owner_contract"] != expected:
         raise LaunchDecisionMigrationError(
-            f"checkpoint owner contract {metadata['mode']!r} differs from training contract "
+            f"checkpoint or sidecar owner contract differs from training contract {expected['mode']!r}; "
             "run an explicit checkpoint migration first"
         )
     expected_fingerprint = launch_decision_config_fingerprint(train_config)
@@ -630,20 +740,17 @@ def validate_sb3_checkpoint_against_config(
             "run an explicit configuration migration first"
         )
     expected_migration = _migration_metadata(train_config.get("launch_decision_migration"))
-    if sidecar.get("migration") != expected_migration:
+    if not strict_json_equal(sidecar["migration"], expected_migration):
         raise LaunchDecisionMigrationError(
             "checkpoint migration metadata differs from the requested training configuration; "
             "run the named configuration migration before loading"
         )
-    if metadata["owner_contract"] != sidecar_contract.as_dict():
-        raise LaunchDecisionMigrationError("SB3 checkpoint and sidecar owner contracts differ")
-    return metadata
+    return metadata, sidecar
 
 
-def _historical_policy_class_override(model_path: str):
-    zip_path = model_path if model_path.endswith(".zip") else f"{model_path}.zip"
+def _historical_policy_class_override(snapshot: _SB3CheckpointSnapshot):
     try:
-        with zipfile.ZipFile(zip_path, "r") as zf:
+        with zipfile.ZipFile(io.BytesIO(snapshot.model.data), "r") as zf:
             data = json.loads(zf.read("data").decode("utf-8"))
             serialized = data.get("policy_class", {})
             if not isinstance(serialized, dict) or ":serialized:" not in serialized:
@@ -670,25 +777,123 @@ def load_sb3_policy(
     device: str,
     env: Any | None = None,
     expected_config: Mapping[str, Any] | None = None,
+    resource_selection: SB3CheckpointSelection | SB3CheckpointReceipt | None = None,
+    receipt_sha256: str | None = None,
+    fallback_on_error: bool = False,
+    tensorboard_log: str | None = None,
 ):
-    """Load a maintained SB3 policy, including historical custom policy classes."""
-    load_path = model_path[:-4] if model_path.endswith(".zip") else model_path
+    """Load the retained exact ZIP/sidecar through the existing trusted SB3 owner.
+
+    Compatibility inspection, historical overrides, each framework attempt and
+    post-load launch manifests consume the same retained bytes, not re-opened
+    paths. Optional independent pins select exact resources without granting
+    executable trust or endpoint rights. No model/optimizer/replay continuation
+    beyond the maintained framework loader is implied. Unpinned callers retain
+    the trusted local-artifact contract; launch loads still require the sidecar.
+    """
     algo_name = str(algo).strip()
-    if expected_config is not None:
-        validate_sb3_checkpoint_against_config(model_path, expected_config)
-    policy_class = _historical_policy_class_override(model_path)
+    receipt = None
+    if receipt_sha256 is not None:
+        if resource_selection is not None:
+            raise ValueError("sb3.checkpoint.conflicting_selections")
+        resource_selection = SB3CheckpointReceipt.read(model_path, sha256=receipt_sha256)
+    if type(resource_selection) is SB3CheckpointReceipt:
+        # Locked workers receive the parent's detached, pinned receipt. Each
+        # actual loader still verifies its own ZIP and sidecar before use.
+        receipt = resource_selection
+        algo_name = receipt.require_load_algorithm(algo_name)
+        resource_selection = receipt.selection
+        # Auto selects the actual producer; never retry a different algorithm.
+        fallback_on_error = False
+    expected_config = None if expected_config is None else deepcopy(expected_config)
+    require_sidecar = expected_config is not None and launch_decision_surface_active(expected_config)
+    try:
+        snapshot = _capture_sb3_checkpoint(
+            model_path, selection=resource_selection, require_sidecar=require_sidecar,
+        )
+    except FileNotFoundError as exc:
+        # Preserve the established actionable training migration error. Explicit
+        # resource selection keeps its ordinary missing-file error instead.
+        if require_sidecar and resource_selection is None:
+            raise LaunchDecisionMigrationError(
+                f"missing launch-decision checkpoint member: {exc.filename}; "
+                "save a maintained compatibility envelope or run a named migration"
+            ) from exc
+        raise
+    sidecar = None
+    if require_sidecar:
+        _, sidecar = _validated_launch_pair(snapshot, expected_config)
+        if receipt is not None and sidecar["source_config_fingerprint"] != receipt.source_config_fingerprint:
+            raise LaunchDecisionMigrationError("sb3.checkpoint.receipt_configuration_mismatch")
+    policy_class = _historical_policy_class_override(snapshot)
     custom_objects = {"policy_class": policy_class} if policy_class is not None else None
+    load_options = {"env": env, "device": device, "custom_objects": custom_objects}
+    if tensorboard_log is not None:
+        load_options["tensorboard_log"] = tensorboard_log
+    model = None
     if algo_name in ("auto", "AdaptiveKLPPO", "PPOAdaptiveKL", "PPO_AdaptiveKL"):
         from python.rl.policy_algo.ppo_adaptive_kl import AdaptiveKLPPO
 
         try:
-            return AdaptiveKLPPO.load(load_path, env=env, device=device, custom_objects=custom_objects)
+            with io.BytesIO(snapshot.model.data) as stream:
+                model = AdaptiveKLPPO.load(stream, **load_options)
         except Exception:
-            if algo_name != "auto":
+            if algo_name != "auto" and not fallback_on_error:
                 raise
-    from stable_baselines3 import PPO
+    if model is None:
+        from stable_baselines3 import PPO
 
-    return PPO.load(load_path, env=env, device=device, custom_objects=custom_objects)
+        with io.BytesIO(snapshot.model.data) as stream:
+            model = PPO.load(stream, **load_options)
+    if receipt is not None and model.num_timesteps != receipt.num_timesteps:
+        raise ValueError("sb3.checkpoint.receipt_steps_mismatch")
+    if sidecar is not None:
+        _check_loaded_launch_model(model, sidecar, require_owner=True)
+    # SB3 restores algorithm attributes, but reconstructs the policy. Only
+    # the producer knows whether it actually applied a warmup schedule: auto
+    # can also load a plain PPO ZIP as AdaptiveKLPPO.
+    if hasattr(model, "_hmoe_applied_progress"):
+        progress = model._hmoe_applied_progress
+        apply_progress = getattr(model.policy, "set_hmoe_training_progress", None)
+        if type(progress) is not float or not math.isfinite(progress) or not callable(apply_progress):
+            raise LaunchDecisionMigrationError("invalid checkpoint HMoE training progress")
+        apply_progress(progress)
+    return model
+
+
+def initialize_sb3_policy_parameters(
+    model: Any,
+    model_path: str,
+    *,
+    algo: str,
+    device: str,
+    expected_config: Mapping[str, Any] | None = None,
+    resource_selection: SB3CheckpointSelection | SB3CheckpointReceipt | None = None,
+    receipt_sha256: str | None = None,
+) -> None:
+    """Import policy weights from one retained checkpoint, not training history.
+
+    The source uses the same trusted loader and launch compatibility checks as
+    resume. The new run keeps its optimizer, counters, replay and hyperparameters.
+    Partial parameter import retains SB3's existing-only matching semantics, but
+    shape/dtype conflicts are rejected before changing any target parameters.
+    This is initialization, not a model or World continuation operation.
+    """
+    if expected_config is not None and launch_decision_surface_active(expected_config):
+        _check_policy_contract(model.policy, _contract_from_training_config(expected_config).as_dict(), required=True)
+    source = load_sb3_policy(
+        model_path, algo=algo, device=device, expected_config=expected_config,
+        resource_selection=resource_selection, receipt_sha256=receipt_sha256,
+    )
+    parameters = source.policy.state_dict()
+    target = model.policy.state_dict()
+    common = parameters.keys() & target.keys()
+    if not common:
+        raise ValueError("sb3.checkpoint.no_matching_policy_parameters")
+    for name in common:
+        if parameters[name].shape != target[name].shape or parameters[name].dtype != target[name].dtype:
+            raise ValueError(f"sb3.checkpoint.policy_parameter_incompatible: {name}")
+    model.set_parameters({"policy": parameters}, exact_match=False, device=device)
 
 
 __all__ = [
@@ -697,8 +902,10 @@ __all__ = [
     "LaunchDecisionMigrationError",
     "build_launch_decision_checkpoint_envelope",
     "inspect_sb3_launch_decision_checkpoint",
+    "initialize_sb3_policy_parameters",
     "launch_decision_surface_active",
     "load_sb3_policy",
+    "prepare_sb3_checkpoint",
     "launch_decision_config_fingerprint",
     "migrate_launch_decision_checkpoint_envelope",
     "validate_launch_decision_checkpoint_envelope",
