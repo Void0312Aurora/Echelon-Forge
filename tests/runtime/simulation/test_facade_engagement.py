@@ -80,7 +80,7 @@ def _setup_generic_target(seeds: tuple[int, ...]) -> ef_py.BatchWorldSetupReques
     return request
 
 
-def _launch_request(shooter_id: int, target_id: int, sim_time_s: float) -> ef_py.LaunchRequest:
+def _launch_request(shooter_id: int, target_id: int, sim_time_s: float, *, station_id: str = "") -> ef_py.LaunchRequest:
     request = ef_py.LaunchRequest()
     request.request_id = 1
     request.shooter.world_index = 0
@@ -90,7 +90,9 @@ def _launch_request(shooter_id: int, target_id: int, sim_time_s: float) -> ef_py
     request.has_target_entity = True
     request.target_track_id = target_id
     request.has_target_track = True
-    request.station_id = "air:pylon"
+    # This legacy diagnostic endpoint accepts shooter/target only. Selecting a
+    # station belongs to the maintained PilotAction route, not an ignored label.
+    request.station_id = station_id
     request.authority = "scripted_tactical"
     request.requested_munition_family = "missile"
     request.requested_time_s = float(sim_time_s)
@@ -114,6 +116,15 @@ def test_facade_batch_routes_scripted_launch_and_engagement_event_packet() -> No
         current = backend.step({blue_key: action, red_key: action})
         assert list(current.observations[0].contacts)
 
+        rejected, = backend.apply_launch_requests(
+            (_launch_request(blue_key[1], red_key[1], float(current.observations[0].sim_time),
+                             station_id="air:pylon"),), diagnostic_only=True,
+        )
+        assert rejected.accepted is False
+        assert rejected.rejection_reason == "unsupported_station_id"
+        assert rejected.has_spawned_munition is False
+        assert rejected.ammo_delta == 0
+        assert int(backend.snapshot().observations[0].missiles_remaining) == 4
         events = backend.apply_launch_requests(
             (_launch_request(blue_key[1], red_key[1], float(current.observations[0].sim_time)),),
             diagnostic_only=True,

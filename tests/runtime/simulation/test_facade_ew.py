@@ -89,7 +89,9 @@ def _launch_request(shooter_id: int, target_id: int, sim_time_s: float) -> ef_py
     request.has_target_entity = True
     request.target_track_id = target_id
     request.has_target_track = True
-    request.station_id = "air:pylon"
+    # Diagnostic fire_missile has no station selector. Normal maintained
+    # PilotAction station selection is exercised by the engagement owner tests.
+    request.station_id = ""
     request.authority = "scripted_red"
     request.requested_munition_family = "missile"
     request.requested_time_s = float(sim_time_s)
