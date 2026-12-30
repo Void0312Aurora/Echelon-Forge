@@ -815,6 +815,106 @@ def test_actual_scene_adopts_replacement_snapshot_same_path_name_count(actual_sc
     assert page.evaluate("unit === state.units.get(1) && unit.mesh.parent === sceneOwner.scene")
 
 
+def test_late_app_status_cannot_retire_a_paused_model(actual_scene, tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from examples.viz.app.server import build_arg_parser, create_app
+    from tests.viz.test_presentation_asset_consumption import _selection, _textured_triangle
+
+    manager, page = actual_scene.manager, actual_scene.page
+    socket = manager.socketio
+    monkeypatch.setattr(socket, "start_background_task", lambda fn: None)
+    client = socket.test_client(actual_scene.client.application)
+
+    def select_profile(name, **options):
+        path = tmp_path / f"{name}.json"
+        path.write_text(json.dumps({
+            "scenario": f"{name}-scenario.json", "asset_registry": actual_scene.path.name, **options,
+        }), encoding="utf-8")
+        return manager.load_profile(str(path))
+
+    def statuses():
+        return [(event["name"], event["args"][0]) for event in client.get_received()
+                if event["name"] in ("viz_app_status", "viz_session_status")]
+
+    # Delay discovery after capture, outside the publication lock. The new
+    # profile must finish and broadcast while that old capture is still held.
+    captured, release = Event(), Event()
+    discover = manager.list_scenarios
+
+    def delayed_discovery():
+        if not captured.is_set():
+            captured.set()
+            assert release.wait(10)
+        return discover()
+
+    try:
+        select_profile("old")
+        statuses()
+        monkeypatch.setattr(manager, "list_scenarios", delayed_discovery)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            old = pool.submit(manager.emit_status)
+            try:
+                assert captured.wait(10)
+                _, _, data = _selection(tmp_path, data=_textured_triangle("Current", 5))
+                current = select_profile("new", scene_geometry_snapshot="chicago_river")
+                current.ready = True
+                statuses()
+                manager.pause_current()
+                new_events = statuses()
+            finally:
+                release.set()
+            old.result(timeout=10)
+        late_events = statuses()
+    finally:
+        client.disconnect()
+
+    latest, stale = new_events[0][1], late_events[0][1]
+    assert latest["status_revision"] > stale["status_revision"]
+    assert latest["scene_geometry"]["available"] and not stale["scene_geometry"]["available"]
+    assert latest["profile"]["path"] != stale["profile"]["path"]
+    assert latest["session"]["session_id"] != stale["session"]["session_id"]
+    selected = latest["asset_registry"]
+    url = selected["entries"][0]["visual"]["asset_path"]
+    retired = stale["asset_registry"]["entries"][0]["visual"]["asset_path"]
+    assert actual_scene.client.get(retired).status_code == 404
+    page.evaluate("""async () => {
+        window.geometry = await import('/static/js/scene-geometry.js');
+        window.handlers = new Map();
+        window.io = () => ({on: (event, callback) => handlers.set(event, callback)});
+        sessionOwner.initSession();
+        handlers.get('connect')();
+        window.deliver = events => events.forEach(([name, status]) => handlers.get(name)(status));
+    }""")
+    with _load_event(page):
+        page.evaluate("events => { deliver(events); window.unit = spawn(1); }", new_events)
+    page.wait_for_function("geometry.sceneGeometryAvailable()")
+    assert page.evaluate("inspectUnit(unit)") == [True, 1, "Current", 5, 1]
+    page.evaluate("events => { window.mesh = unit.mesh; deliver(events); }", late_events)
+    assert page.evaluate("""[state.currentProfile, state.currentScenario, state.activeSessionId,
+        state.currentAssetRegistry.snapshot_id, geometry.sceneGeometryPayload()?.bundle.bundle_id,
+        state.sessionControlState.paused, state.units.get(1)?.mesh === mesh, inspectUnit(unit)]""") == [
+        latest["profile"]["path"], latest["session"]["scenario"], str(latest["session"]["session_id"]),
+        selected["snapshot_id"], latest["scene_geometry"]["bundle_id"], True, True, [True, 1, "Current", 5, 1],
+    ]
+    assert actual_scene.served == [(url, data)]
+    assert actual_scene.client.get(url).data == data
+
+    # A new manager starts again at one; its buffered first status can precede connect.
+    _, _, fresh = create_app(build_arg_parser().parse_args([]))
+    restarted = fresh.status_payload()
+    assert restarted["status_revision"] < latest["status_revision"]
+    page.evaluate("""status => {
+        handlers.get('disconnect')();
+        handlers.get('viz_app_status')(status);
+        handlers.get('connect')();
+    }""", restarted)
+    assert page.evaluate("[state.currentProfile, state.activeSessionId, state.currentAssetRegistry.snapshot_id]") == [
+        "", None, restarted["asset_registry"]["snapshot_id"],
+    ]
+
+
 def test_scene_finishes_initial_decode_while_paused(actual_scene):
     _spawn_selected(actual_scene, tick=False)
 
@@ -1069,7 +1169,7 @@ def test_actual_asset_picker_roundtrips_custom_discovery_to_server_selection(
     shipped = manager.list_asset_registries()
     custom = list_asset_registries(["examples/viz/assets/registry"])
     assert shipped and len(custom) == 1
-    monkeypatch.setattr(manager, "list_asset_registries", lambda: [*shipped, *custom])
+    monkeypatch.setattr("examples.viz.app.session_manager.list_asset_registries", lambda: [*shipped, *custom])
     client = app.test_client()
     socket_client = socketio.test_client(app, flask_test_client=client)
     socket_client.get_received()
