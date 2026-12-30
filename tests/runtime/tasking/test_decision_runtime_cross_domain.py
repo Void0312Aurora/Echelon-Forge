@@ -27,6 +27,7 @@ from python.tasking_contracts.naval.execution import (
 from python.tasking_contracts.common.decision_runtime import (
     DECISION_RUNTIME_ACTION_DECIDED,
     DECISION_RUNTIME_ACTION_HELD,
+    DECISION_RUNTIME_STATUS_READY,
     DecisionRuntimeAgent,
     DecisionRuntimeAgentSpec,
     DecisionRuntimeRoster,
@@ -212,11 +213,16 @@ def test_selectable_air_policy_native_parity_overhead_and_fail_closed(monkeypatc
             with pytest.raises(ValueError, match="field_(value_missing|shape_mismatch)"):
                 runtime.step(observation=invalid, clock_s=2)
         for key, value in (("open", False), ("scope", "mission_command"), ("expires", -1)):
+            runtime.reset(context={"observation": obs, "phase_name": "stable_flight"}, episode_seed=23)
             original = grants[key]
             grants[key] = value
             with pytest.raises(ValueError, match="action_forbidden"):
                 runtime.step(observation=visible, clock_s=2)
             grants[key] = original
+            assert runtime.status == DECISION_RUNTIME_STATUS_READY
+            with pytest.raises(RuntimeError, match="must be reset"):
+                runtime.step(observation=visible, clock_s=2)
+        runtime.reset(context={"observation": obs, "phase_name": "stable_flight"}, episode_seed=23)
         monkeypatch.setattr(runtime.model.model, "decide", lambda **_kwargs: np.asarray([2, 0, 0, 1]))
         with pytest.raises(ValueError, match="action_out_of_bounds"):
             runtime.step(observation=visible, clock_s=2)
@@ -352,7 +358,7 @@ def test_maintained_models_preserve_policy_migration_parity_and_live_authorizati
         "agent", model_id, domain, role, decision_period_s=1, authority_scope=scope,
     )
     policy = PolicyDescriptor(
-        f"qualification.{domain}", "1",
+        model_id, "1",
         ObservationContract(f"{domain}.qualification", 1, 0, required=fields),
         ActionContract(f"{domain}.qualification.action", 1, 0, dimension, scope),
     )
@@ -674,10 +680,17 @@ def test_air_host_input_and_automation_share_admission_actions_and_real_native_o
         grants["open"] = False
         before = [_native_policy_state(facade, reference) for reference in refs]
         for owner in (automated, host_input):
-            with pytest.raises(ValueError, match="owner_rejected"):
-                owner.step(observation=observe(0), clock_s=1)
             with pytest.raises(ValueError, match="field_value_missing"):
                 owner.step(observation={"mission": [0, 0, 0, 0]}, clock_s=1)
+            with pytest.raises(ValueError, match="owner_rejected"):
+                owner.step(observation=observe(0), clock_s=1)
+            assert owner.status == DECISION_RUNTIME_STATUS_READY
+            with pytest.raises(RuntimeError, match="must be reset"):
+                owner.step(observation=observe(0), clock_s=1)
+        grants["open"] = True
+        for owner in (automated, host_input):
+            owner.reset(context={"observation": observe(0), "phase_name": "stable_flight"}, episode_seed=23)
+            assert owner.step(observation=observe(0), clock_s=1).report.decision_index == 1
         assert [_native_policy_state(facade, reference) for reference in refs] == before
         assert host_input.model.policy.checkpoint is None
     finally:

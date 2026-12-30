@@ -116,6 +116,30 @@ def test_invalid_source_refuses_publication(tmp_path, document):
     assert not artifacts.exists()
 
 
+def test_staging_failure_preserves_reader_and_previous_pair_then_allows_retry(tmp_path, monkeypatch):
+    source, out, digest = _produce(tmp_path)
+    selected = RuntimeIdentityArtifactSelection(_KIND, SCHEMA_VERSION, ContentPin(DIGEST_PROFILE, digest))
+    retained = read_identity_artifact_files(out, selection=selected)
+    new_value = {"high": 4, "low": 7}
+    pin = _source(source, new_value)
+    write = Path.write_bytes
+
+    def truncate_digest(path, raw):
+        return write(path, raw[:-1] if path.name == DIGEST_NAME else raw)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(Path, "write_bytes", truncate_digest)
+        with pytest.raises(OSError, match="staged artifact"):
+            produce_identity_artifacts(source, out, kind=_KIND, expected_source_sha256=pin)
+    assert read_identity_artifact_files(out, selection=selected).data == retained.data
+    assert {p.name for p in out.iterdir()} == {PAYLOAD_NAME, DIGEST_NAME}
+    current = produce_identity_artifacts(source, out, kind=_KIND, expected_source_sha256=pin)
+    assert current != digest and check_identity_artifacts(out, expected_kind=_KIND, expected_sha256=current) == new_value
+    with pytest.raises(RuntimeIdentityProjectionError, match="detached digest"):
+        read_identity_artifact_files(out, selection=selected)
+    assert retained.value_copy() == _VALUE
+
+
 def test_producer_refuses_source_destination_alias(tmp_path):
     source = tmp_path / PAYLOAD_NAME
     pin = _source(source, _VALUE)

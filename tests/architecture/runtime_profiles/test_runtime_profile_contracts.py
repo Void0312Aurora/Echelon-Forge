@@ -531,6 +531,72 @@ def test_exact_evaluation_cpu_baseline_request_is_admitted() -> None:
   assert result.returncode == 0, result.stderr + result.stdout
 
 
+def test_fidelity_scope_checks_families_and_evidence_before_success() -> None:
+  source = textwrap.dedent(
+    r"""
+    #include "runtime/contracts/fidelity_profile_contracts.h"
+    #include "runtime/contracts/stage_node_manifest_registry.h"
+    #include <iostream>
+    int main() {
+      using namespace runtime::fidelity;
+      int failed = 0;
+      auto check = [&](std::vector<std::string> scope, std::vector<std::string> evidence,
+                       std::string expected) {
+        auto request = make_exact_evaluation_cpu_reference_request();
+        request.model_family_scope = scope;
+        request.facade_evidence_refs = evidence;
+        const auto result = admit_fidelity_profile_request(request);
+        if (result.admitted != expected.empty() || result.baseline_exact_evaluation != result.admitted ||
+            result.rejection_reason != expected || result.errors.empty() != result.admitted ||
+            (result.admitted ? result.evidence_refs != evidence : !result.evidence_refs.empty())) {
+          std::cerr << scope.front() << " expected " << expected << " got " << result.rejection_reason << "\n";
+          ++failed;
+        }
+      };
+      check({"P0-P10 semantic lifecycle"}, {"RuntimeFacade.capabilities"}, "");
+      check({"observation_packet"}, {"ObservationBatchPacket"}, "");
+      check({"diagnostics_trace"}, {"DiagnosticsTrace"}, "");
+      check({"diagnostics_trace", "observation_packet"}, {"RuntimeFacade.admit_fidelity_request"}, "");
+      check({"observation_packet", "terrain_reconstruction"}, {"RuntimeFacade.capabilities"},
+            "fidelity_profile_model_family_not_maintained");
+      check({"diagnostics_trace", "diagnostics_trace"}, {"DiagnosticsTrace"},
+            "fidelity_profile_duplicate_model_family");
+      check({"observation_packet"}, {"ObservationBatchPacket", "ObservationBatchPacket"},
+            "fidelity_profile_duplicate_evidence");
+      check({"observation_packet"}, {"RuntimeFacade.not_a_readout"}, "fidelity_profile_evidence_not_maintained");
+      check({"observation_packet"}, {"DiagnosticsTrace"}, "fidelity_profile_evidence_outside_model_scope");
+      auto exact = runtime::parity::make_cpu_exact_reference_budget();
+      const detail::ExactScope both{true, true, true};
+      if (!both.covered_by(exact)) ++failed;
+      auto altered = exact;
+      altered.observation_export.mode = "approximate";
+      if (both.covered_by(altered)) ++failed;
+      altered = exact;
+      altered.diagnostics_trace.prose_policy = "authoritative";
+      if (both.covered_by(altered)) ++failed;
+      altered = exact;
+      altered.sync_barriers = {"export"};
+      if (both.covered_by(altered)) ++failed;
+      using namespace runtime::scheduler;
+      const auto node = *find_stage_node_manifest("observation_export.v1");
+      if (!supports_exact_observation_export(node)) ++failed;
+      auto broken = node;
+      broken.read_snapshot_policy = "pre_window";
+      if (supports_exact_observation_export(broken)) ++failed;
+      broken = node;
+      broken.output_packets = {"ObservationBatchPacket"};
+      if (supports_exact_observation_export(broken)) ++failed;
+      broken = node;
+      broken.required_barriers = {"export"};
+      if (supports_exact_observation_export(broken)) ++failed;
+      return failed;
+    }
+    """
+  )
+  result = _compile_runtime_profile_snippet(source, binary_prefix="fidelity_scope")
+  assert result.returncode == 0, result.stderr + result.stdout
+
+
 def test_missing_required_fidelity_fields_fail_closed() -> None:
   source = textwrap.dedent(
     r"""
