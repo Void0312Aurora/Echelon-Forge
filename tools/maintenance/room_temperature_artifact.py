@@ -7,16 +7,20 @@ native admission or source-attestation mechanism.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
+import re
 from pathlib import Path
 
 from python.composition.byte_facts import (
     matches_raw_bytes,
+    raw_sha256,
     read_raw_file_snapshot,
 )
 from python.composition.declarations import ContentPin, Declaration, DeclarationKey
-from python.composition.identity import encode_codepoint_finite_json_bytes
+from python.composition.identity import encode_codepoint_finite_json_bytes, reject_duplicate_json_pairs
+from python.mechanisms.ports import SCHEMA_VERSION as PORTS_SCHEMA
 from python.mechanisms.reference_physics import graph_identity_json, room_temperature_graph
-from tools.maintenance.artifact_publication import publish_products
+from tools.maintenance.artifact_publication import publish_products, require_independent_outputs
 
 
 PRODUCT = "room-temperature.graph.json"
@@ -99,13 +103,19 @@ def _receipt(declaration: Declaration, body: bytes, sources: dict) -> bytes:
     })
 
 
-def publish_room_artifact(out: Path) -> None:
+def publish_room_artifact(out: Path) -> str:
     """Publish the ordinary static definition product and source receipt."""
+    require_independent_outputs(
+        (_SOURCE_ROOT / name for name in _SOURCE_PATHS), (out / PRODUCT, out / RECEIPT),
+        label="room definition artifact",
+    )
     source_facts = _sources()
     declaration, body = _compile()
     if _sources() != source_facts:
         raise ValueError("room definition sources changed during generation")
-    publish_products(out, {PRODUCT: body, RECEIPT: _receipt(declaration, body, source_facts)})
+    receipt = _receipt(declaration, body, source_facts)
+    publish_products(out, {PRODUCT: body, RECEIPT: receipt})
+    return raw_sha256(receipt)
 
 
 @dataclass(frozen=True)
@@ -137,6 +147,40 @@ class VerifiedRoomArtifact:
         artifact.digest = self.digest
         artifact.data = self.data
         return artifact
+
+
+def read_pinned_room_artifact(out: Path, *, expected_receipt_sha256: str) -> VerifiedRoomArtifact:
+    """Read historical static identity, not proof of a current compiler run.
+
+    The independent pin selects the complete canonical receipt, including the
+    original source inventory. Never open paths supplied by a publication.
+    Native materialization and header compatibility remain separate checks.
+    """
+    if not isinstance(expected_receipt_sha256, str) or not re.fullmatch("[0-9a-f]{64}", expected_receipt_sha256):
+        raise ValueError("room definition requires an independent lowercase receipt SHA-256")
+    receipt = read_raw_file_snapshot(out / RECEIPT)
+    if receipt.sha256 != expected_receipt_sha256:
+        raise ValueError("room definition receipt pin mismatch")
+    record = json.loads(receipt.data.decode("utf-8"), object_pairs_hook=reject_duplicate_json_pairs)
+    sources = record.get("sources") if isinstance(record, dict) else None
+    if not isinstance(sources, dict) or set(sources) != set(_SOURCE_PATHS):
+        raise ValueError("room definition historical source inventory mismatch")
+    for facts in sources.values():
+        if (not isinstance(facts, dict) or set(facts) != {"profile", "digest", "size_bytes"}
+                or facts["profile"] != _PROFILE or type(facts["size_bytes"]) is not int or facts["size_bytes"] < 0
+                or not isinstance(facts["digest"], str) or not re.fullmatch("[0-9a-f]{64}", facts["digest"])):
+            raise ValueError("room definition historical source fact mismatch")
+    product = read_raw_file_snapshot(out / PRODUCT)
+    selection = Declaration(_KEY, "static.compiled_definition", _OWNER,
+                            content_pin=ContentPin(_PROFILE, product.sha256))
+    if _receipt(selection, product.data, sources) != receipt.data:
+        raise ValueError("room definition historical product or compatibility mismatch")
+    graph = json.loads(product.data.decode("utf-8"), object_pairs_hook=reject_duplicate_json_pairs)
+    if (not isinstance(graph, dict) or graph.get("graph_id") != _GRAPH_ID
+            or graph.get("schema_version") != PORTS_SCHEMA
+            or encode_codepoint_finite_json_bytes(graph) != product.data):
+        raise ValueError("room definition historical graph identity mismatch")
+    return VerifiedRoomArtifact(graph_id=_GRAPH_ID, digest=product.sha256, data=product.data)
 
 
 def read_verified_room_artifact(out: Path) -> VerifiedRoomArtifact:
