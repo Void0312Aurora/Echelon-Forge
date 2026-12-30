@@ -20,12 +20,14 @@
 #include "components/domains/naval/command/station_keeping.h"
 #include "components/domains/naval/platform/ship_maneuvering.h"
 #include "components/domains/naval/platform/ship_platform.h"
+#include "components/domains/naval/platform/submarine_platform.h"
 #include "components/physics/forces.h"
 #include "systems/domains/naval/naval_logistics_system.h"
 #include "systems/domains/naval/ship_motion_system.h"
 #include "systems/domains/naval/submarine_motion_system.h"
 #include "systems/combat/damage_system_naval.h"
 #include "systems/physics/instrument_system.h"
+#include "systems/system_contribution_registry.h"
 
 #include <doctest/doctest.h>
 #include <flecs.h>
@@ -61,6 +63,7 @@ struct ShipRig {
     flecs::entity ship;
 
     ShipRig(const ShipPlatform &platform, double heading_deg, double speed_mps) {
+        runtime::systems::register_default_component_contributions(world);
         register_ship_motion_system(world);
         const double rad = heading_deg * std::numbers::pi_v<double> / 180.0;
         Transform transform{};
@@ -109,6 +112,7 @@ struct NavalLogisticsRig {
     flecs::entity receiver;
 
     NavalLogisticsRig() {
+        runtime::systems::register_default_component_contributions(world);
         register_naval_logistics_system(world);
         LogisticsNode node{};
         node.underway_replenishment_enabled = true;
@@ -540,6 +544,7 @@ TEST_SUITE("submarine_motion") {
         for (const double depth_rate : {3.0, 10.0}) {
             for (const double target_depth : {20.0, 50.0, 80.0}) {
                 flecs::world world;
+                runtime::systems::register_default_component_contributions(world);
                 register_submarine_motion_system(world);
                 SubmarinePlatform platform{};
                 platform.max_speed_submerged_mps = 20.0;
@@ -577,6 +582,7 @@ TEST_SUITE("submarine_motion") {
         platform.max_depth_rate_mps = 3.0;
 
         auto make_unit = [&](flecs::world &world, bool impaired) {
+            runtime::systems::register_default_component_contributions(world);
             register_submarine_motion_system(world);
             auto unit = world.entity()
                             .set<Transform>({0.0, 0.0, -50.0, 0.0, 0.0, 0.0})
@@ -611,6 +617,7 @@ TEST_SUITE("submarine_motion") {
 
     TEST_CASE("submarine damage profile progresses flooding and mobility") {
         flecs::world world;
+        runtime::systems::register_default_component_contributions(world);
         register_submarine_motion_system(world);
         register_naval_damage_system(world);
 
@@ -638,6 +645,7 @@ TEST_SUITE("submarine_motion") {
     TEST_CASE("submarine damage response scales with positive timestep") {
         const auto flooding_after = [](const double dt_s) {
             flecs::world world;
+            runtime::systems::register_default_component_contributions(world);
             register_naval_damage_system(world);
             SubmarinePlatform platform{};
             auto unit = world.entity()
@@ -674,6 +682,7 @@ TEST_SUITE("naval_instruments") {
     TEST_CASE("ship and submarine instruments follow motion without aero components") {
         for (const bool submarine : {false, true}) {
             flecs::world world;
+            runtime::systems::register_default_component_contributions(world);
             register_ship_motion_system(world);
             register_submarine_motion_system(world);
             register_instrument_system(world);

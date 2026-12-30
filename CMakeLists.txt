@@ -177,6 +177,11 @@ target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
 add_library(ef_flecs STATIC "${_ef_flecs_unit}")
 # Only the amalgamation needs the root header; consumers use the public headers.
 target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
+    VERBATIM
+)
+add_library(ef_flecs STATIC "${_ef_flecs_unit}")
+# Only the amalgamation needs the root header; consumers use the public headers.
+target_include_directories(ef_flecs SYSTEM PRIVATE "${flecs_SOURCE_DIR}")
 target_include_directories(ef_flecs SYSTEM PUBLIC
     "${flecs_SOURCE_DIR}/include"
 )
@@ -262,14 +267,21 @@ function(ef_binding_dependency_headers target_name)
     if (NOT MSVC)
         target_include_directories(${target_name} SYSTEM PRIVATE "${nanobind_SOURCE_DIR}/include")
     endif()
+    src/systems/domains/air/aero_state_system.cpp
+    src/systems/domains/air/aerodynamics_system.cpp
+    src/systems/domains/air/propulsion_system.cpp
+    src/systems/domains/naval/ship_motion_system.cpp
 endfunction()
+    src/systems/systems/sensor_system.cpp
 
 # 4. nlohmann_json (Config Loading)
+    src/systems/physics/force_system.cpp
 ef_make_kernel_dependency_available(nlohmann_json)
 
     src/systems/domains/air/aero_state_system.cpp
     src/systems/domains/air/aerodynamics_system.cpp
     src/systems/domains/air/propulsion_system.cpp
+    src/systems/domains/naval/ship_motion_system.cpp
 # The generic C++20 foundation is also a standalone CMake entry. It never
     src/systems/systems/sensor_system.cpp
 # discovers the domain dependencies above when configured directly.
@@ -280,6 +292,7 @@ add_subdirectory(native/kernel)
     src/systems/domains/air/aero_state_system.cpp
     src/systems/domains/air/aerodynamics_system.cpp
     src/systems/domains/air/propulsion_system.cpp
+    src/systems/domains/naval/ship_motion_system.cpp
 if (NOT TARGET EchelonForge::kernel_json)
     src/systems/systems/sensor_system.cpp
     message(FATAL_ERROR
@@ -290,6 +303,7 @@ endif()
     src/systems/domains/air/aero_state_system.cpp
     src/systems/domains/air/aerodynamics_system.cpp
     src/systems/domains/air/propulsion_system.cpp
+    src/systems/domains/naval/ship_motion_system.cpp
 
     src/systems/systems/sensor_system.cpp
 # --- Source Groups For Future Target Split ---
@@ -300,6 +314,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/systems/domains/air/aero_state_system.cpp
     src/systems/domains/air/aerodynamics_system.cpp
     src/systems/domains/air/propulsion_system.cpp
+    src/systems/domains/naval/ship_motion_system.cpp
     src/core/engine/simulation_kernel_services.cpp
     src/systems/systems/sensor_system.cpp
     src/core/engine/simulation_kernel_weapon_release_service.cpp
@@ -310,6 +325,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/systems/domains/air/aero_state_system.cpp
     src/systems/domains/air/aerodynamics_system.cpp
     src/systems/domains/air/propulsion_system.cpp
+    src/systems/domains/naval/ship_motion_system.cpp
     src/core/engine/simulation_kernel_observation_api.cpp
     src/systems/systems/sensor_system.cpp
     src/core/engine/simulation_kernel_visual_api.cpp
@@ -340,6 +356,7 @@ set_property(
     SOURCE
         src/runtime/providers/default_simulation_provider_catalog.cpp
         src/runtime/facade/internal/world_batch_backend_provider.cpp
+    src/content/unit_catalog.cpp
     APPEND PROPERTY OBJECT_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/contracts/composition/default_compatibility_manifest.v1.generated.h"
 )
@@ -523,11 +540,13 @@ target_link_libraries(ef_runtime_authority_contracts PUBLIC
     EchelonForge::kernel
 )
 target_link_libraries(ef_runtime_authority_contracts PRIVATE
+    EchelonForge::kernel
     EchelonForge::kernel_json
     ef_runtime_composition_contracts
     nlohmann_json::nlohmann_json
 )
 file(GENERATE
+target_link_libraries(ef_content PRIVATE EchelonForge::kernel_json)
     OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ef_runtime_authority_boundary_manifest.txt"
     CONTENT
 "type=$<TARGET_PROPERTY:ef_runtime_authority_contracts,TYPE>
@@ -1083,6 +1102,9 @@ target_link_libraries(ef_runtime_authority_qualification_contracts PRIVATE
     ef_runtime_composition_contracts
     nlohmann_json::nlohmann_json
 )
+    src/tests/test_aero_state_publication.cpp
+    src/tests/test_aerodynamics_publication.cpp
+    src/tests/test_sensor_publication.cpp
 
 add_executable(ef_runtime_authority_production_test
     src/tests/test_main.cpp
@@ -1093,6 +1115,7 @@ target_link_libraries(ef_runtime_authority_production_test PRIVATE
     doctest::doctest
     nlohmann_json::nlohmann_json
 )
+    src/tests/test_ship_motion_publication.cpp
 target_include_directories(ef_runtime_authority_production_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
@@ -1106,7 +1129,9 @@ target_compile_definitions(ef_runtime_authority_production_test PRIVATE
 add_executable(ef_runtime_authority_contract_test
     src/tests/test_main.cpp
     src/tests/test_runtime_authority_contract.cpp
+    src/tests/test_force_publication.cpp
     src/tests/test_runtime_authority_unicode.cpp
+    src/tests/test_propulsion_publication.cpp
     src/tests/test_runtime_composition_validation.cpp
 )
 target_link_libraries(ef_runtime_authority_contract_test PRIVATE
@@ -1380,7 +1405,9 @@ else()
         doctest::doctest
         nlohmann_json::nlohmann_json
     )
+add_test(NAME ship_motion_publication COMMAND ef_test --test-suite=ship_motion_publication)
 endif()
+    ship_motion_publication
 target_include_directories(ef_backend_provider_migration_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
@@ -1472,6 +1499,7 @@ target_link_libraries(ef_cuda_resident_full_window_test PRIVATE
     ef_cuda_resident_backend
     ef_cuda_resident_full_window_runner
     doctest::doctest
+    ship_motion_publication
 )
 target_include_directories(ef_cuda_resident_full_window_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
