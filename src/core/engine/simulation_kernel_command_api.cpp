@@ -171,6 +171,7 @@ void SimulationKernel::set_unit_command(uint64_t entity_id, double heading_deg, 
                                         double altitude_m) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("set_unit_command");
+    require_station_relation_unreserved(entity_id);
     auto e = resolve_valid_entity_or_warn(ecs, entity_id, "set command");
     if (e.is_valid()) {
         if (command_boundary_rejects_missing_serial(e, "set command", entity_id)) {
@@ -361,6 +362,7 @@ void SimulationKernel::set_pilot_action(uint64_t entity_id, const PilotAction &a
 void SimulationKernel::set_mission_command(uint64_t entity_id, const MissionCommand &cmd) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("set_mission_command");
+    require_station_relation_unreserved(entity_id);
     auto e = resolve_valid_entity_or_warn(ecs, entity_id, "set mission command");
     if (e.is_valid()) {
         if (command_boundary_rejects_missing_serial(e, "set mission command", entity_id)) {

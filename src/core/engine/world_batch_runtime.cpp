@@ -689,6 +689,42 @@ bool WorldBatchRuntime::child_of_partition_is_current(
     return current && current->same_current_source(readout);
 }
 
+runtime::naval::StationRelationReadout
+WorldBatchRuntime::read_station_relations(std::size_t world_index,
+                                          std::vector<std::uint64_t> source_ids) const {
+    ensure_batch_healthy();
+    const auto result =
+        checked_world(world_index).capture_station_relations(world_index, std::move(source_ids));
+    if (!result) throw std::invalid_argument("station relation requires live compatible sources");
+    return *result;
+}
+
+bool WorldBatchRuntime::station_relations_are_current(
+    const runtime::naval::StationRelationReadout &readout) const {
+    ensure_batch_healthy();
+    if (readout.world_index() >= world_count()) return false;
+    std::vector<std::uint64_t> ids;
+    for (const auto &edge : readout.edges())
+        ids.push_back(edge.entity_id);
+    const auto current = checked_world(readout.world_index())
+                             .capture_station_relations(readout.world_index(), std::move(ids));
+    return current && current->same_current_source(readout);
+}
+
+runtime::naval::StationRelationWriter WorldBatchRuntime::bind_station_relation_writer(
+    std::string writer_id, const runtime::naval::StationRelationReadout &expected) {
+    ensure_batch_healthy();
+    return checked_world(expected.world_index())
+        .bind_station_relation_writer(std::move(writer_id), expected);
+}
+
+void WorldBatchRuntime::commit_station_relations(
+    const runtime::naval::StationRelationWriter &writer,
+    const std::vector<runtime::naval::StationRelationUpdate> &updates) {
+    ensure_batch_healthy();
+    checked_world(writer.world_index()).commit_station_relations(writer, updates);
+}
+
 bool WorldBatchRuntime::try_get_entity_kinematics(const WorldEntityRef &ref,
                                                   WorldEntityKinematics *state) const {
     ensure_batch_healthy();

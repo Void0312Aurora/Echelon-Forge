@@ -14,6 +14,7 @@
 #include "runtime/contracts/environment/terrain_elevation_readout.h"
 #include "runtime/contracts/environment/terrain_raster_layout.h"
 #include "runtime/contracts/child_of_partition_readout.h"
+#include "runtime/contracts/naval_station_relation.h"
 
 class IWorldBatchBackend;
 struct RuntimeFacadeIdentity;
@@ -76,6 +77,17 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     read_child_of_partition(const WorldEntityRef &root) const;
     [[nodiscard]] bool
     child_of_partition_is_current(const runtime::state::ChildOfPartitionReadout &readout) const;
+
+    [[nodiscard]] runtime::naval::StationRelationReadout
+    read_station_relations(std::size_t world_index, std::vector<std::uint64_t> source_ids) const;
+    [[nodiscard]] bool
+    station_relations_are_current(const runtime::naval::StationRelationReadout &readout) const;
+    [[nodiscard]] runtime::naval::StationRelationWriter
+    bind_station_relation_writer(std::string writer_id,
+                                 const runtime::naval::StationRelationReadout &expected);
+    void
+    commit_station_relations(const runtime::naval::StationRelationWriter &writer,
+                             const std::vector<runtime::naval::StationRelationUpdate> &updates);
 
     // One published native owner; values are neither permissions nor snapshots.
     // Currentness checks are caller-serialized owner operations, not active

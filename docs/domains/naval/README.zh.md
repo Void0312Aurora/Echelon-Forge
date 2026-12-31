@@ -13,6 +13,30 @@
 - [舰艇单位参考基准](reference/ship_unit_references.zh.md)（[English](reference/ship_unit_references.md)）
 - [海上批处理初始化设计](design/batch_maritime_setup.md)
 
+## 原生站位 Relation 初始化
+
+既有舰船站位控制律消费“源舰船 → 参考实体”的有向关联，半径单位为米、方位为本地坐标度。
+多个源可共用参考实体，互相引用的反馈环合法：运动 owner 读取前次完整物理发布；这些边既非
+包含关系，也非构建依赖。严格初始化排除自引用。
+
+`RuntimeFacade.read_station_relations(world_index, source_ids)` 返回含双方稳定 serial 与
+World epoch 的不可变当前值索引。每次复用先查实际 command/intent；参考实体正常运动不改变
+Relation，替换其身份或站位字段才改变。该合同是可观察值当前性，不是变更日志或 lease。
+
+`naval.station_relation` 标签按**源实体回合序号的数值升序**列出成员，不依赖请求顺序、
+目标集合或本地 ID 分配。边列表仍按本地源 ID 排序。因此按不同名称顺序恢复时，标签
+不变，世代和写入保留权不随之迁移。所选源和存活目标均须持有回合分配范围内的序号；
+重复序号必须指向同一端点。读取拒绝有歧义的选择，写入在修改两份命令投影之前先核对
+拟提交的全部端点。见[原生用例](../../../src/tests/test_ship_motion_publication.cpp)。
+
+可信原生初始化显式调用 `bind_station_relation_writer` 选择精确源集合，再以
+`commit_station_relations` 一次提交全部行。重叠 reservation 和整条 command 旁路会报错，
+互不相交的源 scope 可共存。已有排队 mission command 须先处置。所有目标、有限数值、当前
+源和既有标量地址均在最终发布前验证；失败保留旧值与 reservation，成功消费 writer，并仅
+使相交的派生索引失效。丢弃最后一份 writer 即释放，reset/restore/owner 销毁均退役权限。
+
+初始化不替代指令传输，也不授予 Policy 或 Agency 决策权。
+
 ## 保留场景与回放工件
 
 - `reviews/csg_order_of_battle_20260928/csg_order_of_battle_ford_20260928.md` 与 `csg_order_of_battle_fujian_20260928.md` — 由 `scenarios/naval/csg/*.json` 及 CSG 编成测试引用。

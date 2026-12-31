@@ -10,6 +10,7 @@
 #include <array>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <new>
 #include <stdexcept>
 #include <vector>
@@ -82,6 +83,205 @@ void register_motion(flecs::world &world) {
 } // namespace
 
 TEST_SUITE("ship_motion_publication") {
+    TEST_CASE("station identity rejects ambiguous serials without consuming valid reservations") {
+        RuntimeFacade facade(1);
+        auto &kernel = Access::world_batch_runtime(facade).world_raw_quarantine(0);
+        std::vector<std::uint64_t> ids;
+        {
+            auto lease = kernel.acquire_world_lease();
+            // Logical order and the receiver's local lookup order differ.
+            for (const auto serial : {12U, 2U, 7U, 11U}) {
+                const auto e = ship(lease.world(), serial * 100.0, serial).add<SimObject>();
+                MissionCommand command{};
+                command.active = true;
+                e.set<MissionCommand>(command);
+                set_mission_command_naval_projection(e, command);
+                ids.push_back(e.id());
+            }
+            lease.world().get_mut<StableIdentityState>()->next_serial = 13;
+        }
+        const auto change_serial = [&](std::size_t row, std::uint64_t value) {
+            auto lease = kernel.acquire_world_lease();
+            lease.world().entity(ids[row]).get_mut<StableEntitySerial>()->value = value;
+        };
+        const auto read = [&] { return facade.read_station_relations(0, {ids[1], ids[0]}); };
+        const auto view = read();
+        CHECK(view.source().state_id() == "naval.station_relation.2.12");
+        const auto writer = facade.bind_station_relation_writer("selected", view);
+        std::vector<runtime::naval::StationRelationUpdate> updates{{ids[0], {ids[2], 150, 0}},
+                                                                   {ids[1], {ids[3], 150, 180}}};
+        SUBCASE("new target aliases a selected source") {
+            change_serial(3, 12);
+        }
+        SUBCASE("distinct new targets alias one another") {
+            change_serial(3, 7);
+        }
+        SUBCASE("new target has an unallocated serial") {
+            change_serial(3, 13);
+        }
+        SUBCASE("source aliases another source") {
+            change_serial(0, 2);
+            CHECK_THROWS_AS((void)read(), std::invalid_argument);
+            CHECK_FALSE(facade.station_relations_are_current(view));
+            change_serial(0, 12);
+            CHECK_FALSE(facade.station_relations_are_current(view));
+            CHECK_THROWS_AS(facade.commit_station_relations(writer, updates),
+                            std::invalid_argument);
+            return;
+        }
+        CHECK_THROWS_AS(facade.commit_station_relations(writer, updates), std::invalid_argument);
+        REQUIRE(facade.station_relations_are_current(view));
+        change_serial(3, 11);
+        facade.commit_station_relations(writer, updates);
+        const auto next = read();
+        CHECK(next.source().same_state_instance(view.source()));
+        CHECK_FALSE(next.source().same_logical_revision(view.source()));
+        change_serial(3, 7);
+        CHECK_THROWS_AS((void)read(), std::invalid_argument);
+        CHECK_FALSE(facade.station_relations_are_current(next));
+        change_serial(3, 11);
+        CHECK_FALSE(facade.station_relations_are_current(next));
+        CHECK(read().source().same_state_instance(next.source()));
+    }
+
+    TEST_CASE("station relation commits exact disjoint scopes and actual physical cycles") {
+        RuntimeFacade facade(2);
+        auto &runtime = Access::world_batch_runtime(facade);
+        std::array<std::array<std::uint64_t, 3>, 2> ids{};
+        for (std::size_t w = 0; w < 2; ++w) {
+            auto lease = runtime.world_raw_quarantine(w).acquire_world_lease();
+            for (std::size_t i = 0; i < 3; ++i) {
+                const auto e = ship(lease.world(), 100.0 * i, i + 1).add<SimObject>();
+                MissionCommand command{};
+                command.active = true;
+                command.cmd_speed_mps = 8.0;
+                e.set<MissionCommand>(command);
+                set_mission_command_naval_projection(e, command);
+                ids[w][i] = e.id();
+            }
+            lease.world().get_mut<StableIdentityState>()->next_serial = 4;
+        }
+        const auto a = facade.read_station_relations(0, {ids[0][0]});
+        const auto b = facade.read_station_relations(0, {ids[0][1]});
+        const auto sibling = facade.read_station_relations(1, {ids[1][0]});
+        const auto both = facade.read_station_relations(0, {ids[0][1], ids[0][0]});
+        auto wa = facade.bind_station_relation_writer("first.source", a);
+        auto wb = facade.bind_station_relation_writer("second.source", b);
+        CHECK_THROWS_AS((void)facade.bind_station_relation_writer("overlap", both),
+                        std::logic_error);
+        CHECK_THROWS_AS(runtime.world_raw_quarantine(0).set_mission_command(ids[0][0], {}),
+                        std::logic_error);
+        CHECK_THROWS_AS(runtime.world_raw_quarantine(0).set_unit_command(ids[0][0], 0, 8, 0),
+                        std::logic_error);
+        facade.commit_station_relations(wa, {{ids[0][0], {ids[0][1], 150, 90}}});
+        CHECK_FALSE(facade.station_relations_are_current(a));
+        CHECK_FALSE(facade.station_relations_are_current(both));
+        CHECK(facade.station_relations_are_current(b));
+        CHECK(facade.station_relations_are_current(sibling));
+        // Mutual station references are feedback over the prior native physical
+        // publication, not recursive expansion or a compiler dependency DAG.
+        facade.commit_station_relations(wb, {{ids[0][1], {ids[0][0], 150, 270}}});
+        const auto cycle = facade.read_station_relations(0, {ids[0][0], ids[0][1]});
+        CHECK(cycle.edges()[0].station.reference_entity_id == ids[0][1]);
+        CHECK(cycle.edges()[1].station.reference_entity_id == ids[0][0]);
+        const auto before = runtime.world_raw_quarantine(0).get_unit_position(ids[0][0]);
+        facade.step_batch();
+        CHECK(facade.batch_failure_status().healthy);
+        CHECK(runtime.world_raw_quarantine(0).get_unit_position(ids[0][0]) != before);
+        CHECK(facade.station_relations_are_current(cycle));
+        CHECK_THROWS_AS(facade.commit_station_relations(wa, {{ids[0][0], {}}}),
+                        std::invalid_argument);
+        CHECK_THROWS_AS((void)facade.bind_station_relation_writer("stale", a),
+                        std::invalid_argument);
+        RuntimeFacade foreign(2);
+        CHECK_FALSE(foreign.station_relations_are_current(cycle));
+        CHECK_THROWS_AS((void)foreign.bind_station_relation_writer("foreign", cycle),
+                        std::invalid_argument);
+    }
+
+    TEST_CASE("station relation validation is atomic and old facts stay historical") {
+        RuntimeFacade facade(1);
+        auto &runtime = Access::world_batch_runtime(facade);
+        std::vector<std::uint64_t> ids;
+        {
+            auto lease = runtime.world_raw_quarantine(0).acquire_world_lease();
+            for (std::uint64_t i = 1; i <= 3; ++i) {
+                const auto e = ship(lease.world(), i * 100.0, i).add<SimObject>();
+                MissionCommand command{};
+                command.active = true;
+                command.cmd_speed_mps = 8;
+                e.set<MissionCommand>(command);
+                set_mission_command_naval_projection(e, command);
+                ids.push_back(e.id());
+            }
+            lease.world().get_mut<StableIdentityState>()->next_serial = 4;
+        }
+        const auto old = facade.read_station_relations(0, {ids[0], ids[1]});
+        const auto before = facade.native_snapshot_facts(0);
+        {
+            const auto abandoned = facade.bind_station_relation_writer("abandoned", old);
+            CHECK(abandoned.writer_id() == "abandoned");
+        }
+        const auto writer = facade.bind_station_relation_writer("exact.group", old);
+        for (int fault = 0; fault < 6; ++fault) {
+            std::vector<runtime::naval::StationRelationUpdate> updates{
+                {ids[0], {ids[2], 150, 0}}, {ids[1], {ids[2], 150, 180}}};
+            if (fault == 0) updates.pop_back();
+            if (fault == 1) updates[1].entity_id = ids[0];
+            if (fault == 2) updates[1].entity_id = ids[2];
+            if (fault == 3) updates[1].station.reference_entity_id = ids[1];
+            if (fault == 4) updates[1].station.station_radius_m = -1;
+            if (fault == 5)
+                updates[1].station.station_bearing_deg = std::numeric_limits<double>::quiet_NaN();
+            CHECK_THROWS_AS(facade.commit_station_relations(writer, updates),
+                            std::invalid_argument);
+            CHECK(facade.native_snapshot_facts(0) == before);
+            CHECK(facade.station_relations_are_current(old));
+        }
+        facade.commit_station_relations(writer,
+                                        {{ids[0], {ids[2], 150, 0}}, {ids[1], {ids[2], 150, 180}}});
+        CHECK(old.edges()[0].station.reference_entity_id == 0);
+        CHECK_FALSE(facade.station_relations_are_current(old));
+        const auto shared = facade.read_station_relations(0, {ids[0], ids[1]});
+        CHECK(shared.edges()[0].reference_serial == shared.edges()[1].reference_serial);
+        const auto next = facade.bind_station_relation_writer("next.group", shared);
+        facade.reset_batch(BatchResetRequest{{42}});
+        CHECK_FALSE(facade.station_relations_are_current(shared));
+        CHECK_THROWS_AS(facade.commit_station_relations(next, {}), std::invalid_argument);
+    }
+
+    TEST_CASE("station relation pending source changes fence commit without partial publication") {
+        RuntimeFacade facade(1);
+        auto &kernel = Access::world_batch_runtime(facade).world_raw_quarantine(0);
+        std::uint64_t id = 0;
+        {
+            auto lease = kernel.acquire_world_lease();
+            const auto e = ship(lease.world(), 0, 1).add<SimObject>();
+            id = e.id();
+            MissionCommand command{};
+            command.active = true;
+            e.set<MissionCommand>(command);
+            set_mission_command_naval_projection(e, command);
+            e.set<PendingMissionCommand>(make_pending_mission_command(command, 10, true));
+            lease.world().get_mut<StableIdentityState>()->next_serial = 2;
+        }
+        const auto old = facade.read_station_relations(0, {id});
+        CHECK_THROWS_AS((void)facade.bind_station_relation_writer("pending", old),
+                        std::logic_error);
+        {
+            auto lease = kernel.acquire_world_lease();
+            lease.world().entity(id).get_mut<PendingMissionCommand>()->active = false;
+        }
+        const auto writer = facade.bind_station_relation_writer("ready", old);
+        {
+            auto lease = kernel.acquire_world_lease();
+            lease.world().entity(id).get_mut<NavalCommandIntent>()->station_radius_m = 17;
+        }
+        CHECK_FALSE(facade.station_relations_are_current(old));
+        CHECK_THROWS_AS(facade.commit_station_relations(writer, {{id, {}}}), std::invalid_argument);
+        CHECK(kernel.get_mission_command(id).station_radius_m == 0);
+    }
+
     TEST_CASE("environment callbacks observe only the prior complete ship population") {
         flecs::world world;
         Environment environment;

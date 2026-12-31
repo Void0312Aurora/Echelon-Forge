@@ -321,6 +321,28 @@ bool FlecsCpuBackend::child_of_partition_is_current(
     return runtime_.child_of_partition_is_current(readout);
 }
 
+runtime::naval::StationRelationReadout
+FlecsCpuBackend::read_station_relations(std::size_t world_index,
+                                        std::vector<std::uint64_t> source_ids) const {
+    return runtime_.read_station_relations(world_index, std::move(source_ids));
+}
+
+bool FlecsCpuBackend::station_relations_are_current(
+    const runtime::naval::StationRelationReadout &readout) const {
+    return runtime_.station_relations_are_current(readout);
+}
+
+runtime::naval::StationRelationWriter FlecsCpuBackend::bind_station_relation_writer(
+    std::string writer_id, const runtime::naval::StationRelationReadout &expected) {
+    return runtime_.bind_station_relation_writer(std::move(writer_id), expected);
+}
+
+void FlecsCpuBackend::commit_station_relations(
+    const runtime::naval::StationRelationWriter &writer,
+    const std::vector<runtime::naval::StationRelationUpdate> &updates) {
+    runtime_.commit_station_relations(writer, updates);
+}
+
 std::uint64_t FlecsCpuBackend::native_runtime_world_generation(std::size_t world_index) const {
     ensure_native_branch_source_healthy();
     return runtime_.world_raw_quarantine(world_index).native_runtime_world_generation();

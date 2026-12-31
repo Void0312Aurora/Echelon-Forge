@@ -2478,6 +2478,8 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
         kernel.native_snapshot_incarnation_ =
             std::make_shared<const std::uint64_t>(next_native_runtime_lifecycle_generation());
         kernel.child_of_partition_cache_.clear();
+        kernel.station_relation_cache_.clear();
+        kernel.station_relation_writers_.clear();
         kernel.ecs.delete_with<SimObject>();
         std::vector<flecs::entity> entities;
         entities.reserve(document.at("results").size());
