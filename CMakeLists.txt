@@ -271,6 +271,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/systems/domains/air/aerodynamics_system.cpp
     src/systems/domains/air/propulsion_system.cpp
     src/systems/systems/data_link_system.cpp
+    src/systems/systems/sensor_system.cpp
     src/systems/systems/track_manager_system.cpp
     src/systems/physics/reference_physics_systems.cpp
     src/systems/physics/force_system.cpp
@@ -1108,6 +1109,7 @@ set(EF_TEST_SOURCES
     src/tests/test_aero_physics_common.cpp
     src/tests/test_aero_state_publication.cpp
     src/tests/test_aerodynamics_publication.cpp
+    src/tests/test_sensor_publication.cpp
     src/tests/test_submarine_bathymetry.cpp
     src/tests/test_acoustic_active_mode.cpp
     src/tests/test_geodesy.cpp

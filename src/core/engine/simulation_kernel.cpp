@@ -24,6 +24,7 @@
 #include "systems/domains/ground/movement_effects.h"
 #include "systems/domains/air/aero_state_system.h"
 #include "systems/domains/air/aerodynamics_system.h"
+#include "systems/systems/sensor_system.h"
 #include "systems/domains/air/propulsion_system.h"
 #include "systems/physics/force_system.h"
 
@@ -238,6 +239,7 @@ void SimulationKernel::reset(unsigned int seed) {
             "recreate the host process");
     }
     // Reject callback-time reset before retiring any physical entities/epochs.
+    sensor_scan::require_resettable(ecs);
     aerodynamics::require_resettable(ecs);
     force_projection::require_resettable(ecs);
     flight_dynamics::propulsion::require_resettable(ecs);
@@ -245,6 +247,7 @@ void SimulationKernel::reset(unsigned int seed) {
     flight_dynamics::propulsion::reset_execution(ecs);
     force_projection::reset_execution(ecs);
     aerodynamics::reset_execution(ecs);
+    sensor_scan::reset_execution(ecs);
     // Retire prior expectations at the episode mutation boundary, after
     // native preflight. This also covers world setup/layout resets.
     native_snapshot_incarnation_ =
@@ -306,6 +309,7 @@ void SimulationKernel::step() {
     flight_dynamics::propulsion::require_quiescent(ecs);
     force_projection::require_quiescent(ecs);
     aerodynamics::require_quiescent(ecs);
+    sensor_scan::require_quiescent(ecs);
     // Fixed timestep update
     // We pass the fixed delta_time to progress
     // This overrides the internal clock measuring
@@ -326,6 +330,7 @@ void SimulationKernel::step() {
     flight_dynamics::propulsion::require_quiescent(ecs);
     force_projection::require_quiescent(ecs);
     aerodynamics::require_quiescent(ecs);
+    sensor_scan::require_quiescent(ecs);
     require_reference_healthy();
 }
 
