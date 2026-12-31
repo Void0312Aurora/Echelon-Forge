@@ -107,23 +107,35 @@ active_typed_air_control_state(const MissionCommandControlState *control_state) 
                : nullptr;
 }
 
+enum class AirThrottleSource { Fallback, Pilot, Typed, LegacyMovement, LegacyAction };
+
+// Keep the source and pre-clamp value together: staged consumers must be able
+// to reject nonfinite inputs and detect source switches even at equal thrust.
+struct AirThrottleSelection {
+    AirThrottleSource source;
+    double raw;
+
+    [[nodiscard]] double clipped() const { return std::clamp(raw, 0.0, 1.0); }
+};
+
+inline AirThrottleSelection
+select_air_command_throttle(const ResolvedAirCommandInputSources &inputs,
+                            double fallback_throttle = 0.0) {
+    if (inputs.pilot) return {AirThrottleSource::Pilot, inputs.pilot->throttle};
+    if (const auto *typed = active_typed_air_control_state(inputs.control_state);
+        typed && typed->throttle_active) {
+        return {AirThrottleSource::Typed, typed->throttle_command};
+    }
+    if (inputs.legacy_movement)
+        return {AirThrottleSource::LegacyMovement, inputs.legacy_movement->throttle_cmd};
+    if (inputs.legacy_action)
+        return {AirThrottleSource::LegacyAction, (inputs.legacy_action->accel_cmd + 1.0) * 0.5};
+    return {AirThrottleSource::Fallback, fallback_throttle};
+}
+
 inline double resolved_air_command_throttle(const ResolvedAirCommandInputSources &inputs,
                                             double fallback_throttle = 0.0) {
-    if (inputs.pilot) {
-        return std::clamp(inputs.pilot->throttle, 0.0, 1.0);
-    }
-    if (const MissionCommandTypedAirControlState *typed_air_control =
-            active_typed_air_control_state(inputs.control_state);
-        typed_air_control && typed_air_control->throttle_active) {
-        return std::clamp(typed_air_control->throttle_command, 0.0, 1.0);
-    }
-    if (inputs.legacy_movement) {
-        return std::clamp(inputs.legacy_movement->throttle_cmd, 0.0, 1.0);
-    }
-    if (inputs.legacy_action) {
-        return std::clamp((inputs.legacy_action->accel_cmd + 1.0) * 0.5, 0.0, 1.0);
-    }
-    return std::clamp(fallback_throttle, 0.0, 1.0);
+    return select_air_command_throttle(inputs, fallback_throttle).clipped();
 }
 
 inline double resolved_pilot_or_legacy_throttle(const PilotAction *pilot,
