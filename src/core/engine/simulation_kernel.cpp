@@ -27,6 +27,7 @@
 #include "systems/systems/sensor_system.h"
 #include "systems/domains/air/propulsion_system.h"
 #include "systems/physics/force_system.h"
+#include "systems/domains/naval/ship_motion_system.h"
 
 #include <spdlog/spdlog.h>
 
@@ -239,6 +240,7 @@ void SimulationKernel::reset(unsigned int seed) {
             "recreate the host process");
     }
     // Reject callback-time reset before retiring any physical entities/epochs.
+    ship_motion::require_resettable(ecs);
     sensor_scan::require_resettable(ecs);
     aerodynamics::require_resettable(ecs);
     force_projection::require_resettable(ecs);
@@ -260,6 +262,8 @@ void SimulationKernel::reset(unsigned int seed) {
     // This is safer than delete_with<Transform> as it won't affect
     // potential non-simulation entities (e.g., UI, config singletons)
     ecs.delete_with<SimObject>();
+
+    ship_motion::reset_execution(ecs);
 
     if (execution_profile_ == runtime::systems::BuiltinExecutionProfile::MechanismReferenceV1) {
         ecs.set<runtime::mechanisms::reference_physics::FailureState>({});
@@ -310,6 +314,7 @@ void SimulationKernel::step() {
     force_projection::require_quiescent(ecs);
     aerodynamics::require_quiescent(ecs);
     sensor_scan::require_quiescent(ecs);
+    ship_motion::require_quiescent(ecs);
     // Fixed timestep update
     // We pass the fixed delta_time to progress
     // This overrides the internal clock measuring
@@ -331,6 +336,7 @@ void SimulationKernel::step() {
     force_projection::require_quiescent(ecs);
     aerodynamics::require_quiescent(ecs);
     sensor_scan::require_quiescent(ecs);
+    ship_motion::require_quiescent(ecs);
     require_reference_healthy();
 }
 

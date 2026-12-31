@@ -28,7 +28,9 @@ than owned here as a full N4 mission runtime.
 ## Current Files
 
 - [ship_motion_system.h](ship_motion_system.h)
-  - Updates ship speed, heading, sea-state drag, and station keeping.
+  - Declares ship motion and its native lifecycle fence; the implementation is
+    [ship_motion_system.cpp](ship_motion_system.cpp). It updates speed, heading,
+    sea-state drag and station keeping through private per-invocation candidates.
 - [submarine_motion_system.h](submarine_motion_system.h)
   - Updates submarine speed, heading, and depth envelopes. An entity may
     attach `SubmarineBathymetryPolicy` to opt into the shared environment
@@ -48,6 +50,39 @@ This directory may consume `components/domains/naval/platform`,
 `components/command`, `components/basic`, and the required pieces of
 `core/interfaces`. It should not depend on `runtime/facade`,
 `interfaces/python`, or training/scenario glue.
+
+### Surface-ship publication boundary
+
+`ShipMotion` is a physical process distinct from fixed-air and reference-room
+execution. The existing `ShipPlatform` binding selects the existing
+surge/quadratic-resistance/Nomoto/turn-loss law. Manual controls, typed naval
+intent, previous-step damage and the selected Environment maritime override
+remain separate inputs. The system uses the accepted native interval and clock;
+its existing direct-system fallback interval remains a compatibility behavior,
+not an alternate kernel clock or cadence selector.
+
+The owner copies all bound ships before calling child services, computes private
+candidates, validates every existing publication target, then copies only scalar
+physical fields. A moving station reference therefore reads the same prior
+publication regardless of table order. Incomplete physical state, nonfinite
+consumed inputs, invalid candidates and child exceptions latch failure without
+publishing any ship from that invocation. Iteration is drained on candidate-copy
+failure; C++ child exceptions do not unwind through Flecs.
+
+The callback owns the fault latch, not a new ECS state shard. Kernel stepping and
+direct-stage execution fence retries; native World export/restore requires a
+quiescent healthy owner. Episode reset retires SimObjects before clearing the
+latch. No solver history or pending candidate survives a healthy invocation, so
+the existing reflected physical state remains the supported continuation closure.
+Independently loaded native catalog profiles are still required at receivers;
+ordinary facade branching does not acquire or transfer that catalog implicitly.
+
+This is a ShipMotion publication barrier, not whole-step rollback: the failed
+step's clock and other systems may already have advanced, and child-service side
+effects are not compensated. Native service calls remain trusted and serialized,
+not a concurrent/reentrant world-mutation interface. The change does not establish
+real-world hydrodynamic validity, mixed-fidelity replacement, a general Dynamics
+executor, cross-owner ship/submarine atomicity, or broader resource transfer.
 
 ### Bathymetry admission boundary
 

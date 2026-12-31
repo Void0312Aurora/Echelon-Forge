@@ -24,7 +24,7 @@ contract/facade packet 暴露，而不是由这里持有为完整 N4 mission run
 ## 当前文件
 
 - [ship_motion_system.h](ship_motion_system.h)
-  - 舰艇速度、航向、海况阻力和站位保持更新。
+  - [实现](ship_motion_system.cpp)先为全部水面舰艇计算速度、航向、海况阻力与站位保持，再统一发布。
 - [submarine_motion_system.h](submarine_motion_system.h)
   - 潜艇速度、航向和深度包线更新。
 - [embarked_air_ops_system.h](embarked_air_ops_system.h)
@@ -37,6 +37,18 @@ contract/facade packet 暴露，而不是由这里持有为完整 N4 mission run
 ## 依赖方向
 
 本目录可以消费 `components/domains/naval/platform`、`components/command`、`components/basic` 和必要的 `core/interfaces`。它不应依赖 `runtime/facade`、`interfaces/python` 或训练/场景 glue。
+
+## 水面舰艇运动的发布边界
+
+`ShipMotion` 保留原有纵向阻力、Nomoto 转向和转弯减速模型，以及手动操纵、海军指令、
+上一步损伤和环境海况的优先级。系统先复制本次参与的全部舰艇，再查询环境和计算运动，
+最后检查所有写入目标并统一更新位置、速度和角速度。移动编队参考舰的位置来自上一次
+发布，不随 ECS 表的遍历顺序变化。
+
+物理状态缺失、非有限输入或结果、环境查询异常都会阻止本次舰艇发布。内核阻止失败后
+重试、直接执行、跟踪和原生状态转移；回合重置退役旧实体后清除故障。该边界不回滚时钟、
+其他系统或外部查询副作用。接收方仍需独立加载相同的外部目录，分支不会隐式获取它。
+[发布测试](../../../tests/test_ship_motion_publication.cpp)覆盖跨表计算、故障恢复和独立延续。
 
 ## Bathymetry 验证边界
 

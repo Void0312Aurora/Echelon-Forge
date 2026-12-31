@@ -4,6 +4,7 @@
 #include "systems/systems/sensor_system.h"
 #include "systems/domains/air/propulsion_system.h"
 #include "systems/physics/force_system.h"
+#include "systems/domains/naval/ship_motion_system.h"
 
 #include <algorithm>
 #include <initializer_list>
@@ -387,6 +388,7 @@ void SimulationKernel::begin_exact_stage_trace_frame() {
     force_projection::require_quiescent(ecs);
     aerodynamics::require_quiescent(ecs);
     sensor_scan::require_quiescent(ecs);
+    ship_motion::require_quiescent(ecs);
     // Match the Flecs clock representation used by SimulationKernel::step.
     ecs_frame_begin(ecs.c_ptr(), static_cast<ecs_ftime_t>(time_step));
     exact_stage_trace_frame_active_ = true;
@@ -424,6 +426,7 @@ bool SimulationKernel::run_exact_stage_trace_stage(const std::string &stage_name
     force_projection::require_quiescent(ecs);
     aerodynamics::require_quiescent(ecs);
     sensor_scan::require_quiescent(ecs);
+    ship_motion::require_quiescent(ecs);
     const auto system = ecs.lookup(stage_name.c_str());
     if (!system.is_valid()) {
         throw std::runtime_error("exact-stage trace system lookup failed for stage: " + stage_name);
@@ -434,6 +437,7 @@ bool SimulationKernel::run_exact_stage_trace_stage(const std::string &stage_name
     force_projection::require_quiescent(ecs);
     aerodynamics::require_quiescent(ecs);
     sensor_scan::require_quiescent(ecs);
+    ship_motion::require_quiescent(ecs);
     return true;
 }
 
@@ -455,6 +459,7 @@ bool SimulationKernel::run_exact_stage_direct(const std::string &stage_name) {
     force_projection::require_quiescent(ecs);
     aerodynamics::require_quiescent(ecs);
     sensor_scan::require_quiescent(ecs);
+    ship_motion::require_quiescent(ecs);
     const auto system = ecs.lookup(stage_name.c_str());
     if (!system.is_valid()) {
         return false;
@@ -466,6 +471,7 @@ bool SimulationKernel::run_exact_stage_direct(const std::string &stage_name) {
     force_projection::require_quiescent(ecs);
     aerodynamics::require_quiescent(ecs);
     sensor_scan::require_quiescent(ecs);
+    ship_motion::require_quiescent(ecs);
     return true;
 }
 

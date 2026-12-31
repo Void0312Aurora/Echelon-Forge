@@ -270,6 +270,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/systems/domains/air/aero_state_system.cpp
     src/systems/domains/air/aerodynamics_system.cpp
     src/systems/domains/air/propulsion_system.cpp
+    src/systems/domains/naval/ship_motion_system.cpp
     src/systems/systems/data_link_system.cpp
     src/systems/systems/sensor_system.cpp
     src/systems/systems/track_manager_system.cpp
@@ -1120,6 +1121,7 @@ set(EF_TEST_SOURCES
     src/tests/test_naval_damage_response.cpp
     src/tests/test_timestep_contract.cpp
     src/tests/test_ship_maneuvering.cpp
+    src/tests/test_ship_motion_publication.cpp
     src/tests/test_embarked_air_ops_system.cpp
     src/tests/test_world_cv_alpha_beta_tracker.cpp
     src/tests/test_air_perception_qualification.cpp
@@ -1410,7 +1412,9 @@ add_test(NAME world_batch_runtime COMMAND ef_test --test-suite=world_batch_runti
 set_tests_properties(world_batch_runtime PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 add_test(NAME reference_physics_admission COMMAND ef_test --test-suite=reference_physics_admission)
 add_test(NAME reference_physics_execution COMMAND ef_test --test-suite=reference_physics_execution)
+add_test(NAME ship_motion_publication COMMAND ef_test --test-suite=ship_motion_publication)
 set_tests_properties(reference_physics_admission reference_physics_execution
+    ship_motion_publication
     PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 add_test(NAME cuda_resident_lifecycle COMMAND ef_cuda_resident_lifecycle_test)
 add_test(NAME cuda_resident_replay COMMAND ef_cuda_resident_replay_test)
@@ -1502,6 +1506,7 @@ set_tests_properties(
 set_tests_properties(
     reference_physics_admission
     reference_physics_execution
+    ship_motion_publication
     PROPERTIES LABELS "qualification;native"
 )
 set_tests_properties(
