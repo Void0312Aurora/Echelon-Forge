@@ -655,6 +655,43 @@ WorldBatchRuntime::read_terrain_elevation(std::size_t world_index, double x_m, d
     return *source;
 }
 
+runtime::environment::WindFieldReadout WorldBatchRuntime::read_wind_field(std::size_t world_index,
+                                                                          double altitude_m) const {
+    ensure_batch_healthy();
+    const auto source = checked_world(world_index).capture_wind_field(world_index, altitude_m);
+    if (!source) throw std::invalid_argument("wind Field source is unavailable");
+    return *source;
+}
+
+bool WorldBatchRuntime::wind_field_readout_is_current(
+    const runtime::environment::WindFieldReadout &readout) const {
+    ensure_batch_healthy();
+    if (readout.world_index() >= world_count()) return false;
+    const auto current = checked_world(static_cast<std::size_t>(readout.world_index()))
+                             .capture_wind_field(readout.world_index(), readout.altitude_m());
+    return current && current->same_current_source(readout);
+}
+
+runtime::environment::WindFieldWriter
+WorldBatchRuntime::bind_wind_field_writer(std::string writer_id,
+                                          const runtime::environment::WindFieldReadout &expected) {
+    ensure_batch_healthy();
+    if (expected.world_index() >= world_count())
+        throw std::invalid_argument("wind writer World is not current");
+    return checked_world(static_cast<std::size_t>(expected.world_index()))
+        .bind_wind_field_writer(std::move(writer_id), expected);
+}
+
+runtime::environment::WindFieldAdmission
+WorldBatchRuntime::commit_wind_field(const runtime::environment::WindFieldParameters &parameters,
+                                     const runtime::environment::WindFieldWriter &writer) {
+    ensure_batch_healthy();
+    if (writer.world_index() >= world_count())
+        return runtime::environment::WindFieldAdmission::SourceNotCurrent;
+    return checked_world(static_cast<std::size_t>(writer.world_index()))
+        .commit_wind_field(parameters, writer);
+}
+
 bool WorldBatchRuntime::terrain_elevation_readout_is_current(
     const runtime::environment::TerrainElevationReadout &readout) const {
     ensure_batch_healthy();

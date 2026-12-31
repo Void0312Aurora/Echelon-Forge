@@ -49,7 +49,31 @@ void bind_runtime_facade(nb::module_ &m) {
         .def_prop_ro("y_m", &TerrainElevationReadout::y_m)
         .def_prop_ro("elevation_m", &TerrainElevationReadout::elevation_m);
 
+    using runtime::environment::WindFieldAdmission;
+    using runtime::environment::WindFieldParameters;
+    using runtime::environment::WindFieldReadout;
+    using runtime::environment::WindFieldWriter;
     using runtime::mechanisms::reference_physics::RoomTemperatureReadout;
+    nb::enum_<WindFieldAdmission>(m, "WindFieldAdmission")
+        .value("Admitted", WindFieldAdmission::Admitted)
+        .value("SourceNotCurrent", WindFieldAdmission::SourceNotCurrent)
+        .value("InvalidParameters", WindFieldAdmission::InvalidParameters);
+    nb::class_<WindFieldParameters>(m, "WindFieldParameters")
+        .def(nb::init<>())
+        .def_rw("speed_mps", &WindFieldParameters::speed_mps)
+        .def_rw("direction_from_deg", &WindFieldParameters::direction_from_deg)
+        .def_rw("shear_mps_per_km", &WindFieldParameters::shear_mps_per_km);
+    nb::class_<WindFieldReadout>(m, "WindFieldReadout")
+        .def_prop_ro("world_index", &WindFieldReadout::world_index)
+        .def_prop_ro("source", &WindFieldReadout::source)
+        .def_prop_ro("altitude_m", &WindFieldReadout::altitude_m)
+        .def_prop_ro("wind_to_mps", [](const WindFieldReadout &r) {
+            const auto w = r.wind_to_mps();
+            return nb::make_tuple(w.x, w.y, w.z);
+        });
+    nb::class_<WindFieldWriter>(m, "WindFieldWriter")
+        .def_prop_ro("world_index", &WindFieldWriter::world_index)
+        .def_prop_ro("writer_id", &WindFieldWriter::writer_id);
     using runtime::naval::StationRelationEdge;
     using runtime::naval::StationRelationReadout;
     using runtime::naval::StationRelationUpdate;
@@ -243,6 +267,14 @@ void bind_runtime_facade(nb::module_ &m) {
              &RuntimeFacade::terrain_elevation_readout_is_current, nb::arg("readout"))
         .def("set_terrain_raster_layout", &RuntimeFacade::set_terrain_raster_layout,
              nb::arg("world_index"), nb::arg("layout"))
+        .def("read_wind_field", &RuntimeFacade::read_wind_field, nb::arg("world_index"),
+             nb::arg("altitude_m"))
+        .def("wind_field_readout_is_current", &RuntimeFacade::wind_field_readout_is_current,
+             nb::arg("readout"))
+        .def("bind_wind_field_writer", &RuntimeFacade::bind_wind_field_writer, nb::arg("writer_id"),
+             nb::arg("expected"))
+        .def("commit_wind_field", &RuntimeFacade::commit_wind_field, nb::arg("parameters"),
+             nb::arg("writer"))
         .def("get_sensor_candidate_ids_batch", &RuntimeFacade::get_sensor_candidate_ids_batch,
              nb::arg("refs"), nb::arg("use_gpu") = false)
         .def("get_visual_candidate_ids_batch", &RuntimeFacade::get_visual_candidate_ids_batch,

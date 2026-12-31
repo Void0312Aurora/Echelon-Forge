@@ -13,6 +13,7 @@
 #include "runtime/contracts/mechanisms/room_temperature_readout.h"
 #include "runtime/contracts/environment/terrain_elevation_readout.h"
 #include "runtime/contracts/environment/terrain_raster_layout.h"
+#include "runtime/contracts/environment/wind_field.h"
 #include "runtime/contracts/child_of_partition_readout.h"
 #include "runtime/contracts/naval_station_relation.h"
 #include "components/systems/comm.h"
@@ -283,6 +284,23 @@ class IWorldBatchBackend {
     }
     virtual bool set_terrain_raster_layout(std::size_t, runtime::environment::TerrainRasterLayout) {
         return false;
+    }
+
+    virtual runtime::environment::WindFieldReadout read_wind_field(std::size_t, double) const {
+        throw std::logic_error("selected backend does not expose wind Field readouts");
+    }
+    virtual bool
+    wind_field_readout_is_current(const runtime::environment::WindFieldReadout &) const {
+        return false;
+    }
+    virtual runtime::environment::WindFieldWriter
+    bind_wind_field_writer(std::string, const runtime::environment::WindFieldReadout &) {
+        throw std::logic_error("selected backend does not admit wind Field writers");
+    }
+    virtual runtime::environment::WindFieldAdmission
+    commit_wind_field(const runtime::environment::WindFieldParameters &,
+                      const runtime::environment::WindFieldWriter &) {
+        throw std::logic_error("selected backend does not admit wind Field writers");
     }
 
     // Read-only projection of an existing native relation. No generic pair or

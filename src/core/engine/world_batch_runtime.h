@@ -106,6 +106,16 @@ class WorldBatchRuntime {
         const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
     [[nodiscard]] runtime::environment::TerrainElevationReadout
     read_terrain_elevation(std::size_t world_index, double x_m, double y_m) const;
+    [[nodiscard]] runtime::environment::WindFieldReadout read_wind_field(std::size_t world_index,
+                                                                         double altitude_m) const;
+    [[nodiscard]] bool
+    wind_field_readout_is_current(const runtime::environment::WindFieldReadout &readout) const;
+    [[nodiscard]] runtime::environment::WindFieldWriter
+    bind_wind_field_writer(std::string writer_id,
+                           const runtime::environment::WindFieldReadout &expected);
+    runtime::environment::WindFieldAdmission
+    commit_wind_field(const runtime::environment::WindFieldParameters &parameters,
+                      const runtime::environment::WindFieldWriter &writer);
     [[nodiscard]] bool terrain_elevation_readout_is_current(
         const runtime::environment::TerrainElevationReadout &readout) const;
     bool set_terrain_raster_layout(std::size_t world_index,

@@ -209,6 +209,31 @@ bool RuntimeFacade::set_terrain_raster_layout(std::size_t world_index,
     return runtime_->set_terrain_raster_layout(world_index, layout);
 }
 
+runtime::environment::WindFieldReadout RuntimeFacade::read_wind_field(std::size_t world_index,
+                                                                      double altitude_m) const {
+    if (!runtime_) throw std::logic_error("wind Field facade is unavailable");
+    return runtime_->read_wind_field(world_index, altitude_m);
+}
+
+bool RuntimeFacade::wind_field_readout_is_current(
+    const runtime::environment::WindFieldReadout &readout) const {
+    return runtime_ && runtime_->wind_field_readout_is_current(readout);
+}
+
+runtime::environment::WindFieldWriter
+RuntimeFacade::bind_wind_field_writer(std::string writer_id,
+                                      const runtime::environment::WindFieldReadout &expected) {
+    if (!runtime_) throw std::logic_error("wind Field facade is unavailable");
+    return runtime_->bind_wind_field_writer(std::move(writer_id), expected);
+}
+
+runtime::environment::WindFieldAdmission
+RuntimeFacade::commit_wind_field(const runtime::environment::WindFieldParameters &parameters,
+                                 const runtime::environment::WindFieldWriter &writer) {
+    if (!runtime_) throw std::logic_error("wind Field facade is unavailable");
+    return runtime_->commit_wind_field(parameters, writer);
+}
+
 runtime::state::ChildOfPartitionReadout
 RuntimeFacade::read_child_of_partition(const WorldEntityRef &root) const {
     if (!runtime_) throw std::logic_error("ChildOf partition facade is unavailable");

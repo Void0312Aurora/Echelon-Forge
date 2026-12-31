@@ -145,3 +145,41 @@ not a known physical datum, a conversion or cross-source matching.
 Range facts and indexes are disposable, unserialized
 and local to one provider.
 They add neither cross-World authority nor independent spatial commit owners.
+
+### Independent analytic wind Field
+
+The existing `get_atmosphere_at` wind-to vector now has its own optional
+`wind_field_source_reference`: logical Field `environment.atmosphere.wind`, an
+independent provider lifetime and publication revision, scoped again to the
+native World by `WindFieldReadout`. Its representation is the existing binary64
+NAV-from horizontal wind plus linear altitude shear. Values are world-frame
+metres/second, with Transform altitude in metres clamped below zero and resulting
+negative speed clamped to zero. This is not a datum conversion, a new temperature
+Field, rich weather-layer admission or physical weather calibration.
+
+The ordinary CPU facade reads this exact Air-consumed source and binds an explicit
+whole-wind setup writer. Overlap, foreign/stale source and old reset/removed World
+scopes fail. Copies share one reservation; dropping its last copy releases it.
+Finite parameters are checked before legacy speed/direction normalization; invalid
+parameters publish nothing and retain the writer. The provider performs the sole
+scalar publication; success consumes the writer and retires old wind receipts.
+The legacy kernel wind setter respects a current reservation. A readout or label
+never grants Policy decision/action rights, and this scope is not a spatial tile.
+
+Wind and elevation are distinct logical Fields even in the same provider: terrain
+admission/layout and surface changes preserve wind facts and reservations; wind
+changes preserve elevation facts and its derived elevation index. Changed geodetic frame
+retires both. Settings restore invalidates wind facts when its parameters/frame
+change; full receiver restoration issues receiver-local World/source scopes.
+Existing settings carry all three future-relevant parameters, not live writers or
+read receipts. Native branch continuation therefore reuses the existing codec.
+Query samples are disposable, while parameters are persistent future state.
+
+The [native owner/actual Air consumer tests](../../tests/test_environment_fixture_transactions.cpp)
+and [ordinary binding tests](../../../tests/runtime/bindings/test_wind_field.py)
+cover independent sources, competing writers, unrelated Field commits, legacy
+bypass, invalid inputs, lifetime/reset/restore and native branch futures. Operations
+remain caller-serialized; finite parameter admission does not certify finite
+results at every arbitrarily large coordinate, and nonfinite read results are
+unavailable. No generic permissions service, arbitrary weather importer, spatial
+partition ownership or all-owner Dynamics transaction is introduced.
