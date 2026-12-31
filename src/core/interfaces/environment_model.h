@@ -4,6 +4,7 @@
 #include "components/physics/geodesy.h"
 #include "runtime/contracts/state_source_reference.h"
 #include "runtime/contracts/environment/terrain_raster_layout.h"
+#include "runtime/contracts/environment/wind_field_parameters.h"
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -111,6 +112,13 @@ class IEnvironmentModel {
     // labels and surface overlays. Unsupported providers issue no reference.
     virtual std::optional<runtime::state::StateSourceReference>
     terrain_elevation_source_reference() const {
+        return std::nullopt;
+    }
+
+    // Optional source of the existing get_atmosphere_at wind vector only.
+    // Independent from terrain/ISA atmosphere, not a rich weather-query claim.
+    virtual std::optional<runtime::state::StateSourceReference>
+    wind_field_source_reference() const {
         return std::nullopt;
     }
 

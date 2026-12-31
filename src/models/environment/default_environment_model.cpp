@@ -520,6 +520,8 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
     std::shared_ptr<const void> elevation_epoch_ = std::make_shared<const int>(0);
     std::uint64_t elevation_revision_ = 0;
     std::uint64_t elevation_representation_revision_ = 0;
+    std::shared_ptr<const void> wind_epoch_ = std::make_shared<const int>(0);
+    std::uint64_t wind_revision_ = 0;
 
 #ifdef EF_ENVIRONMENT_TESTING
     friend class environment::DefaultEnvironmentTestAccess;
@@ -655,6 +657,17 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
                                                     std::move(representation),
                                                     elevation_representation_revision_,
                                                     elevation_epoch_};
+    }
+
+    std::optional<runtime::state::StateSourceReference>
+    wind_field_source_reference() const override {
+        return runtime::state::StateSourceReference{
+            runtime::state::StateKind::Field,
+            "environment.atmosphere.wind",
+            wind_revision_,
+            "default_environment.wind.nav_from_linear_altitude.binary64",
+            0,
+            wind_epoch_};
     }
 
     bool set_terrain_raster_layout(TerrainRasterLayout layout) override {
@@ -1138,10 +1151,15 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
     }
 
     void set_wind(double speed_mps, double dir_from_deg, double shear_mps_per_km) override {
+        if (!runtime::environment::WindFieldParameters{speed_mps, dir_from_deg, shear_mps_per_km}
+                 .finite()) {
+            throw std::invalid_argument("wind Field requires finite parameters");
+        }
         base_wind_speed_mps_ = std::max(0.0, speed_mps);
         base_wind_dir_from_deg_ = std::fmod(dir_from_deg, 360.0);
         if (base_wind_dir_from_deg_ < 0.0) base_wind_dir_from_deg_ += 360.0;
         wind_shear_mps_per_km_ = shear_mps_per_km;
+        ++wind_revision_;
     }
 
     bool load_eastern_plain_terrain_fixture(const std::filesystem::path &fixture_root) {
@@ -1290,6 +1308,7 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
             geodetic_anchor_.longitude_deg != anchor.longitude_deg ||
             geodetic_anchor_.height_m != anchor.height_m) {
             ++elevation_revision_;
+            ++wind_revision_;
         }
         geodetic_anchor_ = anchor;
     }
@@ -1341,7 +1360,10 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
     // Restores exported values after validating maritime/thermocline invariants
     // against the shared setter contract before mutating any state.
     bool restore_settings(const Settings &settings) override {
-        if (!IEnvironmentModel::is_valid_maritime_state(settings.maritime_state)) {
+        if (!IEnvironmentModel::is_valid_maritime_state(settings.maritime_state) ||
+            !runtime::environment::WindFieldParameters{
+                settings.wind_speed_mps, settings.wind_dir_from_deg, settings.wind_shear_mps_per_km}
+                 .finite()) {
             return false;
         }
         std::vector<Zone> zones;
@@ -1362,6 +1384,9 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
                 .z_order = zone.z_order,
             });
         }
+        const bool wind_changed = base_wind_speed_mps_ != settings.wind_speed_mps ||
+                                  base_wind_dir_from_deg_ != settings.wind_dir_from_deg ||
+                                  wind_shear_mps_per_km_ != settings.wind_shear_mps_per_km;
         base_wind_speed_mps_ = settings.wind_speed_mps;
         base_wind_dir_from_deg_ = settings.wind_dir_from_deg;
         wind_shear_mps_per_km_ = settings.wind_shear_mps_per_km;
@@ -1375,6 +1400,7 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         }
         flat_terrain_ = settings.flat_terrain;
         zones_ = std::move(zones);
+        if (wind_changed) ++wind_revision_;
         return true;
     }
 
