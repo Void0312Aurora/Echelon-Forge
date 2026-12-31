@@ -149,6 +149,13 @@ label/revision 和 weak actual-owner scope。这不是新的 public identity fam
 representation codec。Binding 发行无构造器的只读副本，只有对应 live facade 方法
 核验 currentness；detached fact 匹配不授予 state access，也不证明当前有效。
 
+独立 `read_wind_field(world_index, altitude_m)` 返回 Air 实际消费的 analytic wind-to vector
+owner-issued reading，不是已准入 Policy observation。`bind_wind_field_writer(id, expected)`
+只授可信 native whole-wind setup，`commit_wind_field(parameters, writer)` 显式返回 admitted、
+stale-source 或 invalid-parameters；terrain authority 独立。未支持 backend 显式失败，不伪造
+receipt。单位、normalization、currentness/reset/restore/continuation 见
+[owner 合同](../../models/environment/README.zh.md#独立-analytic-wind-field)。
+
 `read_terrain_elevation(world_index, x_m, y_m)` 在 native composition operation lock
 内读取既有 scalar effective elevation；nonfinite coordinate、缺失或未实现的 provider、
 failed/stopped owner 和 unfinished native pipeline 均失败。Reset、destructive restore、

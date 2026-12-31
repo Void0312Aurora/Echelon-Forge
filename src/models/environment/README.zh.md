@@ -63,14 +63,6 @@ loaded raster/overlay settings export 与 native resource reconstruction 仍未�
 backend admission、原子 publication/failure 与普通 facade consumer qualification；
 公开 fixture loader 或绕过 unsupported transfer 不等于这些实现。
 
-### 独立 analytic wind Field
-
-`wind_field_source_reference()` 标识 `get_atmosphere_at` 已有的风速向量。默认模型对
-`environment.atmosphere.wind` 与地形高程分别记录修订。风向仍按 NAV 来向解释，风速
-单位为 m/s，风切变随高度线性变化。成功写入风场或改变坐标锚点后旧引用失效；恢复设置时
-若风场与锚点均不变则保留引用。非有限参数在归一化或发布前被拒绝。未实现该可选接口的
-模型不提供风场时效性保证。
-
 ### 递归 elevation 查询分区
 
 精确子区域查询使用 Environment 私有的
@@ -113,3 +105,38 @@ Region 比较要求同 current source 和 geometry。Exact storage permutation �
 米值比较，不表示已知物理基准，也不能据此跨来源匹配。
 
 Range facts/index 可丢弃、不序列化且限于单个 provider，不带来跨 World authority 或独立 spatial commit owner。
+
+### 独立 analytic wind Field
+
+既有 `get_atmosphere_at` 的 wind-to vector 现有独立 optional
+`wind_field_source_reference`：逻辑 Field 为 `environment.atmosphere.wind`，有独立 provider
+lifetime/publication revision，`WindFieldReadout` 再绑定 native World scope。Representation
+仍是既有 binary64 NAV-from horizontal wind 与 linear altitude shear；返回 world-frame m/s，
+Transform altitude 用 metre，负高度按零、负结果 speed 按零处理。这不是 datum conversion、
+新 temperature Field、rich weather-layer admission 或天气物理标定。
+
+普通 CPU facade 读取真实 Air consumer 使用的同一 source，并显式绑定 whole-wind setup writer。
+Overlap、foreign/stale source、reset/removed World 的旧 scope 失败；copy 共用 reservation，最后
+一份释放后才可重新绑定。先检查 finite parameter 再做原 speed/direction normalization；非法输入
+无 publication、保留 writer。Provider 唯一 scalar publication 成功后消费 writer、退休旧 wind
+receipt；kernel 旧 setter 也遵守当前 reservation。Readout/label 不授 Policy decision/action
+right，该 scope 不是 spatial tile。
+
+普通风场写入和坐标锚点变更必须尊重当前写入权。批量初始化和单个 World 布局会重建
+目标 World。请求通过预检后，内核在修改配置前退役该 World 的旧风场写入权，并持有
+操作锁直至重建完成。即使风场和锚点不变，旧写入权也不能沿用。未选中的 World 不受影响。
+预检拒绝保留原有读数和写入权；进入执行后发生的故障仍按批次失败契约隔离。
+未实现可选风场来源接口的模型不提供时效性保证。
+
+Wind 与 elevation 即使同 provider 也为不同逻辑 Field：terrain admission/layout、surface 变化
+保留 wind fact/reservation；wind 变化保留 elevation fact/derived elevation index。Geodetic frame
+变化使两者失效。Settings restore 仅在 wind 参数/frame 变化时退休 wind facts；完整 receiver
+restore 使用接收方自己的 World/source scope。原 settings 已覆盖影响未来的三个参数，不携带
+live writer/read receipt，因此 native branch 复用原 codec。Sample 可丢弃，参数是 persistent state。
+
+[Native owner/实际 Air consumer 测试](../../tests/test_environment_fixture_transactions.cpp)和
+[普通 binding 测试](../../../tests/runtime/bindings/test_wind_field.py)覆盖 source 独立、writer
+冲突、无关 Field 提交、legacy bypass、非法输入、lifetime/reset/restore 及 branch future。
+Operation 仍 caller-serialized；finite 参数不保证任意巨大 coordinate 的结果有限，非有限 read
+返回 unavailable。没有新建 generic permission service、任意天气 importer、spatial partition
+owner 或全 Dynamics transaction。

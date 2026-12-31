@@ -315,6 +315,28 @@ bool FlecsCpuBackend::set_terrain_raster_layout(std::size_t world_index,
     return runtime_.set_terrain_raster_layout(world_index, layout);
 }
 
+runtime::environment::WindFieldReadout FlecsCpuBackend::read_wind_field(std::size_t world_index,
+                                                                        double altitude_m) const {
+    return runtime_.read_wind_field(world_index, altitude_m);
+}
+
+bool FlecsCpuBackend::wind_field_readout_is_current(
+    const runtime::environment::WindFieldReadout &readout) const {
+    return runtime_.wind_field_readout_is_current(readout);
+}
+
+runtime::environment::WindFieldWriter
+FlecsCpuBackend::bind_wind_field_writer(std::string writer_id,
+                                        const runtime::environment::WindFieldReadout &expected) {
+    return runtime_.bind_wind_field_writer(std::move(writer_id), expected);
+}
+
+runtime::environment::WindFieldAdmission
+FlecsCpuBackend::commit_wind_field(const runtime::environment::WindFieldParameters &parameters,
+                                   const runtime::environment::WindFieldWriter &writer) {
+    return runtime_.commit_wind_field(parameters, writer);
+}
+
 runtime::state::ChildOfPartitionReadout
 FlecsCpuBackend::read_child_of_partition(const WorldEntityRef &root) const {
     return runtime_.read_child_of_partition(root);

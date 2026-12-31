@@ -163,6 +163,15 @@ Bindings issue read-only copies without constructors. Only the corresponding
 live facade method checks currentness; matching detached facts is not access
 to state or proof of present validity.
 
+The separate `read_wind_field(world_index, altitude_m)` operation returns an
+owner-issued reading of the existing analytic wind-to vector consumed by Air,
+not an admitted Policy observation. `bind_wind_field_writer(id, expected)` grants
+only trusted native whole-wind setup; `commit_wind_field(parameters, writer)`
+returns admitted, stale-source or invalid-parameters outcomes. Terrain authority
+is independent. Unsupported backends fail rather than constructing receipts.
+See [the owner contract](../../models/environment/README.md#independent-analytic-wind-field)
+for units, normalization, currentness, reset/restore and continuation limits.
+
 `read_terrain_elevation(world_index, x_m, y_m)` captures the existing scalar
 effective elevation under the native composition operation lock. It rejects
 nonfinite coordinates, missing/unimplemented providers, failed/stopped owners

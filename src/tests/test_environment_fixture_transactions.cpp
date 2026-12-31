@@ -1,8 +1,13 @@
 #include "core/engine/simulation_kernel.h"
+#include "components/physics/dynamics.h"
+#include "components/physics/forces.h"
+#include "core/engine/native_world_state_codec.h"
 #include "core/engine/world_batch_runtime.h"
 #include "core/engine/testing/simulation_kernel_terrain_test_access.h"
 #include "models/environment/default_environment_resources.h"
 #include "models/environment/eastern_plain_fixture_data.h"
+#include "runtime/facade/runtime_facade.h"
+#include "runtime/facade/internal/testing/runtime_facade_test_access.h"
 #include "tests/terrain_raster_fixture.h"
 
 #include <doctest/doctest.h>
@@ -12,7 +17,9 @@
 #include <fstream>
 #include <limits>
 #include <random>
+#include <optional>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -138,7 +145,9 @@ TEST_SUITE("environment_fixture_transactions") {
     }
 
     TEST_CASE("wind rejects nonfinite input before clipping or marking the World dirty") {
-        SimulationKernel kernel;
+        WorldBatchRuntime runtime(1);
+        auto &kernel = runtime.world_raw_quarantine(0);
+        const auto before = runtime.read_wind_field(0, 0);
         auto model = make_default_environment_model();
         const auto initial = model->wind_field_source_reference();
         REQUIRE(initial);
@@ -154,6 +163,190 @@ TEST_SUITE("environment_fixture_transactions") {
                 model->set_wind(args.speed_mps, args.direction_from_deg, args.shear_mps_per_km),
                 std::invalid_argument);
             CHECK(initial->same_current_source(*model->wind_field_source_reference()));
+            CHECK(runtime.wind_field_readout_is_current(before));
+        }
+        CHECK_THROWS_AS((void)runtime.read_wind_field(0, nan), std::invalid_argument);
+    }
+
+    TEST_CASE("wind is an independent metric Field with one current setup writer") {
+        using namespace runtime::environment;
+        static_assert(!std::is_default_constructible_v<WindFieldReadout>);
+        static_assert(!std::is_default_constructible_v<WindFieldWriter>);
+        WorldBatchRuntime runtime(2), foreign(2);
+        const auto terrain = runtime.read_terrain_elevation(0, 0, 0);
+        const auto initial = runtime.read_wind_field(0, 1000);
+        const auto sibling = runtime.read_wind_field(1, 1000);
+        CHECK(initial.source().kind() == runtime::state::StateKind::Field);
+        CHECK(initial.source().state_id() == "environment.atmosphere.wind");
+        CHECK(initial.source().state_id() != terrain.source().state_id());
+        CHECK_FALSE(initial.source().same_state_instance(sibling.source()));
+        CHECK(initial.wind_to_mps().x == doctest::Approx(14));
+        CHECK(initial.wind_to_mps().y == doctest::Approx(0).epsilon(1e-12));
+        const auto writer = runtime.bind_wind_field_writer("scenario.wind", initial);
+        CHECK(writer.writer_id() == "scenario.wind");
+        CHECK_THROWS_AS((void)runtime.bind_wind_field_writer("overlap", initial), std::logic_error);
+        CHECK(foreign.commit_wind_field({10, 0, 0}, writer) ==
+              WindFieldAdmission::SourceNotCurrent);
+        auto &kernel = runtime.world_raw_quarantine(0);
+        SimulationKernelTerrainTestAccess::clear_world_state_mutated(kernel);
+        CHECK_THROWS_AS(kernel.set_wind(12, 30, 0), std::logic_error);
+        CHECK_FALSE(SimulationKernelTerrainTestAccess::world_state_mutated(kernel));
+        CHECK(runtime.commit_wind_field({std::numeric_limits<double>::quiet_NaN(), 0, 0}, writer) ==
+              WindFieldAdmission::InvalidParameters);
+        CHECK(runtime.wind_field_readout_is_current(initial));
+        CHECK_FALSE(SimulationKernelTerrainTestAccess::world_state_mutated(kernel));
+        CHECK(runtime.commit_wind_field({20, 270, 2}, writer) == WindFieldAdmission::Admitted);
+        const auto current = runtime.read_wind_field(0, 1000);
+        CHECK(current.wind_to_mps().x == doctest::Approx(22));
+        CHECK(initial.source().same_state_instance(current.source()));
+        CHECK_FALSE(initial.source().same_logical_revision(current.source()));
+        CHECK_FALSE(runtime.wind_field_readout_is_current(initial));
+        CHECK(runtime.wind_field_readout_is_current(sibling));
+        CHECK(runtime.terrain_elevation_readout_is_current(terrain));
+        CHECK(runtime.commit_wind_field({20, 270, 2}, writer) ==
+              WindFieldAdmission::SourceNotCurrent);
+
+        const auto wind_writer = runtime.bind_wind_field_writer("independent.wind", current);
+        CHECK_THROWS_AS(kernel.set_geodetic_anchor(30, 120, 0), std::logic_error);
+        REQUIRE(kernel.load_eastern_plain_terrain_fixture(eastern_root().string()));
+        CHECK_FALSE(runtime.terrain_elevation_readout_is_current(terrain));
+        CHECK(runtime.wind_field_readout_is_current(current));
+        CHECK(runtime.commit_wind_field({5, 90, -10}, wind_writer) == WindFieldAdmission::Admitted);
+        CHECK(runtime.read_wind_field(0, 1000).wind_to_mps().x == doctest::Approx(0));
+    }
+
+    TEST_CASE("destructive setup retires wind writers only in admitted Worlds") {
+        using runtime::environment::WindFieldAdmission;
+        for (bool layout : {false, true}) {
+            for (bool change : {false, true}) {
+                CAPTURE(layout);
+                CAPTURE(change);
+                RuntimeFacade facade(2);
+                // Start with the same calm wind and default frame as an omitted setup row.
+                facade.apply_world_setup_batch({42, 43}, {}, {}, {}, {}, {0.2});
+                const auto before = facade.read_wind_field(0, 0);
+                const auto sibling = facade.read_wind_field(1, 0);
+                const auto writer = facade.bind_wind_field_writer("previous", before);
+                const auto peer = facade.bind_wind_field_writer("peer", sibling);
+                const auto previous = facade.native_snapshot_expectation(0);
+                RuntimeWorldLayoutRequest one{};
+                one.seed = 99;
+                one.time_steps = {0.1};
+                BatchWorldSetupRequest all{};
+                all.seeds = {99, 100};
+                all.time_steps = {0.1, 0.3};
+                if (change) {
+                    one.wind_speed_mps = 17;
+                    one.wind_dir_from_deg = 270;
+                    one.anchor_latitude_deg = 32;
+                    one.anchor_longitude_deg = 115;
+                    all.wind_assignments = {{0, 17, 270, 0}};
+                    all.geodetic_anchor_assignments = {{0, 32, 115, 0}};
+                }
+                if (layout)
+                    facade.apply_world_layout(one);
+                else
+                    facade.apply_world_setup(all);
+                REQUIRE(facade.batch_failure_status().healthy);
+                CHECK(facade.world_time_step(0) == 0.1);
+                CHECK(facade.world_time_step(1) == (layout ? 0.2 : 0.3));
+                CHECK_FALSE(facade.wind_field_readout_is_current(before));
+                CHECK(facade.commit_wind_field({5, 270, 0}, writer) ==
+                      WindFieldAdmission::SourceNotCurrent);
+                const auto current = facade.read_wind_field(0, 0);
+                CHECK_FALSE(current.source().same_state_instance(before.source()));
+                CHECK(current.wind_to_mps().x == doctest::Approx(change ? 17 : 0));
+                auto &kernel =
+                    runtime::facade::testing::RuntimeFacadeTestAccess::world_batch_runtime(facade)
+                        .world_raw_quarantine(0);
+                CHECK(kernel.get_geodetic_anchor().latitude_deg == one.anchor_latitude_deg);
+                CHECK(kernel.get_geodetic_anchor().longitude_deg == one.anchor_longitude_deg);
+                CHECK(facade.validate_native_snapshot_expectation(0, previous).status ==
+                      RuntimeNativeSnapshotCheckStatus::RetiredExpectation);
+                CHECK(facade.wind_field_readout_is_current(sibling) == layout);
+                CHECK(
+                    facade.commit_wind_field({4, 0, 0}, peer) ==
+                    (layout ? WindFieldAdmission::Admitted : WindFieldAdmission::SourceNotCurrent));
+                const auto replacement = facade.bind_wind_field_writer("replacement", current);
+                CHECK(facade.commit_wind_field({3, 0, 0}, replacement) ==
+                      WindFieldAdmission::Admitted);
+            }
+        }
+    }
+
+    TEST_CASE("wind writer scopes retire on reset restore release and destruction") {
+        using namespace runtime::environment;
+        WorldBatchRuntime runtime(2);
+        auto before = runtime.read_wind_field(0, 0);
+        {
+            const auto a = runtime.bind_wind_field_writer("temporary", before);
+            const auto copy = a;
+            CHECK(copy.writer_id() == "temporary");
+        }
+        auto writer = runtime.bind_wind_field_writer("replacement", before);
+        const auto sibling = runtime.read_wind_field(1, 0);
+        runtime.reset_world(0);
+        CHECK_FALSE(runtime.wind_field_readout_is_current(before));
+        CHECK(runtime.wind_field_readout_is_current(sibling));
+        CHECK(runtime.commit_wind_field({1, 2, 3}, writer) == WindFieldAdmission::SourceNotCurrent);
+        before = runtime.read_wind_field(0, 0);
+        writer = runtime.bind_wind_field_writer("restore", before);
+        auto &kernel = runtime.world_raw_quarantine(0);
+        const auto saved = runtime::contracts::serialize_native_scenario_settings(kernel);
+        REQUIRE(runtime::contracts::restore_native_scenario_settings(kernel,
+                                                                     {saved.begin(), saved.end()}));
+        // Restoring identical static settings is not a new wind publication;
+        // restoring a different actual wind source retires the binding.
+        CHECK(runtime.wind_field_readout_is_current(before));
+        CHECK(runtime.commit_wind_field({3, 270, 0}, writer) == WindFieldAdmission::Admitted);
+        before = runtime.read_wind_field(0, 0);
+        writer = runtime.bind_wind_field_writer("old.settings", before);
+        REQUIRE(runtime::contracts::restore_native_scenario_settings(kernel,
+                                                                     {saved.begin(), saved.end()}));
+        CHECK_FALSE(runtime.wind_field_readout_is_current(before));
+        CHECK(runtime.commit_wind_field({1, 2, 3}, writer) == WindFieldAdmission::SourceNotCurrent);
+        std::optional<WindFieldWriter> retired;
+        {
+            RuntimeFacade transient(1);
+            retired =
+                transient.bind_wind_field_writer("destroyed", transient.read_wind_field(0, 0));
+        }
+        RuntimeFacade other(1);
+        CHECK(other.commit_wind_field({1, 2, 3}, *retired) == WindFieldAdmission::SourceNotCurrent);
+    }
+
+    TEST_CASE("published wind reaches actual Air-relative physics and native branch futures") {
+        using namespace runtime::environment;
+        WorldBatchRuntime runtime(1);
+        auto &kernel = runtime.world_raw_quarantine(0);
+        auto lease = kernel.acquire_world_lease();
+        auto &world = lease.world();
+        const auto body = world.entity()
+                              .set<Transform>({0, 0, 1000, 0, 0, 0})
+                              .set<Velocity>({100, 0, 0})
+                              .set<AeroState>({});
+        REQUIRE(kernel.run_exact_stage_direct("ComputeAeroState"));
+        const auto q_before = body.get<AeroState>()->dynamic_pressure;
+        const auto writer =
+            runtime.bind_wind_field_writer("actual.air.input", runtime.read_wind_field(0, 1000));
+        REQUIRE(runtime.commit_wind_field({20, 270, 0}, writer) == WindFieldAdmission::Admitted);
+        REQUIRE(kernel.run_exact_stage_direct("ComputeAeroState"));
+        const auto q_after = body.get<AeroState>()->dynamic_pressure;
+        CHECK(q_after / q_before == doctest::Approx((80.0 * 80.0) / (86.0 * 86.0)));
+
+        RuntimeFacade facade(1);
+        const auto input =
+            facade.bind_wind_field_writer("fork.wind", facade.read_wind_field(0, 1000));
+        REQUIRE(facade.commit_wind_field({17, 47, 2}, input) == WindFieldAdmission::Admitted);
+        const auto source = facade.read_wind_field(0, 1000);
+        auto child = facade.fork_native_branch(0, std::string(64, 'a'), 4);
+        REQUIRE(child != nullptr);
+        for (int i = 0; i < 3; ++i) {
+            REQUIRE(child->step_pilot_actions({}));
+            facade.step_batch();
+            CHECK(child->snapshot_facts().state_digest ==
+                  facade.native_snapshot_facts(0).state_digest);
+            CHECK(facade.wind_field_readout_is_current(source));
         }
     }
 

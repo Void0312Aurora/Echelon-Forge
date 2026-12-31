@@ -39,6 +39,7 @@
 #include "runtime/contracts/platform_capability_contracts.h"
 #include "runtime/contracts/mechanisms/room_temperature_readout.h"
 #include "runtime/contracts/environment/terrain_elevation_readout.h"
+#include "runtime/contracts/environment/wind_field.h"
 #include "runtime/contracts/naval_station_relation.h"
 #include "runtime/contracts/child_of_partition_readout.h"
 #include "systems/system_contribution_registry.h"
@@ -437,6 +438,14 @@ class SimulationKernel {
     capture_room_temperature_readout(const WorldEntityRef &ref) const;
     [[nodiscard]] std::optional<runtime::environment::TerrainElevationReadout>
     capture_terrain_elevation_readout(std::uint64_t world_index, double x_m, double y_m) const;
+    [[nodiscard]] std::optional<runtime::environment::WindFieldReadout>
+    capture_wind_field(std::uint64_t world_index, double altitude_m) const;
+    [[nodiscard]] runtime::environment::WindFieldWriter
+    bind_wind_field_writer(std::string writer_id,
+                           const runtime::environment::WindFieldReadout &expected);
+    runtime::environment::WindFieldAdmission
+    commit_wind_field(const runtime::environment::WindFieldParameters &parameters,
+                      const runtime::environment::WindFieldWriter &writer);
     [[nodiscard]] std::optional<runtime::state::ChildOfPartitionReadout>
     capture_child_of_partition(const WorldEntityRef &root) const;
     [[nodiscard]] std::optional<runtime::naval::StationRelationReadout>
@@ -461,6 +470,7 @@ class SimulationKernel {
     [[nodiscard]] CompositionOperationLock acquire_composition_operation() const {
         return CompositionOperationLock(composition_lifecycle_mutex_);
     }
+    [[nodiscard]] CompositionOperationLock begin_destructive_setup();
     void register_components_and_systems();
     flecs::entity materialize_unit(const std::function<flecs::entity()> &spawn);
     [[nodiscard]] IEnvironmentModel *environment_model() const noexcept;
@@ -499,6 +509,8 @@ class SimulationKernel {
     std::shared_ptr<const std::uint64_t> native_snapshot_incarnation_;
     mutable std::map<std::uint64_t, runtime::state::ChildOfPartitionReadout>
         child_of_partition_cache_;
+    std::weak_ptr<const void> wind_field_writer_;
+    std::optional<runtime::state::StateSourceReference> wind_field_writer_source_;
     mutable std::map<std::vector<std::uint64_t>, runtime::naval::StationRelationReadout>
         station_relation_cache_;
     std::map<std::uint64_t, std::weak_ptr<const void>> station_relation_writers_;

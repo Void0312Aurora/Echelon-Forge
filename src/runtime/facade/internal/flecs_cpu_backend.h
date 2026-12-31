@@ -60,6 +60,16 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
     bool set_terrain_raster_layout(std::size_t world_index,
                                    IEnvironmentModel::TerrainRasterLayout layout) override;
     std::uint64_t native_runtime_world_generation(std::size_t world_index) const override;
+    runtime::environment::WindFieldReadout read_wind_field(std::size_t world_index,
+                                                           double altitude_m) const override;
+    bool wind_field_readout_is_current(
+        const runtime::environment::WindFieldReadout &readout) const override;
+    runtime::environment::WindFieldWriter
+    bind_wind_field_writer(std::string writer_id,
+                           const runtime::environment::WindFieldReadout &expected) override;
+    runtime::environment::WindFieldAdmission
+    commit_wind_field(const runtime::environment::WindFieldParameters &parameters,
+                      const runtime::environment::WindFieldWriter &writer) override;
     runtime::state::ChildOfPartitionReadout
     read_child_of_partition(const WorldEntityRef &root) const override;
     bool child_of_partition_is_current(

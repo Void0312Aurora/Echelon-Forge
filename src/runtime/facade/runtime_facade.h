@@ -13,6 +13,7 @@
 #include "runtime/contracts/mechanisms/room_temperature_readout.h"
 #include "runtime/contracts/environment/terrain_elevation_readout.h"
 #include "runtime/contracts/environment/terrain_raster_layout.h"
+#include "runtime/contracts/environment/wind_field.h"
 #include "runtime/contracts/child_of_partition_readout.h"
 #include "runtime/contracts/naval_station_relation.h"
 
@@ -71,6 +72,17 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
         const runtime::environment::TerrainElevationReadout &readout) const;
     bool set_terrain_raster_layout(std::size_t world_index,
                                    runtime::environment::TerrainRasterLayout layout);
+
+    [[nodiscard]] runtime::environment::WindFieldReadout read_wind_field(std::size_t world_index,
+                                                                         double altitude_m) const;
+    [[nodiscard]] bool
+    wind_field_readout_is_current(const runtime::environment::WindFieldReadout &readout) const;
+    [[nodiscard]] runtime::environment::WindFieldWriter
+    bind_wind_field_writer(std::string writer_id,
+                           const runtime::environment::WindFieldReadout &expected);
+    runtime::environment::WindFieldAdmission
+    commit_wind_field(const runtime::environment::WindFieldParameters &parameters,
+                      const runtime::environment::WindFieldWriter &writer);
 
     // Selected top-level SimObject subtree only; copied index, no mutation grant.
     [[nodiscard]] runtime::state::ChildOfPartitionReadout

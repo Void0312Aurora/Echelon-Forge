@@ -245,6 +245,17 @@ bool SimulationKernel::has_unfinished_native_pipeline() const {
     return ecs.is_readonly() || ecs.is_deferred();
 }
 
+SimulationKernel::CompositionOperationLock SimulationKernel::begin_destructive_setup() {
+    auto lock = acquire_composition_operation();
+    ensure_active("begin_destructive_setup");
+    // Admitted setup configures the replacement before reset retires entities.
+    // Retire the outgoing reservation under the same lock as configuration and
+    // reset. Ordinary wind and frame setters never bypass a live writer.
+    wind_field_writer_.reset();
+    wind_field_writer_source_.reset();
+    return lock;
+}
+
 void SimulationKernel::reset(unsigned int seed) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("reset");
@@ -515,6 +526,11 @@ void SimulationKernel::set_wind(double speed_mps, double dir_from_deg, double sh
              .finite())
         throw std::invalid_argument("wind Field requires finite parameters");
     if (IEnvironmentModel *model = environment_model()) {
+        const auto source = model->wind_field_source_reference();
+        if (!wind_field_writer_.expired() && source && wind_field_writer_source_ &&
+            wind_field_writer_source_->same_current_source(
+                source->within_scope(native_snapshot_incarnation_)))
+            throw std::logic_error("wind Field already has an admitted setup writer");
         // A custom provider can mutate before throwing. Invalidate the clean
         // world after preflight, before handing control to the provider.
         world_state_mutated_ = true;
@@ -751,6 +767,13 @@ void SimulationKernel::set_geodetic_anchor(double latitude_deg, double longitude
     }
     auto composition_lock = acquire_composition_operation();
     ensure_active("set_geodetic_anchor");
+    if (const auto *model = environment_model()) {
+        const auto source = model->wind_field_source_reference();
+        if (!wind_field_writer_.expired() && source && wind_field_writer_source_ &&
+            wind_field_writer_source_->same_current_source(
+                source->within_scope(native_snapshot_incarnation_)))
+            throw std::logic_error("frame change conflicts with an admitted wind Field writer");
+    }
     world_state_mutated_ = true;
     if (IEnvironmentModel *model = environment_model()) {
         model->set_geodetic_anchor(anchor);
@@ -909,6 +932,69 @@ SimulationKernel::capture_terrain_elevation_readout(std::uint64_t world_index, d
     if (!std::isfinite(elevation)) return std::nullopt;
     return runtime::environment::TerrainElevationReadout{
         world_index, source->within_scope(native_snapshot_incarnation_), x_m, y_m, elevation};
+}
+
+std::optional<runtime::environment::WindFieldReadout>
+SimulationKernel::capture_wind_field(std::uint64_t world_index, double altitude_m) const {
+    auto lock = acquire_composition_operation();
+    ensure_active("capture_wind_field");
+    if (!std::isfinite(altitude_m))
+        throw std::invalid_argument("wind readout requires finite altitude in metres");
+    if (!native_snapshot_incarnation_ || exact_stage_trace_frame_active_ || ecs.is_readonly() ||
+        ecs.is_deferred())
+        return std::nullopt;
+    auto *model = environment_model();
+    if (!model) return std::nullopt;
+    const auto source = model->wind_field_source_reference();
+    if (!source) return std::nullopt;
+    const auto wind = model->get_atmosphere_at(0.0, 0.0, altitude_m).wind_velocity;
+    if (!std::isfinite(wind.x) || !std::isfinite(wind.y) || !std::isfinite(wind.z))
+        return std::nullopt;
+    return runtime::environment::WindFieldReadout{
+        world_index, source->within_scope(native_snapshot_incarnation_), altitude_m, wind};
+}
+
+runtime::environment::WindFieldWriter
+SimulationKernel::bind_wind_field_writer(std::string writer_id,
+                                         const runtime::environment::WindFieldReadout &expected) {
+    auto lock = acquire_composition_operation();
+    ensure_active("bind_wind_field_writer");
+    if (writer_id.empty()) throw std::invalid_argument("wind writer requires an explicit label");
+    const auto current = capture_wind_field(expected.world_index(), expected.altitude_m());
+    if (!current || !current->same_current_source(expected))
+        throw std::invalid_argument("wind writer source is not current");
+    if (!wind_field_writer_.expired() && wind_field_writer_source_ &&
+        wind_field_writer_source_->same_current_source(current->source()))
+        throw std::logic_error("wind Field already has an admitted setup writer");
+    auto authority = std::make_shared<const int>(0);
+    auto source = current->source();
+    runtime::environment::WindFieldWriter writer(std::move(writer_id), *current, authority);
+    wind_field_writer_source_ = std::move(source);
+    wind_field_writer_ = authority;
+    return writer;
+}
+
+runtime::environment::WindFieldAdmission
+SimulationKernel::commit_wind_field(const runtime::environment::WindFieldParameters &parameters,
+                                    const runtime::environment::WindFieldWriter &writer) {
+    using Admission = runtime::environment::WindFieldAdmission;
+    auto lock = acquire_composition_operation();
+    ensure_active("commit_wind_field");
+    const auto authority = wind_field_writer_.lock();
+    if (!authority || authority != writer.authority_) return Admission::SourceNotCurrent;
+    const auto current = capture_wind_field(writer.world_index(), writer.expected_.altitude_m());
+    if (!current || !current->same_current_source(writer.expected_))
+        return Admission::SourceNotCurrent;
+    if (!parameters.finite()) return Admission::InvalidParameters;
+    // The actual provider is the sole final publisher. Bypass the compatibility
+    // setter's reservation check only for this exact current owner-issued writer.
+    // As with set_wind, a provider may mutate before throwing.
+    world_state_mutated_ = true;
+    environment_model()->set_wind(parameters.speed_mps, parameters.direction_from_deg,
+                                  parameters.shear_mps_per_km);
+    wind_field_writer_.reset();
+    wind_field_writer_source_.reset();
+    return Admission::Admitted;
 }
 
 double SimulationKernel::get_time_step() const {

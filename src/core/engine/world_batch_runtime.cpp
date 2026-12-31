@@ -1,6 +1,8 @@
 #include "core/engine/world_batch_runtime.h"
 #include "core/engine/parallel_for_index.h"
 
+#include "components/physics/geodesy.h"
+#include "runtime/contracts/environment/wind_field_parameters.h"
 #include "components/systems/data_link.h"
 #include "components/systems/sensor.h"
 #include "components/visual/visual_sensor.h"
@@ -37,6 +39,17 @@ std::vector<std::vector<size_t>> group_item_indices_by_world(size_t world_count,
         grouped[world_index].push_back(item_index);
     }
     return grouped;
+}
+
+void validate_setup_wind(const runtime::environment::WindFieldParameters &wind) {
+    if (!wind.finite()) throw std::invalid_argument("wind Field requires finite parameters");
+}
+
+void validate_setup_frame(const WorldGeodeticAnchorAssignment &anchor) {
+    if (!geodesy::is_valid_anchor({anchor.latitude_deg, anchor.longitude_deg, anchor.height_m})) {
+        throw std::invalid_argument(
+            "set_geodetic_anchor requires finite values and a latitude inside (-90, 90)");
+    }
 }
 
 void validate_unique_world_indices(size_t world_count, const std::vector<uint64_t> &world_indices,
@@ -655,6 +668,43 @@ WorldBatchRuntime::read_terrain_elevation(std::size_t world_index, double x_m, d
     return *source;
 }
 
+runtime::environment::WindFieldReadout WorldBatchRuntime::read_wind_field(std::size_t world_index,
+                                                                          double altitude_m) const {
+    ensure_batch_healthy();
+    const auto source = checked_world(world_index).capture_wind_field(world_index, altitude_m);
+    if (!source) throw std::invalid_argument("wind Field source is unavailable");
+    return *source;
+}
+
+bool WorldBatchRuntime::wind_field_readout_is_current(
+    const runtime::environment::WindFieldReadout &readout) const {
+    ensure_batch_healthy();
+    if (readout.world_index() >= world_count()) return false;
+    const auto current = checked_world(static_cast<std::size_t>(readout.world_index()))
+                             .capture_wind_field(readout.world_index(), readout.altitude_m());
+    return current && current->same_current_source(readout);
+}
+
+runtime::environment::WindFieldWriter
+WorldBatchRuntime::bind_wind_field_writer(std::string writer_id,
+                                          const runtime::environment::WindFieldReadout &expected) {
+    ensure_batch_healthy();
+    if (expected.world_index() >= world_count())
+        throw std::invalid_argument("wind writer World is not current");
+    return checked_world(static_cast<std::size_t>(expected.world_index()))
+        .bind_wind_field_writer(std::move(writer_id), expected);
+}
+
+runtime::environment::WindFieldAdmission
+WorldBatchRuntime::commit_wind_field(const runtime::environment::WindFieldParameters &parameters,
+                                     const runtime::environment::WindFieldWriter &writer) {
+    ensure_batch_healthy();
+    if (writer.world_index() >= world_count())
+        return runtime::environment::WindFieldAdmission::SourceNotCurrent;
+    return checked_world(static_cast<std::size_t>(writer.world_index()))
+        .commit_wind_field(parameters, writer);
+}
+
 bool WorldBatchRuntime::terrain_elevation_readout_is_current(
     const runtime::environment::TerrainElevationReadout &readout) const {
     ensure_batch_healthy();
@@ -991,11 +1041,20 @@ std::vector<uint64_t> WorldBatchRuntime::apply_world_setup_batch(
             throw std::invalid_argument("maritime_assignments configured values must be finite");
         }
     }
+    // Reject invalid wind/frame input across the entire request before retiring
+    // any owner. Setup applies every wind row but only the last anchor per World.
+    for (const auto &wind : wind_assignments) {
+        validate_setup_wind({wind.speed_mps, wind.dir_from_deg, wind.shear_mps_per_km});
+    }
+    for (const auto &indices : anchor_grouped) {
+        if (!indices.empty()) validate_setup_frame(geodetic_anchor_assignments[indices.back()]);
+    }
     const auto zone_grouped = group_item_indices_by_world(worlds_.size(), zones);
     const auto spawn_grouped = group_item_indices_by_world(worlds_.size(), requests);
 
     parallel_for_index(worlds_.size(), worker_threads_, [&](size_t world_index) {
         auto &world = checked_world(world_index);
+        auto rebuild = world.begin_destructive_setup();
         world_batch_setup::apply_world_setup(
             world, world_index, worlds_.size(), seeds, terrain_assignments,
             terrain_grouped[world_index], wind_assignments, wind_grouped[world_index],
@@ -1020,7 +1079,10 @@ std::vector<uint64_t> WorldBatchRuntime::apply_world_layout(
     // poisoning catch so a request that cannot have mutated a world does not
     // invalidate the entire batch generation.
     auto &world = checked_world(world_index);
+    validate_setup_wind({wind_speed_mps, wind_dir_from_deg, wind_shear_mps_per_km});
+    validate_setup_frame(geodetic_anchor);
     try {
+        auto rebuild = world.begin_destructive_setup();
         world_batch_setup::apply_setup_time_step(world, world_index, time_steps);
         world.set_terrain_type(terrain_type.empty() ? WorldTerrainAssignment{}.terrain_type
                                                     : terrain_type);
