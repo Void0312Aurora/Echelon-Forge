@@ -106,6 +106,9 @@ class WorldBatchRuntime {
         const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout) const;
     [[nodiscard]] runtime::environment::TerrainElevationReadout
     read_terrain_elevation(std::size_t world_index, double x_m, double y_m) const;
+    [[nodiscard]] std::optional<runtime::environment::TerrainElevationRegion>
+    read_terrain_elevation_region(std::size_t world_index,
+                                  runtime::environment::TerrainCellBounds bounds) const;
     [[nodiscard]] runtime::environment::WindFieldReadout read_wind_field(std::size_t world_index,
                                                                          double altitude_m) const;
     [[nodiscard]] bool

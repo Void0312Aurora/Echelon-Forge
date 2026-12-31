@@ -5,12 +5,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "runtime/facade/runtime_facade_export.h"
 #include "runtime/facade/runtime_facade_types.h"
 #include "runtime/contracts/mechanisms/room_temperature_readout.h"
+#include "runtime/contracts/environment/terrain_elevation_region.h"
 #include "runtime/contracts/environment/terrain_elevation_readout.h"
 #include "runtime/contracts/environment/terrain_raster_layout.h"
 #include "runtime/contracts/environment/wind_field.h"
@@ -70,6 +72,18 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     read_terrain_elevation(std::size_t world_index, double x_m, double y_m) const;
     [[nodiscard]] bool terrain_elevation_readout_is_current(
         const runtime::environment::TerrainElevationReadout &readout) const;
+    // Measured cell extrema, not a surface/datum conversion or a write grant.
+    [[nodiscard]] std::optional<runtime::environment::TerrainElevationRegion>
+    read_terrain_elevation_region(std::size_t world_index,
+                                  runtime::environment::TerrainCellBounds bounds) const;
+    [[nodiscard]] bool terrain_elevation_region_is_current(
+        const runtime::environment::TerrainElevationRegion &region) const;
+    [[nodiscard]] std::optional<runtime::environment::TerrainElevationRegion>
+    correspond_terrain_elevation_region(
+        const runtime::environment::TerrainElevationRegion &prior) const;
+    [[nodiscard]] std::optional<runtime::environment::TerrainElevationRegion>
+    refine_terrain_elevation_region(const runtime::environment::TerrainElevationRegion &parent,
+                                    runtime::environment::TerrainCellBounds child) const;
     bool set_terrain_raster_layout(std::size_t world_index,
                                    runtime::environment::TerrainRasterLayout layout);
 

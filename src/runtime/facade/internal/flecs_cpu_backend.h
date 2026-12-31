@@ -57,6 +57,9 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
     read_terrain_elevation(std::size_t world_index, double x_m, double y_m) const override;
     bool terrain_elevation_readout_is_current(
         const runtime::environment::TerrainElevationReadout &readout) const override;
+    [[nodiscard]] std::optional<runtime::environment::TerrainElevationRegion>
+    read_terrain_elevation_region(std::size_t world_index,
+                                  runtime::environment::TerrainCellBounds bounds) const override;
     bool set_terrain_raster_layout(std::size_t world_index,
                                    IEnvironmentModel::TerrainRasterLayout layout) override;
     std::uint64_t native_runtime_world_generation(std::size_t world_index) const override;

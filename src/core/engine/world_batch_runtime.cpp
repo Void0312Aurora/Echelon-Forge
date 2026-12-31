@@ -655,6 +655,14 @@ WorldBatchRuntime::read_terrain_elevation(std::size_t world_index, double x_m, d
     return *source;
 }
 
+std::optional<runtime::environment::TerrainElevationRegion>
+WorldBatchRuntime::read_terrain_elevation_region(
+    std::size_t world_index, runtime::environment::TerrainCellBounds bounds) const {
+    ensure_batch_healthy();
+    if (world_index >= world_count()) return std::nullopt;
+    return checked_world(world_index).capture_terrain_elevation_region(world_index, bounds);
+}
+
 runtime::environment::WindFieldReadout WorldBatchRuntime::read_wind_field(std::size_t world_index,
                                                                           double altitude_m) const {
     ensure_batch_healthy();

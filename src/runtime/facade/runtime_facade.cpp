@@ -203,6 +203,43 @@ bool RuntimeFacade::terrain_elevation_readout_is_current(
     return runtime_ && runtime_->terrain_elevation_readout_is_current(readout);
 }
 
+std::optional<runtime::environment::TerrainElevationRegion>
+RuntimeFacade::read_terrain_elevation_region(std::size_t world_index,
+                                             runtime::environment::TerrainCellBounds bounds) const {
+    if (!runtime_) return std::nullopt;
+    return runtime_->read_terrain_elevation_region(world_index, bounds);
+}
+
+std::optional<runtime::environment::TerrainElevationRegion>
+RuntimeFacade::correspond_terrain_elevation_region(
+    const runtime::environment::TerrainElevationRegion &prior) const {
+    if (!prior.world_index()) return std::nullopt;
+    auto current = read_terrain_elevation_region(*prior.world_index(), prior.bounds());
+    if (!current || !current->same_logical_region(prior)) return std::nullopt;
+    return current;
+}
+
+bool RuntimeFacade::terrain_elevation_region_is_current(
+    const runtime::environment::TerrainElevationRegion &region) const {
+    const auto current = correspond_terrain_elevation_region(region);
+    return current && current->source().same_current_source(region.source());
+}
+
+std::optional<runtime::environment::TerrainElevationRegion>
+RuntimeFacade::refine_terrain_elevation_region(
+    const runtime::environment::TerrainElevationRegion &parent,
+    runtime::environment::TerrainCellBounds child) const {
+    if (!parent.world_index() || child == parent.bounds() || !parent.bounds().contains(child))
+        return std::nullopt;
+    // The newly acquired child also checks the provider and World epochs of
+    // the parent. No gap between a separate parent check and the child read.
+    auto view = read_terrain_elevation_region(*parent.world_index(), child);
+    if (!view ||
+        view->relation_to(parent) != runtime::environment::TerrainRegionRelation::StrictRefinement)
+        return std::nullopt;
+    return view;
+}
+
 bool RuntimeFacade::set_terrain_raster_layout(std::size_t world_index,
                                               runtime::environment::TerrainRasterLayout layout) {
     if (!runtime_) throw std::logic_error("terrain elevation source facade is unavailable");
