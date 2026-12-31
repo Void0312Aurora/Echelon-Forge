@@ -1,6 +1,12 @@
 #include "components/basic/common.h"
+#include "components/basic/stable_identity.h"
+#include "components/combat/common/damage_common.h"
+#include "components/domains/naval/command/mission_command_naval.h"
 #include "components/domains/naval/platform/submarine_platform.h"
 #include "core/interfaces/environment_model.h"
+#include "core/engine/native_world_state_codec.h"
+#include "runtime/facade/internal/testing/runtime_facade_test_access.h"
+#include "runtime/facade/runtime_facade.h"
 #include "systems/domains/naval/submarine_motion_system.h"
 #include "systems/system_contribution_registry.h"
 
@@ -9,8 +15,14 @@
 
 #include <cmath>
 #include <algorithm>
+#include <array>
+#include <bit>
+#include <functional>
 #include <limits>
+#include <new>
+#include <stdexcept>
 #include <string>
+#include <tuple>
 
 namespace {
 
@@ -21,6 +33,8 @@ struct BathymetryTestEnvironment final : IEnvironmentModel {
     double last_to_x = 0.0;
     double last_to_y = 0.0;
     bool interior_shoal = false;
+    int calls = 0;
+    std::function<void(int)> on_sample;
 
     AtmosphericData get_atmosphere_at(double, double, double) override {
         return {1.225, 340.0, 101325.0, 288.15, {0.0, 0.0, 0.0}};
@@ -41,6 +55,8 @@ struct BathymetryTestEnvironment final : IEnvironmentModel {
                   SurfaceType) override {}
     BathymetrySegmentObservation get_bathymetry_along_segment(double from_x, double from_y,
                                                               double to_x, double to_y) override {
+        ++calls;
+        if (on_sample) on_sample(calls);
         last_from_x = from_x;
         last_from_y = from_y;
         last_to_x = to_x;
@@ -466,5 +482,247 @@ TEST_CASE("absent and disabled bathymetry policies preserve the legacy open-wate
         CHECK(opt_out->heading == legacy->heading);
         CHECK(disabled.unit.get<SubmarineBathymetryPolicy>()->last_status ==
               SubmarineDepthConstraintStatus::Disabled);
+    }
+}
+
+namespace {
+auto physical_bits(flecs::entity unit) {
+    const auto &t = *unit.get<Transform>();
+    const auto &v = *unit.get<Velocity>();
+    std::array<std::uint64_t, 9> result{};
+    const std::array values{t.x, t.y, t.z, t.heading, t.pitch, t.roll, v.vx, v.vy, v.vz};
+    for (std::size_t i = 0; i < values.size(); ++i)
+        result[i] = std::bit_cast<std::uint64_t>(values[i]);
+    return result;
+}
+
+auto diagnostics(flecs::entity unit) {
+    const auto &p = *unit.get<SubmarineBathymetryPolicy>();
+    return std::tuple{p.last_status, p.last_requested_depth_m, p.last_allowed_depth_m,
+                      p.last_availability, p.last_source};
+}
+
+flecs::entity add_submarine(flecs::world &world, double x, std::uint64_t serial = 1) {
+    SubmarinePlatform platform{};
+    platform.max_speed_submerged_mps = 5.0;
+    platform.max_depth_rate_mps = 10.0;
+    SubmarineBathymetryPolicy policy{};
+    policy.enabled = true;
+    policy.hull_reference_to_keel_m = 8.0;
+    policy.horizontal_frame = "local_xy";
+    policy.vertical_datum = "MSL";
+    policy.last_source = "prior publication";
+    NavalCommandIntent intent{};
+    intent.active = true;
+    intent.cmd_speed_mps = 5.0;
+    intent.cmd_depth_m = 100.0;
+    return world.entity()
+        .set<Transform>({x, 0, -20, 0, 0, 0})
+        .set<Velocity>({0, 5, 0})
+        .set<SubmarinePlatform>(platform)
+        .set<SubmarineBathymetryPolicy>(policy)
+        .set<NavalCommandIntent>(intent)
+        .set<StableEntitySerial>({serial});
+}
+} // namespace
+
+TEST_SUITE("submarine_publication") {
+    TEST_CASE("bathymetry callbacks observe prior complete physical and diagnostic publications") {
+        SubmarineRig rig(20.0);
+        set_valid_observation(rig.environment, 200.0);
+        const auto second = add_submarine(rig.world, 100).add<Alliance>();
+        const auto first_before = physical_bits(rig.unit);
+        const auto second_before = physical_bits(second);
+        const auto first_policy = diagnostics(rig.unit);
+        const auto second_policy = diagnostics(second);
+        rig.environment.on_sample = [&](int) {
+            CHECK(physical_bits(rig.unit) == first_before);
+            CHECK(physical_bits(second) == second_before);
+            CHECK(diagnostics(rig.unit) == first_policy);
+            CHECK(diagnostics(second) == second_policy);
+            CHECK_THROWS_AS(submarine_motion::require_quiescent(rig.world), std::logic_error);
+        };
+        CHECK_NOTHROW(rig.step());
+        CHECK(rig.environment.calls == 2);
+        CHECK(physical_bits(rig.unit) != first_before);
+        CHECK(physical_bits(second) != second_before);
+        CHECK(rig.unit.get<SubmarineBathymetryPolicy>()->last_source == "synthetic_fixture");
+        CHECK(second.get<SubmarineBathymetryPolicy>()->last_source == "synthetic_fixture");
+        CHECK_NOTHROW(submarine_motion::require_quiescent(rig.world));
+    }
+
+    TEST_CASE(
+        "late provider faults publish no physical or diagnostic candidate and remain latched") {
+        for (int fault = 0; fault < 3; ++fault) {
+            SubmarineRig rig(20.0);
+            set_valid_observation(rig.environment, 200.0);
+            const auto second = add_submarine(rig.world, 100).add<Alliance>();
+            const auto first_before = physical_bits(rig.unit),
+                       second_before = physical_bits(second);
+            const auto first_policy = diagnostics(rig.unit), second_policy = diagnostics(second);
+            rig.environment.on_sample = [fault](int count) {
+                if (count != 2) return;
+                if (fault == 0) throw std::runtime_error("synthetic bathymetry child failure");
+                if (fault == 1) throw std::bad_alloc();
+                throw 458;
+            };
+            CHECK_NOTHROW(rig.step());
+            rig.environment.on_sample = {};
+            for (int retry = 0; retry < 3; ++retry) {
+                CHECK(physical_bits(rig.unit) == first_before);
+                CHECK(physical_bits(second) == second_before);
+                CHECK(diagnostics(rig.unit) == first_policy);
+                CHECK(diagnostics(second) == second_policy);
+                CHECK_THROWS_AS(submarine_motion::require_quiescent(rig.world), std::runtime_error);
+                CHECK_FALSE(rig.world.is_readonly());
+                CHECK_FALSE(rig.world.is_deferred());
+                CHECK_NOTHROW(rig.step());
+                CHECK(rig.environment.calls == 2);
+            }
+            // Repeated latched callbacks also retire their Flecs iterator before
+            // destruction; no reset is needed to destroy this isolated fixture.
+        }
+    }
+
+    TEST_CASE("invalid consumed motion inputs latch instead of being normalized or clipped") {
+        for (int fault = 0; fault < 8; ++fault) {
+            SubmarineRig rig(20.0);
+            set_valid_observation(rig.environment, 200.0);
+            auto second = add_submarine(rig.world, 100).add<Alliance>();
+            const double nan = std::numeric_limits<double>::quiet_NaN();
+            if (fault == 0) second.get_mut<Transform>()->heading = nan;
+            if (fault == 1) second.get_mut<Velocity>()->vx = nan;
+            if (fault == 2) second.get_mut<SubmarinePlatform>()->max_depth_rate_mps = nan;
+            if (fault == 3) second.get_mut<NavalCommandIntent>()->cmd_depth_m = nan;
+            if (fault == 4) second.get_mut<NavalCommandIntent>()->cmd_heading_deg = nan;
+            if (fault == 5) {
+                PlatformDamageState damage{};
+                damage.mobility_capability = nan;
+                second.set<PlatformDamageState>(damage);
+            }
+            if (fault == 6) second.remove<Velocity>();
+            if (fault == 7) {
+                second.get_mut<Transform>()->y = std::numeric_limits<double>::max();
+                second.get_mut<Velocity>()->vy = std::numeric_limits<double>::max();
+                second.get_mut<SubmarinePlatform>()->max_speed_submerged_mps =
+                    std::numeric_limits<double>::max();
+            }
+            const auto first_before = physical_bits(rig.unit);
+            const auto policy = diagnostics(rig.unit);
+            CHECK_NOTHROW(rig.step());
+            CHECK(physical_bits(rig.unit) == first_before);
+            CHECK(diagnostics(rig.unit) == policy);
+            CHECK_THROWS_AS(submarine_motion::require_quiescent(rig.world), std::runtime_error);
+            CHECK_FALSE(rig.world.is_deferred());
+        }
+    }
+
+    TEST_CASE(
+        "invalid optional policy stays an observable conservative result not an owner fault") {
+        SubmarineRig rig(20.0);
+        set_valid_observation(rig.environment, 200.0);
+        rig.unit.get_mut<SubmarineBathymetryPolicy>()->min_keel_clearance_m =
+            std::numeric_limits<double>::quiet_NaN();
+        CHECK_NOTHROW(rig.step());
+        CHECK_NOTHROW(submarine_motion::require_quiescent(rig.world));
+        CHECK(rig.unit.get<Transform>()->y == 0.0);
+        CHECK(rig.unit.get<Transform>()->z == -20.0);
+        CHECK(rig.unit.get<SubmarineBathymetryPolicy>()->last_status ==
+              SubmarineDepthConstraintStatus::InvalidPolicy);
+    }
+
+    TEST_CASE("native retry transfer and direct execution fence the failed owner until reset") {
+        SimulationKernel kernel;
+        BathymetryTestEnvironment environment;
+        set_valid_observation(environment, 200.0);
+        auto lease = kernel.acquire_world_lease();
+        auto &world = lease.world();
+        world.set<EnvironmentModelRef>({&environment});
+        const auto first = add_submarine(world, 0).add<SimObject>();
+        const auto second = add_submarine(world, 100, 2).add<SimObject>();
+        world.get_mut<StableIdentityState>()->next_serial = 3;
+        const auto before = physical_bits(first);
+        const auto prior = runtime::contracts::serialize_native_world_state(kernel);
+        environment.on_sample = [&](int count) {
+            CHECK_THROWS_AS((void)runtime::contracts::serialize_native_world_state(kernel),
+                            std::logic_error);
+            if (count == 2) throw std::runtime_error("synthetic bathymetry child failure");
+        };
+        CHECK_THROWS_WITH_AS(
+            kernel.step(), "submarine_motion execution failed: synthetic bathymetry child failure",
+            std::runtime_error);
+        CHECK(physical_bits(first) == before);
+        CHECK_FALSE(kernel.has_unfinished_native_pipeline());
+        const auto failed_clock = ecs_get_world_info(world.c_ptr())->world_time_total;
+        CHECK(failed_clock > 0.0);
+        environment.on_sample = {};
+        CHECK_THROWS_AS(kernel.step(), std::runtime_error);
+        CHECK(ecs_get_world_info(world.c_ptr())->world_time_total == failed_clock);
+        CHECK(environment.calls == 2);
+        CHECK_THROWS_AS((void)runtime::contracts::serialize_native_world_state(kernel),
+                        std::runtime_error);
+        CHECK_THROWS_AS((void)runtime::contracts::restore_native_world_state(
+                            kernel, {prior.begin(), prior.end()}),
+                        std::runtime_error);
+        CHECK_THROWS_AS((void)kernel.run_exact_stage_direct("SubmarineMotion"), std::runtime_error);
+        CHECK_THROWS_AS(kernel.begin_exact_stage_trace_frame(), std::runtime_error);
+        kernel.reset(42);
+        CHECK_FALSE(first.is_alive());
+        CHECK_FALSE(second.is_alive());
+        CHECK_NOTHROW(submarine_motion::require_quiescent(world));
+        const auto next = add_submarine(world, 0).add<SimObject>();
+        CHECK_NOTHROW(kernel.step());
+        CHECK(next.get<Transform>()->y > 0.0);
+    }
+
+    TEST_CASE("ordinary facade quarantines provider faults and batch reset recovers without host "
+              "recreation") {
+        RuntimeFacade facade(2);
+        BathymetryTestEnvironment environment;
+        set_valid_observation(environment, 200.0);
+        auto &runtime =
+            runtime::facade::testing::RuntimeFacadeTestAccess::world_batch_runtime(facade);
+        {
+            auto lease = runtime.world_raw_quarantine(0).acquire_world_lease();
+            lease.world().set<EnvironmentModelRef>({&environment});
+            add_submarine(lease.world(), 0).add<SimObject>();
+            lease.world().get_mut<StableIdentityState>()->next_serial = 2;
+        }
+        environment.on_sample = [](int) { throw std::runtime_error("facade bathymetry fault"); };
+        CHECK_THROWS_AS(facade.step_batch(), std::runtime_error);
+        CHECK_FALSE(runtime.batch_healthy());
+        CHECK_FALSE(runtime.batch_requires_host_recreate());
+        CHECK_FALSE(runtime.world_healthy(0));
+        CHECK(runtime.world_healthy(1));
+        environment.on_sample = {};
+        facade.reset_batch(BatchResetRequest{{42, 43}});
+        CHECK(runtime.batch_healthy());
+        CHECK_NOTHROW(facade.step_batch());
+    }
+
+    TEST_CASE("healthy scalar submarine continuation has no hidden motion history") {
+        RuntimeFacade facade(1);
+        {
+            auto &kernel =
+                runtime::facade::testing::RuntimeFacadeTestAccess::world_batch_runtime(facade)
+                    .world_raw_quarantine(0);
+            auto lease = kernel.acquire_world_lease();
+            add_submarine(lease.world(), 0)
+                .set_name("ScalarSubmarine")
+                .add<SimObject>()
+                .remove<SubmarineBathymetryPolicy>();
+            lease.world().get_mut<StableIdentityState>()->next_serial = 2;
+        }
+        facade.step_batch();
+        auto branch = facade.fork_native_branch(0, std::string(64, 'a'), 4);
+        REQUIRE(branch != nullptr);
+        for (int i = 0; i < 3; ++i) {
+            const auto before = facade.native_snapshot_facts(0);
+            REQUIRE(branch->step_pilot_actions({}));
+            CHECK(facade.native_snapshot_facts(0) == before);
+            facade.step_batch();
+            CHECK(branch->snapshot_facts().state_digest ==
+                  facade.native_snapshot_facts(0).state_digest);
+        }
     }
 }

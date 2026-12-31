@@ -271,6 +271,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/systems/domains/air/aerodynamics_system.cpp
     src/systems/domains/air/propulsion_system.cpp
     src/systems/domains/naval/ship_motion_system.cpp
+    src/systems/domains/naval/submarine_motion_system.cpp
     src/systems/systems/data_link_system.cpp
     src/systems/systems/sensor_system.cpp
     src/systems/systems/track_manager_system.cpp
@@ -1416,10 +1417,12 @@ add_test(NAME reference_physics_execution COMMAND ef_test --test-suite=reference
 add_test(NAME aerodynamics_publication COMMAND ef_test --test-suite=aerodynamics_publication)
 add_test(NAME sensor_publication COMMAND ef_test --test-suite=sensor_publication)
 add_test(NAME ship_motion_publication COMMAND ef_test --test-suite=ship_motion_publication)
+add_test(NAME submarine_publication COMMAND ef_test --test-suite=submarine_publication)
 set_tests_properties(reference_physics_admission reference_physics_execution
     aerodynamics_publication
     sensor_publication
     ship_motion_publication
+    submarine_publication
     PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 add_test(NAME cuda_resident_lifecycle COMMAND ef_cuda_resident_lifecycle_test)
 add_test(NAME cuda_resident_replay COMMAND ef_cuda_resident_replay_test)
@@ -1514,6 +1517,7 @@ set_tests_properties(
     aerodynamics_publication
     sensor_publication
     ship_motion_publication
+    submarine_publication
     PROPERTIES LABELS "qualification;native"
 )
 set_tests_properties(

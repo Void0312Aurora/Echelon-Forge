@@ -153,6 +153,7 @@ def test_physical_process_qualification_entries_do_not_repeat_release_aggregate(
     "aerodynamics_publication",
     "sensor_publication",
     "ship_motion_publication",
+    "submarine_publication",
   ):
     focused = inventory[name]
     labels = _labels(focused)
