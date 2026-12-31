@@ -40,4 +40,4 @@ loading. An independently selected raw manifest pin fixes the ordered inventory
 of raw-pinned unit-definition and optional vulnerability-evidence members.
 There is no directory discovery, last-file-wins rule, ambient built-in reference
 fallback, Research promotion or network acquisition on this path. Required typed
-definition/evidence references close before issuing the immutable snapshot.
+definition/evidence references close before factory publication.

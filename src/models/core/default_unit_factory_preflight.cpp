@@ -5,7 +5,55 @@
 #include <optional>
 #include <stdexcept>
 
+std::unique_ptr<IUnitFactory::PreparedUnitCatalog> DefaultUnitFactory::prepare_unit_catalog(
+    std::shared_ptr<const content::UnitCatalogSnapshot> snapshot) {
+    if (!snapshot || !only_builtin_definitions_ || catalog_snapshot_) {
+        throw std::invalid_argument("unit_catalog.factory_not_pristine");
+    }
+    if (reference_physics_enabled_) {
+        throw std::invalid_argument("unit_catalog.reference_profile_not_admitted");
+    }
+    // A complete selected catalog replaces the lookup population. There is no
+    // ambient built-in, old catalog or unselected directory fallback for refs.
+    std::unordered_map<std::string, UnitDefinition> staged;
+    for (const auto &definition : snapshot->definitions()) {
+        staged.emplace(definition.name, definition);
+    }
+    for (const auto &definition : snapshot->definitions()) {
+        const auto error = validate_default_loadout(definition, staged);
+        if (!error.empty()) throw std::invalid_argument("unit_catalog." + error);
+    }
+    class Prepared final : public PreparedUnitCatalog {
+      public:
+        Prepared(DefaultUnitFactory &owner,
+                 std::unordered_map<std::string, UnitDefinition> definitions,
+                 std::shared_ptr<const content::UnitCatalogSnapshot> snapshot)
+            : owner_(owner), definitions_(std::move(definitions)), snapshot_(std::move(snapshot)) {}
+        void commit() noexcept override {
+            if (!snapshot_) return;
+            owner_.definitions_.swap(definitions_);
+            owner_.catalog_snapshot_ = std::move(snapshot_);
+            owner_.shared_hitbox_configs_.clear();
+            owner_.shared_aircraft_vulnerabilities_.clear();
+            owner_.shared_warhead_profiles_.clear();
+            owner_.shared_fuze_profiles_.clear();
+            owner_.only_builtin_definitions_ = false;
+        }
+
+      private:
+        DefaultUnitFactory &owner_;
+        std::unordered_map<std::string, UnitDefinition> definitions_;
+        std::shared_ptr<const content::UnitCatalogSnapshot> snapshot_;
+    };
+    return std::make_unique<Prepared>(*this, std::move(staged), std::move(snapshot));
+}
+
 std::string DefaultUnitFactory::validate_default_loadout(const UnitDefinition &def) const {
+    return validate_default_loadout(def, definitions_);
+}
+
+std::string DefaultUnitFactory::validate_default_loadout(
+    const UnitDefinition &def, const std::unordered_map<std::string, UnitDefinition> &definitions) {
     if (def.default_loadout.empty()) {
         return {};
     }
@@ -65,8 +113,8 @@ std::string DefaultUnitFactory::validate_default_loadout(const UnitDefinition &d
 
         double station_load_kg = 0.0;
         for (const auto &module_name : module_names) {
-            const auto module_it = definitions_.find(module_name);
-            if (module_name.empty() || module_it == definitions_.end()) {
+            const auto module_it = definitions.find(module_name);
+            if (module_name.empty() || module_it == definitions.end()) {
                 return "platform.native_loadout_module_missing:" + std::to_string(station) + ":" +
                        module_name;
             }

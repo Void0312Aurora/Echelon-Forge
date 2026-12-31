@@ -2,7 +2,6 @@
 // loading via the asset registry, map/nav setup geometry, and camera logic.
 
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 import {
@@ -17,6 +16,7 @@ import {
 } from './config.js';
 import { vizState } from './store.js';
 import { normalizeRegistryEntry, resolveAssetEntry } from './asset-registry.js';
+import { cloneRegistryModel, decodeRegistryModel, disposeRegistryModel } from './registry-model.js';
 import { pushUnitVisualSample, sampleUnitMotion } from './frame-sampling.js';
 import { isStowedInventoryUnit } from './selectors.js';
 import { requestTacticalDraw } from './tactical-map.js';
@@ -662,7 +662,6 @@ export function buildSceneGeometry3D(payload, helpers) {
 }
 
 // --- Registry asset loading ---
-const loader = new GLTFLoader();
 const assetModelCache = new Map();
 
 export function disposeObjectTree(root) {
@@ -676,44 +675,32 @@ export function disposeObjectTree(root) {
     });
 }
 
-function ensureRegistryAssetLoaded(entry) {
-    const assetPath = String(entry?.visual?.asset_path || '').trim();
-    if (!assetPath) return;
-    if (assetModelCache.has(assetPath)) return;
-    assetModelCache.set(assetPath, { status: 'loading', model: null });
-    loader.load(assetPath, (gltf) => {
-        const root = gltf.scene;
-        const yawDeg = Number(entry?.visual?.yaw_correction_deg || 0.0);
-        root.rotation.y = yawDeg * (Math.PI / 180.0);
-        const wrapper = new THREE.Group();
-        wrapper.add(root);
-        // Many third-party GLTF assets carry an arbitrary origin. Re-center
-        // air/missile models on their bounding-box center so the visual sits
-        // exactly on the unit's logical position (trail end, chase target).
-        // Ships keep their authored origin: their waterline alignment is
-        // handled via waterline_offset_m instead.
-        if (String(entry?.match?.unit_type || '').trim() !== 'Ship') {
-            const bounds = new THREE.Box3().setFromObject(wrapper);
-            if (!bounds.isEmpty()) {
-                const center = bounds.getCenter(new THREE.Vector3());
-                root.position.sub(center);
-            }
+function registryAsset(path) {
+    if (assetModelCache.has(path)) return assetModelCache.get(path);
+    const slot = { status: 'loading', model: null };
+    assetModelCache.set(path, slot);
+    function settle(model, error) {
+        // Even the same URL may have been retired and selected again. Never
+        // install a late result in a newer slot, or capture an old unit by ID.
+        if (assetModelCache.get(path) !== slot) {
+            disposeRegistryModel(model);
+            return;
         }
-        assetModelCache.set(assetPath, { status: 'ready', model: wrapper });
-        console.log(`Asset Loaded: ${assetPath}`);
-    }, undefined, (error) => {
-        console.warn(`Asset Load Failed: ${assetPath}`, error);
-        assetModelCache.set(assetPath, { status: 'error', model: null });
-    });
-}
-
-function getRegistryModelClone(entry) {
-    if (!entry) return null;
-    ensureRegistryAssetLoaded(entry);
-    const assetPath = String(entry?.visual?.asset_path || '').trim();
-    const cached = assetModelCache.get(assetPath);
-    if (!cached || cached.status !== 'ready' || !cached.model) return null;
-    return cached.model.clone(true);
+        slot.model = model;
+        slot.status = model ? 'ready' : 'error';
+        vizState.units.forEach(unit => {
+            if (unit.assetEntry?.visual.asset_path === path && unit.assetState === 'loading') {
+                if (model) replaceUnitVisual(unit);
+                else unit.assetState = 'error'; // Already showing the current fallback.
+            }
+        });
+        renderUnitList();
+        if (model) console.log(`Asset Loaded: ${path}`);
+        else console.warn(`Asset Load Failed: ${path}`, error);
+    }
+    decodeRegistryModel(path, vizState.currentAssetRegistry.resource_mode === 'strict')
+        .then(model => settle(model), error => settle(null, error));
+    return slot;
 }
 
 function isCarrierUnit(uData, assetEntry) {
@@ -1073,37 +1060,32 @@ function buildVisualGroupForUnit(uData, assetEntry) {
     if (isStowedInventoryUnit(uData)) {
         const empty = new THREE.Group();
         empty.visible = false;
-        return { group: empty, usingRegistryAsset: false };
+        return { group: empty, status: 'stowed' };
     }
-    const registryModel = getRegistryModelClone(assetEntry);
-    if (registryModel) {
-        registryModel.position.y = Number(assetEntry?.visual?.waterline_offset_m || 0.0);
-        const configuredScale = Number(assetEntry?.visual?.scale || 1.0);
-        registryModel.scale.set(configuredScale, configuredScale, configuredScale);
-
-        const exFlame = registryModel.getObjectByName("ExternalFlame");
-        const inFlame = registryModel.getObjectByName("InternalFlame");
-        if (exFlame) exFlame.visible = false;
-        if (inFlame) inFlame.visible = false;
-        return { group: markUnitVisualShadows(registryModel), usingRegistryAsset: true };
+    const path = assetEntry?.visual.asset_path;
+    const slot = path ? registryAsset(path) : null;
+    if (slot?.model) {
+        const registryModel = cloneRegistryModel(slot.model, assetEntry);
+        updateFlames(registryModel, uData);
+        return { group: markUnitVisualShadows(registryModel), status: 'ready' };
     }
-    return { group: markUnitVisualShadows(buildFallbackVisual(uData, assetEntry)), usingRegistryAsset: false };
+    return { group: markUnitVisualShadows(buildFallbackVisual(uData, assetEntry)), status: slot?.status || 'procedural' };
 }
 
-function maybeUpgradeUnitVisual(uObj) {
-    if (!uObj || uObj.usingRegistryAsset || isStowedInventoryUnit(uObj.data)) return;
-    const assetEntry = uObj.assetEntry;
-    const assetPath = String(assetEntry?.visual?.asset_path || '').trim();
-    if (!assetPath) return;
-    const upgraded = buildVisualGroupForUnit(uObj.data, assetEntry);
-    if (!upgraded.usingRegistryAsset || !upgraded.group) return;
+function detachUnitVisual(unit) {
+    // Registry clones borrow geometry, materials and textures from the slot.
+    // Only a procedural visual owns its own resources.
+    if (!unit.usingRegistryAsset) disposeObjectTree(unit.mesh);
+    unit.mesh.clear();
+}
 
-    const prevChildren = [...uObj.mesh.children];
-    prevChildren.forEach((child) => uObj.mesh.remove(child));
-    prevChildren.forEach((child) => disposeObjectTree(child));
-    uObj.mesh.add(upgraded.group);
-    uObj.usingRegistryAsset = true;
-    renderUnitList();
+function replaceUnitVisual(unit) {
+    const visual = buildVisualGroupForUnit(unit.data, unit.assetEntry);
+    detachUnitVisual(unit);
+    unit.mesh.add(visual.group);
+    unit.assetState = visual.status;
+    unit.usingRegistryAsset = visual.status === 'ready';
+    unit.trail.visible = visual.status !== 'stowed';
 }
 
 export function applyAssetRegistry(registry) {
@@ -1114,11 +1096,26 @@ export function applyAssetRegistry(registry) {
     // Older explicit preview senders have no owner ID: compare their actual
     // selection rather than treating path/name/count as immutable content.
     const selectionIdentity = registry?.snapshot_id || JSON.stringify(registry || {});
-    if (
-        current?.selectionIdentity === selectionIdentity
-        && assetModelCache.size > 0
-    ) {
-        return;
+    const generation = registry?.load_generation;
+    const mode = registry?.resource_mode ?? 'developer_preview';
+    const sameSelection = current?.selectionIdentity === selectionIdentity && current.resource_mode === mode;
+    if (sameSelection) {
+        current.path = nextPath; // A second locator may select identical content.
+        if (generation === current.load_generation) return;
+        current.load_generation = generation;
+        if (mode === 'strict') {
+            // Retry only failed/pending reads. Healthy units must not lose
+            // their decoded meshes because a different body was unavailable.
+            for (const [path, slot] of assetModelCache) {
+                if (!slot.model) assetModelCache.delete(path);
+            }
+            vizState.units.forEach(unit => {
+                if (unit.assetState === 'error' || unit.assetState === 'loading') replaceUnitVisual(unit);
+            });
+            renderUnitList();
+            return;
+        }
+        // A mutable preview may have changed in place under an identical URL.
     }
     const entries = Array.isArray(registry?.entries) ? registry.entries.map(normalizeRegistryEntry) : [];
     vizState.currentAssetRegistry = {
@@ -1126,15 +1123,18 @@ export function applyAssetRegistry(registry) {
         description: String(registry?.description || '').trim(),
         path: nextPath,
         selectionIdentity,
+        resource_mode: mode,
+        load_generation: generation,
         snapshot_id: registry?.snapshot_id || '',
         entries,
     };
+    const retired = [...assetModelCache.values()];
     assetModelCache.clear();
     vizState.units.forEach((uObj) => {
         uObj.assetEntry = resolveAssetEntry(uObj.data);
-        uObj.usingRegistryAsset = false;
-        maybeUpgradeUnitVisual(uObj);
+        replaceUnitVisual(uObj);
     });
+    retired.forEach(slot => disposeRegistryModel(slot.model));
     renderUnitList();
     requestTacticalDraw();
 }
@@ -1178,7 +1178,7 @@ export function clearUnitVisuals() {
     vizState.units.forEach((uObj) => {
         if (uObj.mesh) {
             scene.remove(uObj.mesh);
-            disposeObjectTree(uObj.mesh);
+            detachUnitVisual(uObj);
         }
         if (uObj.trail) {
             scene.remove(uObj.trail);
@@ -1198,7 +1198,7 @@ export function removeUnitVisual(id) {
     if (!uObj) return;
     if (uObj.mesh) {
         scene.remove(uObj.mesh);
-        disposeObjectTree(uObj.mesh);
+        detachUnitVisual(uObj);
     }
     if (uObj.trail) {
         scene.remove(uObj.trail);
@@ -1248,7 +1248,8 @@ export function getOrSpawnUnit(uData) {
         trailPos: positions,
         data: uData,
         assetEntry: assetEntry,
-        usingRegistryAsset: !!visualBuild.usingRegistryAsset,
+        assetState: visualBuild.status,
+        usingRegistryAsset: visualBuild.status === 'ready',
         isNew: true,
         targetPosition: new THREE.Vector3(),
         targetQuaternion: new THREE.Quaternion(),
@@ -1281,6 +1282,14 @@ function sampleUnitForRender(uObj, nowMs) {
     );
 }
 
+function updateFlames(root, data) {
+    const exFlame = root.getObjectByName('ExternalFlame');
+    const inFlame = root.getObjectByName('InternalFlame');
+    const active = (data.throttle || 0) > 1.0;
+    if (exFlame) exFlame.visible = active;
+    if (inFlame) inFlame.visible = active;
+}
+
 function updateUnitFromRenderData(uObj, renderData, snap = false) {
     if (!uObj || !renderData) return;
 
@@ -1302,11 +1311,7 @@ function updateUnitFromRenderData(uObj, renderData, snap = false) {
     }
 
     // Afterburner FX: flame meshes are toggled by throttle setting.
-    const exFlame = uObj.mesh.getObjectByName("ExternalFlame");
-    const inFlame = uObj.mesh.getObjectByName("InternalFlame");
-    const abActive = (renderData.throttle || 0) > 1.0;
-    if (exFlame) exFlame.visible = abActive;
-    if (inFlame) inFlame.visible = abActive;
+    updateFlames(uObj.mesh, renderData);
 
     // Rotation Logic (Unified)
     // ==========================================
@@ -1331,9 +1336,13 @@ function updateUnitFromRenderData(uObj, renderData, snap = false) {
 }
 
 export function updateUnit(uObj, uData, sampleAtMs) {
+    const entry = resolveAssetEntry(uData);
+    const changed = uObj.assetEntry !== entry || uObj.data.type !== uData.type || uObj.data.side !== uData.side
+        || (uObj.assetState === 'stowed') !== isStowedInventoryUnit(uData)
+        || isCarrierUnit(uObj.data, uObj.assetEntry) !== isCarrierUnit(uData, entry);
     uObj.data = uData;
-    uObj.assetEntry = resolveAssetEntry(uData);
-    maybeUpgradeUnitVisual(uObj);
+    uObj.assetEntry = entry;
+    if (changed) replaceUnitVisual(uObj);
     const control = vizState.sessionControlState;
     const sample = pushUnitVisualSample(uObj, uData, Number(sampleAtMs || performance.now()), control);
     if (uObj.isNew || !control.running || control.paused) {
