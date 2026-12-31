@@ -64,6 +64,17 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
     read_child_of_partition(const WorldEntityRef &root) const override;
     bool child_of_partition_is_current(
         const runtime::state::ChildOfPartitionReadout &readout) const override;
+    runtime::naval::StationRelationReadout
+    read_station_relations(std::size_t world_index,
+                           std::vector<std::uint64_t> source_ids) const override;
+    bool station_relations_are_current(
+        const runtime::naval::StationRelationReadout &readout) const override;
+    runtime::naval::StationRelationWriter
+    bind_station_relation_writer(std::string writer_id,
+                                 const runtime::naval::StationRelationReadout &expected) override;
+    void commit_station_relations(
+        const runtime::naval::StationRelationWriter &writer,
+        const std::vector<runtime::naval::StationRelationUpdate> &updates) override;
     RuntimeNativeSnapshotFacts native_snapshot_facts(std::size_t world_index) const override;
     RuntimeNativeSnapshotExpectation
     native_snapshot_expectation(std::size_t world_index) const override;

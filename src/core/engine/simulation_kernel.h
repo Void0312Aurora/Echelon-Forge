@@ -39,6 +39,7 @@
 #include "runtime/contracts/platform_capability_contracts.h"
 #include "runtime/contracts/mechanisms/room_temperature_readout.h"
 #include "runtime/contracts/environment/terrain_elevation_readout.h"
+#include "runtime/contracts/naval_station_relation.h"
 #include "runtime/contracts/child_of_partition_readout.h"
 #include "systems/system_contribution_registry.h"
 #include "components/domains/ground/physiology/endurance_ground.h"
@@ -438,6 +439,16 @@ class SimulationKernel {
     capture_terrain_elevation_readout(std::uint64_t world_index, double x_m, double y_m) const;
     [[nodiscard]] std::optional<runtime::state::ChildOfPartitionReadout>
     capture_child_of_partition(const WorldEntityRef &root) const;
+    [[nodiscard]] std::optional<runtime::naval::StationRelationReadout>
+    capture_station_relations(std::uint64_t world_index,
+                              std::vector<std::uint64_t> source_ids) const;
+    [[nodiscard]] runtime::naval::StationRelationWriter
+    bind_station_relation_writer(std::string writer_id,
+                                 const runtime::naval::StationRelationReadout &expected);
+    void
+    commit_station_relations(const runtime::naval::StationRelationWriter &writer,
+                             const std::vector<runtime::naval::StationRelationUpdate> &updates);
+    void require_station_relation_unreserved(std::uint64_t entity_id) const;
     void ensure_active(const char *operation) const;
     void ensure_state_transfer_component_reflection();
     // The in-place composition rebuild is retired from the production API.
@@ -488,4 +499,7 @@ class SimulationKernel {
     std::shared_ptr<const std::uint64_t> native_snapshot_incarnation_;
     mutable std::map<std::uint64_t, runtime::state::ChildOfPartitionReadout>
         child_of_partition_cache_;
+    mutable std::map<std::vector<std::uint64_t>, runtime::naval::StationRelationReadout>
+        station_relation_cache_;
+    std::map<std::uint64_t, std::weak_ptr<const void>> station_relation_writers_;
 };

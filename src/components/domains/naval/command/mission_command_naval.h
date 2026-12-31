@@ -140,6 +140,16 @@ mission_command_naval_stationing_directive(const MissionCommandNavalOwnerSlice &
     };
 }
 
+// Exact station-only setup publication preserves all other native intent and
+// transport fields, including the naval owner's relay bookkeeping.
+inline void
+publish_naval_station_relation(NavalCommandIntent &intent, MissionCommandNavalOwnerSlice &transport,
+                               const MissionCommandNaval::StationingDirective &station) noexcept {
+    transport.reference_entity_id = intent.reference_entity_id = station.reference_entity_id;
+    transport.station_radius_m = intent.station_radius_m = station.station_radius_m;
+    transport.station_bearing_deg = intent.station_bearing_deg = station.station_bearing_deg;
+}
+
 [[nodiscard]] inline MissionCommandNaval::EmbarkedHeloDirective
 mission_command_naval_embarked_helo_directive(const MissionCommandNavalOwnerSlice &naval) noexcept {
     return {

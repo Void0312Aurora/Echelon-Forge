@@ -220,6 +220,31 @@ bool RuntimeFacade::child_of_partition_is_current(
     return runtime_ && runtime_->child_of_partition_is_current(readout);
 }
 
+runtime::naval::StationRelationReadout
+RuntimeFacade::read_station_relations(std::size_t world_index,
+                                      std::vector<std::uint64_t> source_ids) const {
+    if (!runtime_) throw std::logic_error("station relation facade is unavailable");
+    return runtime_->read_station_relations(world_index, std::move(source_ids));
+}
+
+bool RuntimeFacade::station_relations_are_current(
+    const runtime::naval::StationRelationReadout &readout) const {
+    return runtime_ && runtime_->station_relations_are_current(readout);
+}
+
+runtime::naval::StationRelationWriter RuntimeFacade::bind_station_relation_writer(
+    std::string writer_id, const runtime::naval::StationRelationReadout &expected) {
+    if (!runtime_) throw std::logic_error("station relation facade is unavailable");
+    return runtime_->bind_station_relation_writer(std::move(writer_id), expected);
+}
+
+void RuntimeFacade::commit_station_relations(
+    const runtime::naval::StationRelationWriter &writer,
+    const std::vector<runtime::naval::StationRelationUpdate> &updates) {
+    if (!runtime_) throw std::logic_error("station relation facade is unavailable");
+    runtime_->commit_station_relations(writer, updates);
+}
+
 echelon_forge::runtime_contracts::v1::RuntimeIncarnationRef
 RuntimeFacade::runtime_incarnation_ref() const {
     if (!runtime_ || !identity_) {

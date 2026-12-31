@@ -177,7 +177,11 @@ runtime::backend::InputResult FlecsCpuBackend::inject(const runtime::backend::In
         result.kinematics_write_result =
             runtime_.try_set_entity_kinematics(write.ref, to_cpu_kinematics(write.state));
     }
-    if (!input.pilot_actions.empty()) {
+    const bool mixed_controls = !input.pilot_actions.empty() && !input.mission_commands.empty();
+    if (mixed_controls) {
+        runtime_.apply_control_inputs_batch(input.pilot_actions.get(),
+                                            input.mission_commands.get());
+    } else if (!input.pilot_actions.empty()) {
         runtime_.set_pilot_actions_batch(input.pilot_actions.get());
     }
     if (!input.command_links.empty()) {
@@ -186,7 +190,7 @@ runtime::backend::InputResult FlecsCpuBackend::inject(const runtime::backend::In
     if (!input.launch_requests.empty()) {
         result.launch_events = runtime_.apply_launch_requests_batch(input.launch_requests.get());
     }
-    if (!input.mission_commands.empty()) {
+    if (!mixed_controls && !input.mission_commands.empty()) {
         runtime_.set_mission_commands_maintained_batch(input.mission_commands.get());
     }
     if (!input.task_orders.empty()) {
@@ -319,6 +323,28 @@ FlecsCpuBackend::read_child_of_partition(const WorldEntityRef &root) const {
 bool FlecsCpuBackend::child_of_partition_is_current(
     const runtime::state::ChildOfPartitionReadout &readout) const {
     return runtime_.child_of_partition_is_current(readout);
+}
+
+runtime::naval::StationRelationReadout
+FlecsCpuBackend::read_station_relations(std::size_t world_index,
+                                        std::vector<std::uint64_t> source_ids) const {
+    return runtime_.read_station_relations(world_index, std::move(source_ids));
+}
+
+bool FlecsCpuBackend::station_relations_are_current(
+    const runtime::naval::StationRelationReadout &readout) const {
+    return runtime_.station_relations_are_current(readout);
+}
+
+runtime::naval::StationRelationWriter FlecsCpuBackend::bind_station_relation_writer(
+    std::string writer_id, const runtime::naval::StationRelationReadout &expected) {
+    return runtime_.bind_station_relation_writer(std::move(writer_id), expected);
+}
+
+void FlecsCpuBackend::commit_station_relations(
+    const runtime::naval::StationRelationWriter &writer,
+    const std::vector<runtime::naval::StationRelationUpdate> &updates) {
+    runtime_.commit_station_relations(writer, updates);
 }
 
 std::uint64_t FlecsCpuBackend::native_runtime_world_generation(std::size_t world_index) const {

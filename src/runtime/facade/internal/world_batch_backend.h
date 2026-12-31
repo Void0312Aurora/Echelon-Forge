@@ -14,6 +14,7 @@
 #include "runtime/contracts/environment/terrain_elevation_readout.h"
 #include "runtime/contracts/environment/terrain_raster_layout.h"
 #include "runtime/contracts/child_of_partition_readout.h"
+#include "runtime/contracts/naval_station_relation.h"
 #include "components/systems/comm.h"
 
 class IWorldBatchCompatibilityPort;
@@ -293,6 +294,24 @@ class IWorldBatchBackend {
     virtual bool
     child_of_partition_is_current(const runtime::state::ChildOfPartitionReadout &) const {
         return false;
+    }
+
+    virtual runtime::naval::StationRelationReadout
+    read_station_relations(std::size_t, std::vector<std::uint64_t>) const {
+        throw std::logic_error("selected backend does not expose station relations");
+    }
+    virtual bool
+    station_relations_are_current(const runtime::naval::StationRelationReadout &) const {
+        return false;
+    }
+    virtual runtime::naval::StationRelationWriter
+    bind_station_relation_writer(std::string, const runtime::naval::StationRelationReadout &) {
+        throw std::logic_error("selected backend does not admit station relation writers");
+    }
+    virtual void
+    commit_station_relations(const runtime::naval::StationRelationWriter &,
+                             const std::vector<runtime::naval::StationRelationUpdate> &) {
+        throw std::logic_error("selected backend does not commit station relations");
     }
 
     // Native identity/branch seam. Implementations must bind these facts to

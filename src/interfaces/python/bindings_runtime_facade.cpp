@@ -50,6 +50,44 @@ void bind_runtime_facade(nb::module_ &m) {
         .def_prop_ro("elevation_m", &TerrainElevationReadout::elevation_m);
 
     using runtime::mechanisms::reference_physics::RoomTemperatureReadout;
+    using runtime::naval::StationRelationEdge;
+    using runtime::naval::StationRelationReadout;
+    using runtime::naval::StationRelationUpdate;
+    using runtime::naval::StationRelationWriter;
+    nb::class_<StationRelationEdge>(m, "StationRelationEdge")
+        .def_ro("entity_id", &StationRelationEdge::entity_id)
+        .def_ro("entity_serial", &StationRelationEdge::entity_serial)
+        .def_ro("reference_serial", &StationRelationEdge::reference_serial)
+        .def_prop_ro("reference_entity_id",
+                     [](const StationRelationEdge &e) { return e.station.reference_entity_id; })
+        .def_prop_ro("station_radius_m",
+                     [](const StationRelationEdge &e) { return e.station.station_radius_m; })
+        .def_prop_ro("station_bearing_deg",
+                     [](const StationRelationEdge &e) { return e.station.station_bearing_deg; });
+    nb::class_<StationRelationReadout>(m, "StationRelationReadout")
+        .def_prop_ro("world_index", &StationRelationReadout::world_index)
+        .def_prop_ro("source", &StationRelationReadout::source)
+        .def_prop_ro("edges", &StationRelationReadout::edges);
+    nb::class_<StationRelationWriter>(m, "StationRelationWriter")
+        .def_prop_ro("writer_id", &StationRelationWriter::writer_id)
+        .def_prop_ro("world_index", &StationRelationWriter::world_index);
+    nb::class_<StationRelationUpdate>(m, "StationRelationUpdate")
+        .def(nb::init<>())
+        .def_rw("entity_id", &StationRelationUpdate::entity_id)
+        .def_prop_rw(
+            "reference_entity_id",
+            [](const StationRelationUpdate &u) { return u.station.reference_entity_id; },
+            [](StationRelationUpdate &u, std::uint64_t value) {
+                u.station.reference_entity_id = value;
+            })
+        .def_prop_rw(
+            "station_radius_m",
+            [](const StationRelationUpdate &u) { return u.station.station_radius_m; },
+            [](StationRelationUpdate &u, double value) { u.station.station_radius_m = value; })
+        .def_prop_rw(
+            "station_bearing_deg",
+            [](const StationRelationUpdate &u) { return u.station.station_bearing_deg; },
+            [](StationRelationUpdate &u, double value) { u.station.station_bearing_deg = value; });
     nb::class_<RoomTemperatureReadout>(m, "RoomTemperatureReadout")
         .def_prop_ro("ref", &RoomTemperatureReadout::ref)
         .def_prop_ro("binding_id", &RoomTemperatureReadout::binding_id)
@@ -114,6 +152,13 @@ void bind_runtime_facade(nb::module_ &m) {
                     nb::arg("domain_profile") = "all",
                     nb::arg("pipeline_phase_policy") = "semantic_causal_phases")
         .def("batch_config", &RuntimeFacade::batch_config)
+        .def("read_station_relations", &RuntimeFacade::read_station_relations,
+             nb::arg("world_index"), nb::arg("source_ids"))
+        .def("station_relations_are_current", &RuntimeFacade::station_relations_are_current)
+        .def("bind_station_relation_writer", &RuntimeFacade::bind_station_relation_writer,
+             nb::arg("writer_id"), nb::arg("expected"))
+        .def("commit_station_relations", &RuntimeFacade::commit_station_relations,
+             nb::arg("writer"), nb::arg("updates"))
         .def("domain_profile", &RuntimeFacade::domain_profile)
         .def("pipeline_phase_policy", &RuntimeFacade::pipeline_phase_policy)
         .def("composition_certification_status", &RuntimeFacade::composition_certification_status)

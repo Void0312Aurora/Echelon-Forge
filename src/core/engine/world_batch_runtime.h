@@ -114,6 +114,16 @@ class WorldBatchRuntime {
     read_child_of_partition(const WorldEntityRef &root) const;
     [[nodiscard]] bool
     child_of_partition_is_current(const runtime::state::ChildOfPartitionReadout &readout) const;
+    [[nodiscard]] runtime::naval::StationRelationReadout
+    read_station_relations(std::size_t world_index, std::vector<std::uint64_t> source_ids) const;
+    [[nodiscard]] bool
+    station_relations_are_current(const runtime::naval::StationRelationReadout &readout) const;
+    [[nodiscard]] runtime::naval::StationRelationWriter
+    bind_station_relation_writer(std::string writer_id,
+                                 const runtime::naval::StationRelationReadout &expected);
+    void
+    commit_station_relations(const runtime::naval::StationRelationWriter &writer,
+                             const std::vector<runtime::naval::StationRelationUpdate> &updates);
     bool try_get_entity_kinematics(const WorldEntityRef &ref, WorldEntityKinematics *state) const;
     bool try_set_entity_kinematics(const WorldEntityRef &ref, const WorldEntityKinematics &state);
     RecentEngagementEvents export_recent_engagement_events(size_t world_index) const;
@@ -156,6 +166,9 @@ class WorldBatchRuntime {
     void set_command_links_batch(const std::vector<WorldCommandLinkAssignment> &assignments);
     std::vector<LaunchEvent>
     apply_launch_requests_batch(const std::vector<LaunchRequest> &requests);
+    void apply_control_inputs_batch(
+        const std::vector<WorldPilotActionAssignment> &pilots,
+        const std::vector<WorldMissionCommandMaintainedAssignment> &missions);
     void set_mission_commands_maintained_batch(
         const std::vector<WorldMissionCommandMaintainedAssignment> &assignments);
     std::vector<MissionCommandMaintainedBatchContract>
