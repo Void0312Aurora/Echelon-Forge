@@ -175,8 +175,9 @@ def test_runtime_window_coordinator_classifies_requests_and_records_visibility()
       RuntimeWindowResult result = execute_runtime_window(
         request,
         RuntimeWindowCoordinatorCallbacks{
-          .apply_pilot_actions =
-            [&callback_order](const std::vector<WorldPilotActionAssignment>& assignments) {
+          .apply_inputs =
+            [&callback_order, &mission_apply_called](const auto& assignments, const auto& missions) {
+              mission_apply_called = !missions.empty();
               if (assignments.size() != 1 ||
                 assignments[0].world_index != 7 ||
                 assignments[0].entity_id != 101) {
@@ -184,10 +185,6 @@ def test_runtime_window_coordinator_classifies_requests_and_records_visibility()
                 return;
               }
               callback_order.push_back("pilot_apply");
-          },
-        .apply_mission_commands =
-            [&mission_apply_called](const std::vector<WorldMissionCommandMaintainedAssignment>&) {
-              mission_apply_called = true;
             },
           .step_window = [&callback_order]() {
             callback_order.push_back("step");
@@ -610,8 +607,8 @@ def test_runtime_window_coordinator_rejects_independent_domain_without_determini
       RuntimeWindowResult result = execute_runtime_window(
         request,
         RuntimeWindowCoordinatorCallbacks{
-          .apply_pilot_actions =
-            [&pilot_apply_called](const std::vector<WorldPilotActionAssignment>&) {
+          .apply_inputs =
+            [&pilot_apply_called](const auto&, const auto&) {
               pilot_apply_called = true;
             },
         }
@@ -700,8 +697,8 @@ def test_runtime_window_coordinator_rejects_same_window_conflicts_to_avoid_hidde
       RuntimeWindowResult result = execute_runtime_window(
         request,
         RuntimeWindowCoordinatorCallbacks{
-          .apply_pilot_actions =
-            [&apply_called](const std::vector<WorldPilotActionAssignment>&) {
+          .apply_inputs =
+            [&apply_called](const auto&, const auto&) {
               apply_called = true;
             },
         }
@@ -868,8 +865,7 @@ def test_runtime_window_requires_selected_unique_writers_before_any_callback() -
       request.action_requests.push_back(action);
       unsigned calls = 0;
       RuntimeWindowCoordinatorCallbacks callbacks{};
-      callbacks.apply_pilot_actions = [&](const auto &) { ++calls; };
-      callbacks.apply_mission_commands = [&](const auto &) { ++calls; };
+      callbacks.apply_inputs = [&](const auto &, const auto &) { ++calls; };
       callbacks.step_window = [&]() { ++calls; };
       callbacks.export_observation_packet = [&](const auto &) { ++calls; return ObservationBatchPacket{}; };
       const auto refused = [&](const Catalog &catalog) {

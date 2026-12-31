@@ -928,13 +928,13 @@ RuntimeWindowResult RuntimeFacade::run_window(const RuntimeWindowRequest &reques
     return execute_runtime_window(
         request,
         RuntimeWindowCoordinatorCallbacks{
-            .apply_pilot_actions =
-                [this](const std::vector<WorldPilotActionAssignment> &assignments) {
-                    set_pilot_actions_batch(assignments);
-                },
-            .apply_mission_commands =
-                [this](const std::vector<WorldMissionCommandMaintainedAssignment> &assignments) {
-                    set_mission_commands_maintained_batch(assignments);
+            .apply_inputs =
+                [this](const std::vector<WorldPilotActionAssignment> &pilots,
+                       const std::vector<WorldMissionCommandMaintainedAssignment> &missions) {
+                    (void)runtime_->inject(runtime::backend::InputBatch{
+                        .pilot_actions = pilots,
+                        .mission_commands = missions,
+                    });
                 },
             .step_window = [this]() { step_batch(); },
             .export_observation_packet =

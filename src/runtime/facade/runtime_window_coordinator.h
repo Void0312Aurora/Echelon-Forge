@@ -25,9 +25,9 @@ inline constexpr std::string_view kRuntimeWindowCadenceDomainPhysics = "physics"
 inline constexpr std::string_view kRuntimeWindowCadenceDomainExport = "export";
 
 struct RuntimeWindowCoordinatorCallbacks {
-    std::function<void(const std::vector<WorldPilotActionAssignment> &)> apply_pilot_actions;
-    std::function<void(const std::vector<WorldMissionCommandMaintainedAssignment> &)>
-        apply_mission_commands;
+    std::function<void(const std::vector<WorldPilotActionAssignment> &,
+                       const std::vector<WorldMissionCommandMaintainedAssignment> &)>
+        apply_inputs;
     std::function<void()> step_window;
     std::function<ObservationBatchPacket(const ObservationBatchRequest &)>
         export_observation_packet;
@@ -277,11 +277,10 @@ execute_runtime_window(const RuntimeWindowRequest &request,
         .visible_input_count = result.injected_inputs.size(),
     });
 
-    if (!pilot_assignments.empty() && callbacks.apply_pilot_actions) {
-        callbacks.apply_pilot_actions(pilot_assignments);
-    }
-    if (!mission_assignments.empty() && callbacks.apply_mission_commands) {
-        callbacks.apply_mission_commands(mission_assignments);
+    // Submit only the classified inputs, together, so the owner can admit the
+    // entire window before publishing either payload family.
+    if ((!pilot_assignments.empty() || !mission_assignments.empty()) && callbacks.apply_inputs) {
+        callbacks.apply_inputs(pilot_assignments, mission_assignments);
     }
 
     result.executed_nodes.reserve(manifests.size());

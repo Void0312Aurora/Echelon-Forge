@@ -210,6 +210,9 @@ class WorldBatchRuntime {
     void set_command_links_batch(const std::vector<WorldCommandLinkAssignment> &assignments);
     std::vector<LaunchEvent>
     apply_launch_requests_batch(const std::vector<LaunchRequest> &requests);
+    void apply_control_inputs_batch(
+        const std::vector<WorldPilotActionAssignment> &pilots,
+        const std::vector<WorldMissionCommandMaintainedAssignment> &missions);
     void set_mission_commands_maintained_batch(
         const std::vector<WorldMissionCommandMaintainedAssignment> &assignments);
     std::vector<MissionCommandMaintainedBatchContract>
