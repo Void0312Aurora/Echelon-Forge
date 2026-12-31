@@ -121,11 +121,36 @@ The unified Viz product's default asset registry explicitly selects strict
 resources for its six shipped GLBs. Registry choices include independent
 descriptor pins, exact keys/versions and owners; body and descriptor locators are
 resolved from the selected registry, never from a competing current-directory
-file. The registry remains a trusted owner selection, not signed remote input.
-Descriptors repeat the existing attribution inventory without granting rights
-or improving incomplete source/conversion history. Existing source licenses
-still govern redistribution; MQ-9/Shahed attribution does not invent a CC-BY
-version that is absent from the retained evidence.
+file. The application pins the shipped `default.json` raw bytes in
+`DEFAULT_ASSET_REGISTRY_PIN`. Change that selection explicitly when changing the
+registry; the pinned JSON and descriptors use byte-preserving Git attributes.
+This is an owner selection, not signed remote input.
+
+A custom Viz profile can select `"asset_registry": "registry.json"` and
+`"asset_registry_pin": {"profile": "raw-file-sha256.v1", "digest": "…"}`.
+Supply the 64 lowercase hexadecimal digits selected independently by that
+profile's owner. A relative pinned locator belongs to the profile directory.
+The profile and the asset picker must both satisfy this pin until the profile is
+cleared or replaced; developer preview cannot satisfy it. An unpinned custom
+strict registry still selects its descriptors exactly but is itself trusted by
+the caller. Discovery is not admission. `registry_pin` reports the bytes parsed;
+`registry_pin_verified` distinguishes a checked independent choice from a mere
+observation. Neither field alone authenticates the author or grants rights.
+
+One exact key cannot select conflicting descriptor bytes in one registry. Two
+keys may legitimately select the same GLB. Source and license declarations belong to the
+selected entry, not the shared body. The browser does not fetch source references.
+
+The [source-tree credit check](../../tests/viz/test_visual_asset_references.py)
+compares each of the six selected GLBs' embedded `asset.extras` with its
+descriptor, local attribution and [third-party notice](../../THIRD_PARTY_NOTICES.md#3d-models).
+MQ-9 and Shahed use `exact_version: "2"` for the corrected CC-BY-4.0 metadata,
+also recorded in the [retired packages](../../examples/viz/web_viz/static/assets/audit_ledger.md).
+The schema remains v1. The body digests and URLs are unchanged, but the exact
+keys and raw descriptor pins change together. Version 1 readers still accept
+their original bytes with the original selections; a mismatched pair fails.
+Checked-in descriptor files include a final LF in their raw pin. A license
+declaration is neither conversion history nor a release approval.
 
 Viz validates its supported GLB-2 embedded-only dependency profile and retains
 the checked bytes with the registry snapshot. The HTTP route
@@ -136,13 +161,38 @@ loading rather than silently selecting another model. URI-bearing images or
 buffers and unsupported decoder/other extensions are rejected even when the
 body pin is valid. The format check is not mesh decoding: the existing renderer
 still owns import, materials, geometry and visual fallbacks, not simulation
-truth. The browser test imports all six snapshots with the shipped decoder.
+truth. [Browser tests](../../tests/viz/test_spectator_browser.py) exercise
+all six shipped selections through the decoder and actual WebGL draw calls.
 
-Registry replacement is explicit: a successful load replaces the active
-snapshot, failed loading leaves the earlier snapshot installed. Only currently
-selected bodies are served; existing responses and frontend-cached meshes are
-not retroactively revoked. An explicit `resource_mode: developer_preview`
+Each `viz_app_status` carries a manager-local `status_revision` assigned before
+resource discovery. The browser applies only newer snapshots on that connection,
+so late status messages cannot roll back the session, profile, geometry or model
+selection. The matching `viz_session_status` is a compatibility copy, not another
+update. Disconnect resets the ordering for a new manager.
+
+Registry replacement is explicit. A failed server selection leaves the prior
+registry and its `load_generation` intact. Each successful selection advances
+that manager-local counter, even for identical content. `snapshot_id` describes
+the selection excluding the display locator, raw registry receipt and counter. Status and HTTP metadata
+are detached from the retained bodies. Clearing a profile restores the default
+registry and retires HTTP access to bodies no longer selected; it does not
+erase returned bytes from other clients.
+
+For strict entries the [renderer](../../examples/viz/web_viz/static/js/registry-model.js)
+uses Fetch integrity with the selected digest, then gives that response buffer
+to `GLTFLoader.parseAsync`. Only local blob dependencies for embedded images
+are expected. A transport/integrity error, failed embedded image load or missing
+mesh leaves a procedural marker and an error in the unit list. This is a local
+rendering failure, not a rollback of the server's successful selection. Repeated
+status messages do not retry; explicitly reloading the same selection retries
+failed/pending bodies while preserving healthy strict models. A changed
+selection detaches the prior mesh immediately. Decode completion updates matching
+units even when paused. Retired requests cannot populate newer cache entries.
+Unit clones own transforms; the selected model owns shared GPU resources.
+
+An explicit `resource_mode: developer_preview`
 (also the compatibility default for old registries without that field) retains
-legacy locator/discovery behavior without resource-integrity claims. Procedural
+legacy locator/discovery behavior without resource-integrity claims. Explicit
+reload reads mutable preview locators again. Procedural
 visuals have no selected file. This adds no asset store, downloader, packaging
 service, generic scene graph or authority over World geometry.

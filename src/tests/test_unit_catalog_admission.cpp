@@ -1,5 +1,6 @@
 #include "content/unit_catalog.h"
 #include "echelon_forge/kernel/hash.h"
+#include "models/core/default_unit_factory.h"
 #include "runtime/contracts/content/unit_catalog_admission.h"
 
 #include <doctest/doctest.h>
@@ -153,5 +154,105 @@ TEST_SUITE("unit_catalog_admission") {
                                                          request.exact_version,
                                                          request.manifest_pin),
                         std::invalid_argument);
+    }
+
+    TEST_CASE("selected closure uses existing mapper and independent retained lifetime") {
+        CatalogFixture fixture;
+        fixture.add(
+            "platform.json",
+            {{"name", "SelectedAircraft"},
+             {"type", "Aircraft"},
+             {"engine_ref", "SelectedEngine"},
+             {"sensor_ref", "SelectedSensor"},
+             {"ew_suite_ref", "SelectedEW"},
+             {"hardpoints", json::array({{{"station_id", 1}, {"capacity_kg", 30.0}}})},
+             {"default_loadout", {{"1", json::array({"SelectedStore", "SelectedStore"})}}}});
+        fixture.add(
+            "modules.json",
+            {{"units",
+              json::array({{{"name", "SelectedEngine"},
+                            {"type", "Engine"},
+                            {"engine", {{"mil_thrust_n", 1200.0}}}},
+                           {{"name", "SelectedSensor"},
+                            {"type", "Sensor"},
+                            {"sensor", {{"max_range", 12345.0}}}},
+                           {{"name", "SelectedEW"},
+                            {"type", "EWSuite"},
+                            {"rwr", {{"sensitivity_dbm", -93.0}}},
+                            {"countermeasures", {{"chaff_count", 7}}}},
+                           {{"name", "SelectedStore"}, {"type", "Missile"}, {"mass_kg", 10.0}}})}});
+        const auto request = fixture.request();
+        auto snapshot = content::read_unit_catalog(request.manifest_path, request.catalog_id,
+                                                   request.exact_version, request.manifest_pin);
+        fixture.write("platform.json", "removed source");
+        fixture.write("shadow.json", R"({"ignored":true})");
+        DefaultUnitFactory factory;
+        auto prepared = factory.prepare_unit_catalog(snapshot);
+        REQUIRE(factory.get_definition("Aircraft") != nullptr);
+        CHECK(factory.get_definition("SelectedAircraft") == nullptr);
+        prepared->commit();
+        prepared->commit(); // already consumed, no rollback to the old table
+        CHECK(factory.get_definition("Aircraft") == nullptr);
+        REQUIRE(factory.get_definition("SelectedAircraft") != nullptr);
+        CHECK(factory.get_definition("SelectedAircraft")->engine_ref == "SelectedEngine");
+        CHECK(factory.get_definition("SelectedEngine")->engine_data.mil_thrust_n == 1200.0);
+        CHECK_FALSE(factory.has_only_builtin_definitions());
+        std::string error;
+        CHECK_FALSE(factory.load_definitions((fixture.root / "shadow.json").string(), &error));
+        CHECK(error == "unit_catalog.legacy_mutation_not_admitted");
+        CHECK_THROWS_AS((void)content::read_unit_catalog(request.manifest_path, request.catalog_id,
+                                                         request.exact_version,
+                                                         request.manifest_pin),
+                        std::invalid_argument);
+    }
+
+    TEST_CASE("only owner-issued retained catalog closure is shared by fresh factories") {
+        CatalogFixture fixture;
+        fixture.simple();
+        const auto request = fixture.request();
+        const auto snapshot = content::read_unit_catalog(
+            request.manifest_path, request.catalog_id, request.exact_version, request.manifest_pin);
+        DefaultUnitFactory source;
+        CHECK_FALSE(source.retained_unit_catalog());
+        auto prepared = source.prepare_unit_catalog(snapshot);
+        prepared->commit();
+        CHECK(source.retained_unit_catalog() == snapshot);
+        DefaultUnitFactory receiver;
+        auto admitted = receiver.prepare_unit_catalog(source.retained_unit_catalog());
+        admitted->commit();
+        CHECK(receiver.retained_unit_catalog() == snapshot);
+        CHECK(receiver.get_definition("SelectedFacility") !=
+              source.get_definition("SelectedFacility"));
+        CHECK_THROWS_AS((void)receiver.prepare_unit_catalog(snapshot), std::invalid_argument);
+        CHECK_THROWS_AS((void)receiver.prepare_unit_catalog({}), std::invalid_argument);
+        CHECK(source.get_definition("SelectedFacility") != nullptr);
+    }
+
+    TEST_CASE("factory loadout rejection retains all original tables and permits retry") {
+        CatalogFixture fixture;
+        fixture.add("aircraft.json",
+                    {{"name", "SelectedAircraft"},
+                     {"type", "Aircraft"},
+                     {"hardpoints", json::array({{{"station_id", 1}, {"capacity_kg", 5.0}}})},
+                     {"default_loadout", {{"1", "SelectedStore"}}}});
+        fixture.add("store.json",
+                    {{"name", "SelectedStore"}, {"type", "Missile"}, {"mass_kg", 10.0}});
+        const auto request = fixture.request();
+        auto snapshot = content::read_unit_catalog(request.manifest_path, request.catalog_id,
+                                                   request.exact_version, request.manifest_pin);
+        DefaultUnitFactory factory;
+        CHECK_THROWS_WITH((void)factory.prepare_unit_catalog(snapshot),
+                          "unit_catalog.platform.native_loadout_capacity_exceeded:1");
+        CHECK(factory.get_definition("Aircraft") != nullptr);
+        CHECK(factory.get_definition("SelectedAircraft") == nullptr);
+        CHECK_FALSE(factory.retained_unit_catalog());
+        CatalogFixture corrected;
+        corrected.simple();
+        const auto retry = corrected.request();
+        factory
+            .prepare_unit_catalog(content::read_unit_catalog(
+                retry.manifest_path, retry.catalog_id, retry.exact_version, retry.manifest_pin))
+            ->commit();
+        CHECK(factory.get_definition("SelectedFacility") != nullptr);
     }
 }
