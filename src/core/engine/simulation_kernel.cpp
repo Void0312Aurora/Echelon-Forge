@@ -1,4 +1,7 @@
 #include "simulation_kernel.h"
+#if defined(EF_RUNTIME_COMPOSITION_TESTING)
+#include "core/engine/testing/simulation_kernel_composition_test_access.h"
+#endif
 #include "state_transfer_component_reflection.h"
 #include "process_environment.h"
 
@@ -30,6 +33,7 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -39,6 +43,16 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#if defined(EF_RUNTIME_COMPOSITION_TESTING)
+namespace {
+thread_local const SimulationKernel *fail_reset_allocation_for = nullptr;
+}
+
+void SimulationKernelCompositionTestAccess::fail_next_reset_allocation(SimulationKernel &kernel) {
+    fail_reset_allocation_for = &kernel;
+}
+#endif
 
 namespace {
 constexpr const char *kTransferReflectionSpawnReservation =
@@ -237,14 +251,20 @@ void SimulationKernel::reset(unsigned int seed) {
             "SimulationKernel::reset cannot recover an unfinished native pipeline; "
             "recreate the host process");
     }
-    // Reject callback-time reset before retiring any physical entities/epochs.
-    aerodynamics::require_resettable(ecs);
-    force_projection::require_resettable(ecs);
-    flight_dynamics::propulsion::require_resettable(ecs);
-    aero_state::reset_execution(ecs);
-    flight_dynamics::propulsion::reset_execution(ecs);
-    force_projection::reset_execution(ecs);
-    aerodynamics::reset_execution(ecs);
+    // Preflight every installed owner without clearing any failure. System
+    // contexts outlive the SimObjects retired below, under this operation lock.
+    const std::array publication_latches{
+        aero_state::prepare_reset(ecs),
+        flight_dynamics::propulsion::prepare_reset(ecs),
+        force_projection::prepare_reset(ecs),
+        aerodynamics::prepare_reset(ecs),
+    };
+#if defined(EF_RUNTIME_COMPOSITION_TESTING)
+    if (fail_reset_allocation_for == this) {
+        fail_reset_allocation_for = nullptr;
+        throw std::bad_alloc();
+    }
+#endif
     // Retire prior expectations at the episode mutation boundary, after
     // native preflight. This also covers world setup/layout resets.
     native_snapshot_incarnation_ =
@@ -274,6 +294,11 @@ void SimulationKernel::reset(unsigned int seed) {
     world_state_mutated_ = true;
 
     spdlog::info("Simulation Reset with seed {}", seed);
+    // No lookups, allocations or callbacks remain. A failed reset must leave
+    // every previous failure fenced, even if part of the episode was retired.
+    for (auto *latch : publication_latches) {
+        if (latch) latch->commit_reset();
+    }
 }
 
 void SimulationKernel::step() {

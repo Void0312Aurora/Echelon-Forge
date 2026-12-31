@@ -11,6 +11,7 @@
 #include "components/systems/logistics.h"
 #include "core/engine/native_world_state_codec.h"
 #include "core/engine/simulation_kernel.h"
+#include "core/engine/testing/simulation_kernel_composition_test_access.h"
 #include "core/interfaces/environment_model.h"
 #include "runtime/facade/internal/testing/runtime_facade_test_access.h"
 #include "runtime/facade/runtime_facade.h"
@@ -284,6 +285,11 @@ TEST_SUITE("aerodynamics_publication") {
             CHECK_FALSE(kernel.has_unfinished_native_pipeline());
             provider.on_query = {};
             const auto clock = ecs_get_world_info(world.c_ptr())->world_time_total;
+            // Fail after owner preflight but before old entities are retired.
+            SimulationKernelCompositionTestAccess::fail_next_reset_allocation(kernel);
+            CHECK_THROWS_AS(kernel.reset(43), std::bad_alloc);
+            REQUIRE(first.is_alive());
+            CHECK_THROWS_AS(aerodynamics::require_quiescent(world), std::runtime_error);
             CHECK_THROWS_AS(kernel.step(), std::runtime_error);
             CHECK(ecs_get_world_info(world.c_ptr())->world_time_total == clock);
             CHECK_THROWS_AS((void)runtime::contracts::serialize_native_world_state(kernel),

@@ -1,5 +1,4 @@
 #include "systems/domains/air/aero_state_system.h"
-#include "systems/core/publication_latch.h"
 
 #include "components/basic/common.h"
 #include "components/physics/forces.h"
@@ -123,8 +122,10 @@ void compute(Candidate &c, const EnvironmentModelRef *environment, double dt) {
 void require_quiescent(const flecs::world &world) {
     if (const auto *state = execution(world)) state->require_quiescent("aero_state");
 }
-void reset_execution(flecs::world &world) {
-    if (auto *state = execution(world)) state->reset("aero_state");
+PublicationLatch *prepare_reset(const flecs::world &world) {
+    auto *state = execution(world);
+    if (state) state->require_resettable("aero_state");
+    return state;
 }
 } // namespace aero_state
 
