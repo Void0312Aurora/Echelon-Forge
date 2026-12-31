@@ -83,6 +83,70 @@ void register_motion(flecs::world &world) {
 } // namespace
 
 TEST_SUITE("ship_motion_publication") {
+    TEST_CASE("maintained command conflicts reject the complete batch before worker dispatch") {
+        RuntimeFacade facade(2);
+        facade.set_worker_threads(2);
+        REQUIRE(facade.load_database("examples/config/database"));
+        WorldSpawnRequest a{};
+        a.type_name = "DDG-51_Flight_I_USS_Arleigh_Burke";
+        a.entity_name = "Reserved";
+        a.vy = 8;
+        auto b = a, sibling = a;
+        b.entity_name = "Unreserved";
+        b.x = 200;
+        sibling.world_index = 1;
+        const auto ids = facade.apply_world_setup_batch({42, 43}, {}, {}, {}, {a, b, sibling});
+        REQUIRE(ids.size() == 3);
+        const std::vector<WorldEntityRef> refs{{0, ids[0]}, {0, ids[1]}, {1, ids[2]}};
+        facade.set_command_links_batch({{0, ids[0], 0, 0}, {0, ids[1], 0, 0}, {1, ids[2], 0, 0}});
+        const auto order = [&](std::size_t i, double speed) {
+            MissionCommand cmd{};
+            cmd.active = true;
+            cmd.command_code = 2;
+            cmd.cmd_speed_mps = speed;
+            return WorldMissionCommandMaintainedAssignment{
+                refs[i].world_index, refs[i].entity_id,
+                mission_command_maintained_batch_contract(cmd)};
+        };
+        facade.set_mission_commands_maintained_batch({order(0, 8), order(1, 8), order(2, 8)});
+        const auto reserved = facade.read_station_relations(0, {ids[0]});
+        const auto other = facade.read_station_relations(0, {ids[1]});
+        const auto peer = facade.read_station_relations(1, {ids[2]});
+        const auto writer = facade.bind_station_relation_writer("formation", reserved);
+        const auto before = facade.native_snapshot_facts(0);
+        const auto peer_before = facade.native_snapshot_facts(1);
+        const auto generation = facade.batch_failure_status().generation;
+        const auto reject = [&](const std::vector<WorldMissionCommandMaintainedAssignment> &rows) {
+            CHECK_THROWS_WITH_AS(facade.set_mission_commands_maintained_batch(rows),
+                                 "naval station source has an exclusive relation writer",
+                                 std::logic_error);
+            REQUIRE(facade.batch_failure_status().healthy);
+            CHECK(facade.batch_failure_status().generation == generation);
+            CHECK(facade.native_snapshot_facts(0) == before);
+            CHECK(facade.native_snapshot_facts(1) == peer_before);
+            const auto commands = facade.get_mission_commands_maintained_batch(refs);
+            REQUIRE(commands.size() == refs.size());
+            for (const auto &cmd : commands)
+                CHECK(cmd.shared_core.cmd_speed_mps == 8);
+            CHECK(facade.station_relations_are_current(reserved));
+            CHECK(facade.station_relations_are_current(other));
+            CHECK(facade.station_relations_are_current(peer));
+        };
+        reject({order(0, 12)});
+        reject({order(1, 13), order(0, 12)});
+        reject({order(2, 14), order(0, 12)});
+        facade.set_mission_commands_maintained_batch({order(1, 13), order(2, 14)});
+        facade.commit_station_relations(writer, {{ids[0], {ids[1], 150, 90}}});
+        const auto commands = facade.get_mission_commands_maintained_batch(refs);
+        REQUIRE(commands.size() == refs.size());
+        CHECK(commands[0].naval_stationing.reference_entity_id == ids[1]);
+        CHECK(commands[0].naval_stationing.station_radius_m == 150);
+        CHECK(commands[1].shared_core.cmd_speed_mps == 13);
+        CHECK(commands[2].shared_core.cmd_speed_mps == 14);
+        facade.step_batch();
+        CHECK(facade.batch_failure_status().healthy);
+    }
+
     TEST_CASE("station identity rejects ambiguous serials without consuming valid reservations") {
         RuntimeFacade facade(1);
         auto &kernel = Access::world_batch_runtime(facade).world_raw_quarantine(0);

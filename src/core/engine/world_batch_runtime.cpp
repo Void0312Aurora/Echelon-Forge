@@ -1170,6 +1170,17 @@ WorldBatchRuntime::apply_launch_requests_batch(const std::vector<LaunchRequest> 
 void WorldBatchRuntime::set_mission_commands_maintained_batch(
     const std::vector<WorldMissionCommandMaintainedAssignment> &assignments) {
     const auto grouped = group_item_indices_by_world(worlds_.size(), assignments);
+    ensure_batch_healthy();
+    // Only this caller-serialized batch owner admits station writers. Check every
+    // destination before starting any worker; the setters still guard direct writes.
+    for (size_t index = 0; index < grouped.size(); ++index) {
+        if (grouped[index].empty()) continue;
+        const auto &world = checked_world(index);
+        auto lock = world.acquire_composition_operation();
+        for (const size_t row : grouped[index]) {
+            world.require_station_relation_unreserved(assignments[row].entity_id);
+        }
+    }
     parallel_for_index(worlds_.size(), worker_threads_, [&](size_t world_index) {
         auto &world = checked_world(world_index);
         SimulationKernelCommandSurface commands(world);
