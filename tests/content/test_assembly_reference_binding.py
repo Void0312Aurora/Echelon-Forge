@@ -68,6 +68,48 @@ def test_exact_input_alias_and_opaque_version_survive():
     ).identity_digest
 
 
+@pytest.mark.parametrize("evidence", [
+    "source", {"source": "ignored"}, {"unordered"}, [None], [b"source"], [""], ["  "],
+    [" source"], ["source\0record"], ["\ud800"],
+], ids=["string", "mapping", "set", "null", "bytes", "empty", "blank", "padding", "nul", "surrogate"])
+def test_module_requires_ordered_text_evidence(evidence):
+    with pytest.raises(ValueError, match="evidence_refs"):
+        ModuleRecord("label", "label", evidence_refs=evidence)
+
+
+def test_module_evidence_is_detached_before_plan_sealing():
+    source = ["draft:catalog", "manifest:one", "manifest:two"]
+    module = ModuleRecord("label", "label", evidence_refs=source)
+    records = {"lookup": module}
+    plan = _resolve((ModuleSelection("primary", "lookup"), ModuleSelection("secondary", "lookup")),
+                    modules=records)
+    source[:] = ["different:source"]
+    assert module.evidence_refs == ("draft:catalog", "manifest:one", "manifest:two")
+    assert revalidate_resolved_platform_plan(plan, _blueprint(), {"label@1": module}) == plan._resolution_digest
+
+
+@pytest.mark.parametrize("occurrence", ["slot", "loadout", "opaque-delimiter"])
+def test_selected_module_cannot_shadow_another_source_at_its_wire_reference(occurrence):
+    left = ModuleRecord("part@marked", "label", version="1", evidence_refs=("source:left",),
+                        mount_classes=frozenset({"stand"}))
+    right = replace(left, evidence_refs=("source:right",))
+    if occurrence == "opaque-delimiter":
+        right = replace(left, module_id="part", version="marked@1")
+    blueprint = replace(_blueprint(), hardpoints=(HardpointContract("support", "stand"),))
+    via_loadout = occurrence == "loadout"
+    options = dict(
+        assembly_id="labels", blueprint=blueprint,
+        selections=(ModuleSelection("primary", "left"), ModuleSelection("secondary", "left" if via_loadout else "right")),
+        loadout=(LoadoutSelection("support", "right"),) if via_loadout else (),
+    )
+    # Only selected occurrences participate. Equivalent aliases still coalesce,
+    # and an unrelated mapping entry does not change this resolver's read scope.
+    good = resolve_platform_assembly(**options, modules={"left": left, "right": replace(left), "unused": right})
+    assert dict(good.modules)["primary"] == "part@marked@1"
+    with pytest.raises(PlatformAssemblyError, match="native_module_reference_ambiguous:part@marked@1"):
+        resolve_platform_assembly(**options, modules={"left": left, "right": right})
+
+
 def test_failed_slot_attempt_does_not_claim_slot():
     with pytest.raises(PlatformAssemblyError) as info:
         _resolve((
@@ -224,9 +266,10 @@ def test_display_typed_metadata_checks_exact_ids_across_owner_occurrences(slot):
         "display", "1", "display", slots=((slot, "label"),),
         hardpoints=(HardpointContract("support", "stand", allowed_kinds=frozenset({"card"})),),
     )
+    label_sources = ["label-doc", "manifest:one"]
     records = {
         "label@1": ModuleRecord(
-            "label", "label", capabilities=frozenset({"note"}), evidence_refs=("label-doc",),
+            "label", "label", capabilities=frozenset({"note"}), evidence_refs=label_sources,
             content_digest="a" * 64, native_ref="label-source",
         ),
         "card@1": ModuleRecord(
@@ -250,6 +293,7 @@ def test_display_typed_metadata_checks_exact_ids_across_owner_occurrences(slot):
         plan=plan, blueprint=blueprint, modules=records, source_type_name="Display", request_id="metadata",
         placement=SpawnPlacement(), capability_vocabulary=vocabulary,
     )
+    label_sources.clear()
     if slot == "loadout:support":
         # The old wire format deliberately uses literal delimiters. Reject its
         # exact cross-occurrence collision before validating projected fields.
@@ -263,3 +307,7 @@ def test_display_typed_metadata_checks_exact_ids_across_owner_occurrences(slot):
             "display:label:note", "display:loadout:support:note",
         )
         assert expanded.resolved_spawn_plan.resolved_capabilities == expanded.capability_bundle.capabilities
+        label, card = expanded.capability_bundle.capabilities
+        assert label.evidence_refs[:2] == ("label-doc", "manifest:one")
+        assert card.evidence_refs[0] == "card-doc"
+        assert "card-doc" not in label.evidence_refs and "label-doc" not in card.evidence_refs
