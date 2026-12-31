@@ -1,5 +1,4 @@
 #include "systems/domains/naval/ship_motion_system.h"
-#include "systems/core/publication_latch.h"
 
 #include "components/physics/physics_input_policy.h"
 
@@ -194,11 +193,10 @@ void compute(Candidate &candidate, flecs::world &world, double dt, double curren
 void require_quiescent(const flecs::world &world) {
     if (const auto *state = execution(world)) state->require_quiescent("ship_motion");
 }
-void require_resettable(const flecs::world &world) {
-    if (const auto *state = execution(world)) state->require_resettable("ship_motion");
-}
-void reset_execution(flecs::world &world) {
-    if (auto *state = execution(world)) state->reset("ship_motion");
+PublicationLatch *prepare_reset(const flecs::world &world) {
+    auto *state = execution(world);
+    if (state) state->require_resettable("ship_motion");
+    return state;
 }
 } // namespace ship_motion
 

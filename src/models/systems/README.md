@@ -8,6 +8,15 @@ is routed through `models/domains/naval/naval_sensor_maritime_adapter.h` rather 
 owned directly in the generic sensor model. It does not own full ground sensing
 or land C2 runtime behavior.
 
+## Default sensor near-field and callback behavior
+
+Visual, infrared (including flares) and ESM inverse-square signal strength use a
+one-metre distance floor, matching the SNR proxy. This does not change measured
+range or geometry: distinct coincident entities still have zero noiseless range.
+After a target or jammer callback fails, the model skips further child calls and
+lets Flecs finish iteration before rethrowing the first exception. This applies
+to cached queries and temporary queries used during deferred execution.
+
 ## Allowed
 
 - Replaceable computational models for platform systems such as sensor, acoustic/sonar, track, data-link, etc.

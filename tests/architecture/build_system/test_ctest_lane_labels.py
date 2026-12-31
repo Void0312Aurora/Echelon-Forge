@@ -147,7 +147,14 @@ def test_physical_process_qualification_entries_do_not_repeat_release_aggregate(
   inventory = {str(row["name"]): row for row in _ctest_inventory()}
   aggregate = inventory["ef_test_all"]
   assert aggregate["command"]
-  for name in ("reference_physics_admission", "reference_physics_execution", "ship_motion_publication"):
+  for name in (
+    "reference_physics_admission",
+    "reference_physics_execution",
+    "aerodynamics_publication",
+    "sensor_publication",
+    "ship_motion_publication",
+    "submarine_publication",
+  ):
     focused = inventory[name]
     labels = _labels(focused)
     assert "qualification" in labels

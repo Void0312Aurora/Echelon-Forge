@@ -1,5 +1,4 @@
 #include "systems/domains/naval/submarine_motion_system.h"
-#include "systems/core/publication_latch.h"
 
 #include "components/basic/common.h"
 #include "components/combat/common/damage_common.h"
@@ -209,11 +208,10 @@ void compute(Candidate &c, IEnvironmentModel *environment, double dt) {
 void require_quiescent(const flecs::world &world) {
     if (const auto *state = execution(world)) state->require_quiescent("submarine_motion");
 }
-void require_resettable(const flecs::world &world) {
-    if (const auto *state = execution(world)) state->require_resettable("submarine_motion");
-}
-void reset_execution(flecs::world &world) {
-    if (auto *state = execution(world)) state->reset("submarine_motion");
+PublicationLatch *prepare_reset(const flecs::world &world) {
+    auto *state = execution(world);
+    if (state) state->require_resettable("submarine_motion");
+    return state;
 }
 } // namespace submarine_motion
 
