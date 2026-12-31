@@ -56,3 +56,24 @@ callback-time source change、failure fence 和独立 reset。更广 Air force/s
 damage publication 与 validity 仍各自归原 owner。Direct/trace 首次失败与 callback-time reset
 也有独立门禁；zero/low/high-speed history 经原 native codec 到独立 receiver 后比较 future
 AeroState，不新增 private solver serializer。
+
+## 推进发布与生命周期
+
+`ComputePropulsion` 先私下准备完整匹配 engine population 的 spool、dry-thrust、afterburner
+state，复用原 control precedence、damage-scaled tuning、atmosphere resolver、transient law，
+保留 negative independent-lag sentinel、finite command clipping、zero-capacity unmodelled fuel、
+empty-reserve cutoff/relight。Stage 在这些有界操作前验证 raw consumed value；density 非负、
+temperature 正数。Nonfinite AeroState Mach 仍走显式 finite ground-speed/sound fallback；
+pressure/wind 不属此推进 law 的输入，选择 finite AeroState Mach 时也不消费 sound speed。
+
+全部 provider call 完成、重查选定 provider 与 consumed command/config/fuel/kinematic input、
+prior Propulsion target 后，才唯一 scalar-copy publication。Source 变化、standard/allocation/
+unknown fault 均锁存失败，本 owner 不发布 candidate；其他 stage/trusted callback 效果不回滚。
+此处 atmosphere 没有完整 revision 合同，provider identity 不冒充该证明。
+
+Kernel retry、native export/restore、direct/exact-stage trace 阻断 active/failed propulsion。
+Episode reset 在退休 entity 前拦 callback-time invocation，再清除 health；facade 沿原可 reset
+quarantine。Future spool/AB state 仍在既有 component/native codec，per-call candidate 可丢弃。
+[Publication/lifecycle 测试](../../../tests/test_propulsion_publication.cpp)覆盖 late failure、current
+inputs、native/facade fence 与独立 future；[数值/damage/fuel 回归](../../../tests/test_propulsion_logistics.cpp)
+保持既有兼容证据。这不是 force-sum/full-flight/sensor/damage/whole-step atomicity 或已校准 engine。

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 #include <flecs.h>
 
@@ -62,6 +63,7 @@ inline double propulsion_ram_factor(const EngineTuning &tuning, double mach) {
     if (mach > tuning.ram_decay_start_mach) {
         factor -= tuning.ram_decay_gain * (mach - tuning.ram_decay_start_mach);
     }
+    if (!std::isfinite(factor)) throw std::runtime_error("nonfinite propulsion ram factor");
     return std::max(0.6, factor);
 }
 
@@ -102,6 +104,11 @@ resolve_propulsion_atmosphere_inputs(const Transform &transform, const Velocity 
                                      const EnvironmentModelRef *env_ref) {
     PropulsionAtmosphereInputs inputs{};
     const AtmosphericData atm = aero_physics::sample_atmosphere(transform, env_ref);
+    if (!std::isfinite(atm.air_density) || atm.air_density < 0 || !std::isfinite(atm.temperature) ||
+        atm.temperature <= 0) {
+        throw std::runtime_error(
+            "propulsion requires nonnegative density and positive temperature");
+    }
     const double oat_temperature_k = atm.temperature;
     const double speed_of_sound = atm.speed_of_sound;
     inputs.sigma = atm.air_density / kPropulsionSeaLevelDensity;
@@ -114,6 +121,10 @@ resolve_propulsion_atmosphere_inputs(const Transform &transform, const Velocity 
 
     const double speed = std::sqrt((velocity.vx * velocity.vx) + (velocity.vy * velocity.vy) +
                                    (velocity.vz * velocity.vz));
+    if (!std::isfinite(speed) || !std::isfinite(speed_of_sound) || speed_of_sound <= 0) {
+        throw std::runtime_error(
+            "propulsion fallback requires finite speed and positive sound speed");
+    }
     inputs.mach = aero_physics::mach_from_speed(speed, speed_of_sound);
     return inputs;
 }
@@ -199,9 +210,15 @@ inline void advance_propulsion_state(Propulsion &propulsion, const EngineTuning 
     const double theta_factor = std::pow(theta, tuning.thrust_theta_exponent);
     const double ram_factor = propulsion_ram_factor(tuning, atmosphere.mach);
     const double installed_factor = sigma_factor * theta_factor * ram_factor;
+    // At idle, zero times an infinite factor becomes NaN and max(0, NaN)
+    // would otherwise hide the failed calculation as a valid zero thrust.
+    if (!std::isfinite(installed_factor))
+        throw std::runtime_error("nonfinite propulsion installed factor");
 
     propulsion.current_thrust_n =
         (propulsion.dry_thrust_state_n + ab_extra_thrust_n) * installed_factor;
+    if (!std::isfinite(propulsion.current_thrust_n))
+        throw std::runtime_error("nonfinite propulsion thrust");
     propulsion.current_thrust_n =
         canonicalize_propulsion_force_scalar(std::max(0.0, propulsion.current_thrust_n));
     propulsion.afterburner_active = propulsion.ab_state >= 0.15;
@@ -335,36 +352,11 @@ measure_propulsion_step_transient(const EngineTuning &tuning, double initial_thr
     return metrics;
 }
 
-inline void register_propulsion_system(flecs::world &ecs) {
-    ecs.system<Propulsion, const Transform, const Velocity, const FlightModel, const AeroState>(
-           "ComputePropulsion")
-        .kind(flecs::OnUpdate)
-        .run([](flecs::iter &it) {
-            const EnvironmentModelRef *env_ref = it.world().get<EnvironmentModelRef>();
-            const double dt = physics_runtime::resolve_integrator_dt(it.delta_time());
+void register_propulsion_system(flecs::world &ecs);
 
-            while (it.next()) {
-                auto propulsion = it.field<Propulsion>(0);
-                auto transform = it.field<const Transform>(1);
-                auto velocity = it.field<const Velocity>(2);
-                auto aero = it.field<const AeroState>(4);
-
-                for (auto i : it) {
-                    const flecs::entity entity = it.entity(i);
-                    const ResolvedAirControlInput control_input = resolve_air_control_input(
-                        entity.get<PilotAction>(), entity.get<MissionCommandControlState>(),
-                        nullptr, nullptr, 0.0);
-                    const double throttle_command = control_input.throttle_command;
-                    const EngineTuning runtime_tuning = resolve_propulsion_runtime_tuning(
-                        propulsion[i], entity.get<EngineTuning>(),
-                        entity.get<AircraftDamageState>(), entity.get<AircraftDamageBaseline>());
-                    const PropulsionAtmosphereInputs atmosphere =
-                        resolve_propulsion_atmosphere_inputs(transform[i], velocity[i], &aero[i],
-                                                             env_ref);
-                    advance_propulsion_state(propulsion[i], runtime_tuning, throttle_command, dt,
-                                             atmosphere, entity.get<FuelSystem>());
-                }
-            }
-        });
-}
+namespace propulsion {
+void require_quiescent(const flecs::world &world);
+void require_resettable(const flecs::world &world);
+void reset_execution(flecs::world &world);
+} // namespace propulsion
 } // namespace flight_dynamics

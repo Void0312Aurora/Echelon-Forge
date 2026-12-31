@@ -68,3 +68,32 @@ direct/trace failure fences, callback-time reset rejection and independent reset
 Zero/low/high-speed history also continues through the existing native codec into
 an independent receiver with identical future AeroState. Broader Air force, sensing and
 damage publication/validity remain separate owner obligations.
+
+## Propulsion publication and lifetime
+
+`ComputePropulsion` privately prepares the complete matched engine population,
+including spool, dry-thrust and afterburner state. It reuses the existing control
+precedence, damage-scaled tuning, atmosphere resolver and transient law, including
+the negative independent-lag sentinel, finite command clipping, zero-capacity
+unmodelled fuel and empty-reserve cutoff/relight. The stage validates consumed raw
+values before those bounded operations; density must be nonnegative and temperature
+positive. Nonfinite AeroState Mach retains the explicit finite ground-speed/sound
+fallback. Pressure and wind are not inputs to this propulsion law; sound speed is
+not consumed when finite AeroState Mach is selected.
+
+All provider calls finish before publication. The selected provider and consumed
+command/config/fuel/kinematic inputs, as well as prior Propulsion targets, are
+rechecked before the sole scalar-copy barrier. Source changes and standard,
+allocation or unknown faults latch the owner and publish none of its candidates.
+Trusted callback effects and other stages are not rolled back. Atmosphere has no
+complete revision contract here; provider identity does not prove such a revision.
+
+Kernel step retries, native export/restore and direct/exact-stage tracing reject
+active/failed propulsion. Episode reset rejects callback-time invocation before
+retiring entities and clears health; facade uses its existing resettable quarantine.
+Future spool/AB state stays in the existing component/native codec, while per-call
+candidates are disposable. [Publication/lifecycle tests](../../../tests/test_propulsion_publication.cpp)
+cover late failure, current inputs, native/facade fences and independent futures;
+[numerical/damage/fuel regressions](../../../tests/test_propulsion_logistics.cpp)
+remain the existing compatibility evidence. This is not force-sum, complete-flight,
+sensor/damage or whole-step atomicity, or calibrated engine validation.
