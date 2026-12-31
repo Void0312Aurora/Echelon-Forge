@@ -1016,9 +1016,10 @@ SimulationKernel::commit_wind_field(const runtime::environment::WindFieldParamet
     if (!parameters.finite()) return Admission::InvalidParameters;
     // The actual provider is the sole final publisher. Bypass the compatibility
     // setter's reservation check only for this exact current owner-issued writer.
+    // As with set_wind, a provider may mutate before throwing.
+    world_state_mutated_ = true;
     environment_model()->set_wind(parameters.speed_mps, parameters.direction_from_deg,
                                   parameters.shear_mps_per_km);
-    world_state_mutated_ = true;
     wind_field_writer_.reset();
     wind_field_writer_source_.reset();
     return Admission::Admitted;

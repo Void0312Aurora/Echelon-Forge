@@ -126,6 +126,62 @@ void check_same_state(const GroundState &expected, SimulationKernel &kernel) {
 } // namespace
 
 TEST_SUITE("environment_fixture_transactions") {
+    TEST_CASE("wind source is independent of elevation and retires on changes to wind or frame") {
+        auto model = make_default_environment_model();
+        auto sibling = make_default_environment_model();
+        const auto initial = model->wind_field_source_reference();
+        const auto terrain = model->terrain_elevation_source_reference();
+        REQUIRE(initial);
+        REQUIRE(terrain);
+        CHECK_FALSE(initial->same_current_source(*sibling->wind_field_source_reference()));
+        model->set_wind(12, -90, 2);
+        const auto selected = model->wind_field_source_reference();
+        REQUIRE(selected);
+        CHECK_FALSE(selected->same_current_source(*initial));
+        CHECK(terrain->same_current_source(*model->terrain_elevation_source_reference()));
+        CHECK(model->get_atmosphere_at(0, 0, 1000).wind_velocity.x == doctest::Approx(14));
+        IEnvironmentModel::Settings settings;
+        REQUIRE(model->export_settings(&settings));
+        REQUIRE(model->restore_settings(settings));
+        CHECK(selected->same_current_source(*model->wind_field_source_reference()));
+        settings.wind_speed_mps = std::numeric_limits<double>::infinity();
+        CHECK_FALSE(model->restore_settings(settings));
+        CHECK(selected->same_current_source(*model->wind_field_source_reference()));
+        settings.wind_speed_mps = 20;
+        REQUIRE(model->restore_settings(settings));
+        const auto restored = model->wind_field_source_reference();
+        REQUIRE(restored);
+        CHECK_FALSE(selected->same_current_source(*restored));
+        auto anchor = model->get_geodetic_anchor();
+        anchor.height_m += 1;
+        model->set_geodetic_anchor(anchor);
+        CHECK_FALSE(restored->same_current_source(*model->wind_field_source_reference()));
+    }
+
+    TEST_CASE("wind rejects nonfinite input before clipping or marking the World dirty") {
+        WorldBatchRuntime runtime(1);
+        auto &kernel = runtime.world_raw_quarantine(0);
+        const auto before = runtime.read_wind_field(0, 0);
+        auto model = make_default_environment_model();
+        const auto initial = model->wind_field_source_reference();
+        REQUIRE(initial);
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        for (const auto args :
+             {runtime::environment::WindFieldParameters{nan, 0, 0}, {0, nan, 0}, {0, 0, nan}}) {
+            SimulationKernelTerrainTestAccess::clear_world_state_mutated(kernel);
+            CHECK_THROWS_AS(
+                kernel.set_wind(args.speed_mps, args.direction_from_deg, args.shear_mps_per_km),
+                std::invalid_argument);
+            CHECK_FALSE(SimulationKernelTerrainTestAccess::world_state_mutated(kernel));
+            CHECK_THROWS_AS(
+                model->set_wind(args.speed_mps, args.direction_from_deg, args.shear_mps_per_km),
+                std::invalid_argument);
+            CHECK(initial->same_current_source(*model->wind_field_source_reference()));
+            CHECK(runtime.wind_field_readout_is_current(before));
+        }
+        CHECK_THROWS_AS((void)runtime.read_wind_field(0, nan), std::invalid_argument);
+    }
+
     TEST_CASE("wind is an independent metric Field with one current setup writer") {
         using namespace runtime::environment;
         static_assert(!std::is_default_constructible_v<WindFieldReadout>);
@@ -165,6 +221,7 @@ TEST_SUITE("environment_fixture_transactions") {
               WindFieldAdmission::SourceNotCurrent);
 
         const auto wind_writer = runtime.bind_wind_field_writer("independent.wind", current);
+        CHECK_THROWS_AS(kernel.set_geodetic_anchor(30, 120, 0), std::logic_error);
         const auto terrain_writer =
             runtime.bind_terrain_resource_writer("independent.terrain", terrain);
         CHECK(runtime.commit_terrain_resource(resource_request(eastern_root()), terrain_writer) ==
@@ -248,23 +305,6 @@ TEST_SUITE("environment_fixture_transactions") {
                   facade.native_snapshot_facts(0).state_digest);
             CHECK(facade.wind_field_readout_is_current(source));
         }
-    }
-
-    TEST_CASE("wind rejects nonfinite input before clipping without source or mutation change") {
-        WorldBatchRuntime runtime(1);
-        auto &kernel = runtime.world_raw_quarantine(0);
-        const auto initial = runtime.read_wind_field(0, 0);
-        const double nan = std::numeric_limits<double>::quiet_NaN();
-        for (const auto args :
-             {runtime::environment::WindFieldParameters{nan, 0, 0}, {0, nan, 0}, {0, 0, nan}}) {
-            SimulationKernelTerrainTestAccess::clear_world_state_mutated(kernel);
-            CHECK_THROWS_AS(
-                kernel.set_wind(args.speed_mps, args.direction_from_deg, args.shear_mps_per_km),
-                std::invalid_argument);
-            CHECK_FALSE(SimulationKernelTerrainTestAccess::world_state_mutated(kernel));
-            CHECK(runtime.wind_field_readout_is_current(initial));
-        }
-        CHECK_THROWS_AS((void)runtime.read_wind_field(0, nan), std::invalid_argument);
     }
 
     TEST_CASE("explicit terrain setup writer has exclusive current scope and one final publisher") {

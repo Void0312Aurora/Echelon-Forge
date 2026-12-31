@@ -4,6 +4,8 @@
 #include "core/engine/testing/simulation_kernel_terrain_test_access.h"
 #include "core/engine/world_batch_runtime.h"
 #include "models/environment/eastern_plain_fixture_data.h"
+#include "runtime/facade/internal/testing/runtime_facade_test_access.h"
+#include "runtime/facade/runtime_facade.h"
 #include "tests/terrain_raster_fixture.h"
 
 #include <filesystem>
@@ -47,6 +49,40 @@ auto request() {
 } // namespace
 
 TEST_SUITE("terrain_elevation_regions") {
+    TEST_CASE("facade regions follow their World and logical raster across storage changes") {
+        RuntimeFacade facade(2);
+        auto &batch =
+            runtime::facade::testing::RuntimeFacadeTestAccess::world_batch_runtime(facade);
+        const Bounds bounds{0, 0, 67, 45};
+        CHECK_FALSE(facade.read_terrain_elevation_region(0, bounds));
+        for (std::size_t i : {0U, 1U}) {
+            REQUIRE(SimulationKernelTerrainTestAccess::replace_raster(batch.world_raw_quarantine(i),
+                                                                      data()));
+        }
+        const auto whole = facade.read_terrain_elevation_region(0, bounds);
+        const auto sibling = facade.read_terrain_elevation_region(1, bounds);
+        REQUIRE(whole);
+        REQUIRE(sibling);
+        CHECK(whole->world_index() == 0);
+        CHECK(whole->minimum_m() == 56);
+        CHECK(whole->maximum_m() == 133);
+        const auto child = facade.refine_terrain_elevation_region(*whole, {10, 10, 40, 30});
+        REQUIRE(child);
+        CHECK(child->relation_to(*whole) == Relation::StrictRefinement);
+        CHECK_FALSE(facade.refine_terrain_elevation_region(*whole, bounds));
+        REQUIRE(facade.set_terrain_raster_layout(
+            0, runtime::environment::TerrainRasterLayout::ColumnMajor));
+        CHECK_FALSE(facade.terrain_elevation_region_is_current(*whole));
+        CHECK_FALSE(facade.refine_terrain_elevation_region(*whole, child->bounds()));
+        const auto current = facade.correspond_terrain_elevation_region(*whole);
+        REQUIRE(current);
+        CHECK(current->same_logical_region(*whole));
+        CHECK(facade.terrain_elevation_region_is_current(*current));
+        batch.reset_world(0);
+        CHECK_FALSE(facade.correspond_terrain_elevation_region(*current));
+        CHECK(facade.terrain_elevation_region_is_current(*sibling));
+    }
+
     TEST_CASE("owner regions preserve exact cell ranges and source frame datum through recursive "
               "refinement") {
         static_assert(!std::is_default_constructible_v<Region>);

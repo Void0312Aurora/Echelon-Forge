@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <map>
 #include <set>
 
@@ -25,12 +26,20 @@ SimulationKernel::capture_child_of_partition(const WorldEntityRef &root) const {
     using Node = runtime::state::ChildOfPartitionNode;
     std::map<std::uint64_t, Node> population;
     std::multimap<std::uint64_t, std::uint64_t> children;
+    // A container allocation can fail. Finish the Flecs cursor before rethrowing.
+    std::exception_ptr failure;
     ecs.each([&](flecs::entity entity, const SimObject &) {
-        const auto *serial = entity.get<StableEntitySerial>();
-        const auto parent = ecs_get_target(ecs.c_ptr(), entity.id(), EcsChildOf, 0);
-        population.emplace(entity.id(), Node{entity.id(), serial ? serial->value : 0, parent});
-        if (parent != 0) children.emplace(parent, entity.id());
+        if (failure) return;
+        try {
+            const auto *serial = entity.get<StableEntitySerial>();
+            const auto parent = ecs_get_target(ecs.c_ptr(), entity.id(), EcsChildOf, 0);
+            population.emplace(entity.id(), Node{entity.id(), serial ? serial->value : 0, parent});
+            if (parent != 0) children.emplace(parent, entity.id());
+        } catch (...) {
+            failure = std::current_exception();
+        }
     });
+    if (failure) std::rethrow_exception(failure);
     const auto selected = population.find(root.entity_id);
     if (selected == population.end() || selected->second.parent_id != 0) {
         child_of_partition_cache_.erase(root.entity_id);

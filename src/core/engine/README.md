@@ -32,6 +32,7 @@ The `SimulationKernel` public API stays in `simulation_kernel.h`. The implementa
   Read-only, owner-checked index of an existing top-level SimObject ChildOf
   subtree. Derived indexes are disposable, revalidated against native storage
   and never used as hierarchy-write authority or state-transfer data.
+  It also checks and commits station relations for reserved source ships.
 - `simulation_kernel_command_surface.*`
   Narrow non-owning command/read surfaces used by batch/facade-facing code so new
   call sites do not need to depend directly on the full `SimulationKernel`
