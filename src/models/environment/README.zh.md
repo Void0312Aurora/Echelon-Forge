@@ -92,7 +92,7 @@ child 并比较。如果装载请求或原有夹具操作已经加载 Eastern �
 
 ### 递归 elevation 查询分区
 
-既有 terrain LOS consumer 使用 owner-private
+精确子区域查询使用 Environment 私有的
 [`ElevationPartitionIndex`](elevation_partition_index.h)。Binary refinement tree 将半开
 logical cell rectangle 递归分到有界 leaf；children 无重叠或遗漏地覆盖 parent。每个 summary
 保留 descendant source cells 的精确 min/max（metre、原 raster frame/datum）。这是有损 derived
@@ -100,13 +100,12 @@ view，不是第二 elevation Field 或可逆 coarse surface；partial-leaf quer
 coverage 返回空 range。Signed/anisotropic step 与 row/column layout 通过原 raster owner 映射，
 不推断新 frame。
 
-只有实际 rounded ray 的最小有限高度不低于 bounding maximum 时，LOS 才用该上界证明原
-interior samples 全 clear；其他情况运行原逐 sample 路径，保留 first blocker、coverage failure
-和 provenance。`sample_count` 表示逻辑上决定的 sample 数，不是 memory access 次数。该索引
-不改变 sampling、terrain source、physical fidelity 或 Ground 晋升边界。
+栅格校验时同步记录整幅高程的最小值和最大值。短射线按原顺序采样。对于至少 32 个间隔的
+射线，只有两端绝对高度都不低于整幅最高点时，才检查实际舍入后的首尾内部样本是否在
+覆盖范围内，且高度有限、不低于最高点。证明不充分时从首个样本开始原序检查，保留首个
+遮挡点、覆盖失败和逻辑 `sample_count`。LOS 不构建分区索引，也不扫描矩形边缘的叶节点。
 
-首个适用 query 私下构建全部 immutable index，再发布 cache。它可丢弃、不序列化；receiver
-restore 后重建。Exact storage permutation 保留 cell correspondence 与 cache；新 raster
+仅精确子区域查询按需构建不可变索引；缓存可丢弃且不序列化。Exact storage permutation 保留 cell correspondence 与 cache；新 raster
 publication 丢弃 cache，失败 replacement、wind 和 surface-only 变化保留。独立 Environment
 owner 构建独立 cache，仍适用既有 caller-serialized provider/kernel operation scope。这些
 query partition 归单一 Environment authority，不是独立 commit/lifetime owner、通用 recursive
@@ -118,7 +117,7 @@ representation/permission API、跨 World correspondence 或 AMR。
 [`TerrainElevationRegion`](../../runtime/contracts/environment/terrain_elevation_region.h)：
 仅在实测 raster 生效且 frame/datum 已声明时，接受非空 half-open source-cell rectangle。
 Receipt 保留 source instance、logical/representation revision、grid geometry、coverage 和
-精确 metre extrema。Analytic fallback 或未知 metadata 不升级为 region authority。
+精确 metre extrema。Analytic fallback 或缺失的 frame/datum 标签 不升级为 region authority。
 它是有损 range view，不是重建 height、新 Field、数值 resolution 或 task visibility／movement／write permission。
 
 Owner 检查 currentness 和严格包含的 refinement。支持递归嵌套 region，以及重叠 parent 的共同
@@ -128,9 +127,11 @@ Region 比较要求同 current source 和 geometry。Exact storage permutation �
 显式 correspondence 得到新 receipt，logical cells/extrema 不变，但不复活旧 representation。
 新 logical publication、frame/datum、provider 或 lifetime 即使 bytes 相同也不对应。
 
-普通 terrain LOS 在 metadata 允许时消费 region range proof；rounded ray bound、原 source
-sampling/count/first blocker 保留。未知 metadata 的 legacy fixture 仍用既有 private index
-优化，不伪造 frame/datum。Range facts/index 可丢弃、不序列化且 receiver-local；selected
+空的 frame 或 datum 标签不产生区域凭据。固定 Eastern Plain 数据的
+`source_provider_native_unspecified` 明确表示提供方未指明垂直基准，允许同一来源内按原始
+米值比较，不表示已知物理基准，也不能据此跨来源匹配。
+
+Range facts/index 可丢弃、不序列化且 receiver-local；selected
 native terrain resource 在新 receiver 重建它们，不带来跨 World authority 或独立 spatial commit owner。
 
 Trusted kernel 的旧 terrain-profile、fixture-load、frame setter 现先遵守 active terrain
@@ -163,7 +164,7 @@ receipt；kernel 旧 setter 也遵守当前 reservation。Readout/label 不授 P
 right，该 scope 不是 spatial tile。
 
 Wind 与 elevation 即使同 provider 也为不同逻辑 Field：terrain admission/layout、surface 变化
-保留 wind fact/reservation；wind 变化保留 elevation fact/derived LOS index。Geodetic frame
+保留 wind fact/reservation；wind 变化保留 elevation fact/derived elevation index。Geodetic frame
 变化使两者失效。Settings restore 仅在 wind 参数/frame 变化时退休 wind facts；完整 receiver
 restore 使用接收方自己的 World/source scope。原 settings 已覆盖影响未来的三个参数，不携带
 live writer/read receipt，因此 native branch 复用原 codec。Sample 可丢弃，参数是 persistent state。

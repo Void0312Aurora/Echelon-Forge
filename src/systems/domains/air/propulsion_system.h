@@ -63,6 +63,7 @@ inline double propulsion_ram_factor(const EngineTuning &tuning, double mach) {
     if (mach > tuning.ram_decay_start_mach) {
         factor -= tuning.ram_decay_gain * (mach - tuning.ram_decay_start_mach);
     }
+    if (!std::isfinite(factor)) throw std::runtime_error("nonfinite propulsion ram factor");
     return std::max(0.6, factor);
 }
 
@@ -209,9 +210,15 @@ inline void advance_propulsion_state(Propulsion &propulsion, const EngineTuning 
     const double theta_factor = std::pow(theta, tuning.thrust_theta_exponent);
     const double ram_factor = propulsion_ram_factor(tuning, atmosphere.mach);
     const double installed_factor = sigma_factor * theta_factor * ram_factor;
+    // At idle, zero times an infinite factor becomes NaN and max(0, NaN)
+    // would otherwise hide the failed calculation as a valid zero thrust.
+    if (!std::isfinite(installed_factor))
+        throw std::runtime_error("nonfinite propulsion installed factor");
 
     propulsion.current_thrust_n =
         (propulsion.dry_thrust_state_n + ab_extra_thrust_n) * installed_factor;
+    if (!std::isfinite(propulsion.current_thrust_n))
+        throw std::runtime_error("nonfinite propulsion thrust");
     propulsion.current_thrust_n =
         canonicalize_propulsion_force_scalar(std::max(0.0, propulsion.current_thrust_n));
     propulsion.afterburner_active = propulsion.ab_state >= 0.15;

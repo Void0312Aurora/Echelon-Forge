@@ -153,13 +153,12 @@ establish those capabilities.
 
 The Environment owner now has a concrete
 [recursive elevation query-partition index](../../../src/models/environment/README.md#recursive-elevation-query-partitions)
-consumed by its existing terrain LOS query. Parent/child coverage and exact
-source-cell min/max correspondence are explicit; an inconclusive summary returns
-to original cells rather than reconstructing a coarse surface. The disposable
-cache survives exact storage permutations, is discarded on raster replacement
-and is rebuilt by independent restored receivers. This closes that selected
-derived-index consumer, not generic refinement/permissions, cross-World
-correspondence, independent spatial write owners or a new logical Field.
+used by exact subregion reads. The existing terrain LOS query uses only the
+whole-grid maximum collected during validation; short rays and inconclusive
+bounds use the original ordered sample walk. The disposable subregion cache
+survives storage permutations and is discarded on raster replacement. Restored
+receivers rebuild it on demand. These queries do not create independent spatial
+write owners, cross-World correspondence or a new logical Field.
 
 The same owner also issues [measured region relations](../../../src/models/environment/README.md#measured-elevation-region-relations)
 with explicit cell coverage, geometry, frame/datum, source revisions and exact

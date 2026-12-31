@@ -14,6 +14,7 @@ namespace environment {
 class DefaultEnvironmentTestAccess {
   public:
     static bool replace_raster(IEnvironmentModel &model, TerrainRasterData data);
+    static std::size_t elevation_reads(const IEnvironmentModel &model);
     static std::shared_ptr<const ElevationPartitionIndex>
     cached_elevation_partitions(const IEnvironmentModel &model);
 };

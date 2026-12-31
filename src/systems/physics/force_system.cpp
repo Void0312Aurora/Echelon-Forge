@@ -1,4 +1,5 @@
 #include "systems/physics/force_system.h"
+#include "systems/core/publication_latch.h"
 
 #include "components/basic/common.h"
 #include "components/domains/air/command/control_input_resolution.h"
@@ -11,7 +12,6 @@
 #include <cmath>
 #include <memory>
 #include <stdexcept>
-#include <string>
 #include <vector>
 
 namespace force_projection {
@@ -33,27 +33,12 @@ double canonicalize_projected_force_scalar(double value) {
                            kProjectedForceScalarCanonicalQuantum;
     return std::abs(rounded) <= kProjectedForceScalarCanonicalQuantum * 0.5 ? 0.0 : rounded;
 }
-struct ExecutionState {
-    bool active = false;
-    bool failed = false;
-    std::string reason;
-    void fail(const char *detail) noexcept {
-        if (failed) return;
-        failed = true;
-        try {
-            reason = detail;
-        } catch (...) {
-            reason.clear();
-        }
-    }
-};
-ExecutionState *execution(const flecs::world &world) {
-    const auto id = ecs_lookup(world.c_ptr(), "ComputeForces");
-    if (!id) return nullptr;
-    const auto *system = ecs_system_get(world.c_ptr(), id);
-    if (!system || !system->ctx) throw std::logic_error("force projection context is missing");
-    return static_cast<ExecutionState *>(system->ctx);
+using runtime::systems::PublicationLatch;
+
+PublicationLatch *execution(const flecs::world &world) {
+    return PublicationLatch::find(world, "ComputeForces");
 }
+
 void require(bool value, const char *reason) {
     if (!value) throw std::runtime_error(reason);
 }
@@ -96,28 +81,19 @@ Candidate prepare(ForceAccumulator &prior, const Transform &transform, const Mas
 } // namespace
 
 void require_quiescent(const flecs::world &world) {
-    const auto *state = execution(world);
-    if (!state) return;
-    if (state->active) throw std::logic_error("force projection publication is active");
-    if (state->failed)
-        throw std::runtime_error("force_projection execution failed: " +
-                                 (state->reason.empty() ? "latched owner failure" : state->reason));
+    if (const auto *state = execution(world)) state->require_quiescent("force_projection");
 }
 void require_resettable(const flecs::world &world) {
-    const auto *state = execution(world);
-    require(!state || !state->active, "force projection reset during publication");
+    if (const auto *state = execution(world)) state->require_resettable("force_projection");
 }
 void reset_execution(flecs::world &world) {
-    auto *state = execution(world);
-    if (!state) return;
-    require_resettable(world);
-    *state = {};
+    if (auto *state = execution(world)) state->reset("force_projection");
 }
 } // namespace force_projection
 
 void register_force_system(flecs::world &ecs) {
     using namespace force_projection;
-    auto state = std::make_shared<ExecutionState>();
+    auto state = std::make_shared<PublicationLatch>();
     ecs.system<ForceAccumulator, const Transform, const Velocity, const Mass, const Propulsion,
                const FlightModel>("ComputeForces")
         .kind(flecs::OnUpdate)

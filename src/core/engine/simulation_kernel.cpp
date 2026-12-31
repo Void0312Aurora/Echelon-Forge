@@ -507,8 +507,10 @@ void SimulationKernel::set_wind(double speed_mps, double dir_from_deg, double sh
             wind_field_writer_source_->same_current_source(
                 source->within_scope(native_snapshot_incarnation_)))
             throw std::logic_error("wind Field already has an admitted setup writer");
-        model->set_wind(speed_mps, dir_from_deg, shear_mps_per_km);
+        // A custom provider can mutate before throwing. Invalidate the clean
+        // world after preflight, before handing control to the provider.
         world_state_mutated_ = true;
+        model->set_wind(speed_mps, dir_from_deg, shear_mps_per_km);
     }
 }
 

@@ -391,7 +391,7 @@ TEST_SUITE("environment_fixture_transactions") {
         runtime::environment::TerrainResourceClosure before, after;
         REQUIRE(environment::export_eastern_plain_terrain_closure(*source, &before));
         CHECK_FALSE(Access::cached_elevation_partitions(*source));
-        (void)source->get_terrain_line_of_sight_observation(0, 0, 100, 100, 0, 100);
+        REQUIRE(source->read_terrain_elevation_region({0, 0, 8, 8}));
         const auto cached = Access::cached_elevation_partitions(*source);
         REQUIRE(cached);
         REQUIRE(environment::export_eastern_plain_terrain_closure(*source, &after));
@@ -399,7 +399,7 @@ TEST_SUITE("environment_fixture_transactions") {
         CHECK(before.payload_sha256 == after.payload_sha256);
         REQUIRE(environment::restore_eastern_plain_terrain_closure(*receiver, after));
         CHECK_FALSE(Access::cached_elevation_partitions(*receiver));
-        (void)receiver->get_terrain_line_of_sight_observation(0, 0, 100, 100, 0, 100);
+        REQUIRE(receiver->read_terrain_elevation_region({0, 0, 8, 8}));
         REQUIRE(Access::cached_elevation_partitions(*receiver));
         CHECK(Access::cached_elevation_partitions(*receiver) != cached);
     }
@@ -822,6 +822,15 @@ TEST_SUITE("environment_fixture_transactions") {
         CHECK(point.source == IEnvironmentModel::TerrainPointSource::ArnisMetricRaster);
         CHECK(point.horizontal_frame == frozen::kHorizontalFrame);
         CHECK(point.vertical_datum == frozen::kVerticalDatum);
+        const auto region = model->read_terrain_elevation_region({0, 0, 1, 1});
+        REQUIRE(region);
+        CHECK(region->semantics().vertical_datum == "source_provider_native_unspecified");
+        CHECK(region->minimum_m() == point.elevation_m);
+        CHECK(region->maximum_m() == point.elevation_m);
+        // An explicit native label is local provenance, not a common datum.
+        auto sibling = make_default_environment_model();
+        REQUIRE(environment::load_eastern_plain_terrain_fixture(*sibling, copy.root));
+        CHECK_FALSE(sibling->correspond_terrain_elevation_region(*region));
         CHECK(point.elevation_source == frozen::kElevationSource);
         CHECK(point.surface_source == frozen::kSurfaceSource);
         CHECK(point.tile_id == frozen::kTileId);

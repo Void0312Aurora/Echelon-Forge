@@ -123,7 +123,7 @@ and [catalog rejection and retry](../../tests/test_unit_catalog_admission.cpp).
 
 ### Recursive elevation query partitions
 
-The existing terrain LOS consumer uses an owner-private
+Exact subregion queries use an owner-private
 [`ElevationPartitionIndex`](elevation_partition_index.h). Its binary refinement
 tree partitions half-open logical cell rectangles down to bounded leaves.
 Children exactly cover their parent, and each summary retains the exact minimum
@@ -133,16 +133,17 @@ invertible coarse surface. Partial-leaf queries read the original cells; invalid
 coverage returns no range. Signed/anisotropic grid steps and row/column storage
 layouts map through the original raster owner, not an inferred new frame.
 
-LOS may use an exact bounding maximum to prove all its original interior samples
-clear only when the minimum rounded ray height is finite and above that bound.
-Otherwise it executes the original per-sample path, preserving first blocker,
-coverage failure and sampling provenance. `sample_count` remains the logical
-samples decided, not a count of physical memory accesses. No numerical sampling,
-terrain source, physical fidelity or Ground promotion changes.
+Raster validation records the whole-grid extrema in the same pass. Short rays
+use the ordered sample walk. For rays of at least 32 intervals with both endpoints
+at or above the grid maximum, LOS checks coverage and finite heights at the
+actual rounded first and last interior samples. Monotonicity makes the whole
+raster a sufficient covering region if neither is below that maximum. Otherwise
+the original walk starts at the first sample. This preserves the first blocker,
+coverage failures, spacing and logical `sample_count`. LOS never builds the tree
+or scans partial leaves, even when an exact index is already available.
 
-The immutable index is built privately on the first eligible query and published
-only after completion. It is disposable and not serialized: a restored receiver
-reconstructs it. Exact storage permutation retains it because cell correspondence
+Only exact subregion reads build the immutable index on demand. It is disposable
+and not serialized. Exact storage permutation retains it because cell correspondence
 is unchanged. New raster publication discards it; failed replacement, wind and
 surface-only changes retain it. Independent Environment owners build independent
 caches. Access follows the existing caller-serialized provider/kernel operation
@@ -157,7 +158,7 @@ The actual provider now issues an immutable
 for a nonempty half-open source-cell rectangle only when a measured raster is
 active and its frame/datum are declared. The receipt retains the source instance,
 logical and representation revisions, grid geometry, coverage and exact metre
-extrema. Analytic fallback and unknown metadata do not become region authority.
+extrema. Analytic fallback and missing frame/datum labels do not become region authority.
 This is a lossy range view, not reconstructed heights, new Field identity, a
 numerical-resolution change, task visibility or movement/write permission.
 
@@ -171,10 +172,12 @@ receipt after an exact storage permutation, preserving logical cells and extrema
 it never reactivates the old representation receipt. A new logical publication,
 frame/datum, provider or lifetime does not correspond, even with equal bytes.
 
-The ordinary terrain LOS path consumes this range proof when metadata permits;
-its original rounded ray bounds, source sampling, count and first blocker remain.
-Unknown-metadata legacy fixtures keep their original private index optimization,
-not a fabricated frame/datum. Range facts and indexes are disposable, unserialized
+An empty frame or datum label does not qualify. The pinned Eastern Plain label
+`source_provider_native_unspecified` explicitly leaves the physical vertical datum
+unspecified. It supports comparisons of native metre values within that source,
+not a known physical datum, a conversion or cross-source matching.
+
+Range facts and indexes are disposable, unserialized
 and receiver-local; the selected native terrain resource reconstructs a new view.
 They add neither cross-World authority nor independent spatial commit owners.
 
@@ -217,7 +220,7 @@ never grants Policy decision/action rights, and this scope is not a spatial tile
 
 Wind and elevation are distinct logical Fields even in the same provider: terrain
 admission/layout and surface changes preserve wind facts and reservations; wind
-changes preserve elevation facts and its derived LOS index. Changed geodetic frame
+changes preserve elevation facts and its derived elevation index. Changed geodetic frame
 retires both. Settings restore invalidates wind facts when its parameters/frame
 change; full receiver restoration issues receiver-local World/source scopes.
 Existing settings carry all three future-relevant parameters, not live writers or

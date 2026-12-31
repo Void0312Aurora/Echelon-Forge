@@ -99,13 +99,61 @@ TEST_SUITE("terrain_line_of_sight") {
         CHECK((*single.range({0, 0, 1, 1}, at))[0] == at(0, 0));
     }
 
-    TEST_CASE("actual LOS index is disposable layout-independent and replacement-sensitive") {
+    TEST_CASE("LOS has bounded work without building or scanning exact region partitions") {
+        using Access = environment::DefaultEnvironmentTestAccess;
+        auto raster = terrain_raster_fixture::inclined_plane(257, 33, 1, 100, 0, 0);
+        raster.elevation = [](int col, int row) { return col == 1 && row == 0 ? 105.0F : 100.0F; };
+        auto model = make_default_environment_model();
+        auto data = terrain_raster_fixture::raster_data(raster);
+        data.horizontal_frame = "fixture.local_xy_m";
+        data.vertical_datum = "fixture.height_m";
+        REQUIRE(Access::replace_raster(*model, std::move(data)));
+        const auto check = [&](double y, double height, double end, Status status, unsigned samples,
+                               std::size_t reads) {
+            const auto before = Access::elevation_reads(*model);
+            const auto result =
+                model->get_terrain_line_of_sight_observation(0, y, height, end, y, height);
+            CHECK(result.status == status);
+            CHECK(result.sample_count == samples);
+            CHECK(Access::elevation_reads(*model) - before == reads + 2); // Both endpoints.
+            if (status == Status::Blocked) CHECK(result.blocking_x == 1);
+        };
+        check(0, 5, 3, Status::Visible, 2, 2); // Cold short ray.
+        CHECK_FALSE(Access::cached_elevation_partitions(*model));
+        check(0, 5, 256, Status::Visible, 255, 0); // Root proof includes equality.
+        check(32, 2, 256, Status::Blocked, 1, 1);  // The first interior cell blocks.
+        CHECK_FALSE(Access::cached_elevation_partitions(*model));
+        const auto whole = model->read_terrain_elevation_region({0, 0, 257, 33});
+        REQUIRE(whole);
+        CHECK(whole->minimum_m() == 100);
+        CHECK(whole->maximum_m() == 105);
+        CHECK_FALSE(Access::cached_elevation_partitions(*model));
+        REQUIRE(model->read_terrain_elevation_region({0, 0, 2, 2}));
+        const auto cached = Access::cached_elevation_partitions(*model);
+        REQUIRE(cached);
+        check(0, 5, 3, Status::Visible, 2, 2); // Warm short ray.
+        check(0, 5, 256, Status::Visible, 255, 0);
+        check(32, 2, 256, Status::Blocked, 1, 1);
+        check(0, 2, 256, Status::Visible, 255, 255); // Off-ray peak: inconclusive.
+        CHECK(Access::cached_elevation_partitions(*model) == cached);
+    }
+
+    TEST_CASE("exact region index is disposable layout-independent and replacement-sensitive") {
         using Access = environment::DefaultEnvironmentTestAccess;
         auto raster = terrain_raster_fixture::east_west_ridge(100.0F, 0.0F);
-        auto model = model_over(raster);
-        auto sibling = model_over(raster);
+        const auto install = [&](IEnvironmentModel &env) {
+            auto data = terrain_raster_fixture::raster_data(raster);
+            data.horizontal_frame = "fixture.local_xy_m";
+            data.vertical_datum = "fixture.height_m";
+            REQUIRE(Access::replace_raster(env, std::move(data)));
+        };
+        auto model = make_default_environment_model();
+        auto sibling = make_default_environment_model();
+        install(*model);
+        install(*sibling);
         CHECK_FALSE(Access::cached_elevation_partitions(*model));
         const auto source = *model->terrain_elevation_source_reference();
+        REQUIRE(model->read_terrain_elevation_region({2, 10, 19, 11}));
         CHECK(model->get_terrain_line_of_sight_observation(2, 10, 2, 18, 10, 2).status ==
               Status::Visible);
         const auto cached = Access::cached_elevation_partitions(*model);
@@ -129,21 +177,23 @@ TEST_SUITE("terrain_line_of_sight") {
         model->set_terrain_type("legacy");
         CHECK(Access::cached_elevation_partitions(*model) == cached);
         raster = terrain_raster_fixture::east_west_ridge(100.0F, 3.0F);
-        REQUIRE(Access::replace_raster(*model, terrain_raster_fixture::raster_data(raster)));
+        install(*model);
         CHECK_FALSE(Access::cached_elevation_partitions(*model));
         const auto blocked = model->get_terrain_line_of_sight_observation(2, 10, 2, 18, 10, 2);
         CHECK(blocked.status == Status::Blocked);
         CHECK(blocked.blocking_x == 10.0);
+        REQUIRE(model->read_terrain_elevation_region({2, 10, 19, 11}));
         REQUIRE(Access::cached_elevation_partitions(*model));
         CHECK(Access::cached_elevation_partitions(*model) != cached);
         REQUIRE(sibling->get_terrain_line_of_sight_observation(2, 10, 2, 18, 10, 2).status ==
                 Status::Visible);
+        REQUIRE(sibling->read_terrain_elevation_region({2, 10, 19, 11}));
         CHECK(Access::cached_elevation_partitions(*model) !=
               Access::cached_elevation_partitions(*sibling));
     }
 
     TEST_CASE(
-        "indexed LOS matches original sampled first-blocker semantics on signed metric grids") {
+        "bounded LOS matches original sampled first-blocker semantics on signed metric grids") {
         for (const double step_y : {-3.0, 3.0}) {
             auto raster = terrain_raster_fixture::inclined_plane(67, 45, 1.0, 100.0, 0.25, -0.5);
             raster.origin_x = 10.0;

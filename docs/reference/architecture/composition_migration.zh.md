@@ -129,13 +129,11 @@ refinement/correspondence、lossy reconstruction/error budget、cross-owner tran
 既有 transport owner 的 exact-edge writer 不替代这些原生 State/cache 目标；它只完成真实
 host-range consumer 的 serialized non-tree availability write/commit 与 overlap 边界。
 
-Environment owner 现有实际 terrain LOS consumer 使用
-[递归 elevation query-partition index](../../../src/models/environment/README.zh.md#递归-elevation-查询分区)。
-Parent/child coverage 与 source-cell exact min/max correspondence 显式定义；summary 证据不充分
-就回到原 cell，不重建 coarse surface。Disposable cache 随 exact layout permutation 保留，
-raster replacement 丢弃，独立 restored receiver 重建。这只闭合 selected derived-index
-consumer，不代表通用 refinement/permission、跨 World correspondence、独立 spatial write
-owner 或新 logical Field。
+Environment 的精确子区域查询按需使用
+[递归高程分区索引](../../../src/models/environment/README.zh.md#递归-elevation-查询分区)。
+LOS 只使用栅格校验时记录的整幅最高点；短射线或上界无法证明通视时按原序逐点采样。
+精确布局置换保留子区域缓存，替换栅格时丢弃，独立接收方按需重建。此查询不表示
+独立空间写入权、跨 World 对应或新的逻辑 Field。
 
 同一 owner 另有[实测 region 关系](../../../src/models/environment/README.zh.md#实测-elevation-region-关系)：
 显式 cell coverage、geometry、frame/datum、source revision 和精确 extrema。支持递归 strict
