@@ -30,6 +30,7 @@
 #include "systems/systems/sensor_system.h"
 #include "systems/domains/air/propulsion_system.h"
 #include "systems/physics/force_system.h"
+#include "systems/domains/naval/ship_motion_system.h"
 
 #include <spdlog/spdlog.h>
 
@@ -257,7 +258,7 @@ void SimulationKernel::reset(unsigned int seed) {
     const std::array publication_latches{
         aero_state::prepare_reset(ecs),       flight_dynamics::propulsion::prepare_reset(ecs),
         force_projection::prepare_reset(ecs), aerodynamics::prepare_reset(ecs),
-        sensor_scan::prepare_reset(ecs),
+        sensor_scan::prepare_reset(ecs),      ship_motion::prepare_reset(ecs),
     };
 #if defined(EF_RUNTIME_COMPOSITION_TESTING)
     if (fail_reset_allocation_for == this) {
@@ -332,6 +333,7 @@ void SimulationKernel::step() {
     force_projection::require_quiescent(ecs);
     aerodynamics::require_quiescent(ecs);
     sensor_scan::require_quiescent(ecs);
+    ship_motion::require_quiescent(ecs);
     // Fixed timestep update
     // We pass the fixed delta_time to progress
     // This overrides the internal clock measuring
@@ -353,6 +355,7 @@ void SimulationKernel::step() {
     force_projection::require_quiescent(ecs);
     aerodynamics::require_quiescent(ecs);
     sensor_scan::require_quiescent(ecs);
+    ship_motion::require_quiescent(ecs);
     require_reference_healthy();
 }
 
