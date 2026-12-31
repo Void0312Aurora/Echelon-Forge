@@ -77,3 +77,23 @@ quarantine。Future spool/AB state 仍在既有 component/native codec，per-cal
 [Publication/lifecycle 测试](../../../tests/test_propulsion_publication.cpp)覆盖 late failure、current
 inputs、native/facade fence 与独立 future；[数值/damage/fuel 回归](../../../tests/test_propulsion_logistics.cpp)
 保持既有兼容证据。这不是 force-sum/full-flight/sensor/damage/whole-step atomicity 或已校准 engine。
+
+## 气动效果发布与生命周期
+
+`ComputeAerodynamics` 现 snapshot 全部匹配 force/AeroState/stall history，以及实际消费的 tuning、
+physical surface、damage、gear、pilot、kinematic input；原 coefficient/stall-memory/ground-effect/
+air-relative direction/moment 方程在 private candidate 上执行。低 dynamic pressure 与 invalid
+reference area 保留原 skip，缺少 optional StallState 仍保持缺少；其余 consumed raw value 在
+clipping 前验证，全部 force/coefficient/stall result 必须 finite 后才发布。
+
+Terrain/atmosphere query 只见 prior publication，不见较早 candidate。重查 provider、optional
+wind/elevation Field source、consumed input/prior target 后，一次 scalar-copy 发布 force、
+AeroState 与原有 StallState。Late provider fault、invalid input、source 变化或 overflow 锁存
+failure，candidate 不 partial publish。无 optional reference 的 legacy provider 不证明 Field
+revision，更不推导完整 atmosphere revision/物理校准；trusted callback 与其他 stage 效果不回滚。
+
+Kernel retry/codec/direct/trace/callback-time reset 共用门禁，episode reset 退休 entity 并清 health，
+facade 沿原可 reset quarantine。Stall duration/progress 仍在原 component/native codec。
+[行为测试](../../../tests/test_aerodynamics_publication.cpp)覆盖 prior output、late fault、invalid/
+current input、typed source 退休、native/facade lifetime 和独立 stall/recovery future；原 additive
+coefficient、wind invariance、surface-damage 回归保留，不代表 full-flight/contact/sensor/damage atomicity。
