@@ -21,6 +21,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "models/environment/elevation_partition_index.h"
+
 namespace {
 
 struct WeatherZoneImpl {
@@ -77,6 +79,47 @@ struct RasterGrid {
     std::string elevation_source;
     std::string surface_source;
     std::string tile_id;
+    // Accumulate the root range in the mandatory cell validation pass. A LOS
+    // proof never builds the exact subregion index or scans partial leaves.
+    std::array<double, 2> full_elevation_range{std::numeric_limits<double>::infinity(),
+                                               -std::numeric_limits<double>::infinity()};
+
+    // Immutable logical-cell summaries survive exact storage permutations.
+    // A new raster starts without this disposable, lazily built query cache.
+    mutable std::shared_ptr<const environment::ElevationPartitionIndex> elevation_partitions;
+
+#ifdef EF_ENVIRONMENT_TESTING
+    mutable std::size_t elevation_reads = 0;
+#endif
+    double read_elevation(std::size_t index) const {
+#ifdef EF_ENVIRONMENT_TESTING
+        // Count actual cell visits, including index builds and partial leaves.
+        ++elevation_reads;
+#endif
+        return elevation[index];
+    }
+
+    const environment::ElevationPartitionIndex &partition_index() const {
+        if (!elevation_partitions) {
+            auto candidate = std::make_shared<const environment::ElevationPartitionIndex>(
+                width, height, [this](int col, int row) {
+                    return read_elevation(storage_index(static_cast<std::size_t>(col),
+                                                        static_cast<std::size_t>(row)));
+                });
+            elevation_partitions = std::move(candidate);
+        }
+        return *elevation_partitions;
+    }
+
+    std::optional<std::array<double, 2>>
+    elevation_range(runtime::environment::TerrainCellBounds bounds) const {
+        if (bounds == runtime::environment::TerrainCellBounds{0, 0, width, height})
+            return full_elevation_range;
+        return partition_index().range(bounds, [this](int col, int row) {
+            return read_elevation(
+                storage_index(static_cast<std::size_t>(col), static_cast<std::size_t>(row)));
+        });
+    }
 
     static double distance_squared_to_segment(double x, double y, double x1, double y1, double x2,
                                               double y2) {
@@ -230,7 +273,7 @@ struct RasterGrid {
     bool get_elevation(double x, double y, double &out_elevation) const {
         std::size_t idx = 0;
         if (index_for(x, y, idx) && idx < elevation.size()) {
-            out_elevation = elevation[idx];
+            out_elevation = read_elevation(idx);
             return std::isfinite(out_elevation);
         }
         return false;
@@ -565,6 +608,9 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
             for (std::size_t i = 0; i < cells; ++i) {
                 if (!std::isfinite(data.elevation[i])) return false;
                 candidate.elevation[i] = static_cast<double>(data.elevation[i]);
+                auto &range = candidate.full_elevation_range;
+                range[0] = std::min(range[0], candidate.elevation[i]);
+                range[1] = std::max(range[1], candidate.elevation[i]);
                 candidate.data[i] = surface_for_landcover(candidate.landcover[i]);
             }
             // A complete new raster also clears its predecessor's companion overlay.
@@ -668,6 +714,27 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
             "default_environment.wind.nav_from_linear_altitude.binary64",
             0,
             wind_epoch_};
+    }
+
+    std::optional<runtime::environment::TerrainElevationRegion>
+    read_terrain_elevation_region(runtime::environment::TerrainCellBounds bounds) const override {
+        if (flat_terrain_ || !raster_layer_.metric_source_raster ||
+            raster_layer_.horizontal_frame.empty() || raster_layer_.vertical_datum.empty() ||
+            !runtime::environment::TerrainCellBounds{0, 0, raster_layer_.width,
+                                                     raster_layer_.height}
+                 .contains(bounds))
+            return std::nullopt;
+        const auto extrema = raster_layer_.elevation_range(bounds);
+        if (!extrema) return std::nullopt;
+        return make_terrain_elevation_region(
+            *terrain_elevation_source_reference(), bounds,
+            {raster_layer_.horizontal_frame, raster_layer_.vertical_datum, raster_layer_.origin.x,
+             raster_layer_.origin.y, raster_layer_.step_x, raster_layer_.step_y,
+             raster_layer_.width, raster_layer_.height, raster_layer_.elevation_source,
+             raster_layer_.tile_id,
+             raster_layer_.eastern_plain_fixture ? std::string(frozen::kExpectedBundleJson.sha256)
+                                                 : std::string{}},
+            (*extrema)[0], (*extrema)[1]);
     }
 
     bool set_terrain_raster_layout(TerrainRasterLayout layout) override {
@@ -1082,6 +1149,35 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         const std::size_t intervals =
             std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil(
                                          observation.distance_m / observation.sample_spacing_m)));
+        // Short rays and likely early blockers go straight to the ordered walk.
+        // For a long, high ray the entire admitted raster is a cheap covering
+        // region. Its maximum can prove visibility, never a blocker.
+        constexpr std::size_t kMinProofIntervals = 32;
+        const double ceiling = raster_layer_.full_elevation_range[1];
+        if (intervals >= kMinProofIntervals &&
+            intervals - 1 <= std::numeric_limits<std::uint32_t>::max() &&
+            observation.from_absolute_height_m >= ceiling &&
+            observation.to_absolute_height_m >= ceiling) {
+            // Check the actual rounded interior limits, not just mathematical
+            // endpoints. Both coordinates and heights vary monotonically on
+            // each signed axis. An inconclusive proof skips no samples.
+            const double delta =
+                observation.to_absolute_height_m - observation.from_absolute_height_m;
+            const auto covered_and_clear = [&](std::size_t index) {
+                const double fraction = static_cast<double>(index) / static_cast<double>(intervals);
+                const double ray = observation.from_absolute_height_m + delta * fraction;
+                long long col, row;
+                return std::isfinite(ray) && ray >= ceiling &&
+                       raster_layer_.cell_for(from_x + (to_x - from_x) * fraction,
+                                              from_y + (to_y - from_y) * fraction, col, row);
+            };
+            if (covered_and_clear(1) && covered_and_clear(intervals - 1)) {
+                observation.sample_count = static_cast<std::uint32_t>(intervals - 1);
+                observation.status = Status::Visible;
+                observation.unknown_reason = Reason::None;
+                return observation;
+            }
+        }
         for (std::size_t index = 1; index < intervals; ++index) {
             const double fraction = static_cast<double>(index) / static_cast<double>(intervals);
             const double x = from_x + (to_x - from_x) * fraction;
@@ -1471,5 +1567,17 @@ bool environment::DefaultEnvironmentTestAccess::replace_raster(IEnvironmentModel
                                                                TerrainRasterData data) {
     auto *model = dynamic_cast<DefaultEnvironmentModel *>(&env);
     return model != nullptr && model->replace_raster(std::move(data));
+}
+
+std::size_t
+environment::DefaultEnvironmentTestAccess::elevation_reads(const IEnvironmentModel &env) {
+    return dynamic_cast<const DefaultEnvironmentModel &>(env).raster_layer_.elevation_reads;
+}
+
+std::shared_ptr<const environment::ElevationPartitionIndex>
+environment::DefaultEnvironmentTestAccess::cached_elevation_partitions(
+    const IEnvironmentModel &env) {
+    const auto *model = dynamic_cast<const DefaultEnvironmentModel *>(&env);
+    return model ? model->raster_layer_.elevation_partitions : nullptr;
 }
 #endif

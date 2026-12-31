@@ -28,6 +28,15 @@ weapon release.
 - Procedural and `flat` profiles do not silently become measured terrain for
   this query.
 
+The default provider may prove a long ray clear using the whole-raster maximum
+recorded during validation. Short rays and inconclusive bounds retain the original
+ordered walk from sample one. LOS does not build the exact subregion index or
+scan rectangular ranges. The bound is not a coarse
+elevation reconstruction or separate truth/commit owner. `sample_count` denotes
+logical samples decided, not memory loads. See the
+[Environment owner contract](../../../../../../src/models/environment/README.md#recursive-elevation-query-partitions)
+for coverage, lifetime and replacement rules.
+
 The raster-edge contract is explicit:
 
 - line-of-sight reads raster cells only;
