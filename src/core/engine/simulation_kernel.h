@@ -495,6 +495,7 @@ class SimulationKernel {
     [[nodiscard]] CompositionOperationLock acquire_composition_operation() const {
         return CompositionOperationLock(composition_lifecycle_mutex_);
     }
+    [[nodiscard]] CompositionOperationLock begin_destructive_setup();
     void register_components_and_systems();
     // Called during construction or with the operation lock held. The optional
     // report also describes activity, which is not a scheduling contract.

@@ -252,6 +252,17 @@ bool SimulationKernel::has_unfinished_native_pipeline() const {
     return ecs.is_readonly() || ecs.is_deferred();
 }
 
+SimulationKernel::CompositionOperationLock SimulationKernel::begin_destructive_setup() {
+    auto lock = acquire_composition_operation();
+    ensure_active("begin_destructive_setup");
+    // Admitted setup configures the replacement before reset retires entities.
+    // Retire the outgoing reservation under the same lock as configuration and
+    // reset. Ordinary wind and frame setters never bypass a live writer.
+    wind_field_writer_.reset();
+    wind_field_writer_source_.reset();
+    return lock;
+}
+
 void SimulationKernel::reset(unsigned int seed) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("reset");

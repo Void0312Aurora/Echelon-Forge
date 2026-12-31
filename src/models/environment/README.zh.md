@@ -163,6 +163,12 @@ Overlap、foreign/stale source、reset/removed World 的旧 scope 失败；copy 
 receipt；kernel 旧 setter 也遵守当前 reservation。Readout/label 不授 Policy decision/action
 right，该 scope 不是 spatial tile。
 
+普通风场写入和坐标锚点变更必须尊重当前写入权。批量初始化和单个 World 布局会重建
+目标 World。请求通过预检后，内核在修改配置前退役该 World 的旧风场写入权，并持有
+操作锁直至重建完成。即使风场和锚点不变，旧写入权也不能沿用。未选中的 World 不受影响。
+预检拒绝保留原有读数和写入权；进入执行后发生的故障仍按批次失败契约隔离。
+未实现可选风场来源接口的模型不提供时效性保证。
+
 Wind 与 elevation 即使同 provider 也为不同逻辑 Field：terrain admission/layout、surface 变化
 保留 wind fact/reservation；wind 变化保留 elevation fact/derived elevation index。Geodetic frame
 变化使两者失效。Settings restore 仅在 wind 参数/frame 变化时退休 wind facts；完整 receiver

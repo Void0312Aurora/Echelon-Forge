@@ -218,6 +218,14 @@ scalar publication; success consumes the writer and retires old wind receipts.
 The legacy kernel wind setter respects a current reservation. A readout or label
 never grants Policy decision/action rights, and this scope is not a spatial tile.
 
+Ordinary wind and frame changes respect an active reservation. Destructive
+setup replaces all Worlds; layout replaces only the selected World. After
+request preflight, each affected kernel retires its outgoing wind reservation
+before configuration and holds its operation lock through rebuild. Even identical
+wind and frame values do not carry a writer into the new World. Rejected inputs
+at preflight preserve existing readings and writers. Execution faults still
+fence the batch. Providers without a wind source make no freshness claim.
+
 Wind and elevation are distinct logical Fields even in the same provider: terrain
 admission/layout and surface changes preserve wind facts and reservations; wind
 changes preserve elevation facts and its derived elevation index. Changed geodetic frame

@@ -48,6 +48,11 @@ preserves the old population and reservation; success consumes it and invalidate
 only intersecting derived selections. Dropping the last writer copy releases its
 reservation. Reset, restore and owner destruction retire all writer authority.
 
+In one caller-serialized operation, maintained mission-command batches check all
+destinations across Worlds before dispatch. A station reservation conflict rejects
+the entire request without publishing a command or consuming a writer. This is
+not rollback: actual worker and execution failures still fence the batch.
+
 The [CSG transit controller](../../../python/scenario/runtime/csg_transit.py) uses
 this setup once per surface group after the initial movement orders actually arrive
 through native command transport. It neither clears a queue nor removes latency.
