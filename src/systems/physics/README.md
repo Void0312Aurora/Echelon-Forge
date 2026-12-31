@@ -50,3 +50,25 @@ owner. A retained detached reading does not advance with the source. Metadata
 does not enable another scheduler, adaptive stepping, arbitrary writer
 replacement, runtime snapshot transfer, or freshness guarantees across an
 unrelated owner/lifetime.
+
+## Gravity/thrust contribution publication
+
+`ComputeForces` keeps gravity independent of command availability and thrust
+dependent on the existing primary-control input seam. Invalid/nonpositive total
+mass skips this contributor, as before; no fallback body mass or command is
+invented. It privately prepares all matched ForceAccumulator results before
+scalar publication. A nonfinite consumed orientation/thrust, invalid prior force
+or overflowing candidate latches failure and publishes none of this contributor's
+results. Existing torques and additive input forces are retained. This serial
+stage invokes no external provider, observer or structural callback; candidate
+targets stay valid for the invocation without a new persistent solver/cache.
+
+The host fences retry/native transfer/direct/trace while failed or active and
+episode reset retires entities and clears health. Earlier `ClearForces`, other
+contributors, integration and trusted external effects are not rolled back.
+Aerodynamic lift/drag, contact, sensing and damage do not inherit this boundary.
+[Publication tests](../../tests/test_force_publication.cpp) cover late invalid
+members across tables, overflow, unchanged prior output, additive gravity/thrust,
+native transfer/reset and facade quarantine. [Existing force tests](../../tests/test_force_system.cpp)
+retain command-free gravity and frozen-force integration compatibility. Numeric
+and future parity are engineering evidence, not a calibrated force-law claim.
