@@ -63,14 +63,6 @@ loaded raster/overlay settings export 与 native resource reconstruction 仍未�
 backend admission、原子 publication/failure 与普通 facade consumer qualification；
 公开 fixture loader 或绕过 unsupported transfer 不等于这些实现。
 
-### 独立 analytic wind Field
-
-`wind_field_source_reference()` 标识 `get_atmosphere_at` 已有的风速向量。默认模型对
-`environment.atmosphere.wind` 与地形高程分别记录修订。风向仍按 NAV 来向解释，风速
-单位为 m/s，风切变随高度线性变化。成功写入风场或改变坐标锚点后旧引用失效；恢复设置时
-若风场与锚点均不变则保留引用。非有限参数在归一化或发布前被拒绝。未实现该可选接口的
-模型不提供风场时效性保证。
-
 ### 递归 elevation 查询分区
 
 精确子区域查询使用 Environment 私有的
@@ -129,6 +121,12 @@ Overlap、foreign/stale source、reset/removed World 的旧 scope 失败；copy 
 无 publication、保留 writer。Provider 唯一 scalar publication 成功后消费 writer、退休旧 wind
 receipt；kernel 旧 setter 也遵守当前 reservation。Readout/label 不授 Policy decision/action
 right，该 scope 不是 spatial tile。
+
+普通风场写入和坐标锚点变更必须尊重当前写入权。批量初始化和单个 World 布局会重建
+目标 World。请求通过预检后，内核在修改配置前退役该 World 的旧风场写入权，并持有
+操作锁直至重建完成。即使风场和锚点不变，旧写入权也不能沿用。未选中的 World 不受影响。
+预检拒绝保留原有读数和写入权；进入执行后发生的故障仍按批次失败契约隔离。
+未实现可选风场来源接口的模型不提供时效性保证。
 
 Wind 与 elevation 即使同 provider 也为不同逻辑 Field：terrain admission/layout、surface 变化
 保留 wind fact/reservation；wind 变化保留 elevation fact/derived elevation index。Geodetic frame
