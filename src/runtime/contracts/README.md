@@ -91,6 +91,14 @@ manifest admission remains separate.
 
 ## Allowed
 
+[ChildOfPartitionReadout](child_of_partition_readout.h) is an internal C++-only
+immutable relation projection for the actual native top-level SimObject subtree
+owner. It shares [StateSourceReference](state_source_reference.h) vocabulary with
+the room Entity and elevation Field readouts, not the public identity ABI.
+Its copied sorted index owns no ECS state and grants no hierarchy-write rights;
+only the native owner can revalidate it. It is neither a mutation journal nor a
+persistent transfer format; see the [facade contract](../facade/README.md#native-childof-root-partition-c-only).
+
 - Lightweight references such as `WorldEntityRef`.
 - DTOs for batch setup, commands, tasking, and episode-step requests.
 - Request/result types composed only of value types, component DTOs, and mission runtime DTOs.

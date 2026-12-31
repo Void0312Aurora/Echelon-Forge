@@ -13,6 +13,7 @@
 #include "runtime/contracts/mechanisms/room_temperature_readout.h"
 #include "runtime/contracts/environment/terrain_elevation_readout.h"
 #include "runtime/contracts/environment/terrain_raster_layout.h"
+#include "runtime/contracts/child_of_partition_readout.h"
 #include "components/systems/comm.h"
 
 class IWorldBatchCompatibilityPort;
@@ -283,7 +284,18 @@ class IWorldBatchBackend {
         return false;
     }
 
-    // Native identity/branch seam.  Implementations must bind these facts to
+    // Read-only projection of an existing native relation. No generic pair or
+    // hierarchy-write authority is added by this seam.
+    virtual runtime::state::ChildOfPartitionReadout
+    read_child_of_partition(const WorldEntityRef &) const {
+        throw std::logic_error("selected backend does not expose ChildOf partitions");
+    }
+    virtual bool
+    child_of_partition_is_current(const runtime::state::ChildOfPartitionReadout &) const {
+        return false;
+    }
+
+    // Native identity/branch seam. Implementations must bind these facts to
     // their own engine state and return a child owner with an independent
     // state-transfer resource; a missing implementation fails closed at the
     // facade boundary.

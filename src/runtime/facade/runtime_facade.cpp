@@ -209,6 +209,17 @@ bool RuntimeFacade::set_terrain_raster_layout(std::size_t world_index,
     return runtime_->set_terrain_raster_layout(world_index, layout);
 }
 
+runtime::state::ChildOfPartitionReadout
+RuntimeFacade::read_child_of_partition(const WorldEntityRef &root) const {
+    if (!runtime_) throw std::logic_error("ChildOf partition facade is unavailable");
+    return runtime_->read_child_of_partition(root);
+}
+
+bool RuntimeFacade::child_of_partition_is_current(
+    const runtime::state::ChildOfPartitionReadout &readout) const {
+    return runtime_ && runtime_->child_of_partition_is_current(readout);
+}
+
 echelon_forge::runtime_contracts::v1::RuntimeIncarnationRef
 RuntimeFacade::runtime_incarnation_ref() const {
     if (!runtime_ || !identity_) {

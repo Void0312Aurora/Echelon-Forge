@@ -251,6 +251,7 @@ endif()
 # --- Source Groups For Future Target Split ---
 set(EF_CORE_ENGINE_SOURCES
     src/core/engine/simulation_kernel.cpp
+    src/core/engine/simulation_kernel_relations.cpp
     src/core/engine/simulation_kernel_engagement_event_store.cpp
     src/core/engine/simulation_kernel_services.cpp
     src/core/engine/simulation_kernel_weapon_release_service.cpp
@@ -1167,6 +1168,7 @@ set(EF_TEST_SOURCES
     src/tests/test_air_ew_native.cpp
     src/tests/test_simulation_kernel_rng_stream.cpp
     src/tests/test_native_world_state_codec.cpp
+    src/tests/test_child_of_partition.cpp
 )
 if (NOT EF_PRODUCTION_FACADE_ONLY)
     list(APPEND EF_TEST_SOURCES

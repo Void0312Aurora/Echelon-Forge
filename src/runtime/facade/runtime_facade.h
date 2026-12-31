@@ -13,6 +13,7 @@
 #include "runtime/contracts/mechanisms/room_temperature_readout.h"
 #include "runtime/contracts/environment/terrain_elevation_readout.h"
 #include "runtime/contracts/environment/terrain_raster_layout.h"
+#include "runtime/contracts/child_of_partition_readout.h"
 
 class IWorldBatchBackend;
 struct RuntimeFacadeIdentity;
@@ -69,6 +70,12 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
         const runtime::environment::TerrainElevationReadout &readout) const;
     bool set_terrain_raster_layout(std::size_t world_index,
                                    runtime::environment::TerrainRasterLayout layout);
+
+    // Selected top-level SimObject subtree only; copied index, no mutation grant.
+    [[nodiscard]] runtime::state::ChildOfPartitionReadout
+    read_child_of_partition(const WorldEntityRef &root) const;
+    [[nodiscard]] bool
+    child_of_partition_is_current(const runtime::state::ChildOfPartitionReadout &readout) const;
 
     // One published native owner; values are neither permissions nor snapshots.
     // Currentness checks are caller-serialized owner operations, not active

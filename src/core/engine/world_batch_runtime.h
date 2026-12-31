@@ -110,6 +110,10 @@ class WorldBatchRuntime {
         const runtime::environment::TerrainElevationReadout &readout) const;
     bool set_terrain_raster_layout(std::size_t world_index,
                                    IEnvironmentModel::TerrainRasterLayout layout);
+    [[nodiscard]] runtime::state::ChildOfPartitionReadout
+    read_child_of_partition(const WorldEntityRef &root) const;
+    [[nodiscard]] bool
+    child_of_partition_is_current(const runtime::state::ChildOfPartitionReadout &readout) const;
     bool try_get_entity_kinematics(const WorldEntityRef &ref, WorldEntityKinematics *state) const;
     bool try_set_entity_kinematics(const WorldEntityRef &ref, const WorldEntityKinematics &state);
     RecentEngagementEvents export_recent_engagement_events(size_t world_index) const;

@@ -27,6 +27,8 @@
   registration seam。
 - `simulation_kernel_command_api.cpp`
   legacy movement/action command、command link、digital pilot/tasking setters/getters、message command。
+- [simulation_kernel_relations.cpp](simulation_kernel_relations.cpp)
+  按实际层级关系和实体序号校验只读 ChildOf 子树索引，不序列化索引。
 - `simulation_kernel_command_surface.*`
   非 owning 的窄命令/读取 surface，供 batch/facade-facing 代码使用，避免新的调用点直接依赖完整 `SimulationKernel` public API。
 - `simulation_kernel_observation_api.cpp`

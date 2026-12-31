@@ -164,6 +164,26 @@ readout。Unsupported backend 或 analytic-only source 返回 false。Rich Envir
 query、raster-backed native transfer 未因此准入。适用 caller-serialized operation
 scope，而非 retained lease 或 transactional read/write API。
 
+### Native ChildOf 根 partition（仅 C++）
+
+`read_child_of_partition(WorldEntityRef)` 选择实际 top-level、有 stable serial 的
+SimObject，返回不可变 sorted child/parent index 和 `StateKind::Relation` source。
+选择不授予权限，不是 generic pair reader、hierarchy editor 或 portable identity。
+`parent_of(id)` 区分不存在的 member 与 root 的 zero parent。
+
+每次 read/currentness 都在 composition operation lock 下检查实际 native storage，
+验证后才复用 cache；既有 compatibility writer 没有 facade notification 合同。
+membership/parent/serial 变化退休已观察 index，独立 root/World 和纯 component 变化
+不影响该 index。Revision 是 observed index publication，不是 causal mutation journal；
+未被观察的相同值 remove/re-add ABA 不作检测。检查发现 selected partition 无效时淘汰
+cache，不发布 replacement。持有的 index 仍是可读历史，reset/destructive restore/
+销毁/recreation 退休实际 World scope。Cache 不进入 native ChildOf transfer bytes。
+
+Missing/non-root/unstamped selection、selected invalid serial、in-flight pipeline
+与 failed batch 走既有 owner fence。当前仅 C++，未新增 Python constructor/raw-world
+surface。操作仍 caller-serialized；generic permissions、conflicting writes/commit、
+multi-parent Relation 与 recursive World operator 仍开放。
+
 ## 生成 detail 布局
 
 `detail/` 下生成的 facade X-macro 列表分为 `batch`、`runtime` 与 `window`。
