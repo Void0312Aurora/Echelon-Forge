@@ -1159,6 +1159,9 @@ jobs:
     steps:
       - name: Checkout the event candidate
         uses: actions/checkout@v4
+        with:
+          # The final gate also reads the first parent's commit header for stacked PRs.
+          fetch-depth: 2
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
