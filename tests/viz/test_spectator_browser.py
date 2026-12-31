@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -705,71 +706,530 @@ def test_real_gltf_loader_imports_exact_registry_http_snapshots(spectator_browse
             page.close()
 
 
-def test_actual_scene_adopts_replacement_snapshot_same_path_name_count(spectator_browser, tmp_path):
-    """Real manager/HTTP/scene3d/GLTFLoader; no replacement selection logic."""
+def _viz_response(client, path):
+    # Leave the shipped DOM, UI, registry, renderer and decoder intact. Only
+    # transport and delivery of simulation frames are controlled by the tests.
+    response = client.get(path)
+    body = response.data
+    if path == "/":
+        body = body.replace(b'<script src="/static/socket.io.min.js"></script>', b"")
+        body = body.replace(b'<script type="module" src="/static/js/main.js"></script>', b"")
+    return dict(status=response.status_code, body=body, content_type=response.content_type)
+
+
+@pytest.fixture
+def actual_scene(spectator_browser, tmp_path):
+    from python.runtime_bootstrap import ensure_repo_imports
+
+    ensure_repo_imports()
     from examples.viz.app.server import build_arg_parser, create_app
-    from tests.viz.test_presentation_asset_consumption import _glb, _selection
+    from tests.viz.test_presentation_asset_consumption import _selection, _textured_triangle
 
     app, _, manager = create_app(build_arg_parser().parse_args([]))
     client = app.test_client()
-    path, _, first_bytes = _selection(tmp_path)
-    manager.load_asset_registry_only(str(path))
-    first = json.loads(json.dumps(manager.status_payload()["asset_registry"]))
-    first_url = first["entries"][0]["visual"]["asset_path"]
-    html = """<!doctype html><script type="importmap">{"imports":{
-        "three":"/static/vendor/three/three.module.js",
-        "three/addons/":"/static/vendor/three/addons/"
-    }}</script>"""
-    served = []
+    path, document, data = _selection(tmp_path, data=_textured_triangle("First", 2))
+    probe = SimpleNamespace(path=path, document=document, data=data, manager=manager, served=[],
+                            transform=None, client=client, errors=[])
+
+    def load(document=None, *, locator=path):
+        if document is not None:
+            locator.write_text(json.dumps(document), encoding="utf-8")
+        manager.load_asset_registry_only(str(locator))
+        return client.get("/api/viz/assets").json["asset_registry"]
+
+    probe.load = load
 
     def serve(route):
         request_path = route.request.url.split("http://viz.test", 1)[1]
-        if request_path == "/":
-            route.fulfill(status=200, content_type="text/html", body=html)
-            return
-        # Only unrelated UI/map drawing is isolated; scene3d, store, matching,
-        # three.js and GLTFLoader all execute their actual shipped modules.
-        if request_path == "/static/js/tactical-map.js":
-            route.fulfill(status=200, content_type="text/javascript", body="export const requestTacticalDraw=()=>{};")
-            return
-        if request_path == "/static/js/ui-shell.js":
-            route.fulfill(status=200, content_type="text/javascript", body="export const renderUnitList=()=>{};")
-            return
-        response = client.get(request_path)
-        if request_path.startswith("/api/viz/presentation/"):
-            served.append((request_path, response.data))
-        route.fulfill(status=response.status_code, body=response.data,
-                      headers={"Content-Type": response.content_type})
+        response = _viz_response(client, request_path)
+        if request_path.endswith(".glb"):
+            probe.served.append((request_path, response["body"]))
+            if probe.transform and probe.transform(route, response):
+                return
+        route.fulfill(**response)
 
-    with spectator_browser.new_context() as context:
+    with spectator_browser.new_context(viewport={"width": 640, "height": 480}) as context:
         context.route("http://viz.test/**", serve)
-        page = context.new_page()
-        try:
-            page.goto("http://viz.test/")
-            page.evaluate("""async registry => {
-                const scene = await import('/static/js/scene3d.js');
-                const {vizState} = await import('/static/js/store.js');
-                window.actualScene = scene;
-                window.actualState = vizState;
-                scene.applyAssetRegistry(registry);
-                scene.getOrSpawnUnit({id:1,name:'first',type:'Aircraft',side:'Blue',x:0,y:0,z:1000});
-            }""", first)
-            page.wait_for_function("window.actualState.currentAssetRegistry.snapshot_id === " + json.dumps(first["snapshot_id"]))
-            page.wait_for_function("url => performance.getEntriesByName(location.origin + url).length > 0", arg=first_url)
-            _, _, second_bytes = _selection(tmp_path, data=_glb(generator="replacement"))
-            manager.load_asset_registry_only(str(path))
-            second = json.loads(json.dumps(manager.status_payload()["asset_registry"]))
-            second_url = second["entries"][0]["visual"]["asset_path"]
-            page.evaluate("""registry => {
-                window.actualScene.applyAssetRegistry(registry);
-                window.actualScene.getOrSpawnUnit({id:2,name:'next',type:'Aircraft',side:'Blue',x:0,y:0,z:1000});
-                if (window.actualState.units.get(2).assetEntry.visual.asset_path !== registry.entries[0].visual.asset_path)
-                    throw new Error('new unit retained old selection');
-            }""", second)
-            page.wait_for_function("window.actualState.currentAssetRegistry.snapshot_id === " + json.dumps(second["snapshot_id"]))
-            page.wait_for_function("url => performance.getEntriesByName(location.origin + url).length > 0", arg=second_url)
-            assert first["snapshot_id"] != second["snapshot_id"]
-            assert (first_url, first_bytes) in served
-            assert (second_url, second_bytes) in served
-        finally:
-            page.close()
+        page = probe.page = context.new_page()
+        page.on("pageerror", lambda exc: probe.errors.append(str(exc)))
+        page.goto("http://viz.test/")
+        page.evaluate("""async () => {
+            window.sessionOwner = await import('/static/js/session.js');
+            window.sceneOwner = await import('/static/js/scene3d.js');
+            window.state = (await import('/static/js/store.js')).vizState;
+            window.selectRegistry = asset_registry => sessionOwner.updateSessionButtonState({
+                asset_registry, loaded:true, session:{session_id:1,ready:true,paused:true}});
+            window.spawn = (id,name='Alpha') => sceneOwner.getOrSpawnUnit({
+                id,name,type:'Aircraft',side:'Blue',x:0,y:0,z:1000});
+            window.tick = (u,patch={}) => sceneOwner.updateUnit(u,{...u.data, ...patch},performance.now());
+            window.inspectUnit = u => {
+                const meshes=[];
+                u.mesh.traverse(n => { if(n.isMesh) meshes.push(n); });
+                const m=meshes[0];
+                return [u.usingRegistryAsset, meshes.length, m?.name, m?.geometry.attributes.position.getX(1),
+                        m?.material.map?.image.width];
+            };
+        }""")
+        yield probe
+        assert not probe.errors
+
+
+def _load_event(page):
+    return page.expect_event("console", predicate=lambda msg: msg.text.startswith(
+        ("Asset Loaded:", "Asset Load Failed:")), timeout=8000)
+
+
+def _spawn_selected(probe, *, tick=True):
+    first = probe.load()
+    with _load_event(probe.page) as event:
+        probe.page.evaluate("r => { selectRegistry(r); window.unit=spawn(1); }", first)
+    assert event.value.text.startswith("Asset Loaded:")
+    if tick:
+        probe.page.evaluate("() => tick(unit)")
+    assert probe.page.evaluate("inspectUnit(unit)") == [True, 1, "First", 2, 1]
+    return first
+
+
+def test_actual_scene_adopts_replacement_snapshot_same_path_name_count(actual_scene, tmp_path):
+    """Decode both retained bodies into the existing paused unit, not just a new unit."""
+    from tests.viz.test_presentation_asset_consumption import _selection, _textured_triangle
+
+    probe, page = actual_scene, actual_scene.page
+    first = _spawn_selected(probe)
+    first_url = first["entries"][0]["visual"]["asset_path"]
+    (tmp_path / "asset.glb").write_bytes(b"missing body")
+    with pytest.raises(ValueError):
+        probe.load()
+    page.evaluate("r => selectRegistry(r)", probe.manager.status_payload()["asset_registry"])
+    assert page.evaluate("inspectUnit(unit)") == [True, 1, "First", 2, 1]
+    _, _, second_bytes = _selection(tmp_path, data=_textured_triangle("Next", 5))
+    second = probe.load()
+    (tmp_path / "asset.glb").write_bytes(b"different source after selection")
+    second_url = second["entries"][0]["visual"]["asset_path"]
+    with _load_event(page):
+        page.evaluate("r => { selectRegistry(r); window.nextUnit=spawn(2); }", second)
+    assert first["snapshot_id"] != second["snapshot_id"]
+    assert page.evaluate("state.currentAssetRegistry.snapshot_id") == second["snapshot_id"]
+    assert probe.served == [(first_url, probe.data), (second_url, second_bytes)]
+    assert page.evaluate("[inspectUnit(unit),inspectUnit(nextUnit)]") == [[True, 1, "Next", 5, 1]] * 2
+    assert page.evaluate("unit === state.units.get(1) && unit.mesh.parent === sceneOwner.scene")
+
+
+def test_late_app_status_cannot_retire_a_paused_model(actual_scene, tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from examples.viz.app.server import build_arg_parser, create_app
+    from tests.viz.test_presentation_asset_consumption import _selection, _textured_triangle
+
+    manager, page = actual_scene.manager, actual_scene.page
+    socket = manager.socketio
+    monkeypatch.setattr(socket, "start_background_task", lambda fn: None)
+    client = socket.test_client(actual_scene.client.application)
+
+    def select_profile(name, **options):
+        path = tmp_path / f"{name}.json"
+        path.write_text(json.dumps({
+            "scenario": f"{name}-scenario.json", "asset_registry": actual_scene.path.name, **options,
+        }), encoding="utf-8")
+        return manager.load_profile(str(path))
+
+    def statuses():
+        return [(event["name"], event["args"][0]) for event in client.get_received()
+                if event["name"] in ("viz_app_status", "viz_session_status")]
+
+    # Delay discovery after capture, outside the publication lock. The new
+    # profile must finish and broadcast while that old capture is still held.
+    captured, release = Event(), Event()
+    discover = manager.list_scenarios
+
+    def delayed_discovery():
+        if not captured.is_set():
+            captured.set()
+            assert release.wait(10)
+        return discover()
+
+    try:
+        select_profile("old")
+        statuses()
+        monkeypatch.setattr(manager, "list_scenarios", delayed_discovery)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            old = pool.submit(manager.emit_status)
+            try:
+                assert captured.wait(10)
+                _, _, data = _selection(tmp_path, data=_textured_triangle("Current", 5))
+                current = select_profile("new", scene_geometry_snapshot="chicago_river")
+                current.ready = True
+                statuses()
+                manager.pause_current()
+                new_events = statuses()
+            finally:
+                release.set()
+            old.result(timeout=10)
+        late_events = statuses()
+    finally:
+        client.disconnect()
+
+    latest, stale = new_events[0][1], late_events[0][1]
+    assert latest["status_revision"] > stale["status_revision"]
+    assert latest["scene_geometry"]["available"] and not stale["scene_geometry"]["available"]
+    assert latest["profile"]["path"] != stale["profile"]["path"]
+    assert latest["session"]["session_id"] != stale["session"]["session_id"]
+    selected = latest["asset_registry"]
+    url = selected["entries"][0]["visual"]["asset_path"]
+    retired = stale["asset_registry"]["entries"][0]["visual"]["asset_path"]
+    assert actual_scene.client.get(retired).status_code == 404
+    page.evaluate("""async () => {
+        window.geometry = await import('/static/js/scene-geometry.js');
+        window.handlers = new Map();
+        window.io = () => ({on: (event, callback) => handlers.set(event, callback)});
+        sessionOwner.initSession();
+        handlers.get('connect')();
+        window.deliver = events => events.forEach(([name, status]) => handlers.get(name)(status));
+    }""")
+    with _load_event(page):
+        page.evaluate("events => { deliver(events); window.unit = spawn(1); }", new_events)
+    page.wait_for_function("geometry.sceneGeometryAvailable()")
+    assert page.evaluate("inspectUnit(unit)") == [True, 1, "Current", 5, 1]
+    page.evaluate("events => { window.mesh = unit.mesh; deliver(events); }", late_events)
+    assert page.evaluate("""[state.currentProfile, state.currentScenario, state.activeSessionId,
+        state.currentAssetRegistry.snapshot_id, geometry.sceneGeometryPayload()?.bundle.bundle_id,
+        state.sessionControlState.paused, state.units.get(1)?.mesh === mesh, inspectUnit(unit)]""") == [
+        latest["profile"]["path"], latest["session"]["scenario"], str(latest["session"]["session_id"]),
+        selected["snapshot_id"], latest["scene_geometry"]["bundle_id"], True, True, [True, 1, "Current", 5, 1],
+    ]
+    assert actual_scene.served == [(url, data)]
+    assert actual_scene.client.get(url).data == data
+
+    # A new manager starts again at one; its buffered first status can precede connect.
+    _, _, fresh = create_app(build_arg_parser().parse_args([]))
+    restarted = fresh.status_payload()
+    assert restarted["status_revision"] < latest["status_revision"]
+    page.evaluate("""status => {
+        handlers.get('disconnect')();
+        handlers.get('viz_app_status')(status);
+        handlers.get('connect')();
+    }""", restarted)
+    assert page.evaluate("[state.currentProfile, state.activeSessionId, state.currentAssetRegistry.snapshot_id]") == [
+        "", None, restarted["asset_registry"]["snapshot_id"],
+    ]
+
+
+def test_scene_finishes_initial_decode_while_paused(actual_scene):
+    _spawn_selected(actual_scene, tick=False)
+
+
+def test_scene_installs_every_shipped_body_and_renders_selected_meshes(actual_scene):
+    probe, page = actual_scene, actual_scene.page
+    selection = probe.manager.asset_registry_payload()
+    chosen = [entry for entry in selection["entries"] if entry["visual"]["asset_path"]]
+    assert len(chosen) == 6
+    page.evaluate("""r => {
+        selectRegistry(r);
+        r.entries.filter(e => e.visual.asset_path).forEach(({id,match},i) => {
+            const u=sceneOwner.getOrSpawnUnit({id:i+1, type:match.unit_type, name:id, side:'Blue',
+                platform_type:match.platform_type_patterns[0], service_profile:match.service_profiles[0],
+                x:i*300, y:0, z:1000});
+            if (u.assetEntry?.id !== id) throw Error('unexpected match: '+id);
+            tick(u);
+        });
+    }""", selection)
+    page.wait_for_function("[...state.units.values()].every(u => u.assetState !== 'loading')")
+    assert page.evaluate("[...state.units.values()].map(u => u.assetState)") == ["ready"] * 6
+    assert sorted(url for url, body in probe.served) == sorted(e["visual"]["asset_path"] for e in chosen)
+    assert selection["registry_pin_verified"] is True
+    assert page.evaluate("state.currentAssetRegistry.snapshot_id") == selection["snapshot_id"]
+    assert page.evaluate("[...state.units.values()].map(u => u.assetEntry.visual.asset_path)") == [
+        entry["visual"]["asset_path"] for entry in chosen
+    ]
+    assert page.evaluate("""() => {
+        const {renderer,camera,controls,render3D}=sceneOwner;
+        state.presentationMode='3D';
+        renderer.shadowMap.enabled=false;
+        const drawn=new Set();
+        for (const u of state.units.values()) {
+            u.mesh.traverse(node => {
+                if (node.isMesh) node.onAfterRender = () => drawn.add(u.id);
+            });
+        }
+        controls.target.set(750,1000,0);
+        camera.position.set(750,2000,2000);
+        render3D();
+        return [drawn.size,renderer.getContext().getError()];
+    }""") == [6, 0]
+
+
+def test_scene_clear_detaches_selected_geometry_and_preserves_unit(actual_scene):
+    probe, page = actual_scene, actual_scene.page
+    first = _spawn_selected(probe)
+    probe.manager.clear_profile_selection()
+    assert probe.client.get(first["entries"][0]["visual"]["asset_path"]).status_code == 404
+    page.evaluate("r => selectRegistry(r)", probe.manager.status_payload()["asset_registry"])
+    assert page.evaluate("unit === state.units.get(1) && !unit.assetEntry && !unit.mesh.getObjectByName('First')")
+    assert page.evaluate("inspectUnit(unit).slice(0,2)") == [False, 3]
+    assert len(probe.served) == 1
+
+
+@pytest.mark.parametrize("fault", ["wrong-bytes", "http-error", "empty-scene", "texture-error"])
+def test_renderer_failure_uses_procedural_mesh_and_explicit_retry(actual_scene, tmp_path, fault):
+    from tests.viz.test_presentation_asset_consumption import _glb, _selection, _textured_triangle
+
+    probe, page = actual_scene, actual_scene.page
+    _spawn_selected(probe)
+    other = _textured_triangle("Next", 5)
+    selected = other
+    if fault == "empty-scene":
+        selected = _glb()
+    if fault == "texture-error":
+        selected = other.replace(b"\x89PNG", b"\0BAD")
+        assert selected != other
+    _selection(tmp_path, data=selected)
+
+    def transform(route, response):
+        if fault == "http-error":
+            response["status"] = 503
+        if fault == "wrong-bytes":
+            response["body"] = _textured_triangle("Unselected", 7)
+
+    probe.transform = transform
+    second = probe.load()
+    with _load_event(page) as event:
+        page.evaluate("r => selectRegistry(r)", second)
+    assert event.value.text.startswith("Asset Load Failed:")
+    page.evaluate("r => { selectRegistry(r); tick(unit); }", second)
+    assert page.evaluate("inspectUnit(unit).slice(0,2)") == [False, 3]
+    assert page.evaluate("!unit.mesh.getObjectByName('First') && !unit.mesh.getObjectByName('Unselected')")
+    assert page.locator(".unit-item").get_attribute("data-asset-state") == "error"
+    assert page.locator(".unit-meta").text_content()
+    assert len(probe.served) == 2
+    probe.transform = None
+    if selected != other:
+        _selection(tmp_path, data=other)
+    retry = probe.load()
+    assert (retry["snapshot_id"] == second["snapshot_id"]) == (selected == other)
+    with _load_event(page):
+        page.evaluate("r => selectRegistry(r)", retry)
+    assert page.evaluate("inspectUnit(unit)") == [True, 1, "Next", 5, 1]
+    assert page.locator(".unit-item").get_attribute("data-asset-state") == "ready"
+    assert not page.locator(".unit-meta").count()
+    assert len(probe.served) == 3
+
+
+def test_one_body_supports_different_entries_and_unit_rematch(actual_scene):
+    probe, page = actual_scene, actual_scene.page
+    entry = probe.document["entries"][0]
+    entry.update(match={"name_patterns": ["Alpha"]}, realism_note="Primary")
+    probe.document["entries"].append({**entry, "id": "second", "match": {"name_patterns": ["Beta"]},
+                                      "visual": {**entry["visual"], "yaw_correction_deg": 90, "scale": 3}})
+    probe.load(probe.document)
+    _spawn_selected(probe)
+    assert page.evaluate("""() => {
+        const other=spawn(2,'Beta');
+        const a=unit.mesh.children[0], b=other.mesh.children[0];
+        return [a.children[0].rotation.y,b.children[0].rotation.y,b.scale.x];
+    }""") == pytest.approx([0, 1.57079632679, 3])
+    page.evaluate("() => tick(unit,{name:'Beta'})")
+    assert page.evaluate("unit.mesh.children[0].scale.x") == 3
+    page.evaluate("() => tick(unit,{name:'Beta__stowed_aircraft'})")
+    assert page.evaluate("!unit.mesh.children[0].visible && !unit.trail.visible && !unit.usingRegistryAsset")
+    page.evaluate("() => tick(unit,{name:'Other'})")
+    assert page.evaluate("unit.trail.visible && !unit.assetEntry && !unit.mesh.getObjectByName('First')")
+    assert len(probe.served) == 1
+
+
+def test_retry_of_one_failed_body_keeps_other_ready_models(actual_scene, tmp_path):
+    from tests.viz.test_presentation_asset_consumption import _selection, _textured_triangle
+
+    probe, page = actual_scene, actual_scene.page
+    folder = tmp_path / "next"
+    folder.mkdir()
+    _, other, _ = _selection(folder, data=_textured_triangle("Next", 5), local_id="next")
+    second = other["entries"][0]
+    second.update(id="second", match={"name_patterns": ["Beta"]})
+    resource = second["visual"]["resource"]
+    for key in ("descriptor_path", "body_path"):
+        resource[key] = "next/" + resource[key]
+    probe.document["entries"][0]["match"] = {"name_patterns": ["Alpha"]}
+    probe.document["entries"].append(second)
+    selection = probe.load(probe.document)
+    url = selection["entries"][1]["visual"]["asset_path"]
+
+    def fail_one(route, response):
+        if route.request.url.endswith(url):
+            response["status"] = 503
+
+    probe.transform = fail_one
+    page.evaluate("r => { selectRegistry(r); window.unit=spawn(1); window.peer=spawn(2,'Beta'); }", selection)
+    page.wait_for_function("unit.assetState === 'ready' && peer.assetState === 'error'", timeout=8000)
+    probe.transform = None
+    with _load_event(page):
+        page.evaluate("r => { window.original=unit.mesh.children[0]; selectRegistry(r); }", probe.load())
+    assert page.evaluate("unit.mesh.children[0] === window.original")
+    assert page.evaluate("inspectUnit(peer)") == [True, 1, "Next", 5, 1]
+    assert len(probe.served) == 3 and probe.served[-1][0] == url
+
+
+def test_shared_mesh_lifetime_and_equal_snapshot_locator(actual_scene, tmp_path):
+    probe, page = actual_scene, actual_scene.page
+    first = _spawn_selected(probe)
+    alias = probe.load(probe.document, locator=tmp_path / "alias.json")
+    assert alias["snapshot_id"] == first["snapshot_id"]
+    page.evaluate("""r => {
+        const mesh=unit.mesh.getObjectByName('First');
+        window.disposals=[0,0,0];
+        [mesh.geometry,mesh.material,mesh.material.map].forEach((item,i) =>
+            item.addEventListener('dispose',() => disposals[i]++));
+        const peer=spawn(2);
+        if(peer.mesh.getObjectByName('First').geometry !== mesh.geometry) throw Error('not shared');
+        sceneOwner.removeUnitVisual(2);
+        selectRegistry(r);
+    }""", alias)
+    assert page.evaluate("disposals") == [0, 0, 0]
+    assert page.evaluate("state.currentAssetRegistry.path") == alias["path"]
+    assert page.evaluate("inspectUnit(unit)") == [True, 1, "First", 2, 1]
+    assert len(probe.served) == 1
+    page.evaluate("r => selectRegistry(r)", probe.load({**probe.document, "entries": []}))
+    assert page.evaluate("disposals") == [1, 1, 1]
+
+
+def test_preview_reload_same_locator_ignores_retired_response(actual_scene):
+    from tests.viz.test_presentation_asset_consumption import _textured_triangle
+
+    probe, page = actual_scene, actual_scene.page
+    preview = {"resource_mode": "developer_preview", "entries": [{
+        "id": "preview", "visual": {"asset_path": "/static/preview.glb"},
+    }]}
+    held = []
+
+    def delay_first(route, response):
+        response.update(status=200, content_type="model/gltf-binary", body=probe.data)
+        if not held:
+            held.append((route, response))
+            return True
+        response["body"] = _textured_triangle("Current", 6)
+
+    probe.transform = delay_first
+    first = probe.load(preview)
+    with page.expect_request("**/preview.glb"):
+        page.evaluate("r => { selectRegistry(r); window.unit=spawn(1); }", first)
+    assert held
+    second = probe.load()
+    assert first["snapshot_id"] == second["snapshot_id"]
+    assert first.get("load_generation") != second.get("load_generation")
+    with _load_event(page):
+        page.evaluate("r => selectRegistry(r)", second)
+    assert page.evaluate("inspectUnit(unit)") == [True, 1, "Current", 6, 1]
+    # Observe actual teardown after the old response decodes, without assuming
+    # that parsing an embedded bitmap takes a fixed number of browser frames.
+    page.evaluate("""async () => {
+        const {BufferGeometry}=await import('three');
+        const dispose=BufferGeometry.prototype.dispose;
+        BufferGeometry.prototype.dispose=function() {
+            if (this.attributes.position?.getX(1) === 2) window.firstDisposed=true;
+            dispose.call(this);
+        };
+    }""")
+    with page.expect_event("requestfinished", predicate=lambda req: req.url.endswith("preview.glb")):
+        route, response = held[0]
+        route.fulfill(**response)
+    page.wait_for_function("window.firstDisposed === true", timeout=8000)
+    assert page.evaluate("[state.currentAssetRegistry.resource_mode,inspectUnit(unit),inspectUnit(spawn(2))]") == [
+        "developer_preview", [True, 1, "Current", 6, 1], [True, 1, "Current", 6, 1],
+    ]
+    assert len(probe.served) == 2
+
+
+def test_procedural_metadata_refreshes_on_same_path_and_entry_count(actual_scene):
+    probe, page = actual_scene, actual_scene.page
+    entry = {"id": "marker", "visual": {"asset_path": None}, "realism_note": "Earlier"}
+    document = {**probe.document, "entries": [entry]}
+    page.evaluate("r => { selectRegistry(r); window.unit=spawn(1); }", probe.load(document))
+    assert page.locator(".unit-meta").text_content() == "Earlier"
+    entry["realism_note"] = "Revised <marker>"
+    page.evaluate("r => selectRegistry(r)", probe.load(document))
+    assert page.locator(".unit-meta").text_content() == "Revised <marker>"
+    assert page.locator(".unit-meta marker").count() == 0
+    assert not probe.served
+
+
+def test_actual_asset_picker_roundtrips_custom_discovery_to_server_selection(
+    spectator_browser, tmp_path, monkeypatch,
+):
+    """Real UI/session/socket handler/manager; only the network bridge is local."""
+    from examples.viz.app.asset_registry import list_asset_registries
+    from examples.viz.app.server import build_arg_parser, create_app
+
+    collision = tmp_path / "examples/viz/assets/registry/default.json"
+    collision.parent.mkdir(parents=True)
+    collision.write_text(json.dumps({
+        "name": "my-local-preview", "resource_mode": "developer_preview", "entries": [],
+    }), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    app, socketio, manager = create_app(build_arg_parser().parse_args([]))
+    shipped = manager.list_asset_registries()
+    custom = list_asset_registries(["examples/viz/assets/registry"])
+    assert shipped and len(custom) == 1
+    monkeypatch.setattr("examples.viz.app.session_manager.list_asset_registries", lambda: [*shipped, *custom])
+    client = app.test_client()
+    socket_client = socketio.test_client(app, flask_test_client=client)
+    socket_client.get_received()
+
+    def select(_source, event, payload):
+        socket_client.emit(event, payload)
+        statuses = [row["args"][0] for row in socket_client.get_received() if row["name"] == "viz_app_status"]
+        assert statuses
+        return statuses[-1]
+
+    def serve(route):
+        request_path = route.request.url.split("http://viz.test", 1)[1]
+        route.fulfill(**_viz_response(client, request_path))
+
+    try:
+        with spectator_browser.new_context() as context:
+            context.route("http://viz.test/**", serve)
+            page = context.new_page()
+            try:
+                page.expose_binding("ownerSelection", select)
+                page.goto("http://viz.test/")
+                page.evaluate("""async status => {
+                    window.io = () => ({on() {}, emit(event, payload) {
+                        window.selectionDone = window.ownerSelection(event, payload).then(next =>
+                            window.actualSession.updateSessionButtonState(next));
+                    }});
+                    window.actualSession = await import('/static/js/session.js');
+                    window.actualSession.initSession();
+                    window.actualSession.updateSessionButtonState(status);
+                }""", manager.status_payload())
+                picker = page.locator("#asset-registry-select")
+                for row in (custom[0], shipped[0]):
+                    picker.select_option(row["path"])
+                    page.evaluate("() => window.loadSelectedAssetRegistry()")
+                    page.evaluate("async () => { await window.selectionDone; }")
+                    selected = page.evaluate("""async () => {
+                        const {vizState} = await import('/static/js/store.js');
+                        return vizState.currentAssetRegistry;
+                    }""")
+                    assert selected["path"] == row["path"] == picker.input_value()
+                    assert selected["name"] == row["name"]
+                    assert selected["snapshot_id"] == manager.asset_registry["snapshot_id"]
+                assert manager.asset_registry["resource_mode"] == "strict"
+            finally:
+                page.close()
+    finally:
+        socket_client.disconnect()
+
+
+def test_scene_keeps_opaque_source_metadata_out_of_the_dom(actual_scene, tmp_path):
+    from tests.viz.test_presentation_asset_consumption import _selection
+
+    probe, page = actual_scene, actual_scene.page
+    ref = "<img src=unselected>"
+    _, document, _ = _selection(tmp_path, source=ref)
+    registry = probe.load(document)
+    assert registry["entries"][0]["visual"]["provenance"]["source_ref"] == ref
+    page.evaluate("selectRegistry", registry)
+    assert page.evaluate("state.currentAssetRegistry.snapshot_id") == registry["snapshot_id"]
+    assert not page.evaluate("'provenance' in state.currentAssetRegistry.entries[0].visual")
+    assert not page.locator('img[src="unselected"]').count()
+    page.evaluate("selectRegistry", probe.load({"resource_mode": "developer_preview", "entries": []}))
+    assert page.evaluate("state.currentAssetRegistry.entries") == []
