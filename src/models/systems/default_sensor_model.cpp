@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <exception>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -465,6 +466,23 @@ bool escort_jammer_suppresses_radar(const EscortJammerContributor &contributor,
                                    target_rcs_m2, radar, effective_distance_m, current_time);
 }
 
+// Flecs finishes an each() cursor only when its callback returns normally.
+// Stop invoking child services after the first fault, but let Flecs drain and
+// release its cursor before the outer sensor stage sees that exception.
+template <class Component, class Visit>
+void scan_each(flecs::query<const Component, const Transform> &query, const Visit &visit) {
+    std::exception_ptr failure;
+    query.each([&](flecs::entity entity, const Component &component, const Transform &transform) {
+        if (failure) return;
+        try {
+            visit(entity, component, transform);
+        } catch (...) {
+            failure = std::current_exception();
+        }
+    });
+    if (failure) std::rethrow_exception(failure);
+}
+
 class DefaultSensorModel : public ISensorModel {
   public:
     void scan(flecs::world world, flecs::entity owner, const Transform &owner_transform,
@@ -538,10 +556,10 @@ class DefaultSensorModel : public ISensorModel {
                 escort_jammers.push_back(c);
             };
             if (cached && cached->jammer_query) {
-                cached->jammer_query.each(collect_escort);
+                scan_each(cached->jammer_query, collect_escort);
             } else {
                 auto fallback_jq = world.query<const Jammer, const Transform>();
-                fallback_jq.each(collect_escort);
+                scan_each(fallback_jq, collect_escort);
             }
             std::sort(escort_jammers.begin(), escort_jammers.end(),
                       [](const EscortJammerContributor &a, const EscortJammerContributor &b) {
@@ -747,6 +765,9 @@ class DefaultSensorModel : public ISensorModel {
                 }
                 noisy_range = std::max(0.0, noisy_range);
 
+                // Match the 1 m near-field floor used by the SNR proxy. This
+                // bounds inverse-square intensity, not the measured distance.
+                const double signal_range_sq = std::max(dist_sq, 1.0);
                 double signal_strength = 0.0;
 
                 if (sensor.type == static_cast<int>(SensorType::Radar)) {
@@ -798,15 +819,13 @@ class DefaultSensorModel : public ISensorModel {
                         return;
                     }
                     if (ir_decoy && ir_decoy->kind == DecoyKind::Flare) {
-                        signal_strength = ir_decoy->signature / dist_sq;
+                        signal_strength = ir_decoy->signature / signal_range_sq;
                     } else {
-                        signal_strength = 50.0 / dist_sq;
+                        signal_strength = 50.0 / signal_range_sq;
                     }
-                } else if (sensor.type == static_cast<int>(SensorType::ESM)) {
-                    signal_strength = 1.0 / std::max(1.0, dist_sq);
                 } else {
-                    // Visual
-                    signal_strength = 1.0 / dist_sq;
+                    // Visual and ESM
+                    signal_strength = 1.0 / signal_range_sq;
                 }
 
                 double measured_vr = v_closing;
@@ -837,10 +856,10 @@ class DefaultSensorModel : public ISensorModel {
         };
 
         if (cached && cached->target_query) {
-            cached->target_query.each(process_target);
+            scan_each(cached->target_query, process_target);
         } else {
             auto fallback_tq = world.query<const KeyEntity, const Transform>();
-            fallback_tq.each(process_target);
+            scan_each(fallback_tq, process_target);
         }
     }
 

@@ -1,5 +1,4 @@
 #include "systems/systems/sensor_system.h"
-#include "systems/core/publication_latch.h"
 
 #include "components/basic/common.h"
 #include "components/systems/sensor.h"
@@ -130,7 +129,7 @@ struct Candidate {
     ContactList prior;
     std::optional<Sensor> sensor;
     std::optional<MountedSensors> mounted;
-    ContactList contacts;
+    std::optional<ContactList> next_contacts;
     std::optional<Sensor> next_sensor;
     std::optional<MountedSensors> next_mounted;
     ContactList *target_contacts = nullptr;
@@ -180,13 +179,18 @@ void compute(Candidate &c, flecs::world &world, ISensorModel &model, double time
         for (auto &m : c.next_mounted->mounts)
             scan_one(m.sensor);
     if (!scanned) {
-        if (memory > 0)
-            std::erase_if(c.contacts.contacts,
-                          [&](const Detection &d) { return time - d.timestamp > memory; });
+        // Retain the complete prior snapshot for the final currentness check.
+        // No second vector or write is needed when nothing expires.
+        const auto expired = [&](const Detection &d) { return time - d.timestamp > memory; };
+        if (memory > 0 && std::any_of(c.prior.contacts.begin(), c.prior.contacts.end(), expired)) {
+            auto &retained = c.next_contacts.emplace().contacts;
+            for (const auto &d : c.prior.contacts)
+                if (!expired(d)) retained.push_back(d);
+        }
         return;
     }
     std::unordered_set<std::uint64_t> seen;
-    std::vector<Detection> merged;
+    auto &merged = c.next_contacts.emplace().contacts;
     merged.reserve(fresh.size() + c.prior.contacts.size());
     for (const auto &det : fresh) {
         merged.push_back(det);
@@ -196,18 +200,16 @@ void compute(Candidate &c, flecs::world &world, ISensorModel &model, double time
         for (const auto &det : c.prior.contacts)
             if (!seen.contains(det.target_id) && time - det.timestamp <= memory)
                 merged.push_back(det);
-    c.contacts.contacts.swap(merged);
 }
 } // namespace
 
 void require_quiescent(const flecs::world &world) {
     if (const auto *state = execution(world)) state->require_quiescent("sensor_scan");
 }
-void require_resettable(const flecs::world &world) {
-    if (const auto *state = execution(world)) state->require_resettable("sensor_scan");
-}
-void reset_execution(flecs::world &world) {
-    if (auto *state = execution(world)) state->reset("sensor_scan");
+PublicationLatch *prepare_reset(const flecs::world &world) {
+    auto *state = execution(world);
+    if (state) state->require_resettable("sensor_scan");
+    return state;
 }
 } // namespace sensor_scan
 
@@ -235,7 +237,7 @@ void register_sensor_system(flecs::world &ecs) {
                             auto mounted = copied<MountedSensors>(it.entity(i));
                             if (!sensor && (!mounted || mounted->mounts.empty())) continue;
                             candidates.push_back({it.entity(i), transforms[i], contacts[i], sensor,
-                                                  mounted, contacts[i], sensor, mounted});
+                                                  mounted, std::nullopt, sensor, mounted});
                         } catch (const std::exception &error) {
                             state->fail(error.what());
                         } catch (...) {
@@ -284,7 +286,8 @@ void register_sensor_system(flecs::world &ecs) {
                                 for (std::size_t i = 0; i < c.next_mounted->mounts.size(); ++i)
                                     c.target_mounted->mounts[i].sensor.last_scan_time =
                                         c.next_mounted->mounts[i].sensor.last_scan_time;
-                            c.target_contacts->contacts.swap(c.contacts.contacts);
+                            if (c.next_contacts)
+                                c.target_contacts->contacts.swap(c.next_contacts->contacts);
                         }
                     }
                 }
