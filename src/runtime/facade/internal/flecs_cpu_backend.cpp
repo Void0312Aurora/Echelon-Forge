@@ -311,6 +311,16 @@ bool FlecsCpuBackend::set_terrain_raster_layout(std::size_t world_index,
     return runtime_.set_terrain_raster_layout(world_index, layout);
 }
 
+runtime::state::ChildOfPartitionReadout
+FlecsCpuBackend::read_child_of_partition(const WorldEntityRef &root) const {
+    return runtime_.read_child_of_partition(root);
+}
+
+bool FlecsCpuBackend::child_of_partition_is_current(
+    const runtime::state::ChildOfPartitionReadout &readout) const {
+    return runtime_.child_of_partition_is_current(readout);
+}
+
 std::uint64_t FlecsCpuBackend::native_runtime_world_generation(std::size_t world_index) const {
     ensure_native_branch_source_healthy();
     return runtime_.world_raw_quarantine(world_index).native_runtime_world_generation();

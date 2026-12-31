@@ -177,6 +177,7 @@ void SimulationKernel::shutdown() {
     }
     shutdown_complete_ = true;
     native_snapshot_incarnation_.reset();
+    child_of_partition_cache_.clear();
 
     if (exact_stage_trace_frame_active_) {
         ecs_frame_end(ecs.c_ptr());
@@ -272,6 +273,7 @@ void SimulationKernel::reset(unsigned int seed) {
     // native preflight. This also covers world setup/layout resets.
     native_snapshot_incarnation_ =
         std::make_shared<const std::uint64_t>(next_native_runtime_lifecycle_generation());
+    child_of_partition_cache_.clear();
     if (IEngagementEventStore *store = engagement_event_store()) {
         store->clear();
     }

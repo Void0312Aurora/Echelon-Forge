@@ -182,6 +182,32 @@ analytic-only sources return false. Rich Environment queries and raster-backed
 native state transfer are not admitted by this readout. Caller-serialized
 operation scope, not a retained lease or transactional read/write API, applies.
 
+### Native ChildOf root partition (C++ only)
+
+`read_child_of_partition(WorldEntityRef)` selects an existing top-level,
+stable-serial-bearing SimObject and returns an immutable sorted child/parent
+index with `StateKind::Relation` source facts. The selection is owner-local,
+not a grant, generic pair reader, hierarchy editor or portable entity identity.
+`parent_of(id)` distinguishes an absent member from the root's zero parent.
+
+Every read and `child_of_partition_is_current` check inspects actual native
+storage under the composition operation lock before reusing a cached index.
+The compatibility writer can change hierarchy without a facade callback, so
+cache counters alone are insufficient. Membership/parent/serial changes retire
+an observed index; independent roots/Worlds and component-only changes do not.
+The revision is an **observed index publication**, not a causal mutation journal:
+unobserved remove/re-add ABA with the same exact values is not detected. A check
+that observes an invalid selected partition evicts its cache, without publishing
+a replacement. Held indexes remain readable history. Reset, destructive restore,
+owner destruction and recreation retire their actual World scope. The derived
+cache is not serialized and does not alter existing native ChildOf transfer bytes.
+
+Missing/non-root/unstamped selections, selected invalid serials, in-flight native
+pipelines and failed batches fail through the existing owner fences. This first
+adopter is C++-only; no Python constructor or raw-world API is added. Operations
+remain caller-serialized and do not implement generic partition permissions,
+conflicting writes/commit, multi-parent relations or recursive World operators.
+
 ## Native snapshot expectations (#545 W1/W5)
 
 The maintained native C++/Python CPU facade and its native branches expose an optional

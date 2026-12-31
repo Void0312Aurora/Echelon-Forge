@@ -60,6 +60,10 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
     bool set_terrain_raster_layout(std::size_t world_index,
                                    IEnvironmentModel::TerrainRasterLayout layout) override;
     std::uint64_t native_runtime_world_generation(std::size_t world_index) const override;
+    runtime::state::ChildOfPartitionReadout
+    read_child_of_partition(const WorldEntityRef &root) const override;
+    bool child_of_partition_is_current(
+        const runtime::state::ChildOfPartitionReadout &readout) const override;
     RuntimeNativeSnapshotFacts native_snapshot_facts(std::size_t world_index) const override;
     RuntimeNativeSnapshotExpectation
     native_snapshot_expectation(std::size_t world_index) const override;

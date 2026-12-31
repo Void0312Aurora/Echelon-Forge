@@ -671,6 +671,24 @@ bool WorldBatchRuntime::set_terrain_raster_layout(std::size_t world_index,
     return checked_world(world_index).set_terrain_raster_layout(layout);
 }
 
+runtime::state::ChildOfPartitionReadout
+WorldBatchRuntime::read_child_of_partition(const WorldEntityRef &root) const {
+    ensure_batch_healthy();
+    const auto source =
+        checked_world(static_cast<std::size_t>(root.world_index)).capture_child_of_partition(root);
+    if (!source) throw std::invalid_argument("ChildOf partition requires a live stamped root");
+    return *source;
+}
+
+bool WorldBatchRuntime::child_of_partition_is_current(
+    const runtime::state::ChildOfPartitionReadout &readout) const {
+    ensure_batch_healthy();
+    if (readout.root().world_index >= world_count()) return false;
+    const auto current = checked_world(static_cast<std::size_t>(readout.root().world_index))
+                             .capture_child_of_partition(readout.root());
+    return current && current->same_current_source(readout);
+}
+
 bool WorldBatchRuntime::try_get_entity_kinematics(const WorldEntityRef &ref,
                                                   WorldEntityKinematics *state) const {
     ensure_batch_healthy();

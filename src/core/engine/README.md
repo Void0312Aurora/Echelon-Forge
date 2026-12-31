@@ -28,6 +28,10 @@ The `SimulationKernel` public API stays in `simulation_kernel.h`. The implementa
   the default stage-order registration seam.
 - `simulation_kernel_command_api.cpp`
   Legacy movement/action commands, command links, digital pilot/tasking setters/getters, and message commands.
+- [simulation_kernel_relations.cpp](simulation_kernel_relations.cpp)
+  Read-only, owner-checked index of an existing top-level SimObject ChildOf
+  subtree. Derived indexes are disposable, revalidated against native storage
+  and never used as hierarchy-write authority or state-transfer data.
 - `simulation_kernel_command_surface.*`
   Narrow non-owning command/read surfaces used by batch/facade-facing code so new
   call sites do not need to depend directly on the full `SimulationKernel`
