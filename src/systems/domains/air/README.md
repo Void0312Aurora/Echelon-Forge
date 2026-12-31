@@ -97,3 +97,31 @@ cover late failure, current inputs, native/facade fences and independent futures
 [numerical/damage/fuel regressions](../../../tests/test_propulsion_logistics.cpp)
 remain the existing compatibility evidence. This is not force-sum, complete-flight,
 sensor/damage or whole-step atomicity, or calibrated engine validation.
+
+## Aerodynamic-effects publication and lifetime
+
+`ComputeAerodynamics` now snapshots all matched force/AeroState/stall history and
+its consumed tuning, physical surface, damage, gear, pilot and kinematic inputs.
+The original coefficient, stall-memory, ground-effect, air-relative direction and
+moment equations run against private candidates. Low dynamic pressure and invalid
+reference area retain their existing skip behavior; absent optional StallState
+stays absent. Other consumed raw values are checked before clipping, and all
+force/coefficient/stall results must be finite before any publication.
+
+Terrain and atmosphere queries see prior published values, not earlier candidates.
+The stage rechecks provider, optional wind/elevation Field source references,
+consumed inputs and prior targets, then copies scalar force, AeroState and existing
+StallState results at one owner barrier. Late provider faults, invalid input,
+changed sources or overflow latch failure without partial candidate publication.
+Legacy providers without optional references do not prove Field revision; complete
+atmosphere revision/physical calibration are not inferred. Trusted callback effects
+and earlier native stages remain outside this barrier.
+
+Kernel retry/codec/direct/trace and callback-time reset are fenced consistently;
+episode reset retires entities and clears health, and facade keeps its existing
+resettable quarantine. Stall duration/progress remain in the original component
+and native codec. [Behavioral tests](../../../tests/test_aerodynamics_publication.cpp)
+cover prior-output visibility, late faults, invalid/current inputs, typed source
+retirement, native/facade lifetime and independent stalled/recovery futures.
+Existing additive coefficient, wind-invariance and surface-damage regressions
+remain intact. This is not whole-flight/contact/sensor/damage atomicity.

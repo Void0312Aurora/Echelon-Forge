@@ -1,5 +1,4 @@
 #include "systems/domains/air/propulsion_system.h"
-#include "systems/core/publication_latch.h"
 
 #include <array>
 #include <bit>
@@ -129,11 +128,10 @@ void compute(Candidate &c, const EnvironmentModelRef &environment, double dt) {
 void require_quiescent(const flecs::world &world) {
     if (const auto *state = execution(world)) state->require_quiescent("propulsion");
 }
-void require_resettable(const flecs::world &world) {
-    if (const auto *state = execution(world)) state->require_resettable("propulsion");
-}
-void reset_execution(flecs::world &world) {
-    if (auto *state = execution(world)) state->reset("propulsion");
+PublicationLatch *prepare_reset(const flecs::world &world) {
+    auto *state = execution(world);
+    if (state) state->require_resettable("propulsion");
+    return state;
 }
 } // namespace propulsion
 

@@ -14,6 +14,9 @@ struct SimulationKernelCompositionFailureProbeResult {
 // grants it private access without a production fault-injection/inspection API.
 class SimulationKernelCompositionTestAccess {
   public:
+    // Test-only, thread-local fault at the native incarnation allocation.
+    static void fail_next_reset_allocation(SimulationKernel &kernel);
+
     [[nodiscard]] static bool rebuild_world_composition_for_testing(SimulationKernel &kernel,
                                                                     std::string_view barrier,
                                                                     std::string *error = nullptr);
