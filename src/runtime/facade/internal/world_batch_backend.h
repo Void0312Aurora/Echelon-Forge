@@ -11,6 +11,7 @@
 
 #include "runtime/facade/runtime_facade_types.h"
 #include "runtime/contracts/mechanisms/room_temperature_readout.h"
+#include "runtime/contracts/environment/terrain_elevation_region.h"
 #include "runtime/contracts/environment/terrain_elevation_readout.h"
 #include "runtime/contracts/environment/terrain_raster_layout.h"
 #include "runtime/contracts/environment/wind_field.h"
@@ -281,6 +282,10 @@ class IWorldBatchBackend {
     virtual bool terrain_elevation_readout_is_current(
         const runtime::environment::TerrainElevationReadout &) const {
         return false;
+    }
+    virtual std::optional<runtime::environment::TerrainElevationRegion>
+    read_terrain_elevation_region(std::size_t, runtime::environment::TerrainCellBounds) const {
+        return std::nullopt;
     }
     virtual bool set_terrain_raster_layout(std::size_t, runtime::environment::TerrainRasterLayout) {
         return false;

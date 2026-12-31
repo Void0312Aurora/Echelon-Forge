@@ -38,6 +38,7 @@
 #include "core/interfaces/weapon_release_service.h"
 #include "runtime/contracts/platform_capability_contracts.h"
 #include "runtime/contracts/mechanisms/room_temperature_readout.h"
+#include "runtime/contracts/environment/terrain_elevation_region.h"
 #include "runtime/contracts/environment/terrain_elevation_readout.h"
 #include "runtime/contracts/environment/wind_field.h"
 #include "runtime/contracts/naval_station_relation.h"
@@ -438,6 +439,9 @@ class SimulationKernel {
     capture_room_temperature_readout(const WorldEntityRef &ref) const;
     [[nodiscard]] std::optional<runtime::environment::TerrainElevationReadout>
     capture_terrain_elevation_readout(std::uint64_t world_index, double x_m, double y_m) const;
+    [[nodiscard]] std::optional<runtime::environment::TerrainElevationRegion>
+    capture_terrain_elevation_region(std::uint64_t world_index,
+                                     runtime::environment::TerrainCellBounds bounds) const;
     [[nodiscard]] std::optional<runtime::environment::WindFieldReadout>
     capture_wind_field(std::uint64_t world_index, double altitude_m) const;
     [[nodiscard]] runtime::environment::WindFieldWriter

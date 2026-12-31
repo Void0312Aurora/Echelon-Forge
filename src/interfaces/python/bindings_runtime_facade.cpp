@@ -41,6 +41,45 @@ void bind_runtime_facade(nb::module_ &m) {
     nb::enum_<Layout>(m, "TerrainRasterLayout")
         .value("RowMajor", Layout::RowMajor)
         .value("ColumnMajor", Layout::ColumnMajor);
+    using runtime::environment::TerrainCellBounds;
+    using runtime::environment::TerrainElevationRegion;
+    using runtime::environment::TerrainRegionRelation;
+    using runtime::environment::TerrainRegionSemantics;
+    nb::class_<TerrainCellBounds>(m, "TerrainCellBounds")
+        .def(nb::init<int, int, int, int>(), nb::arg("first_column"), nb::arg("first_row"),
+             nb::arg("end_column"), nb::arg("end_row"))
+        .def_ro("first_column", &TerrainCellBounds::first_column)
+        .def_ro("first_row", &TerrainCellBounds::first_row)
+        .def_ro("end_column", &TerrainCellBounds::end_column)
+        .def_ro("end_row", &TerrainCellBounds::end_row);
+    nb::enum_<TerrainRegionRelation>(m, "TerrainRegionRelation")
+        .value("Incompatible", TerrainRegionRelation::Incompatible)
+        .value("SameCoverage", TerrainRegionRelation::SameCoverage)
+        .value("StrictRefinement", TerrainRegionRelation::StrictRefinement)
+        .value("Contains", TerrainRegionRelation::Contains)
+        .value("Overlap", TerrainRegionRelation::Overlap)
+        .value("Disjoint", TerrainRegionRelation::Disjoint);
+    nb::class_<TerrainRegionSemantics>(m, "TerrainRegionSemantics")
+        .def_ro("horizontal_frame", &TerrainRegionSemantics::horizontal_frame)
+        .def_ro("vertical_datum", &TerrainRegionSemantics::vertical_datum)
+        .def_ro("elevation_source", &TerrainRegionSemantics::elevation_source)
+        .def_ro("descriptor_sha256", &TerrainRegionSemantics::descriptor_sha256)
+        .def_ro("tile_id", &TerrainRegionSemantics::tile_id)
+        .def_ro("origin_x_m", &TerrainRegionSemantics::origin_x_m)
+        .def_ro("origin_y_m", &TerrainRegionSemantics::origin_y_m)
+        .def_ro("step_x_m", &TerrainRegionSemantics::step_x_m)
+        .def_ro("step_y_m", &TerrainRegionSemantics::step_y_m)
+        .def_ro("columns", &TerrainRegionSemantics::columns)
+        .def_ro("rows", &TerrainRegionSemantics::rows);
+    nb::class_<TerrainElevationRegion>(m, "TerrainElevationRegion")
+        .def_prop_ro("world_index", &TerrainElevationRegion::world_index)
+        .def_prop_ro("source", &TerrainElevationRegion::source)
+        .def_prop_ro("bounds", &TerrainElevationRegion::bounds)
+        .def_prop_ro("semantics", &TerrainElevationRegion::semantics)
+        .def_prop_ro("minimum_m", &TerrainElevationRegion::minimum_m)
+        .def_prop_ro("maximum_m", &TerrainElevationRegion::maximum_m)
+        .def("relation_to", &TerrainElevationRegion::relation_to)
+        .def("same_logical_region", &TerrainElevationRegion::same_logical_region);
     using runtime::environment::TerrainElevationReadout;
     nb::class_<TerrainElevationReadout>(m, "TerrainElevationReadout")
         .def_prop_ro("world_index", &TerrainElevationReadout::world_index)
@@ -265,6 +304,14 @@ void bind_runtime_facade(nb::module_ &m) {
              nb::arg("world_index"), nb::arg("x_m"), nb::arg("y_m"))
         .def("terrain_elevation_readout_is_current",
              &RuntimeFacade::terrain_elevation_readout_is_current, nb::arg("readout"))
+        .def("read_terrain_elevation_region", &RuntimeFacade::read_terrain_elevation_region,
+             nb::arg("world_index"), nb::arg("bounds"))
+        .def("terrain_elevation_region_is_current",
+             &RuntimeFacade::terrain_elevation_region_is_current, nb::arg("region"))
+        .def("correspond_terrain_elevation_region",
+             &RuntimeFacade::correspond_terrain_elevation_region, nb::arg("prior"))
+        .def("refine_terrain_elevation_region", &RuntimeFacade::refine_terrain_elevation_region,
+             nb::arg("parent"), nb::arg("child"))
         .def("set_terrain_raster_layout", &RuntimeFacade::set_terrain_raster_layout,
              nb::arg("world_index"), nb::arg("layout"))
         .def("read_wind_field", &RuntimeFacade::read_wind_field, nb::arg("world_index"),

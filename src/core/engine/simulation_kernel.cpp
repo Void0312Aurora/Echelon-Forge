@@ -934,6 +934,23 @@ SimulationKernel::capture_terrain_elevation_readout(std::uint64_t world_index, d
         world_index, source->within_scope(native_snapshot_incarnation_), x_m, y_m, elevation};
 }
 
+std::optional<runtime::environment::TerrainElevationRegion>
+SimulationKernel::capture_terrain_elevation_region(
+    std::uint64_t world_index, runtime::environment::TerrainCellBounds bounds) const {
+    auto operation_lock = acquire_composition_operation();
+    ensure_active("capture_terrain_elevation_region");
+    if (!bounds.nonempty() || !native_snapshot_incarnation_ || exact_stage_trace_frame_active_ ||
+        ecs.is_readonly() || ecs.is_deferred())
+        return std::nullopt;
+    auto *model = environment_model();
+    if (!model) return std::nullopt;
+    auto region = model->read_terrain_elevation_region(bounds);
+    if (!region || region->bounds() != bounds) return std::nullopt;
+    const auto current = model->terrain_elevation_source_reference();
+    if (!current || !region->source().same_current_source(*current)) return std::nullopt;
+    return region->within_scope(world_index, native_snapshot_incarnation_);
+}
+
 std::optional<runtime::environment::WindFieldReadout>
 SimulationKernel::capture_wind_field(std::uint64_t world_index, double altitude_m) const {
     auto lock = acquire_composition_operation();

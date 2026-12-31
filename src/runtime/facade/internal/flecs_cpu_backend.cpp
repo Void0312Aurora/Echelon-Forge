@@ -310,6 +310,12 @@ bool FlecsCpuBackend::terrain_elevation_readout_is_current(
     return runtime_.terrain_elevation_readout_is_current(readout);
 }
 
+std::optional<runtime::environment::TerrainElevationRegion>
+FlecsCpuBackend::read_terrain_elevation_region(
+    std::size_t world_index, runtime::environment::TerrainCellBounds bounds) const {
+    return runtime_.read_terrain_elevation_region(world_index, bounds);
+}
+
 bool FlecsCpuBackend::set_terrain_raster_layout(std::size_t world_index,
                                                 IEnvironmentModel::TerrainRasterLayout layout) {
     return runtime_.set_terrain_raster_layout(world_index, layout);

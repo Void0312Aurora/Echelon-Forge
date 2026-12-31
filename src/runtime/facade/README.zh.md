@@ -164,6 +164,12 @@ recreation 和 shrink/regrow 退休 enclosing World scope。独立 World/native 
 off-raster analytic fallback，不声明 measured paired sample、datum、coverage、coherent
 surface 或 move permission。
 
+`read_terrain_elevation_region(world_index, bounds)` 用 `TerrainCellBounds` 的半开列、行范围
+读取已准入的实测格点极值。解析回退、越界或后端未支持均无区域结果。`refine_terrain_elevation_region`
+只接纳同一当前来源的严格子集。`terrain_elevation_region_is_current` 复核 World、提供者、
+修订、几何及极值；精确存储置换后可用 `correspond_terrain_elevation_region` 获取新凭据。
+重新发布相同数据、重置或跨 World 均不对应。极值既不能代替单点写入前提，也不是重建或决策权限。
+
 `set_terrain_raster_layout` 只选择已准入 metric raster 的精确 storage permutation，
 不是新 source 或 numerical resolution。Environment owner 准备全部 array 后发布，
 仅推进 representation revision，不改变 logical elevation；回到旧 layout 不复活旧

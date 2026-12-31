@@ -182,6 +182,16 @@ Historical values remain readable after retirement. Existing off-raster
 analytic fallback semantics are retained: this is not a measured paired terrain
 sample or a declaration of datum, coverage, coherent surface or move permission.
 
+`read_terrain_elevation_region(world_index, bounds)` returns measured cell extrema
+for a half-open `TerrainCellBounds` rectangle in column/row order. Analytic
+fallback, invalid coverage and unsupported backends do not yield a region.
+`refine_terrain_elevation_region` requires a strict subset of the same current
+source. `terrain_elevation_region_is_current` checks World, provider, revisions,
+geometry and extrema. `correspond_terrain_elevation_region` can issue a fresh
+receipt across an exact storage permutation, never across republication, reset
+or another World. Extrema cannot stand in for a point precondition, reconstruct
+a surface or confer decision rights.
+
 `set_terrain_raster_layout` selects only an exact supported storage permutation
 of an already admitted metric raster, not a new source or numerical resolution.
 The Environment owner publishes it after preparing all arrays and advances the
