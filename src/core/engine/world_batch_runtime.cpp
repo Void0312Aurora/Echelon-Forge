@@ -1,6 +1,8 @@
 #include "core/engine/world_batch_runtime.h"
 #include "core/engine/parallel_for_index.h"
 
+#include "components/physics/geodesy.h"
+#include "runtime/contracts/environment/wind_field_parameters.h"
 #include "components/systems/data_link.h"
 #include "components/systems/sensor.h"
 #include "components/visual/visual_sensor.h"
@@ -37,6 +39,17 @@ std::vector<std::vector<size_t>> group_item_indices_by_world(size_t world_count,
         grouped[world_index].push_back(item_index);
     }
     return grouped;
+}
+
+void validate_setup_wind(const runtime::environment::WindFieldParameters &wind) {
+    if (!wind.finite()) throw std::invalid_argument("wind Field requires finite parameters");
+}
+
+void validate_setup_frame(const WorldGeodeticAnchorAssignment &anchor) {
+    if (!geodesy::is_valid_anchor({anchor.latitude_deg, anchor.longitude_deg, anchor.height_m})) {
+        throw std::invalid_argument(
+            "set_geodetic_anchor requires finite values and a latitude inside (-90, 90)");
+    }
 }
 
 void validate_unique_world_indices(size_t world_count, const std::vector<uint64_t> &world_indices,
@@ -1028,11 +1041,20 @@ std::vector<uint64_t> WorldBatchRuntime::apply_world_setup_batch(
             throw std::invalid_argument("maritime_assignments configured values must be finite");
         }
     }
+    // Reject invalid wind/frame input across the entire request before retiring
+    // any owner. Setup applies every wind row but only the last anchor per World.
+    for (const auto &wind : wind_assignments) {
+        validate_setup_wind({wind.speed_mps, wind.dir_from_deg, wind.shear_mps_per_km});
+    }
+    for (const auto &indices : anchor_grouped) {
+        if (!indices.empty()) validate_setup_frame(geodetic_anchor_assignments[indices.back()]);
+    }
     const auto zone_grouped = group_item_indices_by_world(worlds_.size(), zones);
     const auto spawn_grouped = group_item_indices_by_world(worlds_.size(), requests);
 
     parallel_for_index(worlds_.size(), worker_threads_, [&](size_t world_index) {
         auto &world = checked_world(world_index);
+        auto rebuild = world.begin_destructive_setup();
         world_batch_setup::apply_world_setup(
             world, world_index, worlds_.size(), seeds, terrain_assignments,
             terrain_grouped[world_index], wind_assignments, wind_grouped[world_index],
@@ -1057,7 +1079,10 @@ std::vector<uint64_t> WorldBatchRuntime::apply_world_layout(
     // poisoning catch so a request that cannot have mutated a world does not
     // invalidate the entire batch generation.
     auto &world = checked_world(world_index);
+    validate_setup_wind({wind_speed_mps, wind_dir_from_deg, wind_shear_mps_per_km});
+    validate_setup_frame(geodetic_anchor);
     try {
+        auto rebuild = world.begin_destructive_setup();
         world_batch_setup::apply_setup_time_step(world, world_index, time_steps);
         world.set_terrain_type(terrain_type.empty() ? WorldTerrainAssignment{}.terrain_type
                                                     : terrain_type);
@@ -1207,6 +1232,17 @@ WorldBatchRuntime::apply_launch_requests_batch(const std::vector<LaunchRequest> 
 void WorldBatchRuntime::set_mission_commands_maintained_batch(
     const std::vector<WorldMissionCommandMaintainedAssignment> &assignments) {
     const auto grouped = group_item_indices_by_world(worlds_.size(), assignments);
+    ensure_batch_healthy();
+    // Only this caller-serialized batch owner admits station writers. Check every
+    // destination before starting any worker; the setters still guard direct writes.
+    for (size_t index = 0; index < grouped.size(); ++index) {
+        if (grouped[index].empty()) continue;
+        const auto &world = checked_world(index);
+        auto lock = world.acquire_composition_operation();
+        for (const size_t row : grouped[index]) {
+            world.require_station_relation_unreserved(assignments[row].entity_id);
+        }
+    }
     parallel_for_index(worlds_.size(), worker_threads_, [&](size_t world_index) {
         auto &world = checked_world(world_index);
         SimulationKernelCommandSurface commands(world);

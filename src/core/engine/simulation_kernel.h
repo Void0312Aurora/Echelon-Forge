@@ -470,6 +470,7 @@ class SimulationKernel {
     [[nodiscard]] CompositionOperationLock acquire_composition_operation() const {
         return CompositionOperationLock(composition_lifecycle_mutex_);
     }
+    [[nodiscard]] CompositionOperationLock begin_destructive_setup();
     void register_components_and_systems();
     flecs::entity materialize_unit(const std::function<flecs::entity()> &spawn);
     [[nodiscard]] IEnvironmentModel *environment_model() const noexcept;

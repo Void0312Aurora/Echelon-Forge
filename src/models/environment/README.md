@@ -76,16 +76,6 @@ admission, atomic publication/failure behavior and ordinary facade consumer
 qualification must precede a positive public raster claim; exposing a fixture
 loader or bypassing unsupported transfer is not that implementation.
 
-### Independent analytic wind Field
-
-`wind_field_source_reference()` identifies the existing wind-to vector from
-`get_atmosphere_at`. The default provider tracks `environment.atmosphere.wind`
-separately from elevation. It uses the existing NAV-from direction, speed in m/s
-and linear altitude shear. A successful wind write or frame change retires prior
-wind references. Restoring settings with unchanged wind and frame preserves them.
-Nonfinite wind parameters fail before normalization or publication. Providers
-without the optional reference make no claim about wind freshness.
-
 ### Recursive elevation query partitions
 
 Exact subregion queries use an owner-private
@@ -165,6 +155,14 @@ parameters publish nothing and retain the writer. The provider performs the sole
 scalar publication; success consumes the writer and retires old wind receipts.
 The legacy kernel wind setter respects a current reservation. A readout or label
 never grants Policy decision/action rights, and this scope is not a spatial tile.
+
+Ordinary wind and frame changes respect an active reservation. Destructive
+setup replaces all Worlds; layout replaces only the selected World. After
+request preflight, each affected kernel retires its outgoing wind reservation
+before configuration and holds its operation lock through rebuild. Even identical
+wind and frame values do not carry a writer into the new World. Rejected inputs
+at preflight preserve existing readings and writers. Execution faults still
+fence the batch. Providers without a wind source make no freshness claim.
 
 Wind and elevation are distinct logical Fields even in the same provider: terrain
 admission/layout and surface changes preserve wind facts and reservations; wind

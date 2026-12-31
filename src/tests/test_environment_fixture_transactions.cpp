@@ -7,6 +7,7 @@
 #include "models/environment/default_environment_resources.h"
 #include "models/environment/eastern_plain_fixture_data.h"
 #include "runtime/facade/runtime_facade.h"
+#include "runtime/facade/internal/testing/runtime_facade_test_access.h"
 #include "tests/terrain_raster_fixture.h"
 
 #include <doctest/doctest.h>
@@ -212,6 +213,65 @@ TEST_SUITE("environment_fixture_transactions") {
         CHECK(runtime.wind_field_readout_is_current(current));
         CHECK(runtime.commit_wind_field({5, 90, -10}, wind_writer) == WindFieldAdmission::Admitted);
         CHECK(runtime.read_wind_field(0, 1000).wind_to_mps().x == doctest::Approx(0));
+    }
+
+    TEST_CASE("destructive setup retires wind writers only in admitted Worlds") {
+        using runtime::environment::WindFieldAdmission;
+        for (bool layout : {false, true}) {
+            for (bool change : {false, true}) {
+                CAPTURE(layout);
+                CAPTURE(change);
+                RuntimeFacade facade(2);
+                // Start with the same calm wind and default frame as an omitted setup row.
+                facade.apply_world_setup_batch({42, 43}, {}, {}, {}, {}, {0.2});
+                const auto before = facade.read_wind_field(0, 0);
+                const auto sibling = facade.read_wind_field(1, 0);
+                const auto writer = facade.bind_wind_field_writer("previous", before);
+                const auto peer = facade.bind_wind_field_writer("peer", sibling);
+                const auto previous = facade.native_snapshot_expectation(0);
+                RuntimeWorldLayoutRequest one{};
+                one.seed = 99;
+                one.time_steps = {0.1};
+                BatchWorldSetupRequest all{};
+                all.seeds = {99, 100};
+                all.time_steps = {0.1, 0.3};
+                if (change) {
+                    one.wind_speed_mps = 17;
+                    one.wind_dir_from_deg = 270;
+                    one.anchor_latitude_deg = 32;
+                    one.anchor_longitude_deg = 115;
+                    all.wind_assignments = {{0, 17, 270, 0}};
+                    all.geodetic_anchor_assignments = {{0, 32, 115, 0}};
+                }
+                if (layout)
+                    facade.apply_world_layout(one);
+                else
+                    facade.apply_world_setup(all);
+                REQUIRE(facade.batch_failure_status().healthy);
+                CHECK(facade.world_time_step(0) == 0.1);
+                CHECK(facade.world_time_step(1) == (layout ? 0.2 : 0.3));
+                CHECK_FALSE(facade.wind_field_readout_is_current(before));
+                CHECK(facade.commit_wind_field({5, 270, 0}, writer) ==
+                      WindFieldAdmission::SourceNotCurrent);
+                const auto current = facade.read_wind_field(0, 0);
+                CHECK_FALSE(current.source().same_state_instance(before.source()));
+                CHECK(current.wind_to_mps().x == doctest::Approx(change ? 17 : 0));
+                auto &kernel =
+                    runtime::facade::testing::RuntimeFacadeTestAccess::world_batch_runtime(facade)
+                        .world_raw_quarantine(0);
+                CHECK(kernel.get_geodetic_anchor().latitude_deg == one.anchor_latitude_deg);
+                CHECK(kernel.get_geodetic_anchor().longitude_deg == one.anchor_longitude_deg);
+                CHECK(facade.validate_native_snapshot_expectation(0, previous).status ==
+                      RuntimeNativeSnapshotCheckStatus::RetiredExpectation);
+                CHECK(facade.wind_field_readout_is_current(sibling) == layout);
+                CHECK(
+                    facade.commit_wind_field({4, 0, 0}, peer) ==
+                    (layout ? WindFieldAdmission::Admitted : WindFieldAdmission::SourceNotCurrent));
+                const auto replacement = facade.bind_wind_field_writer("replacement", current);
+                CHECK(facade.commit_wind_field({3, 0, 0}, replacement) ==
+                      WindFieldAdmission::Admitted);
+            }
+        }
     }
 
     TEST_CASE("wind writer scopes retire on reset restore release and destruction") {
