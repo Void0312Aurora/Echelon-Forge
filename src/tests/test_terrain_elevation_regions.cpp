@@ -154,7 +154,7 @@ TEST_SUITE("terrain_elevation_regions") {
         CHECK_FALSE(env->correspond_terrain_elevation_region(*old));
     }
 
-    TEST_CASE("actual measured LOS uses region proof or retains original first-blocker fallback") {
+    TEST_CASE("measured region extrema agree with the short ordered LOS walk") {
         auto env = make_default_environment_model();
         auto v =
             terrain_raster_fixture::raster_data(terrain_raster_fixture::east_west_ridge(100, 3));
