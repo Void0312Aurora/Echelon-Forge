@@ -46,13 +46,32 @@ class RepositoryTest(unittest.TestCase):
         self.git("commit", "-q", "-m", "change")
         return self.git("rev-parse", "HEAD")
 
-    def pull_request(self):
+    def pull_request(self, base_ref="main", integrated_base=None, number=7):
         """Publish the branches, check out the merge commit and return the event."""
+        base = self.git("rev-parse", base_ref)
         head = self.git("rev-parse", "topic")
-        self.git("push", "-q", "-f", "origin", "main", "topic:refs/pull/7/head")
-        self.git("checkout", "-q", "--detach", "main")
+        self.git("push", "-q", "-f", "origin", base_ref, f"topic:refs/pull/{number}/head")
+        self.git("checkout", "-q", "--detach", integrated_base or base_ref)
         self.git("merge", "-q", "--no-ff", "-m", "merge", "topic")
-        return {"number": 7, "pull_request": {"base": {"ref": "main"}, "head": {"sha": head}}}
+        self.git("push", "-q", "-f", "origin", f"HEAD:refs/pull/{number}/merge")
+        return {"number": number, "pull_request": {"base": {"ref": base_ref, "sha": base},
+                                                   "head": {"sha": head}}}
+
+    def stacked_pull_request(self, files, depth=2):
+        """Build upstream PRs and their synthetic merges, then a downstream PR."""
+        self.git("checkout", "-q", "main")
+        self.commit({"main.py": "value = 1\n"})
+        self.git("checkout", "-q", "topic")
+        base_ref, integrated_base = "main", "main"
+        for number in range(7 - depth, 7):
+            self.commit({f"upstream{number}.py": "value = 2\n"})
+            branch = f"upstream-{number}"
+            self.git("branch", branch, "topic")
+            self.pull_request(base_ref, integrated_base, number)
+            base_ref, integrated_base = branch, self.git("rev-parse", "HEAD")
+            self.git("checkout", "-q", "topic")
+        self.commit(files)
+        return self.pull_request(base_ref, integrated_base)
 
     def scope(self):
         return make_plan(self.repo, "pull_request", self.pull_request())["scope"]
@@ -121,9 +140,66 @@ class RepositoryTest(unittest.TestCase):
         self.git("push", "-q", "-f", "origin", "main", "main:refs/pull/7/head")
         self.assertIn("refs/pull/7/head moved", outdated(self.repo, event)[0])
 
+    def test_stacked_document_scope_uses_the_integrated_parent(self):
+        event = self.stacked_pull_request({PAGE: "# Edited\n"})
+        base = event["pull_request"]["base"]["sha"]
+        self.assertNotEqual(self.git("rev-parse", "HEAD^1"), base)
+        self.assertEqual(self.git("rev-parse", "HEAD^1^2"), base)
+        self.assertEqual(make_plan(self.repo, "pull_request", event)["scope"], "documents")
+        self.assertEqual(outdated(self.repo, event), [])
+
+    def test_stacked_run_rejects_branch_tip_changes(self):
+        event = self.stacked_pull_request({"topic.py": "value = 3\n"})
+        self.assertEqual(outdated(self.repo, event), [])
+        base = event["pull_request"]["base"]["ref"]
+        self.git("push", "-q", "-f", "origin", f"topic:refs/heads/{base}")
+        self.assertIn(f"refs/heads/{base} moved", outdated(self.repo, event)[0])
+        self.git("push", "-q", "-f", "origin", base, f"{base}:refs/pull/7/head")
+        self.assertIn("refs/pull/7/head moved", outdated(self.repo, event)[0])
+
+    def test_stacked_run_rejects_a_replaced_or_missing_merge_ref(self):
+        event = self.stacked_pull_request({"topic.py": "value = 3\n"})
+        candidate = self.git("rev-parse", "HEAD")
+        regenerated = self.git("commit-tree", "HEAD^{tree}", "-p", "HEAD^1", "-p", "HEAD^2",
+                               "-m", "regenerated candidate")
+        self.assertNotEqual(candidate, regenerated)
+        self.git("push", "-q", "-f", "origin", f"{regenerated}:refs/pull/7/merge")
+        self.assertIn("refs/pull/7/merge moved", outdated(self.repo, event)[0])
+        self.git("push", "-q", "origin", ":refs/pull/7/merge")
+        self.assertIn("refs/pull/7/merge moved", outdated(self.repo, event)[0])
+
+    def test_matching_remote_refs_are_not_enough_if_candidate_has_wrong_parents(self):
+        event = self.stacked_pull_request({"topic.py": "value = 3\n"})
+        pull = event["pull_request"]
+        for role, ref in (("base", f"refs/heads/{pull['base']['ref']}"), ("head", "refs/pull/7/head")):
+            with self.subTest(role=role):
+                original = pull[role]["sha"]
+                pull[role]["sha"] = self.git("rev-parse", "main")
+                self.git("push", "-q", "-f", "origin", f"main:{ref}")
+                self.assertIn(f"event {role}", outdated(self.repo, event)[0])
+                self.git("push", "-q", "-f", "origin", f"{original}:{ref}")
+                pull[role]["sha"] = original
+        self.assertEqual(outdated(self.repo, event), [])
+
+    def test_stacked_run_can_check_parents_in_validation_shallow_checkout(self):
+        event = self.stacked_pull_request({"topic.py": "value = 3\n"})
+        checkout = self.repo.parent / "shallow"
+        subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+        for args in (("remote", "add", "origin", self.origin.as_uri()),
+                     ("fetch", "-q", "--depth=2", "origin", "refs/pull/7/merge"),
+                     ("checkout", "-q", "--detach", "FETCH_HEAD")):
+            subprocess.run(["git", "-C", str(checkout), *args], check=True)
+        self.assertTrue((checkout / ".git/shallow").is_file())
+        self.assertEqual(outdated(checkout, event), [])
+
     def test_command_line_from_plan_to_gate(self):
         self.commit({"code.py": "value = 2\n"})
-        event = self.pull_request()
+        self.assert_plan_to_gate(self.pull_request())
+
+    def test_command_line_from_stacked_plan_to_gate(self):
+        self.assert_plan_to_gate(self.stacked_pull_request({"topic.py": "value = 3\n"}))
+
+    def assert_plan_to_gate(self, event):
         files = {name: self.repo.parent / name for name in ("event", "output", "summary")}
         files["event"].write_text(json.dumps(event), encoding="utf-8")
         env = {**os.environ, "PYTHONPATH": str(REPO_ROOT), "GITHUB_EVENT_NAME": "pull_request",
@@ -148,6 +224,10 @@ class RepositoryTest(unittest.TestCase):
                          {"scope": "documents", "selected": selected_jobs("documents")})}}}
         self.assertEqual(run("gate", SMOKE_RESULTS=json.dumps(documents)), 0)
         self.assertIn("- fast: not selected, so not checked\n", files["summary"].read_text(encoding="utf-8"))
+        self.git("push", "-q", "-f", "origin", "HEAD^1:refs/pull/7/merge")
+        self.assertEqual(run("plan"), 1)
+        self.assertEqual(run("gate", SMOKE_RESULTS=json.dumps(needs)), 1)
+        self.git("push", "-q", "-f", "origin", "HEAD:refs/pull/7/merge")
         needs["fast"]["result"] = "failure"
         self.assertEqual(run("gate", SMOKE_RESULTS=json.dumps(needs)), 1)
         needs["impact"] = {"result": "failure", "outputs": {}}

@@ -39,10 +39,14 @@ def selected_jobs(scope: str) -> list[str]:
     return sorted(SCOPES[scope])
 
 
+def commit_parents(repo: Path, revision: str) -> list[str]:
+    headers = git(repo, "cat-file", "commit", revision).split("\n\n", 1)[0]
+    return [line[7:] for line in headers.splitlines() if line.startswith("parent ")]
+
+
 def tested_base(repo: Path) -> str:
-    """The main commit that GitHub merged the pull request into for this run."""
-    return next(line[7:] for line in git(repo, "cat-file", "commit", "HEAD").splitlines()
-                if line.startswith("parent "))
+    """The integrated comparison base, possibly an upstream PR's merge commit."""
+    return commit_parents(repo, "HEAD")[0]
 
 
 def documents_only(repo: Path, base: str) -> bool:
@@ -77,14 +81,31 @@ def make_plan(repo: Path, event_name: str, event: dict) -> dict:
 
 
 def outdated(repo: Path, event: dict) -> list[str]:
-    """Say so if the target branch or the pull request moved on during this run."""
+    """Require the event's branch tips and its exact integrated merge candidate."""
     pull = event["pull_request"]
-    base_ref, head_ref = f"refs/heads/{pull['base']['ref']}", f"refs/pull/{event['number']}/head"
+    base_ref, pull_ref = f"refs/heads/{pull['base']['ref']}", f"refs/pull/{event['number']}"
+    base, head = pull["base"]["sha"], pull["head"]["sha"]
+    candidate = git(repo, "rev-parse", "HEAD").strip()
+    expected = {base_ref: base, f"{pull_ref}/head": head, f"{pull_ref}/merge": candidate}
     current = dict(line.split("\t")[::-1] for line in
-                   git(repo, "ls-remote", "origin", base_ref, head_ref).splitlines())
-    expected = {base_ref: tested_base(repo), head_ref: pull["head"]["sha"]}
-    return [f"{ref} moved from {sha[:9]} to {str(current.get(ref))[:9]}; update the pull request and run again"
-            for ref, sha in expected.items() if current.get(ref) != sha]
+                   git(repo, "ls-remote", "origin", *expected).splitlines())
+    errors = [f"{ref} moved from {sha[:9]} to {str(current.get(ref))[:9]}; update the pull request and run again"
+              for ref, sha in expected.items() if current.get(ref) != sha]
+    if errors:
+        return errors
+
+    parents = commit_parents(repo, candidate)
+    if len(parents) != 2 or parents[1] != head:
+        return [f"candidate {candidate[:9]} does not merge event head {head[:9]}; "
+                "update the pull request and run again"]
+    # GitHub may integrate a stacked PR on its target PR's synthetic merge,
+    # whose second parent is the actual target branch tip from the event.
+    if parents[0] != base:
+        upstream = commit_parents(repo, parents[0])
+        if len(upstream) != 2 or upstream[1] != base:
+            return [f"candidate {candidate[:9]} does not integrate event base {base[:9]}; "
+                    "update the pull request and run again"]
+    return []
 
 
 def check_results(selected: list[str], needs: dict) -> list[str]:
