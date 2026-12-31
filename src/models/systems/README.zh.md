@@ -7,6 +7,13 @@
 `models/domains/naval/naval_sensor_maritime_adapter.h` 路由，不由 generic sensor model
 直接拥有。它不拥有 full ground sensing 或 land C2 runtime 行为。
 
+## 默认传感器的近场与异常处理
+
+目视、红外（含热焰弹）与 ESM 的反平方信号强度使用 1 米距离下限，与信噪比代理一致。
+该下限不改变测距或几何位置。不同实体可以重合，重合时测得的无噪声距离仍为零。
+目标或干扰机查询出错后，模型停止调用子服务，先让 Flecs 完成当前迭代，再向扫描系统
+传播首个异常。缓存查询和延迟执行时的临时查询遵循相同规则。
+
 ## 允许
 
 - sensor、acoustic/sonar、track、data-link 等平台系统的可替换计算模型。
