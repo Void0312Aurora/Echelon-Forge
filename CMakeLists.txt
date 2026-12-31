@@ -271,6 +271,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/systems/domains/air/aerodynamics_system.cpp
     src/systems/domains/air/propulsion_system.cpp
     src/systems/domains/naval/ship_motion_system.cpp
+    src/systems/domains/naval/submarine_motion_system.cpp
     src/systems/systems/data_link_system.cpp
     src/systems/systems/sensor_system.cpp
     src/systems/systems/track_manager_system.cpp

@@ -32,7 +32,9 @@ than owned here as a full N4 mission runtime.
     [ship_motion_system.cpp](ship_motion_system.cpp). It updates speed, heading,
     sea-state drag and station keeping through private per-invocation candidates.
 - [submarine_motion_system.h](submarine_motion_system.h)
-  - Updates submarine speed, heading, and depth envelopes. An entity may
+  - Declares submarine motion and its native lifecycle fence, implemented in
+    [submarine_motion_system.cpp](submarine_motion_system.cpp). Updates speed,
+    heading and depth through population-private candidates. An entity may
     attach `SubmarineBathymetryPolicy` to opt into the shared environment
     segment query. The policy requires an explicit Transform-to-keel distance
     and matching horizontal/vertical frame identifiers; it does not infer a
@@ -83,6 +85,42 @@ effects are not compensated. Native service calls remain trusted and serialized,
 not a concurrent/reentrant world-mutation interface. The change does not establish
 real-world hydrodynamic validity, mixed-fidelity replacement, a general Dynamics
 executor, cross-owner ship/submarine atomicity, or broader resource transfer.
+
+### Submarine publication boundary
+
+`SubmarineMotion` retains its bounded kinematic speed/heading/depth law, previous
+damage input, optional explicit bathymetry policy, native interval and existing
+direct-system fallback. It is not a Nomoto/ship or full hydrodynamic law. The
+owner copies every bound platform, physical input, consumed intent/damage and
+optional policy before sampling Environment. Queries observe the prior complete
+submarine physical and policy-diagnostic publication, never a partially advanced
+population or an eagerly reset diagnostic record.
+
+All calculations, query results, policy strings and target validation precede
+publication. The sole terminal pass copies existing pose/velocity and diagnostic
+scalars and swaps the prepared diagnostic string without allocation, callbacks,
+queries, structural mutation or notifications. Missing physical bindings,
+nonfinite consumed motion input, invalid candidates and thrown child failures
+latch the callback without publishing any submarine from that invocation.
+The callback drains failed copy iteration and finishes suppressed iterators;
+exceptions do not unwind through Flecs. Ordinary `UnknownBathymetry`,
+`InvalidPolicy` and `RejectedTrajectory` remain observable conservative outcomes,
+not execution faults. Absent/disabled policy and mobility-kill coasting behavior
+remain unchanged.
+
+The callback latch is owner-private health, not serialized solver state. Kernel
+step/direct-stage and native export/restore fence active/failed execution; native
+retry stops before clock advancement. Batch quarantine uses the existing failure
+owner, and episode reset retires SimObjects before clearing the latch. A healthy
+scalar-only submarine continues through the existing independent native branch;
+this adds no bathymetry-resource/catalog acquisition at the receiver. See
+[bathymetry and publication tests](../../../tests/test_submarine_bathymetry.cpp).
+
+This barrier covers only SubmarineMotion's physical/diagnostic publication.
+The failed step's clock, ship or other stages may already have advanced, and child
+service side effects are not rolled back. Services remain trusted, serialized,
+non-mutating queries, not concurrent/reentrant World writers. No generic Dynamics
+executor, multi-owner transaction, calibrated hydrodynamics or new schema is added.
 
 ### Bathymetry admission boundary
 

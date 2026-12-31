@@ -18,6 +18,7 @@
 #include "systems/domains/air/propulsion_system.h"
 #include "systems/physics/force_system.h"
 #include "systems/domains/naval/ship_motion_system.h"
+#include "systems/domains/naval/submarine_motion_system.h"
 #include "echelon_forge/kernel/hash.h"
 
 #include <flecs/addons/json.h>
@@ -1777,6 +1778,7 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
     aerodynamics::require_quiescent(kernel.ecs);
     sensor_scan::require_quiescent(kernel.ecs);
     ship_motion::require_quiescent(kernel.ecs);
+    submarine_motion::require_quiescent(kernel.ecs);
     // Register transfer reflection lazily so the ordinary simulation path
     // keeps its stable entity-id allocation. State-transfer admission owns
     // this additional Flecs schema surface and is the first path that needs
@@ -2322,6 +2324,7 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
     aerodynamics::require_quiescent(kernel.ecs);
     sensor_scan::require_quiescent(kernel.ecs);
     ship_motion::require_quiescent(kernel.ecs);
+    submarine_motion::require_quiescent(kernel.ecs);
     const bool restored = [&]() {
         const std::string json = text(payload);
         nlohmann::json document;
