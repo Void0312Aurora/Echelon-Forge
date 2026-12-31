@@ -1231,6 +1231,12 @@ WorldBatchRuntime::apply_launch_requests_batch(const std::vector<LaunchRequest> 
 
 void WorldBatchRuntime::set_mission_commands_maintained_batch(
     const std::vector<WorldMissionCommandMaintainedAssignment> &assignments) {
+    apply_control_inputs_batch({}, assignments);
+}
+
+void WorldBatchRuntime::apply_control_inputs_batch(
+    const std::vector<WorldPilotActionAssignment> &pilots,
+    const std::vector<WorldMissionCommandMaintainedAssignment> &assignments) {
     const auto grouped = group_item_indices_by_world(worlds_.size(), assignments);
     ensure_batch_healthy();
     // Only this caller-serialized batch owner admits station writers. Check every
@@ -1243,7 +1249,7 @@ void WorldBatchRuntime::set_mission_commands_maintained_batch(
             world.require_station_relation_unreserved(assignments[row].entity_id);
         }
     }
-    parallel_for_index(worlds_.size(), worker_threads_, [&](size_t world_index) {
+    std::function<void(size_t)> publish_missions = [&](size_t world_index) {
         auto &world = checked_world(world_index);
         SimulationKernelCommandSurface commands(world);
         for (const size_t item_index : grouped[world_index]) {
@@ -1252,7 +1258,11 @@ void WorldBatchRuntime::set_mission_commands_maintained_batch(
                 item.entity_id, mission_command_compatibility_shell_from_maintained_batch_contract(
                                     item.mission_command));
         }
-    });
+    };
+    // Prepare both phases before any write. Keep pilot-before-mission execution
+    // and the native worker failure fence for each phase.
+    if (!pilots.empty()) set_pilot_actions_batch(pilots);
+    parallel_for_index(worlds_.size(), worker_threads_, std::move(publish_missions));
 }
 
 void WorldBatchRuntime::set_task_orders_maintained_batch(

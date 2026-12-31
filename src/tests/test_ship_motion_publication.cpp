@@ -2,6 +2,7 @@
 
 #include "components/basic/stable_identity.h"
 #include "core/engine/native_world_state_codec.h"
+#include "core/engine/testing/world_batch_runtime_test_access.h"
 #include "runtime/facade/internal/testing/runtime_facade_test_access.h"
 #include "runtime/facade/runtime_facade.h"
 #include "systems/domains/naval/ship_motion_system.h"
@@ -13,6 +14,8 @@
 #include <optional>
 #include <new>
 #include <stdexcept>
+#include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -145,6 +148,114 @@ TEST_SUITE("ship_motion_publication") {
         CHECK(commands[2].shared_core.cmd_speed_mps == 14);
         facade.step_batch();
         CHECK(facade.batch_failure_status().healthy);
+    }
+
+    TEST_CASE("a station conflict rejects a whole window before any pilot publication") {
+        RuntimeFacade facade(2);
+        facade.set_worker_threads(2);
+        REQUIRE(facade.load_database("examples/config/database"));
+        WorldSpawnRequest vessel{}, aircraft{};
+        vessel.type_name = "DDG-51_Flight_I_USS_Arleigh_Burke";
+        vessel.entity_name = "Ship";
+        vessel.vy = 8;
+        aircraft.type_name = "F-16C_Block50";
+        aircraft.entity_name = "Pilot";
+        aircraft.z = 5000;
+        aircraft.vy = 200;
+        const auto ids = facade.apply_world_setup_batch({42}, {}, {}, {}, {vessel, aircraft});
+        REQUIRE(ids.size() == 2);
+        facade.set_command_links_batch({{0, ids[0], 0, 0}});
+        MissionCommand cmd{};
+        cmd.active = true;
+        cmd.command_code = 2;
+        cmd.cmd_speed_mps = 8;
+        facade.set_mission_commands_maintained_batch(
+            {{0, ids[0], mission_command_maintained_batch_contract(cmd)}});
+        PilotAction baseline{};
+        baseline.throttle = 0.15;
+        facade.set_pilot_actions_batch({{0, ids[1], baseline}});
+        const auto station = facade.read_station_relations(0, {ids[0]});
+        const auto writer = facade.bind_station_relation_writer("formation", station);
+        const auto before = facade.native_snapshot_facts(0);
+        const auto generation = facade.batch_failure_status().generation;
+        auto &batch = Access::world_batch_runtime(facade);
+        const auto pilot_state = [&] {
+            const auto lease = batch.world_raw_quarantine(0).acquire_world_lease();
+            const auto *action = lease.world().entity(ids[1]).get<PilotAction>();
+            REQUIRE(action);
+            return *action;
+        };
+        const auto initial = pilot_state();
+        RuntimeWindowActionRequest mission{};
+        mission.source_layer = "policy";
+        mission.input_snapshot_version = "obs:0";
+        mission.action_intent.source_id = "ship";
+        mission.action_intent.action_family = "direct_control";
+        mission.action_intent.merge_policy = "last_write_wins";
+        mission.action_intent.target = {0, ids[0]};
+        mission.action_intent.has_mission_command = true;
+        cmd.cmd_speed_mps = 12;
+        mission.action_intent.mission_command = cmd;
+        auto pilot = mission;
+        pilot.action_intent.source_id = "pilot";
+        pilot.action_intent.target.entity_id = ids[1];
+        pilot.action_intent.has_mission_command = false;
+        pilot.action_intent.has_pilot_action = true;
+        pilot.action_intent.pilot_action.throttle = 0.37;
+        pilot.action_intent.pilot_action.stick_roll = 0.2;
+        auto dual = mission;
+        dual.action_intent.has_pilot_action = true;
+        dual.action_intent.pilot_action = pilot.action_intent.pilot_action;
+        RuntimeWindowRequest request{};
+        request.window_id = "window:reserved";
+        request.export_observation = request.export_engagement = request.export_diagnostics = false;
+        const auto reject = [&](std::vector<RuntimeWindowActionRequest> inputs) {
+            request.action_requests = std::move(inputs);
+            CHECK_THROWS_WITH_AS((void)facade.run_window(request),
+                                 "naval station source has an exclusive relation writer",
+                                 std::logic_error);
+            REQUIRE(facade.batch_failure_status().healthy);
+            CHECK(facade.batch_failure_status().generation == generation);
+            CHECK(facade.native_snapshot_facts(0) == before);
+            CHECK(facade.station_relations_are_current(station));
+            const auto actual = pilot_state();
+            CHECK(actual.active == initial.active);
+            CHECK(actual.throttle == initial.throttle);
+            CHECK(actual.stick_roll == initial.stick_roll);
+            const auto commands = facade.get_mission_commands_maintained_batch({{0, ids[0]}});
+            REQUIRE(commands.size() == 1);
+            CHECK(commands[0].shared_core.cmd_speed_mps == 8);
+        };
+        reject({mission});
+        reject({pilot, mission});
+        reject({dual});
+        facade.commit_station_relations(writer, {{ids[0], {}}});
+        request.action_requests = {pilot, mission};
+        SUBCASE("admitted controls publish and advance one window") {
+            const auto result = facade.run_window(request);
+            CHECK(result.context.accepted_inputs.size() == 2);
+            CHECK(result.injected_inputs.size() == 2);
+            CHECK(facade.native_snapshot_facts(0).step == before.step + 1);
+            CHECK(facade.get_mission_commands_maintained_batch({{0, ids[0]}})
+                      .at(0)
+                      .shared_core.cmd_speed_mps == 12);
+            CHECK(facade.batch_failure_status().healthy);
+        }
+        SUBCASE("a real dispatch failure after pilot publication still fences the batch") {
+            int launches = 0;
+            WorldBatchRuntimeTestAccess::set_worker_thread_factory(
+                batch, [&](std::function<void()> task) -> std::jthread {
+                    if (++launches == 2) throw std::runtime_error("mission worker launch failed");
+                    return std::jthread(std::move(task));
+                });
+            CHECK_THROWS_WITH_AS((void)facade.run_window(request), "mission worker launch failed",
+                                 std::runtime_error);
+            WorldBatchRuntimeTestAccess::set_worker_thread_factory(batch, {});
+            CHECK_FALSE(facade.batch_failure_status().healthy);
+            CHECK(pilot_state().throttle == 0.37);
+            CHECK_THROWS_AS((void)facade.native_snapshot_facts(0), std::logic_error);
+            CHECK_THROWS_AS(facade.step_batch(), std::logic_error);
+        }
     }
 
     TEST_CASE("station identity rejects ambiguous serials without consuming valid reservations") {
