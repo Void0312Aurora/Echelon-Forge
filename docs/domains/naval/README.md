@@ -51,6 +51,9 @@ In one caller-serialized operation, maintained mission-command batches check all
 destinations across Worlds before dispatch. A station reservation conflict rejects
 the entire request without publishing a command or consuming a writer. This is
 not rollback: actual worker and execution failures still fence the batch.
+`run_window` submits accepted pilot and mission inputs together. A station
+conflict therefore rejects the injection before any pilot write, even for a
+different target. Deferred and rejected commands do not participate in admission.
 
 This setup does not replace command delivery or grant Policy or Agency authority.
 
