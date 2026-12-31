@@ -1,5 +1,4 @@
 #include "systems/physics/force_system.h"
-#include "systems/core/publication_latch.h"
 
 #include "components/basic/common.h"
 #include "components/domains/air/command/control_input_resolution.h"
@@ -83,11 +82,10 @@ Candidate prepare(ForceAccumulator &prior, const Transform &transform, const Mas
 void require_quiescent(const flecs::world &world) {
     if (const auto *state = execution(world)) state->require_quiescent("force_projection");
 }
-void require_resettable(const flecs::world &world) {
-    if (const auto *state = execution(world)) state->require_resettable("force_projection");
-}
-void reset_execution(flecs::world &world) {
-    if (auto *state = execution(world)) state->reset("force_projection");
+PublicationLatch *prepare_reset(const flecs::world &world) {
+    auto *state = execution(world);
+    if (state) state->require_resettable("force_projection");
+    return state;
 }
 } // namespace force_projection
 

@@ -141,7 +141,9 @@ TEST_SUITE("ship_motion_publication") {
             // Isolated fixture models the engine's explicit episode retirement.
             first.destruct();
             second.destruct();
-            ship_motion::reset_execution(world);
+            auto *latch = ship_motion::prepare_reset(world);
+            REQUIRE(latch);
+            latch->commit_reset();
             const auto next = ship(world, 0.0);
             world.progress(0.5f);
             CHECK(next.get<Transform>()->y > 0.0);

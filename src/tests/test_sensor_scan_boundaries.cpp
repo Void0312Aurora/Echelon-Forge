@@ -3,27 +3,13 @@
 #include "core/interfaces/sensor_model.h"
 #include "components/systems/ew.h"
 #include "content/unit_definition_loader.h"
+#include "tests/sensor_visibility_fixture.h"
 
 #include <doctest/doctest.h>
 #include <cmath>
 
 namespace {
-struct VisibilityEnvironment final : IEnvironmentModel {
-    bool visible = true;
-    AtmosphericData get_atmosphere_at(double, double, double) override { return {}; }
-    double get_terrain_elevation(double, double) override { return 0.0; }
-    bool check_line_of_sight(double, double, double, double, double, double) override {
-        return visible;
-    }
-    double get_weather_attenuation(double, double, double, double, double, double, int) override {
-        return 0.0;
-    }
-    Vec3 get_sun_direction() override { return {0.0, 0.0, -1.0}; }
-    TerrainCell get_terrain_at(double, double) override { return {}; }
-    void clear_zones() override {}
-    void add_zone(const std::string &, double, double, double, double, double,
-                  SurfaceType) override {}
-};
+using sensor_fixture::VisibilityEnvironment;
 
 struct ScanRig {
     SimulationKernel kernel;

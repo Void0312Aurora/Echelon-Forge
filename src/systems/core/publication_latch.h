@@ -44,9 +44,10 @@ struct PublicationLatch {
         if (active) throw std::runtime_error(std::string(owner) + " reset during publication");
     }
 
-    void reset(const char *owner) {
-        require_resettable(owner);
-        *this = {};
+    // Only after all owners have passed preflight and episode reset succeeded.
+    void commit_reset() noexcept {
+        failed = false;
+        reason.clear();
     }
 };
 

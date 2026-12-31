@@ -1112,6 +1112,7 @@ set(EF_TEST_SOURCES
     src/tests/test_aero_state_publication.cpp
     src/tests/test_aerodynamics_publication.cpp
     src/tests/test_sensor_publication.cpp
+    src/tests/test_sensor_query_cleanup.cpp
     src/tests/test_submarine_bathymetry.cpp
     src/tests/test_acoustic_active_mode.cpp
     src/tests/test_geodesy.cpp
@@ -1413,9 +1414,15 @@ add_test(NAME world_batch_runtime COMMAND ef_test --test-suite=world_batch_runti
 set_tests_properties(world_batch_runtime PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 add_test(NAME reference_physics_admission COMMAND ef_test --test-suite=reference_physics_admission)
 add_test(NAME reference_physics_execution COMMAND ef_test --test-suite=reference_physics_execution)
+add_test(NAME aerodynamics_publication COMMAND ef_test --test-suite=aerodynamics_publication)
+add_test(NAME sensor_publication COMMAND ef_test --test-suite=sensor_publication)
 add_test(NAME ship_motion_publication COMMAND ef_test --test-suite=ship_motion_publication)
+add_test(NAME submarine_publication COMMAND ef_test --test-suite=submarine_publication)
 set_tests_properties(reference_physics_admission reference_physics_execution
+    aerodynamics_publication
+    sensor_publication
     ship_motion_publication
+    submarine_publication
     PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 add_test(NAME cuda_resident_lifecycle COMMAND ef_cuda_resident_lifecycle_test)
 add_test(NAME cuda_resident_replay COMMAND ef_cuda_resident_replay_test)
@@ -1507,7 +1514,10 @@ set_tests_properties(
 set_tests_properties(
     reference_physics_admission
     reference_physics_execution
+    aerodynamics_publication
+    sensor_publication
     ship_motion_publication
+    submarine_publication
     PROPERTIES LABELS "qualification;native"
 )
 set_tests_properties(

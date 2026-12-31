@@ -7,6 +7,8 @@
 
 #include <flecs.h>
 
+#include "systems/core/publication_latch.h"
+
 #include "components/basic/common.h"
 #include "components/basic/stable_identity.h"
 #include "components/domains/naval/command/mission_command_naval.h"
@@ -109,6 +111,5 @@ namespace ship_motion {
 // without this system has no ship execution to fence. Reset clears a latched
 // fault only after the engine has retired the previous episode population.
 void require_quiescent(const flecs::world &world);
-void require_resettable(const flecs::world &world);
-void reset_execution(flecs::world &world);
+[[nodiscard]] runtime::systems::PublicationLatch *prepare_reset(const flecs::world &world);
 } // namespace ship_motion
