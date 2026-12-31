@@ -1,4 +1,5 @@
 #include "systems/domains/air/aero_state_system.h"
+#include "systems/core/publication_latch.h"
 
 #include "components/basic/common.h"
 #include "components/physics/forces.h"
@@ -14,33 +15,14 @@
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
-#include <string>
 #include <vector>
 
 namespace aero_state {
 namespace {
-struct ExecutionState {
-    bool active = false;
-    bool failed = false;
-    std::string reason;
+using runtime::systems::PublicationLatch;
 
-    void fail(const char *detail) noexcept {
-        if (failed) return;
-        failed = true;
-        try {
-            reason = detail;
-        } catch (...) {
-            reason.clear();
-        }
-    }
-};
-
-ExecutionState *execution(const flecs::world &world) {
-    const auto id = ecs_lookup(world.c_ptr(), "ComputeAeroState");
-    if (!id) return nullptr;
-    const auto *system = ecs_system_get(world.c_ptr(), id);
-    if (!system || !system->ctx) throw std::logic_error("aero_state execution context is missing");
-    return static_cast<ExecutionState *>(system->ctx);
+PublicationLatch *execution(const flecs::world &world) {
+    return PublicationLatch::find(world, "ComputeAeroState");
 }
 
 void require(bool condition, const char *reason) {
@@ -139,24 +121,16 @@ void compute(Candidate &c, const EnvironmentModelRef *environment, double dt) {
 } // namespace
 
 void require_quiescent(const flecs::world &world) {
-    const auto *state = execution(world);
-    if (!state) return;
-    if (state->active) throw std::logic_error("aero_state publication is active");
-    if (state->failed)
-        throw std::runtime_error("aero_state execution failed: " +
-                                 (state->reason.empty() ? "latched owner failure" : state->reason));
+    if (const auto *state = execution(world)) state->require_quiescent("aero_state");
 }
 void reset_execution(flecs::world &world) {
-    auto *state = execution(world);
-    if (!state) return;
-    require(!state->active, "aero_state reset during publication");
-    *state = {};
+    if (auto *state = execution(world)) state->reset("aero_state");
 }
 } // namespace aero_state
 
 void register_aero_state_system(flecs::world &ecs) {
     using namespace aero_state;
-    auto state = std::make_shared<ExecutionState>();
+    auto state = std::make_shared<PublicationLatch>();
     ecs.system<AeroState, const Transform, const Velocity>("ComputeAeroState")
         .kind(flecs::OnUpdate)
         .ctx(state.get())

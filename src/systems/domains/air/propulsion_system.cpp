@@ -1,4 +1,5 @@
 #include "systems/domains/air/propulsion_system.h"
+#include "systems/core/publication_latch.h"
 
 #include <array>
 #include <bit>
@@ -6,34 +7,17 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
-#include <string>
 #include <vector>
 
 namespace flight_dynamics {
 namespace propulsion {
 namespace {
-struct ExecutionState {
-    bool active = false;
-    bool failed = false;
-    std::string reason;
-    void fail(const char *detail) noexcept {
-        if (failed) return;
-        failed = true;
-        try {
-            reason = detail;
-        } catch (...) {
-            reason.clear();
-        }
-    }
-};
+using runtime::systems::PublicationLatch;
 
-ExecutionState *execution(const flecs::world &world) {
-    const auto id = ecs_lookup(world.c_ptr(), "ComputePropulsion");
-    if (!id) return nullptr;
-    const auto *system = ecs_system_get(world.c_ptr(), id);
-    if (!system || !system->ctx) throw std::logic_error("propulsion execution context is missing");
-    return static_cast<ExecutionState *>(system->ctx);
+PublicationLatch *execution(const flecs::world &world) {
+    return PublicationLatch::find(world, "ComputePropulsion");
 }
+
 void require(bool value, const char *reason) {
     if (!value) throw std::runtime_error(reason);
 }
@@ -85,8 +69,7 @@ struct Inputs {
     Transform transform;
     Velocity velocity;
     double mach;
-    int throttle_source;
-    double raw_throttle;
+    AirThrottleSelection throttle;
     EngineTuning tuning;
     std::optional<FuelSystem> fuel;
 };
@@ -96,20 +79,14 @@ Inputs capture(flecs::entity entity, const Propulsion &source) {
     const auto *aero = entity.get<AeroState>();
     require(transform && velocity && aero && entity.has<FlightModel>(),
             "propulsion matched input retired during sampling");
-    Inputs in{*transform, *velocity, aero->mach_number, 0, 0, {}, std::nullopt};
+    const auto commands = resolve_air_command_input_sources(
+        entity.get<PilotAction>(), entity.get<MissionCommandControlState>(), nullptr);
+    Inputs in{*transform, *velocity,   aero->mach_number, select_air_command_throttle(commands),
+              {},         std::nullopt};
     finite_values(in.transform);
     finite_values(in.velocity);
     // Nonfinite Mach retains the existing explicit ground-speed fallback below.
-    if (const auto *pilot = active_pilot_action(entity.get<PilotAction>())) {
-        in.throttle_source = 1;
-        in.raw_throttle = pilot->throttle;
-    } else if (const auto *typed = active_typed_air_control_state(
-                   active_mission_command_control_state(entity.get<MissionCommandControlState>()));
-               typed && typed->throttle_active) {
-        in.throttle_source = 2;
-        in.raw_throttle = typed->throttle_command;
-    }
-    finite(in.raw_throttle); // Before the maintained resolver clips it.
+    finite(in.throttle.raw); // Validate the selected value before clipping.
     const auto *tuning = entity.get<EngineTuning>();
     if (tuning) finite_values(*tuning);
     const auto *damage = entity.get<AircraftDamageState>();
@@ -126,8 +103,8 @@ Inputs capture(flecs::entity entity, const Propulsion &source) {
 }
 bool same_inputs(const Inputs &a, const Inputs &b) {
     return same(a.transform, b.transform) && same(a.velocity, b.velocity) &&
-           same_scalar(a.mach, b.mach) && a.throttle_source == b.throttle_source &&
-           same_scalar(a.raw_throttle, b.raw_throttle) && same(a.tuning, b.tuning) &&
+           same_scalar(a.mach, b.mach) && a.throttle.source == b.throttle.source &&
+           same_scalar(a.throttle.raw, b.throttle.raw) && same(a.tuning, b.tuning) &&
            a.fuel.has_value() == b.fuel.has_value() && (!a.fuel || same(*a.fuel, *b.fuel));
 }
 struct Candidate {
@@ -143,35 +120,26 @@ void compute(Candidate &c, const EnvironmentModelRef &environment, double dt) {
     const auto atm =
         resolve_propulsion_atmosphere_inputs(in.transform, in.velocity, &aero, &environment);
     finite(atm.sigma, atm.theta, atm.mach);
-    advance_propulsion_state(c.result, in.tuning, std::clamp(in.raw_throttle, 0.0, 1.0), dt, atm,
+    advance_propulsion_state(c.result, in.tuning, in.throttle.clipped(), dt, atm,
                              in.fuel ? &*in.fuel : nullptr);
     finite_values(c.result);
 }
 } // namespace
 
 void require_quiescent(const flecs::world &world) {
-    const auto *state = execution(world);
-    if (!state) return;
-    if (state->active) throw std::logic_error("propulsion publication is active");
-    if (state->failed)
-        throw std::runtime_error("propulsion execution failed: " +
-                                 (state->reason.empty() ? "latched owner failure" : state->reason));
-}
-void reset_execution(flecs::world &world) {
-    auto *state = execution(world);
-    if (!state) return;
-    require_resettable(world);
-    *state = {};
+    if (const auto *state = execution(world)) state->require_quiescent("propulsion");
 }
 void require_resettable(const flecs::world &world) {
-    const auto *state = execution(world);
-    require(!state || !state->active, "propulsion reset during publication");
+    if (const auto *state = execution(world)) state->require_resettable("propulsion");
+}
+void reset_execution(flecs::world &world) {
+    if (auto *state = execution(world)) state->reset("propulsion");
 }
 } // namespace propulsion
 
 void register_propulsion_system(flecs::world &ecs) {
     using namespace propulsion;
-    auto state = std::make_shared<ExecutionState>();
+    auto state = std::make_shared<PublicationLatch>();
     ecs.system<Propulsion, const Transform, const Velocity, const FlightModel, const AeroState>(
            "ComputePropulsion")
         .kind(flecs::OnUpdate)

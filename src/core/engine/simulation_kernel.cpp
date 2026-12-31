@@ -465,8 +465,10 @@ void SimulationKernel::set_wind(double speed_mps, double dir_from_deg, double sh
              .finite())
         throw std::invalid_argument("wind Field requires finite parameters");
     if (IEnvironmentModel *model = environment_model()) {
-        model->set_wind(speed_mps, dir_from_deg, shear_mps_per_km);
+        // A custom provider can mutate before throwing. Invalidate the clean
+        // world after preflight, before handing control to the provider.
         world_state_mutated_ = true;
+        model->set_wind(speed_mps, dir_from_deg, shear_mps_per_km);
     }
 }
 

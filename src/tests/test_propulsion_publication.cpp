@@ -88,6 +88,121 @@ struct Rig {
 } // namespace
 
 TEST_SUITE("propulsion_publication") {
+    TEST_CASE("Air control and propulsion share raw throttle selection and clipping") {
+        using Source = AirThrottleSource;
+        struct Case {
+            bool pilot_active;
+            double pilot;
+            bool typed_active;
+            double typed;
+            Source source;
+            double raw, clipped;
+        };
+        const auto nan = std::numeric_limits<double>::quiet_NaN();
+        for (const auto &row : {
+                 Case{true, 0.25, true, 0.75, Source::Pilot, 0.25, 0.25},
+                 Case{true, 1.5, true, nan, Source::Pilot, 1.5, 1},
+                 Case{false, nan, true, 0.75, Source::Typed, 0.75, 0.75},
+                 Case{false, 1, true, -0.5, Source::Typed, -0.5, 0},
+                 Case{false, nan, false, nan, Source::Fallback, 0, 0},
+             }) {
+            CAPTURE(row.raw);
+            Rig rig;
+            auto *pilot = rig.first.get_mut<PilotAction>();
+            pilot->active = row.pilot_active;
+            pilot->throttle = row.pilot;
+            MissionCommandControlState command{};
+            command.typed_air_control.throttle_active = row.typed_active;
+            command.typed_air_control.throttle_command = row.typed;
+            const auto inputs = resolve_air_command_input_sources(pilot, &command, nullptr);
+            const auto selection = select_air_command_throttle(inputs);
+            CHECK(selection.source == row.source);
+            CHECK(selection.raw == row.raw);
+            CHECK(resolve_air_control_input(inputs).throttle_command == row.clipped);
+            rig.first.set<MissionCommandControlState>(command);
+            rig.step();
+            CHECK_NOTHROW(propulsion::require_quiescent(rig.world));
+            CHECK(rig.first.get<Propulsion>()->throttle_command == row.clipped);
+        }
+        Rig absent;
+        absent.first.remove<PilotAction>();
+        absent.step();
+        CHECK_NOTHROW(propulsion::require_quiescent(absent.world));
+        CHECK(absent.first.get<Propulsion>()->throttle_command == 0);
+    }
+
+    TEST_CASE("legacy throttle precedence and action mapping remain opt-in at the bridge") {
+        auto movement = make_legacy_stick_movement_command(0, 0, 1.5, false);
+        ActionCommand action{};
+        action.active = true;
+        action.accel_cmd = -0.5;
+        MissionCommandControlState command{};
+        command.typed_air_control.throttle_active = true;
+        command.typed_air_control.throttle_command = 0.75;
+        const auto check = [&](AirThrottleSource expected, double raw, double clipped) {
+            const auto inputs =
+                resolve_air_command_input_sources(nullptr, &command, &movement, &action);
+            const auto selected = select_air_command_throttle(inputs, -2);
+            CHECK(selected.source == expected);
+            CHECK(selected.raw == raw);
+            CHECK(resolve_air_control_input(inputs, -2).throttle_command == clipped);
+        };
+        check(AirThrottleSource::Typed, 0.75, 0.75);
+        command.typed_air_control.throttle_active = false;
+        check(AirThrottleSource::LegacyMovement, 1.5, 1);
+        movement.active = false;
+        check(AirThrottleSource::LegacyAction, 0.25, 0.25);
+        action.active = false;
+        check(AirThrottleSource::Fallback, -2, 0);
+    }
+
+    TEST_CASE("nonfinite selected pilot and typed commands fail before clipping or sampling") {
+        for (bool manual : {true, false}) {
+            for (double value : {std::numeric_limits<double>::infinity(),
+                                 std::numeric_limits<double>::quiet_NaN()}) {
+                Rig rig;
+                auto second = add_engine(rig.world, 2).add<Alliance>();
+                auto *pilot = second.get_mut<PilotAction>();
+                pilot->active = manual;
+                pilot->throttle = value;
+                MissionCommandControlState command{};
+                command.typed_air_control.throttle_active = true;
+                command.typed_air_control.throttle_command = manual ? 0.5 : value;
+                second.set<MissionCommandControlState>(command);
+                const auto a = bits(rig.first), b = bits(second);
+                rig.step();
+                CHECK_THROWS_AS(propulsion::require_quiescent(rig.world), std::runtime_error);
+                CHECK(rig.provider.calls == 0);
+                CHECK(bits(rig.first) == a);
+                CHECK(bits(second) == b);
+            }
+        }
+    }
+
+    TEST_CASE("equal clipped throttle cannot conceal a source or raw change during sampling") {
+        for (bool switch_source : {true, false}) {
+            Rig rig;
+            const auto second = add_engine(rig.world, 2).add<Alliance>();
+            MissionCommandControlState command{};
+            command.typed_air_control.throttle_active = true;
+            command.typed_air_control.throttle_command = 1;
+            rig.first.set<MissionCommandControlState>(command);
+            const auto a = bits(rig.first), b = bits(second);
+            rig.provider.on_sample = [&](int n) {
+                if (n != 2) return;
+                auto *pilot = rig.first.get_mut<PilotAction>();
+                if (switch_source)
+                    pilot->active = false;
+                else
+                    pilot->throttle = 2;
+            };
+            rig.step();
+            CHECK_THROWS_AS(propulsion::require_quiescent(rig.world), std::runtime_error);
+            CHECK(bits(rig.first) == a);
+            CHECK(bits(second) == b);
+        }
+    }
+
     TEST_CASE("all atmosphere callbacks see the entire prior spool and thrust population") {
         Rig rig;
         const auto second = add_engine(rig.world, 2).add<Alliance>();
@@ -133,7 +248,7 @@ TEST_SUITE("propulsion_publication") {
     TEST_CASE("consumed raw inputs reject before clipping while explicit Mach fallback survives") {
         const auto nan = std::numeric_limits<double>::quiet_NaN();
         const auto inf = std::numeric_limits<double>::infinity();
-        for (int mode = 0; mode < 11; ++mode) {
+        for (int mode = 0; mode < 12; ++mode) {
             CAPTURE(mode);
             Rig rig;
             const auto second = add_engine(rig.world, 2).add<Alliance>();
@@ -150,10 +265,11 @@ TEST_SUITE("propulsion_publication") {
                 rig.provider.atmosphere.speed_of_sound = 0;
             }
             if (mode == 9) second.get_mut<Velocity>()->vx = inf;
-            if (mode == 10) second.set<EngineTuning>({.thrust_sigma_exponent = 1e308});
+            if (mode == 11) second.get_mut<PilotAction>()->throttle = 0; // Idle must also latch.
+            if (mode >= 10) second.set<EngineTuning>({.thrust_sigma_exponent = 1e308});
             const auto a = bits(rig.first), b = bits(second);
             // Exponent overflow needs density above the sea-level reference.
-            if (mode == 10) rig.provider.atmosphere.air_density = 10;
+            if (mode >= 10) rig.provider.atmosphere.air_density = 10;
             CHECK_NOTHROW(rig.step());
             CHECK_THROWS_AS(propulsion::require_quiescent(rig.world), std::runtime_error);
             CHECK(bits(rig.first) == a);
