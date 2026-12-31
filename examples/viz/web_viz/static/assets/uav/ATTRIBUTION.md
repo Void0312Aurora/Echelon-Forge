@@ -7,6 +7,12 @@ tree; their per-file sizes, SHA-256 digests, and Git recovery commands are
 recorded in [../audit_ledger.md](../audit_ledger.md). The runtime GLB files
 below are unaffected, and the attribution obligations still apply.
 
+The 2026-05-25 runtime record and the ledger's 2026-06-11 audit package
+records are distinct. Both retained GLBs name the source, author and CC-BY-4.0
+in `asset.extras`. The registry's version 2 descriptors correct the earlier
+unspecified license version without replacing the GLBs. `faintastic18` is
+part of the historical filename; the credited author is `faintastic`.
+
 ## MQ-9 Reaper Drone - Game Ready Military Asset
 
 - File: `mq9_reaper_game_ready_aesthetic_modeler.glb`

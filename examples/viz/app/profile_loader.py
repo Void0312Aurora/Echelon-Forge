@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+from copy import deepcopy
 import json
 import os
 from typing import Iterable
 from pathlib import Path
 
-from examples.viz.app.asset_registry import REPO_ROOT, _resolve_registry_path
+from examples.viz.app.asset_registry import REPO_ROOT, _resolve_registry_path, parse_registry_pin
 from examples.viz.runtime.action_utils import normalize_fixed_action
+from python.composition.identity import reject_duplicate_json_pairs
 
 
 DEFAULT_PROFILE_ROOTS = ("examples/viz/profiles",)
@@ -82,11 +84,19 @@ TACTICAL_LAYER_ALIASES = {
 
 def _iter_profile_roots(roots: Iterable[str] | None = None) -> list[str]:
     out: list[str] = []
-    for root in list(roots or DEFAULT_PROFILE_ROOTS):
+    search_roots = (REPO_ROOT / root for root in DEFAULT_PROFILE_ROOTS) if roots is None else roots
+    for root in search_roots:
         abs_root = os.path.abspath(root)
         if os.path.isdir(abs_root):
             out.append(abs_root)
     return out
+
+
+def _profile_locator(path: str) -> str:
+    absolute = Path(os.path.abspath(path))
+    if any(absolute.is_relative_to(REPO_ROOT / root) for root in DEFAULT_PROFILE_ROOTS):
+        return absolute.relative_to(REPO_ROOT).as_posix()
+    return str(absolute)
 
 
 def _to_rel_if_possible(path: str) -> str:
@@ -228,7 +238,7 @@ def _normalize_session_overrides(raw_session: dict | None, *, profile_dir: str) 
 
 def _load_profile_json(profile_path: str) -> dict:
     with open(profile_path, "r", encoding="utf-8") as handle:
-        data = json.load(handle)
+        data = json.load(handle, object_pairs_hook=reject_duplicate_json_pairs)
     if not isinstance(data, dict):
         raise ValueError(f"Viz profile must be a JSON object: {profile_path}")
     return data
@@ -242,6 +252,8 @@ def resolve_profile_path(profile_ref: str, roots: Iterable[str] | None = None) -
     candidates: list[str] = []
     if os.path.isabs(ref):
         candidates.append(ref)
+    elif any(Path(ref).is_relative_to(root) for root in DEFAULT_PROFILE_ROOTS):
+        candidates.append(str(REPO_ROOT / ref))
     else:
         candidates.append(os.path.abspath(ref))
         for root in _iter_profile_roots(roots):
@@ -268,7 +280,7 @@ def list_viz_profiles(roots: Iterable[str] | None = None) -> list[dict]:
                 except Exception as exc:
                     found.append(
                         {
-                            "path": _to_rel_if_possible(abs_path),
+                            "path": _profile_locator(abs_path),
                             "name": filename,
                             "description": f"INVALID PROFILE: {exc}",
                             "scenario": "",
@@ -278,7 +290,7 @@ def list_viz_profiles(roots: Iterable[str] | None = None) -> list[dict]:
                     continue
                 found.append(
                     {
-                        "path": _to_rel_if_possible(abs_path),
+                        "path": _profile_locator(abs_path),
                         "name": str(data.get("name") or os.path.splitext(filename)[0]),
                         "description": str(data.get("description") or "").strip(),
                         "scenario": str(data.get("scenario") or "").strip(),
@@ -304,9 +316,17 @@ def load_viz_profile(profile_ref: str, roots: Iterable[str] | None = None) -> di
     startup = _normalize_startup(data.get("startup"))
     ui_defaults = _normalize_ui_defaults(data.get("ui"))
     asset_registry = str(data.get("asset_registry") or "").strip()
+    selection = {}
+    if "asset_registry_pin" in data:
+        if not isinstance(data.get("asset_registry"), str) or not asset_registry:
+            raise ValueError("viz.presentation.missing_pinned_registry")
+        pin = parse_registry_pin(data["asset_registry_pin"])
+        selection["asset_registry_pin"] = {"profile": pin.profile, "digest": pin.digest}
     if asset_registry:
-        if Path(abs_path).is_relative_to(REPO_ROOT / "examples/viz/profiles"):
-            asset_registry = _resolve_registry_path(asset_registry, owner_root=REPO_ROOT)
+        shipped = Path(abs_path).is_relative_to(REPO_ROOT / "examples/viz/profiles")
+        if shipped or selection:
+            owner_root = REPO_ROOT if shipped else Path(profile_dir)
+            asset_registry = _resolve_registry_path(asset_registry, owner_root=owner_root)
             if not Path(asset_registry).is_file():
                 raise FileNotFoundError(f"Profile-selected asset registry not found: {asset_registry}")
         else:
@@ -320,22 +340,24 @@ def load_viz_profile(profile_ref: str, roots: Iterable[str] | None = None) -> di
     scene_geometry_snapshot = str(data.get("scene_geometry_snapshot") or "").strip()
 
     return {
-        "path": _to_rel_if_possible(abs_path),
+        "path": _profile_locator(abs_path),
         "abs_path": abs_path,
         "name": name,
         "description": description,
         "scenario": scenario,
         "asset_registry": asset_registry,
+        **selection,
         "scene_geometry_snapshot": scene_geometry_snapshot,
         "session_overrides": session_overrides,
         "startup": startup,
         "ui_defaults": ui_defaults,
         "summary": {
-            "path": _to_rel_if_possible(abs_path),
+            "path": _profile_locator(abs_path),
             "name": name,
             "description": description,
             "scenario": scenario,
             "asset_registry": asset_registry,
+            **deepcopy(selection),
             "scene_geometry_snapshot": scene_geometry_snapshot,
             "startup": startup,
             "ui_defaults": ui_defaults,

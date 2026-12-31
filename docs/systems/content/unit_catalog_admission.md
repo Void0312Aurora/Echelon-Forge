@@ -58,3 +58,16 @@ v1 rejects them instead of claiming semantic admission. Broad F-16/catalog
 migration is therefore still open. Domain defaults, optional capability support
 and evidence calibration/authority stay with the existing parser/factory.
 Integrity pins confer neither scientific validity, rights nor action authority.
+
+## Factory publication
+
+`DefaultUnitFactory::prepare_unit_catalog` builds a separate table and checks
+native hardpoints and loadout stores against that table. Only a pristine,
+non-reference factory accepts this selection. Failed preparation leaves the
+existing definitions intact. The caller serializes preparation and publication,
+keeps the factory alive and commits before any other mutation or spawn.
+
+The no-throw commit replaces the built-ins and retains the immutable snapshot.
+Separate factories can share the snapshot but own separate definition tables.
+A selected factory rejects legacy overlays. This operation does not select a
+catalog through the runtime facade or change World restore behavior.

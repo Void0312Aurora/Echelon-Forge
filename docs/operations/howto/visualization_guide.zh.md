@@ -132,8 +132,19 @@ legacy 展示路径会把缺失字段 fallback 为 `0`、`OFF`、`CLR`；
 显式重新加载会再次验证。metadata/body 缺失、pin 不匹配或外部 buffer/image/不支持的
 extension 会使加载失败，保留之前的选择，不自动下载或换用另一模型。
 
+服务端接纳新选择后，浏览器卸下旧网格，用 Fetch 完整性检查核对响应，再把同一份
+字节交给解码器。活动单位在等待期间显示程序化标记，暂停仿真时也会在解码后换上
+新模型。若浏览器加载模型或内嵌图片失败，标记会保留，单位列表显示错误。
+可重新加载资源集以重试；同一严格选择下已正常解码的模型会保留。清除配置会恢复
+默认注册表，卸下已退出选择的模型。
+
+选择器从仓库根目录解析随附的注册表名，与工作目录无关。随附目录以外的自定义注册表
+使用绝对路径，即使与随附文件同名，也按列表显示的路径加载。显式传入空搜索目录列表
+会停用发现。
+
 现有自定义 locator 开发流程可显式设置 `resource_mode: developer_preview`；
-无 mode 的旧 registry 也保持此兼容行为。预览路径不声明 pinned resource selection，
+无 mode 的旧 registry 也保持此兼容行为。原地编辑预览文件后，请重新加载资源集。
+预览路径不声明 pinned resource selection，
 勿将其按路径解析的结果用作可复现性证据。null asset path 仍表示既有 procedural visual。
 原始 `/static` 文件保留为 legacy 开发资源，不能据其 URL 推断已通过严格选择。
 identity、renderer、provenance 和 rights 边界见

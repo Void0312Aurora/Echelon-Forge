@@ -7,6 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 import struct
+import zlib
 
 from flask import Flask
 import pytest
@@ -27,11 +28,35 @@ def _glb(**changes):
     return struct.pack("<4sIIII", b"glTF", 2, 20 + len(payload), len(payload), 0x4E4F534A) + payload
 
 
-def _selection(tmp_path, *, data=None):
+def _textured_triangle(name, width):
+    """One authored mesh and a 1x1 embedded RGBA image, no external files."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress(b"\0\xff\x80\x40\xff")) + chunk(b"IEND", b""))
+    binary = struct.pack("<15f", 0, 0, 0, width, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1) + png
+    header = _glb(
+        nodes=[{"name": name, "mesh": 0}], buffers=[{"byteLength": len(binary)}],
+        bufferViews=[{"buffer": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 24},
+                     {"buffer": 0, "byteOffset": 60, "byteLength": len(png)}],
+        accessors=[{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                    "min": [0, 0, 0], "max": [width, 1, 0]},
+                   {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"}],
+        images=[{"bufferView": 2, "mimeType": "image/png"}], textures=[{"source": 0}],
+        materials=[{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
+        meshes=[{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "material": 0}]}],
+    )
+    binary += b"\0" * (-len(binary) % 4)
+    return (header[:8] + struct.pack("<I", len(header) + 8 + len(binary)) + header[12:]
+            + struct.pack("<II", len(binary), 0x004E4942) + binary)
+
+
+def _selection(tmp_path, *, data=None, local_id="selected", source="test-authored"):
     data = _glb() if data is None else data
     resource = create_presentation_resource(
-        data, key=DeclarationKey("viz.tests", "selected", "1"), owner_ref="tests.viz",
-        media_type="model/gltf-binary", format_version="2.0", source_ref="test-authored",
+        data, key=DeclarationKey("viz.tests", local_id, "1"), owner_ref="tests.viz",
+        media_type="model/gltf-binary", format_version="2.0", source_ref=source,
         license="Apache-2.0",
     )
     descriptor = encode_presentation_resource(resource)
@@ -44,7 +69,7 @@ def _selection(tmp_path, *, data=None):
             "resource": {
                 "descriptor_path": "selected.presentation-resource.json", "body_path": "asset.glb",
                 "descriptor_pin": {"profile": "raw-file-sha256.v1", "digest": hashlib.sha256(descriptor).hexdigest()},
-                "key": {"namespace": "viz.tests", "local_id": "selected", "exact_version": "1"},
+                "key": {"namespace": "viz.tests", "local_id": local_id, "exact_version": "1"},
                 "owner_ref": "tests.viz",
             },
         }}],
@@ -197,6 +222,7 @@ def test_listed_registries_load_the_file_they_name_from_any_cwd(tmp_path, monkey
     monkeypatch.chdir(tmp_path)
     # The shipped list belongs to the repository, not to a same-named local tree.
     assert list_asset_registries() == shipped
+    assert list_asset_registries([]) == []
     for row in shipped:
         loaded = load_asset_registry(row["path"])
         assert (loaded["path"], loaded["name"]) == (row["path"], row["name"])
@@ -206,7 +232,8 @@ def test_listed_registries_load_the_file_they_name_from_any_cwd(tmp_path, monkey
     monkeypatch.chdir(tmp_path.parent)
     loaded = load_asset_registry(custom["path"])
     assert (loaded["path"], loaded["name"]) == (custom["path"], "my-local-preview")
-    assert loaded["resource_mode"] == "developer_preview"
+    assert loaded["resource_mode"] == "developer_preview" and not loaded.verified_assets
+    assert custom["path"] not in {row["path"] for row in shipped}
 
 
 def test_registry_replacement_same_path_name_and_count_has_new_snapshot(tmp_path):
@@ -274,3 +301,178 @@ def test_real_server_and_manager_handoff_delivers_same_body_without_native_sessi
     manager.clear_profile_selection()
     assert app.test_client().get(asset_url(selected)).status_code == 404
     assert manager.session is None
+
+
+def test_manager_publishes_detached_selection_and_retries_only_after_success(tmp_path):
+    from examples.viz.app.server import build_arg_parser, create_app
+
+    app, _, manager = create_app(build_arg_parser().parse_args([]))
+    path, _, data = _selection(tmp_path)
+    manager.load_asset_registry_only(str(path))
+    first = app.test_client().get("/api/viz/assets").json["asset_registry"]
+    status = manager.status_payload()["asset_registry"]
+    assert status == first
+    status["entries"][0]["visual"]["asset_path"] = "unrelated"
+    assert manager.status_payload()["asset_registry"] == first
+    (tmp_path / "asset.glb").write_bytes(b"wrong")
+    with pytest.raises(ValueError):
+        manager.load_asset_registry_only(str(path))
+    assert manager.status_payload()["asset_registry"] == first
+    (tmp_path / "asset.glb").write_bytes(data)
+    manager.load_asset_registry_only(str(path))
+    second = manager.status_payload()["asset_registry"]
+    assert second == {**first, "load_generation": first["load_generation"] + 1}
+    assert app.test_client().get("/api/viz/assets").json["asset_registry"] == second
+
+
+def _raw_pin(path):
+    return {"profile": "raw-file-sha256.v1", "digest": hashlib.sha256(path.read_bytes()).hexdigest()}
+
+
+def test_registry_receipt_is_not_model_identity_and_default_cannot_self_select(tmp_path, monkeypatch):
+    from examples.viz.app import asset_registry as owner
+
+    first = load_asset_registry()
+    assert first["registry_pin_verified"] is True
+    assert first["registry_pin"] == _raw_pin(ROOT / owner.DEFAULT_ASSET_REGISTRY_PATH)
+    path, _, _ = _selection(tmp_path)
+    original = load_asset_registry(str(path))
+    assert original["registry_pin_verified"] is False
+    path.write_bytes(path.read_bytes() + b" ")
+    changed = load_asset_registry(str(path), expected_pin=owner.parse_registry_pin(_raw_pin(path)))
+    assert changed["registry_pin_verified"] is True
+    assert changed["registry_pin"] != original["registry_pin"]
+    assert changed["snapshot_id"] == original["snapshot_id"]
+    substituted = tmp_path / owner.DEFAULT_ASSET_REGISTRY_PATH
+    substituted.parent.mkdir(parents=True)
+    substituted.write_text('{"resource_mode":"strict","entries":[]}', encoding="utf-8")
+    monkeypatch.setattr(owner, "REPO_ROOT", tmp_path)
+    with pytest.raises(ValueError, match="registry_pin_mismatch"):
+        load_asset_registry()
+    with pytest.raises(ValueError, match="registry_pin_mismatch"):
+        load_asset_registry(str(substituted), expected_pin=owner.parse_registry_pin(_raw_pin(substituted)))
+
+
+@pytest.mark.parametrize("pin", [None, "", {}, {"profile": "raw-file-sha256.v1", "digest": "A" * 64},
+                                 {"profile": "wrong", "digest": "a" * 64},
+                                 {"profile": "raw-file-sha256.v1", "digest": "a" * 64, "extra": True}])
+def test_profile_does_not_demote_invalid_explicit_registry_pin(tmp_path, pin):
+    from examples.viz.app.profile_loader import load_viz_profile
+
+    profile = tmp_path / "profile.json"
+    profile.write_text(json.dumps({"scenario": "local.json", "asset_registry": "registry.json",
+                                   "asset_registry_pin": pin}), encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid_registry_pin"):
+        load_viz_profile(str(profile))
+
+
+def test_profile_routing_rejects_duplicate_fields_and_shipped_profile_shadow(tmp_path, monkeypatch):
+    from examples.viz.app.profile_loader import list_viz_profiles, load_viz_profile
+
+    locator = "examples/viz/profiles/naval_csg_s0_ford_mirror_replay.json"
+    collision = tmp_path / locator
+    collision.parent.mkdir(parents=True)
+    collision.write_text('{"scenario":"a", "asset_registry_pin":null, "asset_registry_pin":{}}', encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    assert locator in {row["path"] for row in list_viz_profiles()}
+    assert Path(load_viz_profile(locator)["abs_path"]) == ROOT / locator
+    custom = list_viz_profiles([str(collision.parent)])
+    assert len(custom) == 1 and custom[0]["path"] == str(collision) and not custom[0]["valid"]
+    with pytest.raises(ValueError, match="duplicate"):
+        load_viz_profile(str(collision))
+
+
+def test_pinned_profile_guards_reload_and_first_status_across_replacements(tmp_path, monkeypatch):
+    from examples.viz.app.server import build_arg_parser, create_app
+
+    path, _, data = _selection(tmp_path)
+    profile = tmp_path / "profile.json"
+    choice = {"scenario": "local.json", "asset_registry": path.name, "asset_registry_pin": _raw_pin(path)}
+    profile.write_text(json.dumps(choice), encoding="utf-8")
+    other = tmp_path / "cwd"
+    other.mkdir()
+    alternate, _, _ = _selection(other, data=_glb(generator="other"))
+    monkeypatch.chdir(other)
+    app, socket, manager = create_app(build_arg_parser().parse_args([]))
+    starts = []
+    monkeypatch.setattr(socket, "start_background_task", lambda fn: starts.append(manager.status_payload()))
+    live = manager.load_profile(str(profile))
+    active = manager.asset_registry_payload()
+    assert active["registry_pin_verified"] is True and active["registry_pin"] == choice["asset_registry_pin"]
+    assert starts[0]["asset_registry"] == active
+    assert starts[0]["profile"]["asset_registry_pin"] == active["registry_pin"]
+    url = active["entries"][0]["visual"]["asset_path"]
+    client = app.test_client()
+    # A coherent replacement of all three files passes local strict preflight,
+    # but cannot change a profile's independent selection through either API.
+    _selection(tmp_path, data=_glb(generator="replacement"))
+    assert load_asset_registry(str(path))["registry_pin"] != active["registry_pin"]
+    for load, ref in [(manager.load_asset_registry_only, alternate), (manager.load_asset_registry_only, path),
+                      (manager.load_profile, profile)]:
+        with pytest.raises(ValueError, match="registry_pin_mismatch"):
+            load(str(ref))
+        assert manager.current() is live and not live.stop_requested and len(starts) == 1
+        assert manager.asset_registry_payload() == active and client.get(url).data == data
+    path.write_text('{"resource_mode":"developer_preview","entries":[]}', encoding="utf-8")
+    choice["asset_registry_pin"] = _raw_pin(path)
+    profile.write_text(json.dumps(choice), encoding="utf-8")
+    with pytest.raises(ValueError, match="pinned_registry_requires_strict"):
+        manager.load_profile(str(profile))
+    assert manager.current() is live and not live.stop_requested
+    manager.load_session("another.json")
+    assert starts[-1]["profile"] is None and live.stop_requested
+    assert client.get(url).status_code == 404
+    manager.load_asset_registry_only(str(path))
+    assert not manager.asset_registry["registry_pin_verified"]
+    manager.stop_current()
+
+
+def test_shared_body_preserves_distinct_credits_but_one_key_cannot_change_descriptor(tmp_path):
+    path, document, _ = _selection(tmp_path)
+    folder = tmp_path / "more"
+    folder.mkdir()
+    for local_id in ("selected", "alternative"):
+        _, other, _ = _selection(folder, local_id=local_id, source="alternate-source")
+        second = other["entries"][0]
+        second["id"] = "second"
+        selection = second["visual"]["resource"]
+        selection["descriptor_path"] = "more/" + selection["descriptor_path"]
+        document["entries"][1:] = [second]
+        path.write_text(json.dumps(document), encoding="utf-8")
+        if local_id == "selected":
+            with pytest.raises(ValueError, match="conflicting_resource_key"):
+                load_asset_registry(str(path))
+    loaded = load_asset_registry(str(path))
+    assert len(loaded.verified_assets) == 1
+    a, b = (row["visual"] for row in loaded["entries"])
+    assert a["asset_path"] == b["asset_path"]
+    assert a["provenance"] == {"source_ref": "test-authored", "license": "Apache-2.0"}
+    assert b["provenance"] == {"source_ref": "alternate-source", "license": "Apache-2.0"}
+    assert a["resource_owner_ref"] == b["resource_owner_ref"] == "tests.viz"
+
+
+def test_status_revision_orders_session_changes_without_reloading_assets(tmp_path, monkeypatch):
+    from examples.viz.app.server import build_arg_parser, create_app
+
+    app, socket, manager = create_app(build_arg_parser().parse_args([]))
+    monkeypatch.setattr(socket, "start_background_task", lambda fn: None)
+    client = socket.test_client(app)
+    try:
+        manager.load_session("local.json")
+        before = manager.status_payload()
+        client.get_received()
+        manager.pause_current()
+        full, session_event = client.get_received()
+        assert (full["name"], session_event["name"]) == ("viz_app_status", "viz_session_status")
+        paused = full["args"][0]
+        assert paused["session"]["paused"] and not before["session"]["paused"]
+        assert session_event["args"][0] == {**paused["session"], "status_revision": paused["status_revision"]}
+        with pytest.raises(FileNotFoundError):
+            manager.load_asset_registry_only(str(tmp_path / "absent.json"))
+        manager.stop_current()
+        stopped = app.test_client().get("/api/viz/status").json
+        assert stopped["session"] is None
+        assert before["status_revision"] < paused["status_revision"] < stopped["status_revision"]
+        assert before["asset_registry"] == paused["asset_registry"] == stopped["asset_registry"]
+    finally:
+        client.disconnect()

@@ -63,6 +63,7 @@ import {
 } from './ui-shell.js';
 
 let socket = null;
+let lastStatusRevision = 0;
 
 // Contract-version tolerance: unknown versions render best-effort but are
 // reported once per channel+version so protocol drift is visible instead of
@@ -197,6 +198,15 @@ window.stopCurrentSession = function () {
 
 // --- App status ---
 export function updateSessionButtonState(appStatus) {
+    // One capture orders session, profile, registry and geometry together.
+    // Unversioned senders remain usable until the first ordered snapshot.
+    const revision = appStatus?.status_revision;
+    if (revision !== undefined) {
+        if (!Number.isSafeInteger(revision) || revision <= lastStatusRevision) return false;
+        lastStatusRevision = revision;
+    } else if (lastStatusRevision) {
+        return false;
+    }
     const session = appStatus?.session || null;
     const loaded = !!appStatus?.loaded && !!session;
     const sessionError = String(session?.error || '').trim();
@@ -261,7 +271,7 @@ export function updateSessionButtonState(appStatus) {
         dom.btnLoadAssetRegistry.disabled = vizState.vizAssetRegistryList.length === 0;
         syncRunControl();
         refreshAutoLayout({ redraw: true });
-        return;
+        return true;
     }
 
     syncActiveSourceSession(session?.session_id);
@@ -273,6 +283,7 @@ export function updateSessionButtonState(appStatus) {
     dom.btnLoadAssetRegistry.disabled = vizState.vizAssetRegistryList.length === 0;
     syncRunControl();
     refreshAutoLayout({ redraw: true });
+    return true;
 }
 
 // --- Profile UI defaults ---
@@ -333,6 +344,7 @@ export function applyProfileUiDefaults() {
 
 // --- Socket wiring ---
 export function initSession() {
+    lastStatusRevision = 0;
     socket = io({ transports: ['websocket'] });
 
     socket.on('connect', () => {
@@ -341,6 +353,9 @@ export function initSession() {
     });
 
     socket.on('disconnect', () => {
+        // Reconnecting may reach a new manager. Reset here, not on connect:
+        // buffered status events can be delivered before the connect callback.
+        lastStatusRevision = 0;
         vizState.socketConnected = false;
         applyNavSetup([]);
         requestTacticalDraw();
@@ -453,11 +468,12 @@ export function initSession() {
     });
 
     socket.on('viz_app_status', (status) => {
-        updateSessionButtonState(status);
-        applyProfileUiDefaults();
+        if (updateSessionButtonState(status)) applyProfileUiDefaults();
     });
 
     socket.on('viz_session_status', (status) => {
+        // Ordered managers already send this session in the full snapshot.
+        if (status?.status_revision !== undefined) return;
         updateSessionButtonState({
             loaded: !!status?.scenario,
             session: status,
