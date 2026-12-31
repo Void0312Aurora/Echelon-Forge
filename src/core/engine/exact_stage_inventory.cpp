@@ -1,4 +1,5 @@
 #include "simulation_kernel.h"
+#include "systems/domains/air/aero_state_system.h"
 
 #include <algorithm>
 #include <initializer_list>
@@ -377,6 +378,7 @@ void SimulationKernel::begin_exact_stage_trace_frame() {
     if (exact_stage_trace_frame_active_) {
         throw std::logic_error("exact-stage trace frame already active");
     }
+    aero_state::require_quiescent(ecs);
     // Match the Flecs clock representation used by SimulationKernel::step.
     ecs_frame_begin(ecs.c_ptr(), static_cast<ecs_ftime_t>(time_step));
     exact_stage_trace_frame_active_ = true;
@@ -409,11 +411,13 @@ bool SimulationKernel::run_exact_stage_trace_stage(const std::string &stage_name
         throw std::logic_error(
             "run_exact_stage_trace_stage requires an active exact-stage trace frame");
     }
+    aero_state::require_quiescent(ecs);
     const auto system = ecs.lookup(stage_name.c_str());
     if (!system.is_valid()) {
         throw std::runtime_error("exact-stage trace system lookup failed for stage: " + stage_name);
     }
     ecs_run(ecs.c_ptr(), system.id(), static_cast<ecs_ftime_t>(time_step), nullptr);
+    aero_state::require_quiescent(ecs);
     return true;
 }
 
@@ -430,12 +434,14 @@ bool SimulationKernel::run_exact_stage_direct(const std::string &stage_name) {
         throw std::logic_error(
             "run_exact_stage_direct cannot execute while an exact-stage trace frame is active");
     }
+    aero_state::require_quiescent(ecs);
     const auto system = ecs.lookup(stage_name.c_str());
     if (!system.is_valid()) {
         return false;
     }
     ecs_run(ecs.c_ptr(), system.id(), static_cast<ecs_ftime_t>(time_step), nullptr);
     world_state_mutated_ = true;
+    aero_state::require_quiescent(ecs);
     return true;
 }
 

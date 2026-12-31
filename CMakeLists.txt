@@ -267,6 +267,7 @@ set(EF_CORE_ENGINE_SOURCES
     src/core/engine/default_executable_composition_graph.cpp
     src/core/engine/system_contribution_registry.cpp
     src/systems/combat/damage_system_common.cpp
+    src/systems/domains/air/aero_state_system.cpp
     src/systems/systems/data_link_system.cpp
     src/systems/systems/track_manager_system.cpp
     src/systems/physics/reference_physics_systems.cpp
@@ -1102,6 +1103,7 @@ set(EF_TEST_SOURCES
     src/tests/test_content_compile_passes.cpp
     src/tests/test_unit_catalog_admission.cpp
     src/tests/test_aero_physics_common.cpp
+    src/tests/test_aero_state_publication.cpp
     src/tests/test_submarine_bathymetry.cpp
     src/tests/test_acoustic_active_mode.cpp
     src/tests/test_geodesy.cpp
