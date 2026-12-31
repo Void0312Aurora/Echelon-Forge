@@ -1,5 +1,4 @@
 #include "systems/domains/air/aerodynamics_system.h"
-#include "systems/core/publication_latch.h"
 
 #include "components/basic/common.h"
 #include "components/command/pilot_action.h"
@@ -163,23 +162,24 @@ struct Inputs {
     Transform transform;
     Velocity velocity;
     MassProperties props;
-    AeroTuning tuning;
     std::optional<PilotAction> pilot;
     std::optional<LandingGear> gear;
     std::optional<AircraftDamageState> damage;
     std::optional<AngularVelocity> angular;
     std::optional<ControlSurfaceState> surfaces;
 };
+const AeroTuning &effective_tuning(flecs::entity entity) {
+    const auto *tuning = entity.get<AeroTuning>();
+    return tuning && tuning->enabled ? *tuning : flight_dynamics::default_aero_tuning();
+}
 Inputs capture(flecs::entity entity) {
     const auto *t = entity.get<Transform>();
     const auto *v = entity.get<Velocity>();
     const auto *p = entity.get<MassProperties>();
     require(t && v && p, "aerodynamics matched input retired during sampling");
-    const auto *tuning = entity.get<AeroTuning>();
     Inputs in{*t,
               *v,
               *p,
-              tuning && tuning->enabled ? *tuning : flight_dynamics::default_aero_tuning(),
               copied<PilotAction>(entity),
               copied<LandingGear>(entity),
               copied<AircraftDamageState>(entity),
@@ -190,14 +190,14 @@ Inputs capture(flecs::entity entity) {
 }
 bool same_inputs(const Inputs &a, const Inputs &b) {
     return same(a.transform, b.transform) && same(a.velocity, b.velocity) &&
-           same(a.props, b.props) && same_tuning(a.tuning, b.tuning) &&
-           same_optional(a.pilot, b.pilot) && same_optional(a.gear, b.gear) &&
-           same_optional(a.damage, b.damage) && same_optional(a.angular, b.angular) &&
-           same_optional(a.surfaces, b.surfaces);
+           same(a.props, b.props) && same_optional(a.pilot, b.pilot) &&
+           same_optional(a.gear, b.gear) && same_optional(a.damage, b.damage) &&
+           same_optional(a.angular, b.angular) && same_optional(a.surfaces, b.surfaces);
 }
 struct Candidate {
     flecs::entity entity;
     Inputs input;
+    AeroTuning tuning; // One owned snapshot; the final recheck borrows live tables.
     ForceAccumulator prior_forces;
     AeroState prior_aero;
     std::optional<StallState> prior_stall;
@@ -214,9 +214,9 @@ void validate_consumed(const Candidate &c) {
     finite_values(c.input.transform);
     finite_values(c.input.velocity);
     finite_values(c.input.props);
-    finite_values(c.input.tuning);
-    require(c.input.tuning.post_stall_damp_floor <= 1, "aerodynamics damping bounds are inverted");
-    for (const auto *table : tables(c.input.tuning))
+    finite_values(c.tuning);
+    require(c.tuning.post_stall_damp_floor <= 1, "aerodynamics damping bounds are inverted");
+    for (const auto *table : tables(c.tuning))
         for (double x : *table)
             finite(x);
     if (c.input.pilot) finite_values(*c.input.pilot);
@@ -243,7 +243,7 @@ void compute(Candidate &c, const EnvironmentModelRef *env_ref, double dt) {
     if (!physics_runtime::valid_reference_area(S)) return;
     validate_consumed(c);
 
-    const AeroTuning &tuning = c.input.tuning;
+    const AeroTuning &tuning = c.tuning;
 
     // --- Coefficient Models ---
     // Lift model: linear regime + flap-aware post-stall blend + deep-stall plateau.
@@ -591,11 +591,10 @@ void compute(Candidate &c, const EnvironmentModelRef *env_ref, double dt) {
 void require_quiescent(const flecs::world &world) {
     if (const auto *state = execution(world)) state->require_quiescent("aerodynamics");
 }
-void require_resettable(const flecs::world &world) {
-    if (const auto *state = execution(world)) state->require_resettable("aerodynamics");
-}
-void reset_execution(flecs::world &world) {
-    if (auto *state = execution(world)) state->reset("aerodynamics");
+PublicationLatch *prepare_reset(const flecs::world &world) {
+    auto *state = execution(world);
+    if (state) state->require_resettable("aerodynamics");
+    return state;
 }
 } // namespace aerodynamics
 
@@ -621,7 +620,8 @@ void register_aerodynamics_system(flecs::world &ecs) {
                         if (state->failed) continue;
                         try {
                             auto stall = copied<StallState>(it.entity(i));
-                            candidates.push_back({it.entity(i), capture(it.entity(i)), forces[i],
+                            candidates.push_back({it.entity(i), capture(it.entity(i)),
+                                                  effective_tuning(it.entity(i)), forces[i],
                                                   aero[i], stall, forces[i], aero[i], stall});
                         } catch (const std::exception &error) {
                             state->fail(error.what());
@@ -666,6 +666,7 @@ void register_aerodynamics_system(flecs::world &ecs) {
                                     same(*c.target_forces, c.prior_forces) &&
                                     same(*c.target_aero, c.prior_aero) &&
                                     same_inputs(c.input, capture(c.entity)) &&
+                                    same_tuning(c.tuning, effective_tuning(c.entity)) &&
                                     bool(c.target_stall) == c.prior_stall.has_value() &&
                                     (!c.prior_stall ||
                                      (same(*c.target_stall, *c.prior_stall) &&

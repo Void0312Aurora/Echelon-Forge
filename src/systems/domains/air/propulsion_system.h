@@ -6,6 +6,8 @@
 
 #include <flecs.h>
 
+#include "systems/core/publication_latch.h"
+
 #include "components/basic/common.h"
 #include "components/domains/air/command/control_input_resolution.h"
 #include "components/domains/air/combat/damage_air.h"
@@ -356,7 +358,6 @@ void register_propulsion_system(flecs::world &ecs);
 
 namespace propulsion {
 void require_quiescent(const flecs::world &world);
-void require_resettable(const flecs::world &world);
-void reset_execution(flecs::world &world);
+[[nodiscard]] runtime::systems::PublicationLatch *prepare_reset(const flecs::world &world);
 } // namespace propulsion
 } // namespace flight_dynamics
