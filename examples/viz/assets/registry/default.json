@@ -64,13 +64,13 @@
         "resource": {
           "descriptor_path": "uav_mq9_reaper_game_ready.presentation-resource.json",
           "body_path": "../../web_viz/static/assets/uav/mq9_reaper_game_ready_aesthetic_modeler.glb",
-          "descriptor_pin": {"profile": "raw-file-sha256.v1", "digest": "917b2d79ea313956a88bc5b1694ddb977ea08f3579d5fff54879ac373bd62a59"},
-          "key": {"namespace": "ef.viz", "local_id": "uav_mq9_reaper_game_ready", "exact_version": "1"},
+          "descriptor_pin": {"profile": "raw-file-sha256.v1", "digest": "c80af943f1060e7c348bf8e17b138a5dedcad9d7804ccaacd1ac4651a43fa975"},
+          "key": {"namespace": "ef.viz", "local_id": "uav_mq9_reaper_game_ready", "exact_version": "2"},
           "owner_ref": "examples.viz"
         }
       },
       "show_in_2d_as": "aircraft",
-      "realism_note": "CC BY visualization asset by The Aesthetic Modeler from Sketchfab; suitable as an MQ-9/MALE UAV visual surrogate.",
+      "realism_note": "CC-BY-4.0 visualization asset by The Aesthetic Modeler from Sketchfab; suitable as an MQ-9/MALE UAV visual surrogate.",
       "render_priority": 40
     },
     {
@@ -104,13 +104,13 @@
         "resource": {
           "descriptor_path": "uav_shahed136_red_surrogate.presentation-resource.json",
           "body_path": "../../web_viz/static/assets/uav/shahed_136_faintastic18.glb",
-          "descriptor_pin": {"profile": "raw-file-sha256.v1", "digest": "12eab27cf7c6ad2c8aa7affac87baa34f2e769e6066506deb1d60fbecd359c15"},
-          "key": {"namespace": "ef.viz", "local_id": "uav_shahed136_red_surrogate", "exact_version": "1"},
+          "descriptor_pin": {"profile": "raw-file-sha256.v1", "digest": "1aefb8b6796c7a20dc72de0f34307629c44401df272d299d0c9e7216511b20f3"},
+          "key": {"namespace": "ef.viz", "local_id": "uav_shahed136_red_surrogate", "exact_version": "2"},
           "owner_ref": "examples.viz"
         }
       },
       "show_in_2d_as": "aircraft",
-      "realism_note": "CC BY visualization asset by faintastic18 from Sketchfab; used as a red-force Shahed-136/Geran-style UAV visual surrogate.",
+      "realism_note": "CC-BY-4.0 visualization asset by faintastic from Sketchfab; used as a red-force Shahed-136/Geran-style UAV visual surrogate.",
       "render_priority": 39
     },
     {

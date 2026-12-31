@@ -16,7 +16,7 @@ from python.composition.byte_facts import raw_sha256
 from python.composition.declarations import (
     Declaration, DeclarationKey, DeclarationUnionConflict, FrozenDeclarations, union_owned_declarations,
 )
-from python.composition.identity import encode_content_finite_json_bytes
+from python.composition.identity import encode_content_finite_json_bytes, require_unicode_scalar
 from python.composition.paths import ExistingPathError, lookup_mapping_path, replace_mapping_path
 from python.composition.references import ExplicitReference, bind_references
 from python.composition.values import freeze_json_mapping, freeze_json_value, thaw_json_value
@@ -72,8 +72,14 @@ class ModuleRecord:
     def __post_init__(self) -> None:
         if not self.module_id.strip() or not self.kind.strip() or not self.version.strip():
             raise ValueError("module_id, kind, and version are required")
-        if not self.evidence_refs or any(not ref.strip() for ref in self.evidence_refs):
-            raise ValueError("module evidence_refs are required")
+        if not isinstance(self.evidence_refs, (tuple, list)) or not self.evidence_refs:
+            raise ValueError("module evidence_refs must be a nonempty ordered sequence")
+        refs = tuple(self.evidence_refs)
+        for ref in refs:
+            if not isinstance(ref, str) or not ref or ref.strip() != ref or "\0" in ref:
+                raise ValueError("module evidence_refs must contain exact nonempty text")
+            require_unicode_scalar(ref, "module.evidence_refs")
+        object.__setattr__(self, "evidence_refs", refs)
         for label, value in (("mass_kg", self.mass_kg), ("power_draw_kw", self.power_draw_kw)):
             object.__setattr__(self, label, _optional_nonnegative_number(value, f"module {label}"))
         object.__setattr__(self, "mount_classes", frozenset(self.mount_classes))
@@ -615,10 +621,12 @@ def resolve_platform_assembly(
         loadout_physical_parameters=loadout_physical_parameters,
         mechanism_bindings=normalized_bindings,
     )
-    indexed = {
-        f"{module.module_id}@{module.version}": module
-        for module in (*selected.values(), *(module for module, _ in selected_loadout.values()))
-    }
+    # Only the selected occurrences belong to this resolution. A dict keyed
+    # by the wire spelling would silently replace an earlier evidence record.
+    indexed = _index_module_occurrences(
+        (*selected.values(), *(module for module, _ in selected_loadout.values())),
+        include_conflicting_ref=True,
+    )
     object.__setattr__(plan, "_resolution_digest", _resolution_digest(plan, blueprint, indexed))
     return plan
 
@@ -728,13 +736,18 @@ class NativePlatformDefinition:
 def _index_modules_by_ref(
     modules: Mapping[str, ModuleRecord], *, include_conflicting_ref: bool = False,
 ) -> dict[str, ModuleRecord]:
+    return _index_module_occurrences(tuple(modules.values()), include_conflicting_ref=include_conflicting_ref)
+
+
+def _index_module_occurrences(
+    payloads: tuple[ModuleRecord, ...], *, include_conflicting_ref: bool,
+) -> dict[str, ModuleRecord]:
     """Coalesce explicitly equal owner declarations at the serialized reference.
 
     The existing wire spelling is an opaque owner key, not parsed at '@'.
     Preserve first-key order and the later equivalent typed record. The
     common union retains metadata/ordinal facts only.
     """
-    payloads = tuple(modules.values())
     sources = []
     for ordinal, module in enumerate(payloads):
         ref = f"{module.module_id}@{module.version}"

@@ -29,3 +29,24 @@ def test_authored_query_rejects_multiple_occurrences_independently_of_file(tmp_p
     (tmp_path / "b.json").write_text(json.dumps({"units": [item]}), encoding="utf-8")
     with pytest.raises(LookupError, match="found 2"):
         find_unit_record("sample", root=tmp_path)
+
+
+def test_authored_query_preserves_parameter_source_scope():
+    database = Path(__file__).resolve().parents[2] / "examples/config/database"
+    _, record = find_unit_record("CSG_US_F-35C_Lightning_II", root=database)
+    provenance = record["_provenance"]
+    source_id = "p5-us-air-f35c-lockheed"
+    assert source_id not in provenance["sources"]
+    assert source_id in provenance["parameters"]["default_loadout"]["source_ids"]
+
+
+def test_authored_query_preserves_record_references_without_resolving_them(monkeypatch, tmp_path):
+    database = Path(__file__).resolve().parents[2] / "examples/config/database"
+    monkeypatch.chdir(tmp_path)
+    path, record = find_unit_record("R-73", root=database)
+    assert path == database / "weapons/air_to_air/r73.json"
+    assert record["_provenance"]["sources"] == [
+        "database/research/equipment/catalog/weapon/air-to-air/r-73/r-73/README.md",
+        "p5-ru-weapon-r73-roe",
+        "p5-ru-weapon-r73-globalsecurity",
+    ]
