@@ -144,9 +144,23 @@ a registry revalidates it; missing metadata/body, pin mismatch or an unsupported
 external buffer/image/extension rejects the load without replacing the previous
 selection. No asset download or automatic substitute model is attempted.
 
+After the server accepts a changed selection, the browser removes the previous
+mesh, checks the new response with Fetch integrity and decodes that same buffer.
+An active unit shows a procedural marker while loading, even when paused. If the
+browser reports a model or embedded image failure, the marker remains and the
+unit list shows the error. Reload the asset set to retry. This preserves models
+already decoded for the same strict selection. Clearing the profile restores
+the default registry; models no longer selected are detached.
+
+The picker resolves shipped registry names from the repository, independent of
+the working directory. Custom registries outside the shipped roots use absolute
+paths, so a colliding name still selects the file advertised by the picker.
+An explicit empty list of search roots disables discovery.
+
 For the established custom-locator development workflow, select a registry with
 `resource_mode: developer_preview` (old registries without a mode retain this
-compatibility behavior). That preview mode does not claim a pinned resource
+compatibility behavior). Reload the asset set after editing a preview file in
+place. That preview mode does not claim a pinned resource
 selection; do not use its path resolution as reproducibility evidence. A null
 asset path still means the existing procedural visual. The raw `/static` files
 remain legacy developer resources, not proof that their bytes passed strict

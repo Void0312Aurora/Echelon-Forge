@@ -12,10 +12,12 @@ the third-party material below, which keeps its own license.
 
 ## 3D Models
 
-The models under `examples/viz/web_viz/static/assets/` are used for
-visualization only. Each GLB is the Sketchfab export, unmodified since it was
-added to this repository, and is licensed under
-[CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/).
+The six active GLBs under `examples/viz/web_viz/static/assets/` are for
+visualization only. Their embedded credits and the attribution records below
+identify [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). The registry
+applies display transforms without editing the files. These credits do not
+establish every original download date or conversion step; see the individual
+records, particularly the DDG-51 history.
 
 | File | Title | Author | Source | Details |
 | --- | --- | --- | --- | --- |

@@ -475,10 +475,10 @@ function unitListSignature() {
         String(vizState.focusedId),
         vizState.uiLanguage,
         String(vizState.currentAssetRegistry?.path || ''),
-        String(Array.isArray(vizState.currentAssetRegistry?.entries) ? vizState.currentAssetRegistry.entries.length : 0),
+        String(vizState.currentAssetRegistry?.selectionIdentity || ''),
     ];
     vizState.units.forEach((u) => {
-        parts.push(`${u.data.id}\u0001${u.data.name || ''}\u0001${u.usingRegistryAsset ? 1 : 0}`);
+        parts.push([u.data.id, u.data.name, u.data.type, u.data.side, u.assetEntry?.id, u.assetState].join('\u0001'));
     });
     return parts.join('\u0002');
 }
@@ -487,6 +487,7 @@ function createUnitItemElement(u) {
     const div = document.createElement('div');
     div.className = 'unit-item' + (u.id === vizState.focusedId ? ' active' : '');
     div.dataset.side = String(u.data.side || 'Unknown');
+    div.dataset.assetState = u.assetState || 'procedural';
     // Standard symbology identifier (MIL-STD-2525 seed) for inspection.
     const fullName = String(u.data.name || i18n('ui.unitFallback', 'Unit'));
     div.title = `${fullName} · ${sidcForUnit(u.data)}`;
@@ -507,17 +508,24 @@ function createUnitItemElement(u) {
     row.append(title, tag);
     div.appendChild(row);
 
+    if (u.assetState === 'error') {
+        const note = document.createElement('div');
+        note.className = 'unit-meta';
+        note.textContent = i18n('ui.modelFallback');
+        div.appendChild(note);
+    }
     if (assetEntry?.realism?.substitute_for || assetEntry?.realism?.realism_note) {
         const meta = document.createElement('div');
         meta.className = 'unit-meta';
-        const noteParts = [];
         if (assetEntry.realism.substitute_for) {
-            noteParts.push(`<em>SUB</em> ${assetEntry.realism.substitute_for}`);
+            const label = document.createElement('em');
+            label.textContent = 'SUB';
+            meta.append(label, ` ${assetEntry.realism.substitute_for}`);
         }
         if (assetEntry.realism.realism_note) {
-            noteParts.push(assetEntry.realism.realism_note);
+            if (meta.hasChildNodes()) meta.append(' · ');
+            meta.append(assetEntry.realism.realism_note);
         }
-        meta.innerHTML = noteParts.join(' · ');
         div.appendChild(meta);
     }
     div.onclick = () => setFocus(u.id);
