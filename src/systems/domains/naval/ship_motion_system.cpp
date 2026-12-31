@@ -1,4 +1,5 @@
 #include "systems/domains/naval/ship_motion_system.h"
+#include "systems/core/publication_latch.h"
 
 #include "components/physics/physics_input_policy.h"
 
@@ -6,7 +7,6 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
-#include <string>
 #include <vector>
 
 namespace ship_motion {
@@ -15,31 +15,10 @@ namespace {
 // Owned by the registered Flecs callback. No pending candidate, physical state,
 // clock, resource, or solver history survives a healthy invocation. A failed
 // invocation retains only a latch and best-effort diagnostics until reset.
-struct ExecutionState {
-    bool active = false;
-    bool failed = false;
-    std::uint64_t failed_entity_id = 0;
-    std::string reason;
+using runtime::systems::PublicationLatch;
 
-    void fail(std::uint64_t entity_id, const char *detail) noexcept {
-        if (failed) return;
-        failed = true;
-        failed_entity_id = entity_id;
-        try {
-            reason = detail;
-        } catch (...) {
-            reason.clear();
-        }
-    }
-};
-
-ExecutionState *execution(const flecs::world &world) {
-    const auto id = ecs_lookup(world.c_ptr(), "ShipMotion");
-    if (id == 0) return nullptr;
-    const auto *system = ecs_system_get(world.c_ptr(), id);
-    if (system == nullptr || system->ctx == nullptr)
-        throw std::logic_error("ship_motion execution context is missing");
-    return static_cast<ExecutionState *>(system->ctx);
+PublicationLatch *execution(const flecs::world &world) {
+    return PublicationLatch::find(world, "ShipMotion");
 }
 
 void require(bool condition, const char *reason) {
@@ -213,26 +192,19 @@ void compute(Candidate &candidate, flecs::world &world, double dt, double curren
 } // namespace
 
 void require_quiescent(const flecs::world &world) {
-    const auto *state = execution(world);
-    if (state == nullptr) return;
-    if (state->active) throw std::logic_error("ship_motion publication is active");
-    if (state->failed)
-        throw std::runtime_error("ship_motion execution failed: " +
-                                 (state->reason.empty() ? "latched owner failure" : state->reason));
+    if (const auto *state = execution(world)) state->require_quiescent("ship_motion");
 }
-
+void require_resettable(const flecs::world &world) {
+    if (const auto *state = execution(world)) state->require_resettable("ship_motion");
+}
 void reset_execution(flecs::world &world) {
-    auto *state = execution(world);
-    if (state == nullptr) return;
-    require(!state->active, "ship_motion reset during publication");
-    *state = {};
+    if (auto *state = execution(world)) state->reset("ship_motion");
 }
-
 } // namespace ship_motion
 
 void register_ship_motion_system(flecs::world &ecs) {
     using namespace ship_motion;
-    auto state = std::make_shared<ExecutionState>();
+    auto state = std::make_shared<PublicationLatch>();
     ecs.system<const ShipPlatform>("ShipMotion")
         .kind(flecs::OnUpdate)
         .write<Transform>()
@@ -248,7 +220,6 @@ void register_ship_motion_system(flecs::world &ecs) {
                 return;
             }
             state->active = true;
-            std::uint64_t current_entity_id = 0;
             try {
                 std::vector<Candidate> candidates;
                 // Drain the iterator even if copying/allocation fails. No child
@@ -257,7 +228,6 @@ void register_ship_motion_system(flecs::world &ecs) {
                     auto platforms = it.field<const ShipPlatform>(0);
                     for (auto i : it) {
                         if (state->failed) continue;
-                        current_entity_id = it.entity(i).id();
                         try {
                             const auto entity = it.entity(i);
                             const auto *transform = entity.get<Transform>();
@@ -274,9 +244,9 @@ void register_ship_motion_system(flecs::world &ecs) {
                                                   copied<PlatformDamageState>(entity),
                                                   copied<StableEntitySerial>(entity)});
                         } catch (const std::exception &error) {
-                            state->fail(current_entity_id, error.what());
+                            state->fail(error.what());
                         } catch (...) {
-                            state->fail(current_entity_id, "unknown candidate allocation failure");
+                            state->fail("unknown candidate allocation failure");
                         }
                     }
                 }
@@ -288,14 +258,12 @@ void register_ship_motion_system(flecs::world &ecs) {
                     require_finite(dt, current_time);
                     require(dt > 0.0, "ship motion interval must be positive");
                     for (auto &candidate : candidates) {
-                        current_entity_id = candidate.entity.id();
                         compute(candidate, world, dt, current_time);
                     }
                     // Resolve every existing target and validate the source
                     // before ANY publication. Trusted native services are not
                     // granted concurrent/reentrant world mutation by this seam.
                     for (auto &candidate : candidates) {
-                        current_entity_id = candidate.entity.id();
                         require(candidate.entity.is_alive(), "ship source retired during sampling");
                         candidate.target_transform = candidate.entity.get_mut<Transform>();
                         candidate.target_velocity = candidate.entity.get_mut<Velocity>();
@@ -322,9 +290,9 @@ void register_ship_motion_system(flecs::world &ecs) {
                     }
                 }
             } catch (const std::exception &error) {
-                state->fail(current_entity_id, error.what());
+                state->fail(error.what());
             } catch (...) {
-                state->fail(current_entity_id, "unknown ship motion failure");
+                state->fail("unknown ship motion failure");
             }
             state->active = false;
         });

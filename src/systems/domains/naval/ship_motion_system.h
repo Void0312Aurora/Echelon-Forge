@@ -109,5 +109,6 @@ namespace ship_motion {
 // without this system has no ship execution to fence. Reset clears a latched
 // fault only after the engine has retired the previous episode population.
 void require_quiescent(const flecs::world &world);
+void require_resettable(const flecs::world &world);
 void reset_execution(flecs::world &world);
 } // namespace ship_motion

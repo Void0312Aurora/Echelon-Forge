@@ -1,4 +1,5 @@
 #include "systems/domains/air/aerodynamics_system.h"
+#include "systems/core/publication_latch.h"
 
 #include "components/basic/common.h"
 #include "components/command/pilot_action.h"
@@ -18,7 +19,6 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
-#include <string>
 #include <vector>
 
 namespace aerodynamics {
@@ -34,28 +34,12 @@ Math::Vector3 vec_cross(const Math::Vector3 &a, const Math::Vector3 &b) {
 Math::Vector3 get_body_right(double heading, double pitch, double roll) {
     return Math::body_to_world({0, 1, 0}, heading, pitch, roll);
 }
-struct ExecutionState {
-    bool active = false;
-    bool failed = false;
-    std::string reason;
-    void fail(const char *detail) noexcept {
-        if (failed) return;
-        failed = true;
-        try {
-            reason = detail;
-        } catch (...) {
-            reason.clear();
-        }
-    }
-};
-ExecutionState *execution(const flecs::world &world) {
-    const auto id = ecs_lookup(world.c_ptr(), "ComputeAerodynamics");
-    if (!id) return nullptr;
-    const auto *system = ecs_system_get(world.c_ptr(), id);
-    if (!system || !system->ctx)
-        throw std::logic_error("aerodynamics execution context is missing");
-    return static_cast<ExecutionState *>(system->ctx);
+using runtime::systems::PublicationLatch;
+
+PublicationLatch *execution(const flecs::world &world) {
+    return PublicationLatch::find(world, "ComputeAerodynamics");
 }
+
 void require(bool value, const char *reason) {
     if (!value) throw std::runtime_error(reason);
 }
@@ -605,28 +589,19 @@ void compute(Candidate &c, const EnvironmentModelRef *env_ref, double dt) {
 } // namespace
 
 void require_quiescent(const flecs::world &world) {
-    const auto *state = execution(world);
-    if (!state) return;
-    if (state->active) throw std::logic_error("aerodynamics publication is active");
-    if (state->failed)
-        throw std::runtime_error("aerodynamics execution failed: " +
-                                 (state->reason.empty() ? "latched owner failure" : state->reason));
+    if (const auto *state = execution(world)) state->require_quiescent("aerodynamics");
 }
 void require_resettable(const flecs::world &world) {
-    const auto *state = execution(world);
-    require(!state || !state->active, "aerodynamics reset during publication");
+    if (const auto *state = execution(world)) state->require_resettable("aerodynamics");
 }
 void reset_execution(flecs::world &world) {
-    auto *state = execution(world);
-    if (!state) return;
-    require_resettable(world);
-    *state = {};
+    if (auto *state = execution(world)) state->reset("aerodynamics");
 }
 } // namespace aerodynamics
 
 void register_aerodynamics_system(flecs::world &ecs) {
     using namespace aerodynamics;
-    auto state = std::make_shared<ExecutionState>();
+    auto state = std::make_shared<PublicationLatch>();
     ecs.system<ForceAccumulator, AeroState, const MassProperties, const Velocity, const Transform>(
            "ComputeAerodynamics")
         .kind(flecs::OnUpdate)

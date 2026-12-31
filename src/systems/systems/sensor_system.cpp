@@ -1,4 +1,5 @@
 #include "systems/systems/sensor_system.h"
+#include "systems/core/publication_latch.h"
 
 #include "components/basic/common.h"
 #include "components/systems/sensor.h"
@@ -14,33 +15,17 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
-#include <string>
 #include <unordered_set>
 #include <vector>
 
 namespace sensor_scan {
 namespace {
-struct ExecutionState {
-    bool active = false;
-    bool failed = false;
-    std::string reason;
-    void fail(const char *detail) noexcept {
-        if (failed) return;
-        failed = true;
-        try {
-            reason = detail;
-        } catch (...) {
-            reason.clear();
-        }
-    }
-};
-ExecutionState *execution(const flecs::world &world) {
-    const auto id = ecs_lookup(world.c_ptr(), "SensorSystem");
-    if (!id) return nullptr;
-    const auto *system = ecs_system_get(world.c_ptr(), id);
-    if (!system || !system->ctx) throw std::logic_error("sensor scan execution context is missing");
-    return static_cast<ExecutionState *>(system->ctx);
+using runtime::systems::PublicationLatch;
+
+PublicationLatch *execution(const flecs::world &world) {
+    return PublicationLatch::find(world, "SensorSystem");
 }
+
 void require(bool value, const char *reason) {
     if (!value) throw std::runtime_error(reason);
 }
@@ -216,28 +201,19 @@ void compute(Candidate &c, flecs::world &world, ISensorModel &model, double time
 } // namespace
 
 void require_quiescent(const flecs::world &world) {
-    const auto *state = execution(world);
-    if (!state) return;
-    if (state->active) throw std::logic_error("sensor scan publication is active");
-    if (state->failed)
-        throw std::runtime_error("sensor_scan execution failed: " +
-                                 (state->reason.empty() ? "latched owner failure" : state->reason));
+    if (const auto *state = execution(world)) state->require_quiescent("sensor_scan");
 }
 void require_resettable(const flecs::world &world) {
-    const auto *state = execution(world);
-    require(!state || !state->active, "sensor scan reset during publication");
+    if (const auto *state = execution(world)) state->require_resettable("sensor_scan");
 }
 void reset_execution(flecs::world &world) {
-    auto *state = execution(world);
-    if (!state) return;
-    require_resettable(world);
-    *state = {};
+    if (auto *state = execution(world)) state->reset("sensor_scan");
 }
 } // namespace sensor_scan
 
 void register_sensor_system(flecs::world &ecs) {
     using namespace sensor_scan;
-    auto state = std::make_shared<ExecutionState>();
+    auto state = std::make_shared<PublicationLatch>();
     ecs.system<Transform, ContactList>("SensorSystem")
         .kind(flecs::OnUpdate)
         .ctx(state.get())

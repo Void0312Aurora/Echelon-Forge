@@ -1,4 +1,5 @@
 #include "systems/domains/naval/submarine_motion_system.h"
+#include "systems/core/publication_latch.h"
 
 #include "components/basic/common.h"
 #include "components/combat/common/damage_common.h"
@@ -15,35 +16,15 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
-#include <string>
 #include <vector>
 
 namespace submarine_motion {
 namespace {
 
-struct ExecutionState {
-    bool active = false;
-    bool failed = false;
-    std::string reason;
+using runtime::systems::PublicationLatch;
 
-    void fail(const char *detail) noexcept {
-        if (failed) return;
-        failed = true;
-        try {
-            reason = detail;
-        } catch (...) {
-            reason.clear();
-        }
-    }
-};
-
-ExecutionState *execution(const flecs::world &world) {
-    const auto id = ecs_lookup(world.c_ptr(), "SubmarineMotion");
-    if (id == 0) return nullptr;
-    const auto *system = ecs_system_get(world.c_ptr(), id);
-    if (system == nullptr || system->ctx == nullptr)
-        throw std::logic_error("submarine_motion execution context is missing");
-    return static_cast<ExecutionState *>(system->ctx);
+PublicationLatch *execution(const flecs::world &world) {
+    return PublicationLatch::find(world, "SubmarineMotion");
 }
 
 void require(bool condition, const char *reason) {
@@ -226,26 +207,19 @@ void compute(Candidate &c, IEnvironmentModel *environment, double dt) {
 } // namespace
 
 void require_quiescent(const flecs::world &world) {
-    const auto *state = execution(world);
-    if (state == nullptr) return;
-    if (state->active) throw std::logic_error("submarine_motion publication is active");
-    if (state->failed)
-        throw std::runtime_error("submarine_motion execution failed: " +
-                                 (state->reason.empty() ? "latched owner failure" : state->reason));
+    if (const auto *state = execution(world)) state->require_quiescent("submarine_motion");
 }
-
+void require_resettable(const flecs::world &world) {
+    if (const auto *state = execution(world)) state->require_resettable("submarine_motion");
+}
 void reset_execution(flecs::world &world) {
-    auto *state = execution(world);
-    if (state == nullptr) return;
-    require(!state->active, "submarine_motion reset during publication");
-    *state = {};
+    if (auto *state = execution(world)) state->reset("submarine_motion");
 }
-
 } // namespace submarine_motion
 
 void register_submarine_motion_system(flecs::world &ecs) {
     using namespace submarine_motion;
-    auto state = std::make_shared<ExecutionState>();
+    auto state = std::make_shared<PublicationLatch>();
     ecs.system<const SubmarinePlatform>("SubmarineMotion")
         .kind(flecs::OnUpdate)
         .write<Transform>()

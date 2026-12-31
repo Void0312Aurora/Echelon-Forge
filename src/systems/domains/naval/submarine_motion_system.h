@@ -10,5 +10,6 @@ namespace submarine_motion {
 // Callback-owned execution health, not a transferable ECS state or recovery
 // checkpoint. The kernel clears a fault after retiring the previous episode.
 void require_quiescent(const flecs::world &world);
+void require_resettable(const flecs::world &world);
 void reset_execution(flecs::world &world);
 } // namespace submarine_motion

@@ -251,6 +251,8 @@ void SimulationKernel::reset(unsigned int seed) {
             "recreate the host process");
     }
     // Reject callback-time reset before retiring any physical entities/epochs.
+    submarine_motion::require_resettable(ecs);
+    ship_motion::require_resettable(ecs);
     sensor_scan::require_resettable(ecs);
     aerodynamics::require_resettable(ecs);
     force_projection::require_resettable(ecs);
