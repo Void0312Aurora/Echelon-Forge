@@ -48,6 +48,27 @@ void bind_runtime_facade(nb::module_ &m) {
         .def(nb::init<>())
         .def_rw("profile", &ContentPin::profile)
         .def_rw("digest", &ContentPin::digest);
+    using runtime::content::UnitCatalogAdmission;
+    using runtime::content::UnitCatalogRequest;
+    using runtime::content::UnitCatalogResult;
+    nb::class_<UnitCatalogRequest>(m, "UnitCatalogRequest")
+        .def(nb::init<>())
+        .def_rw("manifest_path", &UnitCatalogRequest::manifest_path)
+        .def_rw("catalog_id", &UnitCatalogRequest::catalog_id)
+        .def_rw("exact_version", &UnitCatalogRequest::exact_version)
+        .def_rw("manifest_pin", &UnitCatalogRequest::manifest_pin);
+    nb::enum_<UnitCatalogAdmission>(m, "UnitCatalogAdmission")
+        .value("Admitted", UnitCatalogAdmission::Admitted)
+        .value("Rejected", UnitCatalogAdmission::Rejected)
+        .value("UnsupportedBackend", UnitCatalogAdmission::UnsupportedBackend);
+    nb::class_<UnitCatalogResult>(m, "UnitCatalogResult")
+        .def_ro("status", &UnitCatalogResult::status)
+        .def_ro("diagnostic", &UnitCatalogResult::diagnostic)
+        .def_ro("catalog_id", &UnitCatalogResult::catalog_id)
+        .def_ro("exact_version", &UnitCatalogResult::exact_version)
+        .def_ro("manifest_sha256", &UnitCatalogResult::manifest_sha256)
+        .def_ro("definition_count", &UnitCatalogResult::definition_count)
+        .def("admitted", &UnitCatalogResult::admitted);
     nb::class_<TerrainResourceRequest>(m, "TerrainResourceRequest")
         .def(nb::init<>())
         .def_rw("resource_id", &TerrainResourceRequest::resource_id)
@@ -297,6 +318,7 @@ void bind_runtime_facade(nb::module_ &m) {
         .def("worker_threads", &RuntimeFacade::worker_threads)
         .def("effective_worker_threads", &RuntimeFacade::effective_worker_threads)
         .def("load_database", &RuntimeFacade::load_database, nb::arg("path"))
+        .def("admit_unit_catalog", &RuntimeFacade::admit_unit_catalog, nb::arg("request"))
         .def(
             "load_unit_definitions",
             [](RuntimeFacade &self, const std::string &path) {

@@ -17,6 +17,7 @@
 #include "runtime/contracts/environment/terrain_raster_layout.h"
 #include "runtime/contracts/environment/terrain_resource_admission.h"
 #include "runtime/contracts/environment/wind_field.h"
+#include "runtime/contracts/content/unit_catalog_admission.h"
 #include "runtime/contracts/child_of_partition_readout.h"
 #include "runtime/contracts/naval_station_relation.h"
 
@@ -178,6 +179,8 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
 
     bool load_database(const std::string &path);
     bool load_unit_definitions(const std::string &path, std::string *error = nullptr);
+    [[nodiscard]] runtime::content::UnitCatalogResult
+    admit_unit_catalog(const runtime::content::UnitCatalogRequest &request);
 
     void reset_batch(const BatchResetRequest &request = {});
     std::vector<uint64_t> apply_world_setup_batch(

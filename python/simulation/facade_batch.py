@@ -27,7 +27,8 @@ class FacadeBatchBackend:
     def __init__(
         self,
         *,
-        database_path: str,
+        database_path: str | None = None,
+        catalog_request: ef_py.UnitCatalogRequest | None = None,
         setup_factory: SetupFactory | None = None,
         scenario_path: str | None = None,
         compiled_scenario: Any | None = None,
@@ -46,11 +47,19 @@ class FacadeBatchBackend:
             )
         if int(world_count) <= 0 or int(worker_threads) <= 0:
             raise ValueError("facade batch world_count and worker_threads must be positive")
+        if (database_path is None) == (catalog_request is None):
+            raise ValueError("facade batch requires exactly one database_path or catalog_request")
+        if catalog_request is not None and not isinstance(catalog_request, ef_py.UnitCatalogRequest):
+            raise TypeError("facade batch catalog_request must be a native UnitCatalogRequest")
         config = ef_py.RuntimeBatchConfig()
         config.world_count = int(world_count)
         config.worker_threads = int(worker_threads)
         self.facade = ef_py.RuntimeFacade(config)
-        if not self.facade.load_database(str(database_path)):
+        if catalog_request is not None:
+            admitted = self.facade.admit_unit_catalog(catalog_request)
+            if not admitted.admitted():
+                raise ValueError(f"facade batch catalog rejected: {admitted.diagnostic}")
+        elif not self.facade.load_database(str(database_path)):
             raise RuntimeError(f"facade batch could not load database: {database_path}")
         self._world_count = int(world_count)
         self.setup_factory = setup_factory

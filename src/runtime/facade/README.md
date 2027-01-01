@@ -28,6 +28,14 @@ full ground runtime are available.
 - Directly including `core/engine/*` in `*_types.h` or facade public headers.
 - Advertising held ground-domain runtime behavior through facade naming or capability flags.
 
+## Unit definitions
+
+Before setup, `admit_unit_catalog(UnitCatalogRequest)` selects a complete
+[unit catalog](../../../docs/systems/content/unit_catalog_admission.md) for the
+CPU batch. Check `result.admitted()` before setup. A rejected request leaves
+all tables unchanged. Other backends return `UnsupportedBackend`. This does
+not enable public snapshots or forks for a selected catalog.
+
 ## Production shared boundary
 
 The production extension consumes the private `ef_facade_backend` image through

@@ -262,6 +262,21 @@ bool RuntimeFacade::load_database(const std::string &path) {
         .loaded;
 }
 
+runtime::content::UnitCatalogResult
+RuntimeFacade::admit_unit_catalog(const runtime::content::UnitCatalogRequest &request) {
+    if (identity_->backend_identity.provider_id !=
+        runtime::backend_provider::kBuiltinFlecsCpuProviderId) {
+        return {.status = runtime::content::UnitCatalogAdmission::UnsupportedBackend,
+                .diagnostic = "unit_catalog.backend_unsupported"};
+    }
+    return runtime_
+        ->load_content(runtime::backend::ContentRequest{
+            .kind = runtime::backend::ContentKind::SelectedUnitCatalog,
+            .unit_catalog = &request,
+        })
+        .unit_catalog;
+}
+
 bool RuntimeFacade::load_unit_definitions(const std::string &path, std::string *error) {
     runtime::backend::ContentResult result =
         runtime_->load_content(runtime::backend::ContentRequest{

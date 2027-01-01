@@ -16,6 +16,7 @@
 #include "runtime/contracts/environment/terrain_raster_layout.h"
 #include "runtime/contracts/environment/terrain_resource_admission.h"
 #include "runtime/contracts/environment/wind_field.h"
+#include "runtime/contracts/content/unit_catalog_admission.h"
 #include "runtime/contracts/child_of_partition_readout.h"
 #include "runtime/contracts/naval_station_relation.h"
 #include "components/systems/comm.h"
@@ -72,16 +73,19 @@ struct ConfigureRequest {
 enum class ContentKind : std::uint8_t {
     Database,
     UnitDefinitions,
+    SelectedUnitCatalog,
 };
 
 struct ContentRequest {
     ContentKind kind = ContentKind::Database;
     const std::string *path = nullptr;
+    const runtime::content::UnitCatalogRequest *unit_catalog = nullptr;
 };
 
 struct ContentResult {
     bool loaded = false;
     std::string error;
+    runtime::content::UnitCatalogResult unit_catalog;
 };
 
 struct ResetRequest {

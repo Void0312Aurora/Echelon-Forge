@@ -106,13 +106,18 @@ void FlecsCpuBackend::configure(const runtime::backend::ConfigureRequest &reques
 runtime::backend::ContentResult
 FlecsCpuBackend::load_content(const runtime::backend::ContentRequest &request) {
     runtime::backend::ContentResult result{};
-    const std::string &path = required_string(request.path, "content path");
     switch (request.kind) {
     case runtime::backend::ContentKind::Database:
-        result.loaded = runtime_.load_database(path);
+        result.loaded = runtime_.load_database(required_string(request.path, "content path"));
         return result;
     case runtime::backend::ContentKind::UnitDefinitions:
-        result.loaded = runtime_.load_unit_definitions(path, &result.error);
+        result.loaded = runtime_.load_unit_definitions(
+            required_string(request.path, "content path"), &result.error);
+        return result;
+    case runtime::backend::ContentKind::SelectedUnitCatalog:
+        if (!request.unit_catalog) throw std::invalid_argument("missing unit catalog request");
+        result.unit_catalog = runtime_.admit_unit_catalog(*request.unit_catalog);
+        result.loaded = result.unit_catalog.admitted();
         return result;
     }
     throw std::invalid_argument("unknown backend content kind");

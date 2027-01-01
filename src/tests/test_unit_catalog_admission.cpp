@@ -1,6 +1,8 @@
 #include "components/basic/tags.h"
 #include "core/engine/testing/simulation_kernel_composition_test_access.h"
 #include "core/engine/world_batch_runtime.h"
+#include "runtime/facade/runtime_facade.h"
+#include <algorithm>
 #include "content/unit_catalog.h"
 #include "echelon_forge/kernel/hash.h"
 #include "models/core/default_unit_factory.h"
@@ -318,5 +320,35 @@ TEST_SUITE("unit_catalog_admission") {
             CHECK_FALSE(batch.resolve_factory_platform_spawn_plan(i, "Facility").admitted);
         }
         CHECK_FALSE(batch.admit_unit_catalog(request).admitted());
+    }
+
+    TEST_CASE("real batch admission ignores unselected files and preserves closure on growth") {
+        CatalogFixture fixture;
+        fixture.simple();
+        fixture.write("unselected.json", "not JSON; not a selected input");
+        RuntimeFacade facade(2);
+        const auto result = facade.admit_unit_catalog(fixture.request());
+        REQUIRE_MESSAGE(result.admitted(), result.diagnostic);
+        CHECK(result.definition_count == 1);
+        fixture.write("selected.json", "source removed after publication");
+        facade.resize(3);
+        facade.reset_batch();
+        std::vector<WorldSpawnRequest> requests;
+        for (std::size_t i = 0; i < 3; ++i) {
+            WorldSpawnRequest spawn{};
+            spawn.world_index = i;
+            spawn.type_name = "SelectedFacility";
+            requests.push_back(spawn);
+        }
+        const auto ids = facade.apply_world_setup_batch({}, {}, {}, {}, requests);
+        REQUIRE(ids.size() == 3);
+        CHECK(std::all_of(ids.begin(), ids.end(), [](auto id) { return id != 0; }));
+        CHECK_FALSE(facade.load_database(fixture.root.string()));
+        // The public branch has no catalog transfer contract yet.
+        CHECK_THROWS((void)facade.native_snapshot_expectation());
+        RuntimeFacade independent(1);
+        WorldSpawnRequest builtin{};
+        builtin.type_name = "Facility";
+        CHECK(independent.apply_world_setup_batch({}, {}, {}, {}, {builtin}).front() != 0);
     }
 }
