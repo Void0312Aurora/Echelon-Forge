@@ -55,25 +55,40 @@ loaded raster/overlay state; complete selected native transfer is a separate pai
 
 ### Admission and evidence boundary
 
-The ordinary `RuntimeFacade` setup path currently admits analytic terrain
-profiles, not a metric raster. Its public layout selector therefore returns
-`false` without changing source facts on those profiles. The ordinary binding
-tests exercise analytic setup, owner/World isolation and retirement, read-only
-values and this unsupported conversion outcome. They are not positive raster
-admission evidence.
+The ordinary `RuntimeFacade::admit_terrain_resource(request, expected)` setup
+operation admits the exact existing `eastern_plain.metric_terrain` version `1`
+population. The typed request selects the raw descriptor byte pin, horizontal
+frame, vertical datum, metre unit, fixed tile coverage and a resource-root locator.
+The Environment owner checks these selections and independently verifies the
+complete frozen file closure before decoding into a private candidate. Relocation
+does not select another population. No descriptor fields choose geometry, files
+or parsers. An optional exact `field_overlay_pin` requires the frozen Eastern
+`field_overlay.json` alongside that raster. Both decode privately before a single
+publication. Missing or incompatible bytes leave the old raster, companion and
+revisions intact. Omitting the pin replaces with raster only, clearing any old layer.
 
-The positive raster/overlay conversion case in
+The CPU backend validates the owner-issued elevation readout precondition under
+the same kernel operation lock as resource reads and publication. Stale logical
+or representation revisions, another World/owner, reset and retired slots fail
+without publication. Unsupported selections and invalid bytes preserve the
+active instance, revisions and mutation flag. Successful replacement retires
+earlier logical readouts even for equal input; layout conversion still changes
+only representation. Analytic setup remains supported and its layout selector
+still returns `false` without altering source facts.
+
+The positive ordinary-facade all-cell raster conversion case and separate held
+raster/overlay conversion case in
 [`test_environment_fixture_transactions.cpp`](../../tests/test_environment_fixture_transactions.cpp)
-loads the exact frozen population through `world_raw_quarantine`; the all-cell,
+use public typed admission and quarantined fixture setup respectively; the all-cell,
 slope and row-major snapshot case in
 [`test_environment_terrain_point.cpp`](../../tests/test_environment_terrain_point.cpp)
-uses Environment's source-test access. These establish native owner conversion,
-not an ordinary facade importer. The existing
+uses Environment's source-test access. Binding tests additionally qualify typed
+selection, bytes/failure atomicity, scoped currentness and layout round trips.
+Diagnostics inspect existing held height/slope/ground/snapshot consumers after
+public admission without creating new public Ground queries. The existing
 [Ground/Arnis promotion boundary](../../../docs/architecture/work/issues/rfc458_native_reference_implementation.md#490-follow-up-decision-the-complete-query-loop-is-native-probe-only)
-is unchanged. An owner-approved typed metric-resource setup request, backend
-admission, atomic publication/failure behavior and ordinary facade consumer
-qualification must precede a positive public raster claim; exposing a fixture
-loader or bypassing unsupported transfer is not that implementation.
+is unchanged: this metric Field setup is not Ground runtime promotion, arbitrary
+raster ingestion or permission to apply overlay effects.
 
 ### Complete selected native transfer
 

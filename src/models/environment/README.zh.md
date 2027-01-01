@@ -47,20 +47,29 @@ surface、passability 或 richer `query_terrain`。Rich optional query 仍 unava
 
 ### 准入与证据边界
 
-普通 `RuntimeFacade` setup 当前只准入 analytic terrain profile，不准入 metric raster。
-因此 public layout selector 对这些 profile 返回 `false` 且不改变 source fact。普通 binding
-测试覆盖 analytic setup、owner/World isolation/retirement、只读 value 与不支持的转换结果，
-不构成正向 raster admission 证据。
+普通 `RuntimeFacade::admit_terrain_resource(request, expected)` setup 操作现可准入精确的
+既有 `eastern_plain.metric_terrain` version `1` population。Typed request 选择 raw descriptor
+byte pin、horizontal frame、vertical datum、metre unit、固定 tile coverage 与 resource-root
+locator。Environment owner 独立固定 geometry、file closure 和 decoder，并在 private candidate
+中验证完整 frozen file closure；locator 迁移不选择另一 population，可用 `field_overlay_pin` 显式选择固定的
+`field_overlay.json`。栅格与伴随层在同一候选中解码，一次发布；错误保留旧栅格、伴随层及修订。
+省略 pin 则只替换为栅格，清除旧层。
+
+CPU backend 在同一个 kernel operation lock 下核验 owner-issued elevation readout、读取资源并
+发布。旧 logical/representation revision、另一 World/owner、reset、retired slot 均不发布；错误
+selection/bytes 保留 active instance、revision 和 mutation flag。成功 replacement 即使输入相等
+也退休旧 logical readout；layout conversion 仍只改变 representation。Analytic setup 保留，
+其 layout selector 返回 `false` 且不改变 source fact。
 
 [`test_environment_fixture_transactions.cpp`](../../tests/test_environment_fixture_transactions.cpp)
-中的 raster/overlay 正向用例通过 `world_raw_quarantine` 加载 exact frozen population；
+中的 ordinary-facade 全 cell conversion 用例使用 public typed admission，另一个 held raster/overlay
+用例仍通过 quarantine setup；
 [`test_environment_terrain_point.cpp`](../../tests/test_environment_terrain_point.cpp)
-的全 cell/slope/row-major snapshot 用例使用 Environment source-test access。
-它们证明 native owner 转换，不证明普通 facade importer。
+的全 cell/slope/row-major snapshot 用例使用 Environment source-test access。Binding 测试另外
+验证 typed selection、bytes/失败原子性、scoped currentness 与 layout round trip。Diagnostics
+在 public admission 后检查既有 held height/slope/ground/snapshot consumer，不新增 public Ground query。
 既有 [Ground/Arnis 晋升边界](../../../docs/architecture/work/issues/rfc458_native_reference_implementation.zh.md)
-保持不变。正向 public raster 声明之前仍需 owner 批准的 typed metric-resource setup request、
-backend admission、原子 publication/failure 与普通 facade consumer qualification；
-公开 fixture loader 或绕过 unsupported transfer 不等于这些实现。
+保持不变；本 metric Field setup 不是 Ground runtime promotion、任意 raster ingestion 或授予叠加层物理作用。
 
 ### 完整 selected native transfer
 

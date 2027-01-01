@@ -262,6 +262,13 @@ SimulationKernel::CompositionOperationLock SimulationKernel::begin_destructive_s
     return lock;
 }
 
+void SimulationKernel::reset_for_analytic_setup(unsigned int seed) {
+    // Both setup paths hold the composition lock from begin_destructive_setup.
+    // Finish configuration and reset preflight before retiring selected terrain.
+    reset(seed);
+    if (auto *model = environment_model()) environment::discard_selected_terrain_for_setup(*model);
+}
+
 void SimulationKernel::reset(unsigned int seed) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("reset");

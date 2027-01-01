@@ -197,6 +197,26 @@ Missing/non-root/unstamped selection、selected invalid serial、in-flight pipel
 surface。操作仍 caller-serialized；generic permissions、conflicting writes/commit、
 multi-parent Relation 与 recursive World operator 仍开放。
 
+### 精确 metric-resource setup
+
+`admit_terrain_resource(request, expected)` 准入精确既有的 `eastern_plain.metric_terrain@1`，
+不是通用 raster importer。`TerrainResourceRequest` 明确选择 descriptor `ContentPin`、frame、
+datum、metre、固定 coverage 和仅作为 locator 的 resource root。Environment owner 独立验证
+完整 frozen file closure，在 private candidate 中解码后一次发布。
+
+CPU owner 在同一个 operation lock 下验证 `expected` elevation readout 并执行读取/发布。
+另一 owner/World、reset/retired scope、旧 logical 或 representation revision 返回
+`SourceNotCurrent`；错误 selection/bytes 保留原 state/revision/mutation flag。成功同值 replacement
+仍退休旧 logical readout，layout conversion 只改变 representation。其他 backend 保留显式
+unsupported 结果。仅显式的 `field_overlay_pin` 可选择固定 Eastern 元数据层；缺省只装载栅格，
+不从目录推断。提供方在同一未发布候选上核对并解码两者，成功才发布。不开放 Ground 能力，
+完整历史迁移与装载分开。
+
+`apply_world_layout` 只重建目标 World，`apply_world_setup` 和 `apply_world_setup_batch`
+重建整批。即使省略地形模式，重建仍选择解析地形，并在生成实体前以初始程序化地表
+替换原栅格、伴随层与区域索引。单纯 `reset_batch` 开始新回合，保留资源选择。预检拒绝
+不改变原选择；进入执行后的故障仍会隔离批次，不承诺写入后的回滚。
+
 ## 生成 detail 布局
 
 `detail/` 下生成的 facade X-macro 列表分为 `batch`、`runtime` 与 `window`。

@@ -301,6 +301,50 @@ Focused ordinary-empty-world tests are included in
 `ef_composition_evidence_test` (`NativeSnapshotExpectation` suite); the
 existing reference-transfer refusal is unchanged.
 
+## Exact metric Field setup
+
+`admit_terrain_resource(request, expected)` is a synchronous selected-resource
+setup operation, not a generic descriptor importer. The existing CPU Environment
+owner admits only `eastern_plain.metric_terrain` version `1` with its exact raw
+descriptor pin, complete fixed file closure, `local_enu_m` frame, original
+unspecified source datum, metre unit and fixed tile coverage. A relocated root
+is only a locator. Other backends return `UnsupportedBackend` rather than
+accepting setup they do not implement.
+
+The owner-issued elevation `expected` readout is checked under the same kernel
+operation lock as candidate reads and publication. It scopes the target World,
+provider and logical/representation revisions; stale or foreign readouts do not
+publish. Unsupported selections and rejected bytes preserve active data and
+source facts. Successful replacement is a new logical publication. Subsequent
+row/column layout conversion retains logical identity and changes only storage
+representation. No concurrent caller-held lease or cross-owner transaction is
+introduced.
+
+The optional `field_overlay_pin` selects only the exact frozen Eastern metadata
+companion. Absence selects raster alone, never directory discovery. The provider
+checks and decodes both against one private raster before publishing. This
+operation does not admit arbitrary overlays or populations, Ground
+runtime behavior, datum conversion, AMR or arbitrary raster reconstruction.
+Complete native history is separate from setup. See the
+[Environment owner boundary](../../models/environment/README.md#admission-and-evidence-boundary)
+for its exact admission and consumer evidence.
+
+The existing synchronous CPU setup call now explicitly selects the native
+kernel's internal scoped terrain writer and uses its sole final publication
+path. It does not interpret the readout as a write grant. An already selected
+writer for the same current Field causes `ResourceRejected` rather than a second
+overlapping writer. Direct internal native setup consumers can bind/commit that
+writer through `WorldBatchRuntime`; there is no new retained-writer facade or
+Python/public ABI. See [native setup ownership](../../core/engine/README.md#scoped-terrain-setup-publication).
+
+Destructive `apply_world_layout` (one World) and `apply_world_setup` or
+`apply_world_setup_batch` (all Worlds) select analytic terrain, including
+when the profile is omitted. They replace the old metric raster, companion
+and region index with the original procedural surface before spawning.
+A plain `reset_batch` starts another episode with the selection intact.
+Rejected preflight leaves the prior selection current. Execution faults still
+fence the batch; setup does not promise rollback after mutation.
+
 ## Generated detail layout
 
 Generated facade X-macro lists under `detail/` are grouped into `batch`,

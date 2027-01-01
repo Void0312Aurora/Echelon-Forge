@@ -7,6 +7,7 @@
 #include "models/environment/default_environment_resources.h"
 #include "models/environment/terrain_transfer_bytes.h"
 #include "models/environment/eastern_plain_fixture_data.h"
+#include "models/environment/default_environment_snapshot.h"
 #include "runtime/facade/runtime_facade.h"
 #include "runtime/facade/internal/testing/runtime_facade_test_access.h"
 #include "tests/terrain_raster_fixture.h"
@@ -802,6 +803,162 @@ TEST_SUITE("environment_fixture_transactions") {
         CHECK_THROWS((void)Codec::capture_scenario_transfer(receiver));
         CHECK_FALSE(Codec::restore_scenario_transfer(receiver, transfer));
         check_same_state(before, receiver);
+    }
+
+    TEST_CASE("ordinary analytic setup replaces metric terrain but episode reset preserves it") {
+        using namespace runtime::environment;
+        const TerrainCellBounds cell{100, 100, 101, 101};
+        const double x = frozen::kOriginXYM[0] + 100 * frozen::kStepXYM[0];
+        const double y = frozen::kOriginXYM[1] + 100 * frozen::kStepXYM[1];
+        for (const bool layout : {false, true}) {
+            for (const std::string profile : {"flat", "legacy"}) {
+                for (const bool held : {false, true}) {
+                    CAPTURE(layout);
+                    CAPTURE(profile);
+                    CAPTURE(held);
+                    RuntimeFacade fresh(2), reused(2);
+                    auto request = resource_request(eastern_root());
+                    if (held) {
+                        request.field_overlay_pin = request.descriptor_pin;
+                        request.field_overlay_pin->digest = frozen::kFieldOverlayJson.sha256;
+                    }
+                    for (auto index : {0U, 1U}) {
+                        REQUIRE(reused.admit_terrain_resource(
+                                    request, reused.read_terrain_elevation(index, x, y)) ==
+                                TerrainResourceAdmission::Admitted);
+                    }
+                    REQUIRE(reused.read_terrain_elevation_region(0, cell));
+                    reused.reset_batch();
+                    const auto prior = reused.read_terrain_elevation_region(0, cell);
+                    const auto peer = reused.read_terrain_elevation_region(1, cell);
+                    REQUIRE(prior);
+                    REQUIRE(peer);
+                    const auto setup = [&](RuntimeFacade &facade, double dt) {
+                        if (layout) {
+                            RuntimeWorldLayoutRequest one{};
+                            one.seed = 17;
+                            one.terrain_type = profile;
+                            one.time_steps = {dt};
+                            facade.apply_world_layout(one);
+                        } else {
+                            facade.apply_world_setup_batch({17}, {{0, profile}}, {}, {}, {}, {dt});
+                        }
+                    };
+                    CHECK_THROWS_AS(setup(reused, -1), std::invalid_argument);
+                    CHECK(reused.terrain_elevation_region_is_current(*prior));
+                    CHECK(reused.terrain_elevation_region_is_current(*peer));
+                    REQUIRE(reused.batch_failure_status().healthy);
+                    setup(fresh, 0.1);
+                    setup(reused, 0.1);
+                    const auto expected = fresh.read_terrain_elevation(0, x, y);
+                    const auto actual = reused.read_terrain_elevation(0, x, y);
+                    CHECK(actual.elevation_m() == expected.elevation_m());
+                    CHECK(actual.source().representation_id() ==
+                          expected.source().representation_id());
+                    CHECK_FALSE(reused.terrain_elevation_region_is_current(*prior));
+                    CHECK_FALSE(reused.read_terrain_elevation_region(0, cell));
+                    CHECK_FALSE(
+                        reused.set_terrain_raster_layout(0, TerrainRasterLayout::ColumnMajor));
+                    CHECK(reused.terrain_elevation_region_is_current(*peer) == layout);
+                    CHECK(reused.read_terrain_elevation_region(1, cell).has_value() == layout);
+                    REQUIRE(reused.fork_native_branch(0, std::string(64, 'a'), 1) != nullptr);
+                }
+            }
+        }
+    }
+
+    TEST_CASE("ordinary facade publishes only explicitly pinned held metadata with its raster") {
+        using Admission = runtime::environment::TerrainResourceAdmission;
+        RuntimeFacade facade(2);
+        auto &kernel =
+            runtime::facade::testing::RuntimeFacadeTestAccess::world_batch_runtime(facade)
+                .world_raw_quarantine(0);
+        RelocatedFixture files;
+        auto request = resource_request(files.root);
+        const auto initial = facade.read_terrain_elevation(0, 0, 0);
+        const auto sibling = facade.read_terrain_elevation(1, 0, 0);
+        REQUIRE(facade.admit_terrain_resource(request, initial) == Admission::Admitted);
+        const auto base = observe(kernel);
+        const auto current = facade.read_terrain_elevation(0, 0, 0);
+        request.field_overlay_pin = request.descriptor_pin;
+        CHECK(facade.admit_terrain_resource(request, current) == Admission::UnsupportedSelection);
+        REQUIRE(facade.terrain_elevation_readout_is_current(current));
+        request.field_overlay_pin->digest = frozen::kFieldOverlayJson.sha256;
+        REQUIRE(facade.admit_terrain_resource(request, current) == Admission::Admitted);
+        const auto held = observe(kernel);
+        CHECK(held.field != base.field);
+        CHECK(held.terrain == base.terrain);
+        CHECK(held.transition == base.transition);
+        const auto published = facade.read_terrain_elevation(0, 0, 0);
+        RelocatedFixture::change_one_byte(files.root / frozen::kFieldOverlayJson.relative_path);
+        CHECK(facade.admit_terrain_resource(request, published) == Admission::ResourceRejected);
+        CHECK(facade.terrain_elevation_readout_is_current(published));
+        CHECK(observe(kernel).field == held.field);
+        request.field_overlay_pin.reset();
+        REQUIRE(facade.admit_terrain_resource(request, published) == Admission::Admitted);
+        CHECK(observe(kernel).field == base.field);
+        CHECK(facade.terrain_elevation_readout_is_current(sibling));
+    }
+
+    TEST_CASE("ordinary facade admits and permutes every frozen cell with native consumer parity") {
+        RuntimeFacade facade(2);
+        const auto initial = facade.read_terrain_elevation(0, 0.0, 0.0);
+        const auto sibling = facade.read_terrain_elevation(1, 0.0, 0.0);
+        using Admission = runtime::environment::TerrainResourceAdmission;
+        REQUIRE(facade.admit_terrain_resource(resource_request(eastern_root()), initial) ==
+                Admission::Admitted);
+        const auto published = facade.read_terrain_elevation(0, 0.0, 0.0);
+        // Admission and every conversion above/below use only the ordinary facade.
+        // Diagnostics inspect existing held consumers; no raw setup is performed.
+        auto &kernel =
+            runtime::facade::testing::RuntimeFacadeTestAccess::world_batch_runtime(facade)
+                .world_raw_quarantine(0);
+        const auto ground = observe(kernel);
+        const auto slope = kernel.get_ground_slope_deg(0.0, 0.0);
+        const auto before = SimulationKernelTerrainTestAccess::snapshot(kernel);
+        std::vector<float> expected(static_cast<std::size_t>(frozen::kShape[0]) *
+                                    frozen::kShape[1]);
+        std::ifstream file(eastern_root() / frozen::kExpectedRastersElevationF32Le.relative_path,
+                           std::ios::binary);
+        REQUIRE(file.read(reinterpret_cast<char *>(expected.data()),
+                          static_cast<std::streamsize>(expected.size() * sizeof(float))));
+        using Layout = runtime::environment::TerrainRasterLayout;
+        for (const auto layout : {Layout::RowMajor, Layout::ColumnMajor, Layout::RowMajor}) {
+            REQUIRE(facade.set_terrain_raster_layout(0, layout));
+            std::size_t mismatches = 0;
+            for (int row = 0; row < frozen::kShape[0]; ++row) {
+                for (int col = 0; col < frozen::kShape[1]; ++col) {
+                    const double x = frozen::kOriginXYM[0] + col * frozen::kStepXYM[0];
+                    const double y = frozen::kOriginXYM[1] + row * frozen::kStepXYM[1];
+                    const auto actual = facade.read_terrain_elevation(0, x, y);
+                    mismatches +=
+                        actual.elevation_m() !=
+                        static_cast<double>(
+                            expected[static_cast<std::size_t>(row) * frozen::kShape[1] + col]);
+                }
+            }
+            CHECK(mismatches == 0);
+            const auto current = facade.read_terrain_elevation(0, 0.0, 0.0);
+            CHECK(current.source().same_logical_revision(published.source()));
+            CHECK(facade.terrain_elevation_readout_is_current(sibling));
+            CHECK(observe(kernel).terrain == ground.terrain);
+            CHECK(observe(kernel).field == ground.field);
+            CHECK(observe(kernel).transition == ground.transition);
+            CHECK(kernel.get_ground_slope_deg(0.0, 0.0) == slope);
+            const auto after = SimulationKernelTerrainTestAccess::snapshot(kernel);
+            CHECK(before.raster.surface_codes == after.raster.surface_codes);
+        }
+        CHECK_FALSE(facade.terrain_elevation_readout_is_current(published));
+        // A failed candidate leaves the existing data, revisions and mutation flag.
+        RelocatedFixture candidate;
+        RelocatedFixture::change_one_byte(candidate.root /
+                                          frozen::kExpectedRastersLandcoverU8.relative_path);
+        const auto current = facade.read_terrain_elevation(0, 0.0, 0.0);
+        SimulationKernelTerrainTestAccess::clear_world_state_mutated(kernel);
+        CHECK(facade.admit_terrain_resource(resource_request(candidate.root), current) ==
+              Admission::ResourceRejected);
+        CHECK(facade.terrain_elevation_readout_is_current(current));
+        check_same_state(ground, kernel);
     }
 
     TEST_CASE("native field readout scopes storage conversions and existing ground consumers") {

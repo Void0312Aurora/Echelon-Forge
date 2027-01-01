@@ -626,7 +626,8 @@ target_link_libraries(ef_facade PUBLIC
     nlohmann_json::nlohmann_json
     Threads::Threads
 )
-target_link_libraries(ef_facade PRIVATE EchelonForge::kernel)
+# The public selected-resource request uses the kernel ContentPin value.
+target_link_libraries(ef_facade PUBLIC EchelonForge::kernel)
 
 # Production Python uses a private shared backend so its extension link map
 # contains one facade-owned import unit instead of publishing ef_core or the
@@ -786,6 +787,10 @@ if (EF_PRODUCTION_FACADE_ONLY)
     )
     target_link_libraries(ef_py PRIVATE
         ef_facade_backend
+        # RuntimeFacade's public header exposes kernel ContentPin in the
+        # selected Environment request. Keep that transitive header contract
+        # available to production binding translation units as well as the
+        # backend that implements the operation.
         EchelonForge::kernel
         flecs::flecs
         spdlog::spdlog
@@ -875,6 +880,7 @@ target_include_directories(ef_cuda_resident_backend PUBLIC
 )
 target_link_libraries(ef_cuda_resident_backend PUBLIC
     flecs::flecs
+    EchelonForge::kernel
 )
 target_compile_definitions(ef_cuda_resident_backend PRIVATE
     $<$<BOOL:${EF_ENABLE_CUDA_RESIDENT_BACKEND}>:EF_ENABLE_CUDA_RESIDENT_BACKEND=1>
@@ -895,6 +901,7 @@ target_include_directories(ef_cuda_resident_full_window_runner PUBLIC
 )
 target_link_libraries(ef_cuda_resident_full_window_runner PUBLIC
     flecs::flecs
+    EchelonForge::kernel
 )
 
 add_library(ef_gpu_experiments STATIC ${EF_GPU_EXPERIMENT_SOURCES})

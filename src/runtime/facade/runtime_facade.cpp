@@ -246,6 +246,13 @@ bool RuntimeFacade::set_terrain_raster_layout(std::size_t world_index,
     return runtime_->set_terrain_raster_layout(world_index, layout);
 }
 
+runtime::environment::TerrainResourceAdmission RuntimeFacade::admit_terrain_resource(
+    const runtime::environment::TerrainResourceRequest &request,
+    const runtime::environment::TerrainElevationReadout &expected) {
+    if (!runtime_) throw std::logic_error("terrain resource facade is unavailable");
+    return runtime_->admit_terrain_resource(request, expected);
+}
+
 runtime::environment::WindFieldReadout RuntimeFacade::read_wind_field(std::size_t world_index,
                                                                       double altitude_m) const {
     if (!runtime_) throw std::logic_error("wind Field facade is unavailable");

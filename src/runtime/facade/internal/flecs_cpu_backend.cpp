@@ -321,6 +321,12 @@ bool FlecsCpuBackend::set_terrain_raster_layout(std::size_t world_index,
     return runtime_.set_terrain_raster_layout(world_index, layout);
 }
 
+runtime::environment::TerrainResourceAdmission FlecsCpuBackend::admit_terrain_resource(
+    const runtime::environment::TerrainResourceRequest &request,
+    const runtime::environment::TerrainElevationReadout &expected) {
+    return runtime_.admit_terrain_resource(request, expected);
+}
+
 runtime::environment::WindFieldReadout FlecsCpuBackend::read_wind_field(std::size_t world_index,
                                                                         double altitude_m) const {
     return runtime_.read_wind_field(world_index, altitude_m);

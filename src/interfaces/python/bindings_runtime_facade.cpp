@@ -41,6 +41,30 @@ void bind_runtime_facade(nb::module_ &m) {
     nb::enum_<Layout>(m, "TerrainRasterLayout")
         .value("RowMajor", Layout::RowMajor)
         .value("ColumnMajor", Layout::ColumnMajor);
+    using echelon_forge::kernel::ContentPin;
+    using runtime::environment::TerrainResourceAdmission;
+    using runtime::environment::TerrainResourceRequest;
+    nb::class_<ContentPin>(m, "ResourceContentPin")
+        .def(nb::init<>())
+        .def_rw("profile", &ContentPin::profile)
+        .def_rw("digest", &ContentPin::digest);
+    nb::class_<TerrainResourceRequest>(m, "TerrainResourceRequest")
+        .def(nb::init<>())
+        .def_rw("resource_id", &TerrainResourceRequest::resource_id)
+        .def_rw("exact_version", &TerrainResourceRequest::exact_version)
+        .def_rw("descriptor_pin", &TerrainResourceRequest::descriptor_pin)
+        .def_rw("resource_root", &TerrainResourceRequest::resource_root)
+        .def_rw("horizontal_frame", &TerrainResourceRequest::horizontal_frame)
+        .def_rw("vertical_datum", &TerrainResourceRequest::vertical_datum)
+        .def_rw("elevation_unit", &TerrainResourceRequest::elevation_unit)
+        .def_rw("coverage_id", &TerrainResourceRequest::coverage_id)
+        .def_rw("field_overlay_pin", &TerrainResourceRequest::field_overlay_pin);
+    nb::enum_<TerrainResourceAdmission>(m, "TerrainResourceAdmission")
+        .value("Admitted", TerrainResourceAdmission::Admitted)
+        .value("UnsupportedBackend", TerrainResourceAdmission::UnsupportedBackend)
+        .value("UnsupportedSelection", TerrainResourceAdmission::UnsupportedSelection)
+        .value("SourceNotCurrent", TerrainResourceAdmission::SourceNotCurrent)
+        .value("ResourceRejected", TerrainResourceAdmission::ResourceRejected);
     using runtime::environment::TerrainCellBounds;
     using runtime::environment::TerrainElevationRegion;
     using runtime::environment::TerrainRegionRelation;
@@ -314,6 +338,8 @@ void bind_runtime_facade(nb::module_ &m) {
              nb::arg("parent"), nb::arg("child"))
         .def("set_terrain_raster_layout", &RuntimeFacade::set_terrain_raster_layout,
              nb::arg("world_index"), nb::arg("layout"))
+        .def("admit_terrain_resource", &RuntimeFacade::admit_terrain_resource, nb::arg("request"),
+             nb::arg("expected"))
         .def("read_wind_field", &RuntimeFacade::read_wind_field, nb::arg("world_index"),
              nb::arg("altitude_m"))
         .def("wind_field_readout_is_current", &RuntimeFacade::wind_field_readout_is_current,

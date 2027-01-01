@@ -491,6 +491,7 @@ class SimulationKernel {
         return CompositionOperationLock(composition_lifecycle_mutex_);
     }
     [[nodiscard]] CompositionOperationLock begin_destructive_setup();
+    void reset_for_analytic_setup(unsigned int seed);
     void register_components_and_systems();
     flecs::entity materialize_unit(const std::function<flecs::entity()> &spawn);
     [[nodiscard]] IEnvironmentModel *environment_model() const noexcept;

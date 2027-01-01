@@ -927,35 +927,42 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         }
     }
 
-  public:
-    DefaultEnvironmentModel() {
-        // Initialize with default weather
-        weather_zones_.push_back({{15000.0, 15000.0, 5000.0}, 3000.0, 0.8, 0.6});
-
+    static RasterGrid analytic_base_layer() {
+        RasterGrid grid{};
         // Initialize Raster Base Layer (20km x 20km centered at Origin)
-        raster_layer_.origin = {-10000.0, -10000.0, 0.0};
-        raster_layer_.resolution = 100.0; // 100m per cell
-        raster_layer_.step_x = raster_layer_.resolution;
-        raster_layer_.step_y = raster_layer_.resolution;
-        raster_layer_.width = 200;
-        raster_layer_.height = 200;
-        raster_layer_.data.resize(raster_layer_.width * raster_layer_.height);
+        grid.origin = {-10000.0, -10000.0, 0.0};
+        grid.resolution = 100.0; // 100m per cell
+        grid.step_x = grid.resolution;
+        grid.step_y = grid.resolution;
+        grid.width = 200;
+        grid.height = 200;
+        grid.data.resize(grid.width * grid.height);
 
         // Procedural Generation: Checkerboard Pattern (1km patches)
-        for (int y = 0; y < raster_layer_.height; ++y) {
-            for (int x = 0; x < raster_layer_.width; ++x) {
+        for (int y = 0; y < grid.height; ++y) {
+            for (int x = 0; x < grid.width; ++x) {
                 // 1km = 10 cells
                 bool patch = ((x / 10) + (y / 10)) % 2 == 0;
-                raster_layer_.data[y * raster_layer_.width + x] =
-                    patch ? IEnvironmentModel::SurfaceType::SoftDirt
-                          : IEnvironmentModel::SurfaceType::HardPacked;
+                grid.data[y * grid.width + x] = patch ? IEnvironmentModel::SurfaceType::SoftDirt
+                                                      : IEnvironmentModel::SurfaceType::HardPacked;
             }
         }
 
-        // Initialize Default Zones
-        // Zones are now loaded via API (add_zone).
+        return grid;
+    }
 
-        // Raster initialized above.
+  public:
+    DefaultEnvironmentModel() : raster_layer_(analytic_base_layer()) {
+        weather_zones_.push_back({{15000.0, 15000.0, 5000.0}, 3000.0, 0.8, 0.6});
+    }
+
+    void discard_selected_terrain() {
+
+        // Rebuild the original procedural surface before replacing the raster,
+        // held overlay and lazy region index together. Preserve the chosen profile.
+        raster_layer_ = analytic_base_layer();
+        ++elevation_revision_;
+        ++elevation_representation_revision_;
     }
 
     AtmosphericData get_atmosphere_at(double /*x*/, double /*y*/, double z) override {
@@ -1919,6 +1926,14 @@ bool environment::load_eastern_plain_field_overlay(IEnvironmentModel &env,
                                                    const std::filesystem::path &fixture_root) {
     auto *model = dynamic_cast<DefaultEnvironmentModel *>(&env);
     return model != nullptr && model->load_eastern_plain_field_overlay(fixture_root);
+}
+
+void environment::discard_selected_terrain_for_setup(IEnvironmentModel &env) {
+    if (!env.has_external_terrain_resource()) return;
+    auto *model = dynamic_cast<DefaultEnvironmentModel *>(&env);
+    if (!model)
+        throw std::logic_error("provider cannot replace selected terrain with an analytic profile");
+    model->discard_selected_terrain();
 }
 
 bool environment::export_eastern_plain_terrain_closure(
