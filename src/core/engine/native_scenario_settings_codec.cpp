@@ -14,6 +14,7 @@
 #include "core/interfaces/environment_model.h"
 #include "core/interfaces/unit_factory.h"
 #include "models/environment/default_environment_resources.h"
+#include "models/environment/terrain_transfer_bytes.h"
 #include "echelon_forge/kernel/hash.h"
 
 #include <nlohmann/json.hpp>
@@ -23,7 +24,6 @@
 #include <cstdint>
 #include <algorithm>
 #include <initializer_list>
-#include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -99,6 +99,11 @@ namespace runtime::contracts {
 using runtime::environment::TerrainTransferScope;
 
 namespace {
+
+using ::environment::terrain_bytes::append_string;
+using ::environment::terrain_bytes::append_u64;
+using ::environment::terrain_bytes::read_string;
+using ::environment::terrain_bytes::read_u64;
 
 using Json = nlohmann::json;
 
@@ -427,59 +432,19 @@ bool decode_scenario_settings(const std::vector<std::uint8_t> &payload,
     }
 }
 
-void append_u32(std::string &out, std::uint32_t value) {
-    for (unsigned shift = 0; shift < 32; shift += 8)
-        out.push_back(static_cast<char>((value >> shift) & 0xffU));
-}
-
-void append_u64(std::string &out, std::uint64_t value) {
-    for (unsigned shift = 0; shift < 64; shift += 8)
-        out.push_back(static_cast<char>((value >> shift) & 0xffU));
-}
-
-void append_string(std::string &out, const std::string &value) {
-    if (value.size() > std::numeric_limits<std::uint32_t>::max())
-        throw std::runtime_error("terrain resource transfer string is too large");
-    append_u32(out, static_cast<std::uint32_t>(value.size()));
-    out.append(value);
-}
-
-bool read_u32(const std::vector<std::uint8_t> &bytes, std::size_t &cursor, std::uint32_t &value) {
-    if (cursor > bytes.size() || bytes.size() - cursor < 4) return false;
-    value = static_cast<std::uint32_t>(bytes[cursor]) |
-            (static_cast<std::uint32_t>(bytes[cursor + 1]) << 8U) |
-            (static_cast<std::uint32_t>(bytes[cursor + 2]) << 16U) |
-            (static_cast<std::uint32_t>(bytes[cursor + 3]) << 24U);
-    cursor += 4;
-    return true;
-}
-
-bool read_u64(const std::vector<std::uint8_t> &bytes, std::size_t &cursor, std::uint64_t &value) {
-    if (cursor > bytes.size() || bytes.size() - cursor < 8) return false;
-    value = 0;
-    for (unsigned shift = 0; shift < 64; shift += 8)
-        value |= static_cast<std::uint64_t>(bytes[cursor++]) << shift;
-    return true;
-}
-
-bool read_string(const std::vector<std::uint8_t> &bytes, std::size_t &cursor, std::string &value) {
-    std::uint32_t size = 0;
-    if (!read_u32(bytes, cursor, size) || size > bytes.size() - cursor) return false;
-    value.assign(reinterpret_cast<const char *>(bytes.data() + cursor), size);
-    cursor += size;
-    return true;
+bool has_analytic_terrain_only(IEnvironmentModel *environment) {
+    IEnvironmentModel::Settings settings;
+    return environment && !environment->has_external_terrain_resource() &&
+           environment->export_settings(&settings);
 }
 
 std::string encode_terrain_transfer(IEnvironmentModel *environment, TerrainTransferScope scope) {
     runtime::environment::TerrainResourceClosure closure;
-    if (environment == nullptr) return {};
+    if (!environment) throw std::runtime_error("terrain transfer requires an Environment provider");
     if (!::environment::export_eastern_plain_terrain_closure(*environment, &closure, scope)) {
         // Only an analytic provider can fall back to settings alone. A held
         // overlay is never silently dropped from a terrain-only export.
-        IEnvironmentModel::Settings settings;
-        if (!environment->has_external_terrain_resource() &&
-            environment->export_settings(&settings))
-            return {};
+        if (has_analytic_terrain_only(environment)) return {};
         throw std::runtime_error(
             "terrain resource closure is not an admitted transferable Environment resource");
     }
@@ -662,10 +627,11 @@ bool NativeWorldStateCodec::restore_terrain_resource_closure(
     SimulationKernel &kernel, const std::vector<std::uint8_t> &payload) {
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_restore_terrain_resource");
-    runtime::environment::TerrainResourceClosure closure;
-    if (payload.empty()) return true;
-    if (!decode_terrain_transfer(payload, &closure)) return false;
     auto *environment = kernel.environment_model();
+    // Absence is an assertion, not a request to erase a receiver's resource.
+    if (payload.empty()) return has_analytic_terrain_only(environment);
+    runtime::environment::TerrainResourceClosure closure;
+    if (!decode_terrain_transfer(payload, &closure)) return false;
     if (environment == nullptr ||
         !::environment::restore_eastern_plain_terrain_closure(*environment, closure)) {
         return false;
