@@ -131,6 +131,7 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
         "tests/architecture/runtime_contracts/test_runtime_identity_projection.py",
         "tests/architecture/runtime_contracts/test_runtime_identity_artifacts.py",
         "tests/runtime/bindings/test_runtime_public_owner_identity.py",
+        "tests/runtime/air_combat/test_air_demo_loadout_owner.py",
         "tests/runtime/bindings/test_unit_catalog_admission.py",
         "tests/runtime/air/test_air_scripted_execution.py",
         "tests/runtime/tasking/test_decision_runtime_cross_domain.py",

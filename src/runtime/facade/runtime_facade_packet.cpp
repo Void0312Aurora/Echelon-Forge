@@ -1,6 +1,7 @@
 #include "runtime/facade/runtime_facade_internal.h"
 
 #include "runtime/facade/runtime_window_coordinator.h"
+#include "runtime/contracts/composition/runtime_composition_evidence.v1.generated.h"
 #include "echelon_forge/kernel/hash.h"
 
 #include <algorithm>
@@ -741,6 +742,12 @@ RuntimeFacade::publish_observation_packet(const ObservationBatchRequest &request
     using Json = nlohmann::json;
     if (!runtime_ || !identity_ || !identity_->admitted_composition) {
         throw std::logic_error("observation publication requires a certified live facade");
+    }
+    // A reference World can fork without qualifying its observation path.
+    // Both profiles have a P10 writer; check the owner-admitted graph as well.
+    if (identity_->admitted_composition->executable_graph_sha256 !=
+        runtime::composition_evidence_contracts::generated::kExecutableGraphSha256) {
+        throw std::logic_error("observation publication requires the default CPU profile");
     }
     const auto *writer = runtime::scheduler::selected_window_writer(
         runtime_->maintained_stage_node_manifests(),
