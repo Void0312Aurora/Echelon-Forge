@@ -319,6 +319,8 @@ void bind_runtime_facade(nb::module_ &m) {
         .def("effective_worker_threads", &RuntimeFacade::effective_worker_threads)
         .def("load_database", &RuntimeFacade::load_database, nb::arg("path"))
         .def("admit_unit_catalog", &RuntimeFacade::admit_unit_catalog, nb::arg("request"))
+        .def("resolve_default_loadout_station", &RuntimeFacade::resolve_default_loadout_station,
+             nb::arg("world_index"), nb::arg("platform"), nb::arg("store"))
         .def(
             "load_unit_definitions",
             [](RuntimeFacade &self, const std::string &path) {

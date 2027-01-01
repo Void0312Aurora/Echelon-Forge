@@ -277,6 +277,12 @@ RuntimeFacade::admit_unit_catalog(const runtime::content::UnitCatalogRequest &re
         .unit_catalog;
 }
 
+int RuntimeFacade::resolve_default_loadout_station(std::size_t world_index,
+                                                   const std::string &platform,
+                                                   const std::string &store) const {
+    return runtime_->resolve_default_loadout_station(world_index, platform, store);
+}
+
 bool RuntimeFacade::load_unit_definitions(const std::string &path, std::string *error) {
     runtime::backend::ContentResult result =
         runtime_->load_content(runtime::backend::ContentRequest{

@@ -172,6 +172,9 @@ class WorldBatchRuntime {
     bool load_unit_definitions(const std::string &path, std::string *error = nullptr);
     runtime::content::UnitCatalogResult
     admit_unit_catalog(const runtime::content::UnitCatalogRequest &request);
+    [[nodiscard]] int resolve_default_loadout_station(std::size_t world_index,
+                                                      const std::string &platform,
+                                                      const std::string &store) const;
     void set_time_step(double dt);
     void clear_zones_batch(const std::vector<uint64_t> &world_indices = {});
     std::vector<uint64_t> spawn_units_batch(const std::vector<WorldSpawnRequest> &requests);

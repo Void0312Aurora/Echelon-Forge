@@ -30,7 +30,6 @@ from python.tasking_contracts.common.decision_runtime import (  # noqa: E402
     DecisionRuntimeAgent,
     DecisionRuntimeAgentSpec,
 )
-from python.content.unit_loadout import station_for  # noqa: E402
 from python.tasking_contracts.air.registry import AIR_SCRIPTED_MODEL_REGISTRY  # noqa: E402
 from python.rl.runtime.simulation_provider import create_single_backend  # noqa: E402
 
@@ -92,27 +91,7 @@ def run_demo(
         air_combat_post_launch_assessment_max_steps=4,
         air_combat_post_launch_assessment_gamma=0.5,
     )
-    model = AIR_SCRIPTED_MODEL_REGISTRY.create_for(
-        domain="air",
-        role_id="air_tactical_engagement_controller",
-        policy_id=AIR_SCRIPTED_ENGAGEMENT_MODEL_ID,
-        action_dim=action_dim,
-        dt=0.05,
-        mission_obs_mode=AIR_COMBAT_C2_ROE_V2,
-        # Select the AMRAAM station from the shooter's authored loadout; the
-        # model fails closed if a runtime omits or invalidates it.
-        weapon_station_id=station_for(SHOOTER_PLATFORM, SHOOTER_WEAPON),
-    )
-    agent = DecisionRuntimeAgent(
-        DecisionRuntimeAgentSpec(
-            agent_id="air-combat-scripted-demo",
-            policy_id=AIR_SCRIPTED_ENGAGEMENT_MODEL_ID,
-            domain="air",
-            role_id="air_tactical_engagement_controller",
-            authority_scope="air_weapons_c2",
-        ),
-        model,
-    )
+    agent = None
     release_steps: list[int] = []
     fire_accept_steps: list[int] = []
     last_info: dict[str, Any] = {}
@@ -121,6 +100,28 @@ def run_demo(
     terminated = False
     truncated = False
     try:
+        model = AIR_SCRIPTED_MODEL_REGISTRY.create_for(
+            domain="air",
+            role_id="air_tactical_engagement_controller",
+            policy_id=AIR_SCRIPTED_ENGAGEMENT_MODEL_ID,
+            action_dim=action_dim,
+            dt=0.05,
+            mission_obs_mode=AIR_COMBAT_C2_ROE_V2,
+            # Same executing factory as spawn; no second JSON interpretation.
+            weapon_station_id=vec_env.runtime_facade.resolve_default_loadout_station(
+                0, SHOOTER_PLATFORM, SHOOTER_WEAPON,
+            ),
+        )
+        agent = DecisionRuntimeAgent(
+            DecisionRuntimeAgentSpec(
+                agent_id="air-combat-scripted-demo",
+                policy_id=AIR_SCRIPTED_ENGAGEMENT_MODEL_ID,
+                domain="air",
+                role_id="air_tactical_engagement_controller",
+                authority_scope="air_weapons_c2",
+            ),
+            model,
+        )
         vec_env.seed(int(seed))
         observation_batch = vec_env.reset()
         observation = _unbatch(observation_batch)
@@ -195,7 +196,8 @@ def run_demo(
         }
         return _json_value(payload)
     finally:
-        agent.close()
+        if agent is not None:
+            agent.close()
         vec_env.close()
 
 

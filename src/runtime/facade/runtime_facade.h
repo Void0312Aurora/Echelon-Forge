@@ -181,6 +181,11 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     bool load_unit_definitions(const std::string &path, std::string *error = nullptr);
     [[nodiscard]] runtime::content::UnitCatalogResult
     admit_unit_catalog(const runtime::content::UnitCatalogRequest &request);
+    // Detached factory configuration, not live inventory or action authority.
+    // Select the lowest authored station carrying this exact store name.
+    [[nodiscard]] int resolve_default_loadout_station(std::size_t world_index,
+                                                      const std::string &platform,
+                                                      const std::string &store) const;
 
     void reset_batch(const BatchResetRequest &request = {});
     std::vector<uint64_t> apply_world_setup_batch(

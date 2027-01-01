@@ -774,6 +774,8 @@ TEST_SUITE("world_batch_runtime") {
         CHECK(failed.failure_reason == "injected facade mutation failure");
         CHECK_THROWS_AS(facade.step_batch(), std::logic_error);
         CHECK_THROWS_AS((void)facade.export_composition_evidence(), std::logic_error);
+        CHECK_THROWS_AS((void)facade.resolve_default_loadout_station(0, "Aircraft", "missing"),
+                        std::logic_error);
 
         facade.reset_batch();
         const auto recovered = facade.batch_failure_status();

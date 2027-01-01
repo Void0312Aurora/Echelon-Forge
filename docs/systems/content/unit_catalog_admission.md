@@ -130,3 +130,23 @@ selects only the existing
 The [binding tests](../../../tests/runtime/bindings/test_unit_catalog_admission.py)
 exercise that manifest, failure isolation, source removal, reset, growth and
 the neutral batch provider.
+
+## Same-owner loadout configuration query
+
+`RuntimeFacade.resolve_default_loadout_station(world_index, platform, store)`
+reads the executing World's factory table, including retained selected bytes.
+The same normalized `UnitDefinition.default_loadout` supplies spawn; the query
+does not parse JSON or reopen the source. It returns the lowest matching station
+for an exact store name, whether authored as a single string or inside an ordered
+list. Empty/unknown names and absent stores raise; existing World, batch health,
+owner-lifetime and unsupported-backend fences apply. Reads do not mutate the
+World or consume pristine admission. The returned integer is detached authored
+configuration, not remaining inventory, a freshness receipt or release authority.
+
+The four combat/cooperative-combat scripted diagnostics, including EW variants,
+use this operation on their own executing facade instead of ambient-file
+`station_for`. Behavioral tests vary the actual execution database independently
+of shipped JSON and run the real decision/release route. Native and binding tests
+cover strict retained catalogs, source replacement, multi-store selection and
+independent owners. This is not broad strict F-16/RCS admission. Offline authored
+queries and their tests keep `unit_loadout`.

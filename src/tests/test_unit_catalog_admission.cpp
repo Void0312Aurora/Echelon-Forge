@@ -465,4 +465,74 @@ TEST_SUITE("unit_catalog_admission") {
         CHECK_NOTHROW((void)Codec::restore_transfer(receiver, saved));
         CHECK(Codec::retained_unit_catalog(receiver) == saved.catalog);
     }
+
+    TEST_CASE("facade loadout selection reads the retained executing factory without mutation") {
+        CatalogFixture fixture;
+        fixture.add(
+            "platform.json",
+            {{"name", "SelectedAircraft"},
+             {"type", "Aircraft"},
+             {"ammo", {{"missiles_remaining", 0}, {"max_missiles", 3}}},
+             {"hardpoints", json::array({{{"station_id", 8}, {"capacity_kg", 50.0}},
+                                         {{"station_id", 3}, {"capacity_kg", 50.0}}})},
+             {"default_loadout",
+              {{"8", "SelectedStore"}, {"3", json::array({"OtherStore", "SelectedStore"})}}}});
+        fixture.add(
+            "stores.json",
+            {{"units",
+              json::array({{{"name", "SelectedStore"}, {"type", "Missile"}, {"mass_kg", 10.0}},
+                           {{"name", "OtherStore"}, {"type", "Missile"}, {"mass_kg", 10.0}}})}});
+        RuntimeFacade facade(2);
+        const auto before = facade.runtime_world_ref(0);
+        REQUIRE(facade.admit_unit_catalog(fixture.request()).admitted());
+        fixture.write("platform.json", "source replaced after native admission");
+        for (const std::size_t world : {0, 1}) {
+            CHECK(facade.resolve_default_loadout_station(world, "SelectedAircraft",
+                                                         "SelectedStore") == 3);
+            CHECK(facade.resolve_default_loadout_station(world, "SelectedAircraft", "OtherStore") ==
+                  3);
+        }
+        CHECK(facade.runtime_world_ref_is_current(before));
+        CHECK_THROWS_WITH(
+            (void)facade.resolve_default_loadout_station(0, "Aircraft", "SelectedStore"),
+            "unit_loadout.unknown_platform:Aircraft");
+        CHECK_THROWS_WITH(
+            (void)facade.resolve_default_loadout_station(0, "SelectedAircraft", "missing"),
+            "unit_loadout.store_not_loaded:missing");
+        CHECK_THROWS_AS(
+            (void)facade.resolve_default_loadout_station(2, "SelectedAircraft", "SelectedStore"),
+            std::out_of_range);
+        CHECK_THROWS_AS((void)facade.resolve_default_loadout_station(0, "", "SelectedStore"),
+                        std::invalid_argument);
+        CHECK_THROWS_AS((void)facade.resolve_default_loadout_station(0, "SelectedAircraft", ""),
+                        std::invalid_argument);
+        WorldSpawnRequest spawn{};
+        spawn.type_name = "SelectedAircraft";
+        spawn.z = 1000;
+        const auto ids = facade.apply_world_setup_batch({}, {}, {}, {}, {spawn});
+        REQUIRE(ids.size() == 1);
+        const auto instruments = facade.get_instrument_states_batch({{0, ids.front()}});
+        REQUIRE(instruments.size() == 1);
+        CHECK(instruments.front().missiles_remaining == 0);
+        // Authored station selection is not live ammunition availability.
+        CHECK(facade.resolve_default_loadout_station(0, "SelectedAircraft", "SelectedStore") == 3);
+        facade.reset_batch();
+        facade.resize(3);
+        CHECK(facade.resolve_default_loadout_station(2, "SelectedAircraft", "SelectedStore") == 3);
+        RuntimeFacade independent(1);
+        CHECK_THROWS_AS((void)independent.resolve_default_loadout_station(0, "SelectedAircraft",
+                                                                          "SelectedStore"),
+                        std::invalid_argument);
+        // Invalid reads also leave pristine content admission possible.
+        CatalogFixture facility;
+        facility.simple();
+        REQUIRE(independent.admit_unit_catalog(facility.request()).admitted());
+    }
+
+    TEST_CASE("loadout configuration reads respect stopped native world ownership") {
+        WorldBatchRuntime batch(1);
+        batch.world_raw_quarantine(0).shutdown();
+        CHECK_THROWS_AS((void)batch.resolve_default_loadout_station(0, "Aircraft", "missing"),
+                        std::logic_error);
+    }
 }

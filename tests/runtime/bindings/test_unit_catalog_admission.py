@@ -256,3 +256,51 @@ def test_shipped_exact_airbase_catalog_uses_existing_domain_definition():
     assert result.admitted(), result.diagnostic
     assert result.definition_count == 1
     assert all(facade.apply_world_setup(_setup(2, "Generic_Airbase")).entity_ids)
+
+
+def test_loadout_station_uses_retained_native_owner_not_source_or_ambient_names(tmp_path):
+    from python.simulation.facade_batch import FacadeBatchBackend
+
+    request, _ = _catalog(tmp_path, [
+        {"name": "SelectedAircraft", "type": "Aircraft",
+         "ammo": {"missiles_remaining": 0, "max_missiles": 3},
+         "hardpoints": [{"station_id": station, "capacity_kg": 50} for station in (8, 3)],
+         "default_loadout": {"8": "SelectedStore", "3": ["OtherStore", "SelectedStore"]}},
+        {"name": "SelectedStore", "type": "Missile", "mass_kg": 10},
+        {"name": "OtherStore", "type": "Missile", "mass_kg": 10},
+    ])
+    backend = FacadeBatchBackend(catalog_request=request, setup_factory=lambda _: _setup(1))
+    try:
+        (tmp_path / "selected.json").write_text("source no longer contains definitions")
+        facade = backend.facade
+        assert facade.resolve_default_loadout_station(0, "SelectedAircraft", "SelectedStore") == 3
+        assert facade.resolve_default_loadout_station(0, "SelectedAircraft", "OtherStore") == 3
+        with pytest.raises(ValueError, match="unknown_platform"):
+            facade.resolve_default_loadout_station(0, "F-16C_Block50", "AIM-120C-7")
+        with pytest.raises(ValueError, match="store_not_loaded"):
+            facade.resolve_default_loadout_station(0, "SelectedAircraft", "missing")
+        with pytest.raises(IndexError, match="world index"):
+            facade.resolve_default_loadout_station(1, "SelectedAircraft", "SelectedStore")
+        for platform, store in (("", "SelectedStore"), ("SelectedAircraft", "")):
+            with pytest.raises(ValueError, match="nonempty"):
+                facade.resolve_default_loadout_station(0, platform, store)
+        initial = backend.reset()
+        assert initial.instruments[0].missiles_remaining == 0
+        # A valid authored station does not promise live rounds or release rights.
+        assert facade.resolve_default_loadout_station(0, "SelectedAircraft", "SelectedStore") == 3
+        backend.reset()
+        assert facade.resolve_default_loadout_station(0, "SelectedAircraft", "SelectedStore") == 3
+    finally:
+        backend.close()
+
+
+def test_legacy_loadout_projection_read_is_not_native_mutation():
+    facade = ef_py.RuntimeFacade(1)
+    expected = facade.native_snapshot_expectation(0)
+    with pytest.raises(ValueError, match="store_not_loaded"):
+        facade.resolve_default_loadout_station(0, "Aircraft", "missing")
+    assert facade.validate_native_snapshot_expectation(0, expected).current()
+    # The failed read must not consume pristine catalog admission.
+    path = Path(__file__).resolve().parents[3] / "examples/config/database"
+    assert facade.load_database(str(path))
+    assert facade.resolve_default_loadout_station(0, "F-16C_Block50", "AIM-120C-7") == 2
