@@ -416,6 +416,23 @@ FlecsCpuBackend::native_snapshot_expectation(std::size_t world_index) const {
     return read_runtime_native_snapshot_expectation(world, native_step_sequences_[world_index]);
 }
 
+RuntimeNativeWorldCheckpoint
+FlecsCpuBackend::capture_world_batch(const std::vector<WorldEntityRef> &refs) {
+    ensure_native_branch_source_healthy();
+    return RuntimeNativeWorldCheckpoint(std::make_shared<RuntimeNativeWorldCheckpoint::State>(
+        runtime_.capture_world_batch(native_step_sequences_, refs)));
+}
+
+std::vector<WorldEntityRef>
+FlecsCpuBackend::restore_world_batch(const RuntimeNativeWorldCheckpoint &checkpoint) {
+    const auto &state = checkpoint.state_->checkpoint;
+    auto refs = runtime_.restore_world_batch(state);
+    for (std::size_t i = 0; i < state.world_count(); ++i) {
+        native_step_sequences_.at(i) = state.step_at(i);
+    }
+    return refs;
+}
+
 RuntimeNativeSnapshotCheckResult FlecsCpuBackend::validate_native_snapshot_expectation(
     std::size_t world_index, const RuntimeNativeSnapshotExpectation &expected) const {
     try {

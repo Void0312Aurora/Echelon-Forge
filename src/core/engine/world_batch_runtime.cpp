@@ -1,4 +1,5 @@
 #include "core/engine/world_batch_runtime.h"
+#include "core/engine/native_world_state_codec.h"
 #include "core/engine/parallel_for_index.h"
 
 #include "components/basic/tags.h"
@@ -26,6 +27,7 @@
 #include <optional>
 #include <stdexcept>
 #include <thread>
+#include <unordered_map>
 
 namespace {
 
@@ -341,6 +343,130 @@ void WorldBatchRuntime::resize(size_t world_count) {
             world_failures_.push_back(nullptr);
         }
     }
+}
+
+bool runtime::contracts::NativeWorldBatchCheckpoint::same_state_as(
+    const NativeWorldBatchCheckpoint &other) const noexcept {
+    const auto &a = *this;
+    const auto &b = other;
+    if (a.plan != b.plan || a.selection != b.selection ||
+        a.catalog_identity != b.catalog_identity || a.worlds.size() != b.worlds.size())
+        return false;
+    for (std::size_t i = 0; i < a.worlds.size(); ++i) {
+        const auto &x = a.worlds[i];
+        const auto &y = b.worlds[i];
+        if (x.step != y.step || x.world != y.world || x.rng != y.rng || x.clock != y.clock ||
+            x.scenario != y.scenario || x.execution != y.execution ||
+            x.episode_seed != y.episode_seed || x.events.identity != y.events.identity)
+            return false;
+    }
+    return true;
+}
+
+runtime::contracts::NativeWorldBatchCheckpoint
+WorldBatchRuntime::capture_world_batch(const std::vector<std::uint64_t> &steps,
+                                       const std::vector<WorldEntityRef> &refs) {
+    using Codec = runtime::contracts::NativeWorldStateCodec;
+    ensure_batch_healthy();
+    const auto count = world_count();
+    if (count == 0 || steps.size() != count || refs.empty() ||
+        execution_profile_ !=
+            runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility ||
+        domain_mask() != runtime::systems::ContributionDomain::All ||
+        pipeline_phase_policy() != runtime::systems::PipelinePhasePolicy::SemanticCausalPhases) {
+        throw std::invalid_argument(
+            "native checkpoint requires a default CPU batch and a selection");
+    }
+    std::vector<std::unordered_map<std::uint64_t, std::size_t>> slots(count);
+    for (std::size_t slot = 0; slot < refs.size(); ++slot) {
+        const auto &ref = refs[slot];
+        if (ref.world_index >= count || !ref.entity_id ||
+            !slots[ref.world_index].emplace(ref.entity_id, slot).second) {
+            throw std::invalid_argument(
+                "native checkpoint requires distinct nonzero World entity refs");
+        }
+    }
+
+    // Hosts serialize batch operations. Hold all source reservations in World
+    // order during the composite read, including Worlds without selected slots.
+    std::vector<std::unique_lock<std::recursive_mutex>> operations;
+    operations.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        auto &source = checked_world(i);
+        operations.push_back(Codec::acquire_snapshot_operation(source));
+        if (source.execution_profile() != execution_profile_ ||
+            source.domain_mask() != domain_mask() ||
+            source.pipeline_phase_policy() != pipeline_phase_policy() ||
+            Codec::retained_unit_catalog(source) != unit_catalog_snapshot_) {
+            throw std::logic_error("native checkpoint source differs from batch selection");
+        }
+    }
+    runtime::contracts::NativeWorldBatchCheckpoint checkpoint;
+    checkpoint.plan = resolved_execution_plan_json_;
+    checkpoint.catalog_identity = Codec::retained_unit_catalog_identity(checked_world(0));
+    checkpoint.worlds.reserve(count);
+    checkpoint.selection.resize(refs.size());
+    for (std::size_t i = 0; i < count; ++i) {
+        runtime::contracts::NativeLocalEntityIndex index;
+        checkpoint.worlds.push_back(Codec::capture_transfer(checked_world(i), steps[i], index));
+        for (const auto &[key, id] : index) {
+            const auto slot = slots[i].find(id);
+            if (slot == slots[i].end()) continue;
+            checkpoint.selection[slot->second] = {i, key};
+            slots[i].erase(slot);
+        }
+        if (!slots[i].empty())
+            throw std::invalid_argument("native checkpoint entity is not transferable");
+    }
+    return checkpoint;
+}
+
+std::vector<WorldEntityRef> WorldBatchRuntime::restore_world_batch(
+    const runtime::contracts::NativeWorldBatchCheckpoint &checkpoint) {
+    using Codec = runtime::contracts::NativeWorldStateCodec;
+    ensure_batch_healthy();
+    const auto count = world_count();
+    if (count == 0 || checkpoint.worlds.size() != count || unit_catalog_snapshot_ ||
+        checkpoint.plan != resolved_execution_plan_json_ || checkpoint.selection.empty()) {
+        throw std::invalid_argument("native checkpoint requires a fresh matching batch");
+    }
+    const auto &catalog = checkpoint.worlds.front().catalog;
+    std::vector<std::unordered_map<std::string, std::size_t>> slots(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        auto &receiver = checked_world(i);
+        if (receiver.world_state_mutated_ || receiver.ecs.count<SimObject>() != 0 ||
+            checkpoint.worlds[i].catalog != catalog) {
+            throw std::invalid_argument(
+                "native checkpoint requires fresh Worlds and a shared catalog");
+        }
+    }
+    for (std::size_t slot = 0; slot < checkpoint.selection.size(); ++slot) {
+        const auto &[world, key] = checkpoint.selection[slot];
+        if (world >= count || key.empty() || !slots[world].emplace(key, slot).second) {
+            throw std::invalid_argument("native checkpoint invalid logical selection");
+        }
+    }
+    // This receiver is private until every native owner has restored and
+    // re-exported its state. A failed prefix is never installed into a live batch.
+    std::vector<WorldEntityRef> refs(checkpoint.selection.size());
+    for (std::size_t i = 0; i < count; ++i) {
+        try {
+            auto &receiver = checked_world(i);
+            const auto index = Codec::restore_transfer(receiver, checkpoint.worlds[i]);
+            if (Codec::retained_unit_catalog_identity(receiver) != checkpoint.catalog_identity) {
+                throw std::runtime_error("native checkpoint restored catalog mismatch");
+            }
+            for (const auto &[key, slot] : slots[i]) {
+                refs[slot] = WorldEntityRef{.world_index = i, .entity_id = index.at(key)};
+            }
+        } catch (...) {
+            record_world_failure(i, std::current_exception());
+            throw;
+        }
+    }
+    // Subsequent growth must use the same immutable selection as every receiver.
+    unit_catalog_snapshot_ = catalog;
+    return refs;
 }
 
 SimulationKernel &WorldBatchRuntime::checked_world(size_t index) {

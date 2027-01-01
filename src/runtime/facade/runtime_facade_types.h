@@ -129,6 +129,23 @@ class RuntimeNativeSnapshotExpectation {
     std::string transfer_identity_;
 };
 
+// Detached CPU World history, retained as one indivisible batch. Logical
+// selections survive, not source-local handles or currentness expectations.
+class EF_RUNTIME_FACADE_API RuntimeNativeWorldCheckpoint {
+  public:
+    RuntimeNativeWorldCheckpoint(const RuntimeNativeWorldCheckpoint &) = default;
+    RuntimeNativeWorldCheckpoint &operator=(const RuntimeNativeWorldCheckpoint &) = default;
+    [[nodiscard]] std::size_t world_count() const noexcept;
+    [[nodiscard]] bool same_state_as(const RuntimeNativeWorldCheckpoint &other) const noexcept;
+
+  private:
+    friend class FlecsCpuBackend;
+    friend class RuntimeFacade;
+    struct State;
+    explicit RuntimeNativeWorldCheckpoint(std::shared_ptr<const State> state) noexcept;
+    std::shared_ptr<const State> state_;
+};
+
 // Point-in-time owner query; a current result does not hold a lease,
 // authorize a transfer, or supply the transferable payload.
 enum class RuntimeNativeSnapshotCheckStatus : std::uint8_t {

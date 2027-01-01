@@ -365,6 +365,12 @@ class IWorldBatchBackend {
     virtual RuntimeNativeSnapshotExpectation native_snapshot_expectation(std::size_t) const {
         throw std::logic_error("selected backend does not expose native snapshot expectations");
     }
+    virtual RuntimeNativeWorldCheckpoint capture_world_batch(const std::vector<WorldEntityRef> &) {
+        throw std::logic_error("selected backend does not capture World batch checkpoints");
+    }
+    virtual std::vector<WorldEntityRef> restore_world_batch(const RuntimeNativeWorldCheckpoint &) {
+        throw std::logic_error("selected backend does not restore World batch checkpoints");
+    }
     virtual RuntimeNativeSnapshotCheckResult
     validate_native_snapshot_expectation(std::size_t,
                                          const RuntimeNativeSnapshotExpectation &) const {

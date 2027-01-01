@@ -23,6 +23,7 @@
 
 class IWorldBatchBackend;
 struct RuntimeFacadeIdentity;
+struct RuntimeRestoredBatch;
 struct WorldBatchVisualBindingCompatibilityScene;
 struct RecentEngagementEvents;
 namespace runtime::facade::testing {
@@ -160,6 +161,13 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     // The expectation is local to the source epoch, not a historical snapshot.
     [[nodiscard]] RuntimeNativeSnapshotExpectation
     native_snapshot_expectation(std::size_t world_index = 0) const;
+    // Complete default CPU batch, with one expectation per World in index
+    // order. The selection may interleave Worlds and does not limit capture.
+    [[nodiscard]] RuntimeNativeWorldCheckpoint
+    capture_world_batch(const std::vector<RuntimeNativeSnapshotExpectation> &expected,
+                        const std::vector<WorldEntityRef> &refs);
+    [[nodiscard]] static RuntimeRestoredBatch
+    restore_world_batch(const RuntimeNativeWorldCheckpoint &checkpoint);
     [[nodiscard]] RuntimeNativeSnapshotCheckResult
     validate_native_snapshot_expectation(std::size_t world_index,
                                          const RuntimeNativeSnapshotExpectation &expected) const;
@@ -270,4 +278,9 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     // Internal construction identity used to seal composition evidence. It is
     // deliberately absent from the public DTO surface.
     std::shared_ptr<RuntimeFacadeIdentity> identity_;
+};
+
+struct RuntimeRestoredBatch {
+    RuntimeFacade facade;
+    std::vector<WorldEntityRef> refs;
 };

@@ -213,6 +213,9 @@ void bind_runtime_facade(nb::module_ &m) {
         .def_prop_ro("value", &RoomTemperatureReadout::value)
         .def("reproject", &RoomTemperatureReadout::reproject, nb::arg("unit"));
 
+    nb::class_<RuntimeNativeWorldCheckpoint>(m, "RuntimeNativeWorldCheckpoint")
+        .def_prop_ro("world_count", &RuntimeNativeWorldCheckpoint::world_count)
+        .def("same_state_as", &RuntimeNativeWorldCheckpoint::same_state_as, nb::arg("other"));
     nb::class_<RuntimeFacade>(m, "RuntimeFacade")
         .def(
             "__init__",
@@ -297,6 +300,15 @@ void bind_runtime_facade(nb::module_ &m) {
              nb::arg("world_index") = 0)
         .def("native_snapshot_expectation", &RuntimeFacade::native_snapshot_expectation,
              nb::arg("world_index") = 0)
+        .def("capture_world_batch", &RuntimeFacade::capture_world_batch, nb::arg("expected"),
+             nb::arg("refs"))
+        .def_static(
+            "restore_world_batch",
+            [](const RuntimeNativeWorldCheckpoint &checkpoint) {
+                auto result = RuntimeFacade::restore_world_batch(checkpoint);
+                return nb::make_tuple(std::move(result.facade), std::move(result.refs));
+            },
+            nb::arg("checkpoint"))
         .def("validate_native_snapshot_expectation",
              &RuntimeFacade::validate_native_snapshot_expectation, nb::arg("world_index"),
              nb::arg("expected"))

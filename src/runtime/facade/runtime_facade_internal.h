@@ -54,6 +54,10 @@ struct RuntimeSelectedRoomEpisode {
     std::optional<Completion> completion;
 };
 
+struct RuntimeNativeWorldCheckpoint::State {
+    runtime::contracts::NativeWorldBatchCheckpoint checkpoint;
+};
+
 struct RuntimeFacadeIdentity {
     echelon_forge::runtime_contracts::v1::RuntimeIncarnationRef runtime_incarnation =
         issue_native_runtime_incarnation();

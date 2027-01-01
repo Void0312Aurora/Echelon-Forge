@@ -96,6 +96,10 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
     RuntimeNativeSnapshotFacts native_snapshot_facts(std::size_t world_index) const override;
     RuntimeNativeSnapshotExpectation
     native_snapshot_expectation(std::size_t world_index) const override;
+    RuntimeNativeWorldCheckpoint
+    capture_world_batch(const std::vector<WorldEntityRef> &refs) override;
+    std::vector<WorldEntityRef>
+    restore_world_batch(const RuntimeNativeWorldCheckpoint &checkpoint) override;
     RuntimeNativeSnapshotCheckResult validate_native_snapshot_expectation(
         std::size_t world_index, const RuntimeNativeSnapshotExpectation &expected) const override;
     RuntimeNativeBranchForkResult
