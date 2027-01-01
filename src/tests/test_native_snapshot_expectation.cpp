@@ -412,6 +412,85 @@ TEST_SUITE("NativeSnapshotExpectation") {
               ForkStatus::Forked);
     }
 
+    TEST_CASE("batch checkpoint retains all Worlds and an interleaved logical roster") {
+        RuntimeFacade source(2), foreign(1);
+        BatchWorldSetupRequest setup;
+        setup.seeds = {17, 91};
+        setup.time_steps = {0.05, 0.125};
+        WorldSpawnRequest plane{};
+        plane.type_name = "Aircraft";
+        plane.z = 1500;
+        plane.vy = 160;
+        for (const std::uint64_t world : {0, 1, 0}) {
+            plane.world_index = world;
+            plane.x += 150;
+            setup.spawn_requests.push_back(plane);
+        }
+        const auto ids = source.apply_world_setup(setup).entity_ids;
+        REQUIRE(ids.size() == 3);
+        source.step_batch();
+        // The new sibling has no selected entity and an independent step cursor.
+        source.resize(3);
+        auto &batch = RuntimeFacadeTestAccess::world_batch_runtime(source);
+        auto &metric = batch.world_raw_quarantine(1);
+        const auto root = std::filesystem::path(EF_SOURCE_ROOT) /
+                          "tests/scenario/fixtures/environment_substrate/arnis_bundle_v1/"
+                          "eastern_plain_infantry_phase1";
+        REQUIRE(metric.load_eastern_plain_terrain_fixture(root.string()));
+        REQUIRE(metric.load_eastern_plain_field_overlay(root.string()));
+        const auto field = metric.get_ground_field_semantic_observation(-600, -300);
+        const auto expectations = [](const RuntimeFacade &owner) {
+            std::vector<RuntimeNativeSnapshotExpectation> result;
+            for (std::size_t i = 0; i < owner.world_count(); ++i) {
+                result.push_back(owner.native_snapshot_expectation(i));
+            }
+            return result;
+        };
+        const std::vector<WorldEntityRef> roster{{0, ids[2]}, {1, ids[1]}, {0, ids[0]}};
+        auto expected = expectations(source);
+        REQUIRE(expected[0].facts().step == 1);
+        REQUIRE(expected[2].facts().step == 0);
+        CHECK_THROWS((void)source.capture_world_batch({expected[0], expected[1]}, roster));
+        CHECK_THROWS(
+            (void)source.capture_world_batch({expected[1], expected[0], expected[2]}, roster));
+        CHECK_THROWS((void)source.capture_world_batch(
+            {expected[0], expected[1], foreign.native_snapshot_expectation()}, roster));
+        CHECK_THROWS((void)source.capture_world_batch(expected, {roster[0], roster[0]}));
+        CHECK_THROWS((void)source.capture_world_batch(expected, {{3, ids[0]}}));
+        CHECK_THROWS((void)source.capture_world_batch(expected, {{1, 0}}));
+        CHECK_THROWS((void)source.capture_world_batch(expected, {}));
+        const auto original = source.capture_world_batch(expected, roster);
+        CHECK(original.world_count() == 3);
+        CHECK_FALSE(original.same_state_as(
+            source.capture_world_batch(expected, {roster[1], roster[0], roster[2]})));
+        batch.world_raw_quarantine(2).set_sun_direction(13.0, 42.0);
+        CHECK_THROWS((void)source.capture_world_batch(expected, roster));
+        expected = expectations(source);
+        const auto saved = source.capture_world_batch(expected, roster);
+        CHECK_FALSE(original.same_state_as(saved));
+        auto [child, mapped] = RuntimeFacade::restore_world_batch(saved);
+        REQUIRE(mapped.size() == roster.size());
+        REQUIRE(child.world_count() == source.world_count());
+        for (std::size_t i = 0; i < child.world_count(); ++i) {
+            CHECK(mapped[i].world_index == roster[i].world_index);
+            CHECK(child.native_snapshot_facts(i) == expected[i].facts());
+            CHECK_FALSE(child.validate_native_snapshot_expectation(i, expected[i]).current());
+            CHECK_FALSE(child.runtime_world_ref_is_current(source.runtime_world_ref(i)));
+        }
+        auto &restored = RuntimeFacadeTestAccess::world_batch_runtime(child);
+        CHECK(restored.world_raw_quarantine(1).get_ground_field_semantic_observation(-600, -300) ==
+              field);
+        CHECK(saved.same_state_as(child.capture_world_batch(expectations(child), mapped)));
+        for (int tick = 0; tick < 3; ++tick) {
+            source.step_batch();
+            child.step_batch();
+            CHECK(source.capture_world_batch(expectations(source), roster)
+                      .same_state_as(child.capture_world_batch(expectations(child), mapped)));
+        }
+        auto [sibling, second] = RuntimeFacade::restore_world_batch(saved);
+        CHECK(saved.same_state_as(sibling.capture_world_batch(expectations(sibling), second)));
+    }
+
     TEST_CASE("native branch maps nested ChildOf observations and writes by transferred identity") {
         RuntimeFacade facade(1);
         auto &source = RuntimeFacadeTestAccess::world_batch_runtime(facade).world_raw_quarantine(0);

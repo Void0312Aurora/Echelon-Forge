@@ -155,6 +155,18 @@ facts 不变，记录器变化也可使预期失效。接收端重新导出一�
 的执行状态、不支持的组件分布和参考物理配置（包括空 World）仍拒绝迁移。不会转移旧的
 写入权、所有者代次或可变文件路径。Python 的 `take_branch()` 只能取出一次独立子分支。
 
+## 默认 CPU 批量检查点
+
+`capture_world_batch(expected, refs)` 按 World 下标顺序接收每个 World 的当前预期；
+引用列表非空，须由不重复的有效 `(world_index, entity_id)` 组成，允许跨 World 交错。
+检查点保留所有 World 及独立步号，包括未选中实体的 World。仅支持已认证的默认 CPU
+批次、全部域及语义阶段策略。
+
+`RuntimeFacade.restore_world_batch(checkpoint)` 新建门面，按原顺序返回本地引用。
+多次恢复不共享可变状态。`same_state_as` 比较完整历史、执行计划、目录身份和有序选择，
+不比较本地句柄，也不证明当前所有权。该值仅适用于同构建同进程，不是持久文件格式。
+调用方须与分支操作一样串行调用。
+
 ## Owner-scoped State source readout
 
 Ordinary-room temperature 与 effective terrain elevation readout 共用内部

@@ -234,6 +234,9 @@ class SimulationKernel {
     [[nodiscard]] std::uint64_t native_runtime_world_generation() const;
     [[nodiscard]] std::array<std::uint64_t, 5> composition_scope_generations() const noexcept;
     [[nodiscard]] std::string executable_composition_graph_sha256() const;
+    [[nodiscard]] runtime::systems::BuiltinExecutionProfile execution_profile() const noexcept {
+        return execution_profile_;
+    }
     [[nodiscard]] runtime::systems::ContributionDomain domain_mask() const noexcept {
         return domain_mask_;
     }

@@ -465,6 +465,50 @@ RuntimeFacade::native_snapshot_expectation(std::size_t world_index) const {
     return runtime_->native_snapshot_expectation(world_index);
 }
 
+RuntimeNativeWorldCheckpoint::RuntimeNativeWorldCheckpoint(
+    std::shared_ptr<const State> state) noexcept
+    : state_(std::move(state)) {}
+
+std::size_t RuntimeNativeWorldCheckpoint::world_count() const noexcept {
+    return state_->checkpoint.world_count();
+}
+
+bool RuntimeNativeWorldCheckpoint::same_state_as(
+    const RuntimeNativeWorldCheckpoint &other) const noexcept {
+    return state_->checkpoint.same_state_as(other.state_->checkpoint);
+}
+
+RuntimeNativeWorldCheckpoint
+RuntimeFacade::capture_world_batch(const std::vector<RuntimeNativeSnapshotExpectation> &expected,
+                                   const std::vector<WorldEntityRef> &refs) {
+    if (!runtime_ || !identity_ || !identity_->admitted_composition || expected.empty() ||
+        expected.size() != world_count()) {
+        throw std::invalid_argument(
+            "native checkpoint requires one expectation per certified World");
+    }
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        const auto checked = validate_native_snapshot_expectation(i, expected[i]);
+        if (!checked.current()) throw std::invalid_argument(checked.diagnostic);
+    }
+    verify_certified_realized_identities(*identity_, *runtime_);
+    auto checkpoint = runtime_->capture_world_batch(refs);
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        if (!validate_native_snapshot_expectation(i, expected[i]).current()) {
+            throw std::runtime_error("native checkpoint source changed during capture");
+        }
+    }
+    return checkpoint;
+}
+
+RuntimeRestoredBatch
+RuntimeFacade::restore_world_batch(const RuntimeNativeWorldCheckpoint &checkpoint) {
+    RuntimeFacade receiver(checkpoint.world_count(),
+                           checkpoint.state_->checkpoint.execution_plan());
+    auto refs = receiver.runtime_->restore_world_batch(checkpoint);
+    verify_certified_realized_identities(*receiver.identity_, *receiver.runtime_);
+    return {std::move(receiver), std::move(refs)};
+}
+
 RuntimeNativeSnapshotCheckResult RuntimeFacade::validate_native_snapshot_expectation(
     std::size_t world_index, const RuntimeNativeSnapshotExpectation &expected) const {
     if (!runtime_) {

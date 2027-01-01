@@ -314,6 +314,21 @@ expectation without changing its detached facts.
   uncommitted execution, unsupported component populations and reference physics
   (including an empty reference World) still reject transfer.
 
+## Default CPU batch checkpoints
+
+`capture_world_batch(expected, refs)` requires one current expectation per
+World in index order. Supply a nonempty ordered selection of distinct live
+`(world_index, entity_id)` pairs. The checkpoint retains **every** World,
+including those with no selected row, with independent step cursors. Only the
+certified default CPU batch with all domains and semantic phases is supported.
+
+`RuntimeFacade.restore_world_batch(checkpoint)` creates a fresh facade and
+returns local references in the requested order. Repeated restores share no
+mutable state. `same_state_as` compares the complete histories, resolved plan,
+catalog identity and ordered selection. It does not compare local handles or
+validate current ownership. This is a same-build, in-process value, not a file
+format. Hosts must serialize calls as for branch operations.
+
 ## Exact metric Field setup
 
 `admit_terrain_resource(request, expected)` is a synchronous selected-resource

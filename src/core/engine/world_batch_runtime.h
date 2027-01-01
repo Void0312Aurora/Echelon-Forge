@@ -22,6 +22,9 @@
 namespace content {
 class UnitCatalogSnapshot;
 }
+namespace runtime::contracts {
+struct NativeWorldBatchCheckpoint;
+}
 
 struct WorldEntityKinematics {
     double x = 0.0;
@@ -158,6 +161,12 @@ class WorldBatchRuntime {
     bool try_set_entity_kinematics(const WorldEntityRef &ref, const WorldEntityKinematics &state);
     RecentEngagementEvents export_recent_engagement_events(size_t world_index) const;
     [[nodiscard]] std::vector<WorldCompositionDiagnostics> composition_diagnostics() const;
+
+    [[nodiscard]] runtime::contracts::NativeWorldBatchCheckpoint
+    capture_world_batch(const std::vector<std::uint64_t> &steps,
+                        const std::vector<WorldEntityRef> &refs);
+    [[nodiscard]] std::vector<WorldEntityRef>
+    restore_world_batch(const runtime::contracts::NativeWorldBatchCheckpoint &checkpoint);
 
     // Raw escape hatch only. Maintained facade code should
     // use batch-owned helper methods instead of keeping raw SimulationKernel handles.
