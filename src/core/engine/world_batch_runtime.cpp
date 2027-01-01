@@ -2,6 +2,7 @@
 #include "core/engine/native_world_state_codec.h"
 #include "core/engine/parallel_for_index.h"
 
+#include "components/basic/tags.h"
 #include "components/physics/geodesy.h"
 #include "runtime/contracts/environment/wind_field_parameters.h"
 #include "components/systems/data_link.h"
@@ -324,7 +325,10 @@ void WorldBatchRuntime::resize(size_t world_count) {
             auto world = std::make_unique<SimulationKernel>(resolved_execution_plan_json_,
                                                             composition_options_);
             if (unit_catalog_snapshot_) {
-                auto prepared = world->unit_factory()->prepare_unit_catalog(unit_catalog_snapshot_);
+                auto *factory = world->unit_factory();
+                if (!factory) throw std::logic_error("unit_catalog.factory_unavailable");
+                auto prepared = factory->prepare_unit_catalog(unit_catalog_snapshot_);
+                if (!prepared) throw std::logic_error("unit catalog factory prepared no result");
                 prepared->commit();
                 world->world_state_mutated_ = true;
             }
@@ -1122,7 +1126,7 @@ WorldBatchRuntime::admit_unit_catalog(const runtime::content::UnitCatalogRequest
             locks.push_back(world->acquire_composition_operation());
             world->ensure_active("admit_unit_catalog");
             if (world->world_state_mutated_ || world->ecs.is_readonly() ||
-                world->ecs.is_deferred()) {
+                world->ecs.is_deferred() || world->ecs.count<SimObject>() != 0) {
                 throw std::invalid_argument("unit_catalog.pristine_world_required");
             }
         }

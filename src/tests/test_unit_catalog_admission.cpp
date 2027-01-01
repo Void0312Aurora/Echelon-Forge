@@ -1,4 +1,5 @@
 #include "components/basic/stable_identity.h"
+#include "components/basic/tags.h"
 #include "content/unit_catalog.h"
 #include "core/engine/world_batch_runtime.h"
 #include "core/engine/testing/simulation_kernel_composition_test_access.h"
@@ -319,6 +320,8 @@ TEST_SUITE("unit_catalog_admission") {
         SimulationKernel receiver;
         const auto epoch = Codec::snapshot_incarnation(receiver);
         const auto before = Codec::capture_transfer(receiver, 0, ids);
+        CHECK_THROWS((void)Codec::serialize_scenario_settings(source));
+        CHECK_THROWS((void)Codec::capture_scenario_transfer(receiver, saved.catalog));
         auto broken = saved;
         auto &terrain = broken.scenario.terrain;
         const auto position = terrain.find("terrain-closure.held-overlay.v1");
@@ -520,7 +523,13 @@ TEST_SUITE("unit_catalog_admission") {
         CatalogFixture fixture;
         fixture.simple();
         WorldBatchRuntime batch(2);
-        batch.world_raw_quarantine(1).set_time_step(0.03);
+        SUBCASE("owner mutation") {
+            batch.world_raw_quarantine(1).set_time_step(0.03);
+        }
+        SUBCASE("row authored through a lease") {
+            auto lease = batch.world_raw_quarantine(1).acquire_world_lease();
+            lease.world().entity("existing").add<SimObject>();
+        }
         const auto result = batch.admit_unit_catalog(fixture.request());
         CHECK_FALSE(result.admitted());
         CHECK(result.diagnostic == "unit_catalog.pristine_world_required");
@@ -544,6 +553,23 @@ TEST_SUITE("unit_catalog_admission") {
         CHECK(batch.resolve_factory_platform_spawn_plan(0, "Facility").admitted);
         CHECK_FALSE(batch.resolve_factory_platform_spawn_plan(0, "SelectedFacility").admitted);
         CHECK(batch.resolve_factory_platform_spawn_plan(1, "SelectedFacility").admitted);
+    }
+
+    TEST_CASE("a batch grows from retained definitions without reopening its source") {
+        CatalogFixture fixture;
+        fixture.simple();
+        WorldBatchRuntime batch(2);
+        const auto request = fixture.request();
+        const auto result = batch.admit_unit_catalog(request);
+        REQUIRE_MESSAGE(result.admitted(), result.diagnostic);
+        CHECK(result.manifest_sha256 == request.manifest_pin.digest);
+        REQUIRE(fs::remove(fixture.root / "selected.json"));
+        batch.resize(3);
+        for (std::size_t i = 0; i < 3; ++i) {
+            CHECK(batch.resolve_factory_platform_spawn_plan(i, "SelectedFacility").admitted);
+            CHECK_FALSE(batch.resolve_factory_platform_spawn_plan(i, "Facility").admitted);
+        }
+        CHECK_FALSE(batch.admit_unit_catalog(request).admitted());
     }
 
     TEST_CASE("factory loadout rejection retains all original tables and permits retry") {
@@ -570,12 +596,43 @@ TEST_SUITE("unit_catalog_admission") {
         for (std::size_t i = 0; i < 2; ++i) {
             CHECK(batch.resolve_factory_platform_spawn_plan(i, "Aircraft").admitted);
             CHECK_FALSE(batch.resolve_factory_platform_spawn_plan(i, "SelectedAircraft").admitted);
-            CHECK_THROWS_WITH(batch.resolve_default_loadout_station(i, "Aircraft", "SelectedStore"),
-                              "unit_loadout.store_not_loaded:SelectedStore");
+            CHECK_THROWS_WITH(
+                (void)batch.resolve_default_loadout_station(i, "Aircraft", "SelectedStore"),
+                "unit_loadout.store_not_loaded:SelectedStore");
         }
         CatalogFixture corrected;
         corrected.simple();
         CHECK(batch.admit_unit_catalog(corrected.request()).admitted());
+    }
+
+    TEST_CASE("transfer binds the actual selected catalog even for byte-identical selections") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        CatalogFixture fixture;
+        fixture.simple();
+        const auto request = fixture.request();
+        WorldBatchRuntime first(1), second(1);
+        REQUIRE(first.admit_unit_catalog(request).admitted());
+        REQUIRE(second.admit_unit_catalog(request).admitted());
+        auto &source = first.world_raw_quarantine(0);
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto saved = Codec::capture_transfer(source, 0, ids);
+        const auto other = Codec::retained_unit_catalog(second.world_raw_quarantine(0));
+        REQUIRE(saved.catalog);
+        REQUIRE(other);
+        REQUIRE(other != saved.catalog);
+        CHECK(other->manifest_sha256() == saved.catalog->manifest_sha256());
+        CHECK(Codec::capture_scenario_transfer(source, saved.catalog) == saved.scenario);
+        CHECK_THROWS((void)Codec::capture_scenario_transfer(source, other));
+        CHECK_THROWS((void)Codec::serialize_scenario_settings(source, other));
+        SimulationKernel receiver;
+        const auto epoch = Codec::snapshot_incarnation(receiver);
+        auto mixed = saved;
+        mixed.catalog = other;
+        CHECK_THROWS_AS((void)Codec::restore_transfer(receiver, mixed), std::invalid_argument);
+        CHECK_FALSE(epoch.expired());
+        CHECK_FALSE(Codec::retained_unit_catalog(receiver));
+        CHECK_NOTHROW((void)Codec::restore_transfer(receiver, saved));
+        CHECK(Codec::retained_unit_catalog(receiver) == saved.catalog);
     }
 
     TEST_CASE("facade loadout selection reads the retained executing factory without mutation") {
@@ -605,16 +662,18 @@ TEST_SUITE("unit_catalog_admission") {
                   3);
         }
         CHECK(facade.runtime_world_ref_is_current(before));
-        CHECK_THROWS_WITH(facade.resolve_default_loadout_station(0, "Aircraft", "SelectedStore"),
-                          "unit_loadout.unknown_platform:Aircraft");
-        CHECK_THROWS_WITH(facade.resolve_default_loadout_station(0, "SelectedAircraft", "missing"),
-                          "unit_loadout.store_not_loaded:missing");
+        CHECK_THROWS_WITH(
+            (void)facade.resolve_default_loadout_station(0, "Aircraft", "SelectedStore"),
+            "unit_loadout.unknown_platform:Aircraft");
+        CHECK_THROWS_WITH(
+            (void)facade.resolve_default_loadout_station(0, "SelectedAircraft", "missing"),
+            "unit_loadout.store_not_loaded:missing");
         CHECK_THROWS_AS(
-            facade.resolve_default_loadout_station(2, "SelectedAircraft", "SelectedStore"),
+            (void)facade.resolve_default_loadout_station(2, "SelectedAircraft", "SelectedStore"),
             std::out_of_range);
-        CHECK_THROWS_AS(facade.resolve_default_loadout_station(0, "", "SelectedStore"),
+        CHECK_THROWS_AS((void)facade.resolve_default_loadout_station(0, "", "SelectedStore"),
                         std::invalid_argument);
-        CHECK_THROWS_AS(facade.resolve_default_loadout_station(0, "SelectedAircraft", ""),
+        CHECK_THROWS_AS((void)facade.resolve_default_loadout_station(0, "SelectedAircraft", ""),
                         std::invalid_argument);
         WorldSpawnRequest spawn{};
         spawn.type_name = "SelectedAircraft";
@@ -630,9 +689,9 @@ TEST_SUITE("unit_catalog_admission") {
         facade.resize(3);
         CHECK(facade.resolve_default_loadout_station(2, "SelectedAircraft", "SelectedStore") == 3);
         RuntimeFacade independent(1);
-        CHECK_THROWS_AS(
-            independent.resolve_default_loadout_station(0, "SelectedAircraft", "SelectedStore"),
-            std::invalid_argument);
+        CHECK_THROWS_AS((void)independent.resolve_default_loadout_station(0, "SelectedAircraft",
+                                                                          "SelectedStore"),
+                        std::invalid_argument);
         // Invalid reads also leave pristine content admission possible.
         CatalogFixture facility;
         facility.simple();
@@ -642,7 +701,7 @@ TEST_SUITE("unit_catalog_admission") {
     TEST_CASE("loadout configuration reads respect stopped native world ownership") {
         WorldBatchRuntime batch(1);
         batch.world_raw_quarantine(0).shutdown();
-        CHECK_THROWS_AS(batch.resolve_default_loadout_station(0, "Aircraft", "missing"),
+        CHECK_THROWS_AS((void)batch.resolve_default_loadout_station(0, "Aircraft", "missing"),
                         std::logic_error);
     }
 }

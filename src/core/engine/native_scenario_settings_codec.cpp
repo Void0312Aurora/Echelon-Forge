@@ -498,6 +498,16 @@ bool decode_terrain_transfer(const std::vector<std::uint8_t> &payload,
     return !closure->payload.empty();
 }
 
+// Matching bytes from a second read are not the factory's retained selection.
+void require_catalog_binding(const IUnitFactory *factory,
+                             const std::shared_ptr<const ::content::UnitCatalogSnapshot> &bound) {
+    if (!factory || (bound ? factory->retained_unit_catalog() != bound
+                           : !factory->has_only_builtin_definitions())) {
+        throw std::runtime_error(
+            "native branches require a reproducible built-in or retained selected unit catalog");
+    }
+}
+
 } // namespace
 
 std::string NativeWorldStateCodec::serialize_scenario_settings(
@@ -505,13 +515,7 @@ std::string NativeWorldStateCodec::serialize_scenario_settings(
     const std::shared_ptr<const ::content::UnitCatalogSnapshot> &bound_catalog) {
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_export_scenario_settings");
-    const auto *factory = kernel.unit_factory();
-    if (factory == nullptr ||
-        (!factory->has_only_builtin_definitions() &&
-         (!bound_catalog || factory->retained_unit_catalog() != bound_catalog))) {
-        throw std::runtime_error(
-            "native branches require a reproducible built-in or retained selected unit catalog");
-    }
+    require_catalog_binding(kernel.unit_factory(), bound_catalog);
     IEnvironmentModel *environment = kernel.environment_model();
     IEnvironmentModel::Settings settings;
     if (environment == nullptr || !environment->export_settings(&settings)) {
@@ -586,12 +590,7 @@ NativeScenarioTransfer NativeWorldStateCodec::capture_scenario(
     TerrainTransferScope scope) {
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_capture_scenario_pair");
-    const auto *factory = kernel.unit_factory();
-    if (factory == nullptr ||
-        (!factory->has_only_builtin_definitions() &&
-         (!bound_catalog || factory->retained_unit_catalog() != bound_catalog)))
-        throw std::runtime_error(
-            "native branches require a reproducible built-in or retained selected unit catalog");
+    require_catalog_binding(kernel.unit_factory(), bound_catalog);
     NativeScenarioTransfer result;
     result.terrain = encode_terrain_transfer(kernel.environment_model(), scope);
     if (result.terrain.empty()) {
