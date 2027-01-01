@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "runtime/facade/runtime_facade_types.h"
+#include "runtime/contracts/stage_node_manifest_registry.h"
 #include "runtime/contracts/mechanisms/room_temperature_readout.h"
 #include "runtime/contracts/environment/terrain_elevation_region.h"
 #include "runtime/contracts/environment/terrain_elevation_readout.h"
@@ -282,6 +283,14 @@ class IWorldBatchBackend {
     virtual bool room_temperature_readout_is_current(
         const runtime::mechanisms::reference_physics::RoomTemperatureReadout &) const {
         return false;
+    }
+
+    // Detached, owner-selected contracts only. No backend is upgraded by a
+    // registry entry and an unsupported provider must not borrow the CPU seed.
+    virtual const std::vector<runtime::scheduler::StageNodeManifest> &
+    maintained_stage_node_manifests() const {
+        static const std::vector<runtime::scheduler::StageNodeManifest> unsupported;
+        return unsupported;
     }
 
     virtual runtime::environment::TerrainElevationReadout

@@ -11,6 +11,7 @@
 
 #include "runtime/facade/runtime_facade_export.h"
 #include "runtime/facade/runtime_facade_types.h"
+#include "runtime/contracts/stage_node_manifest_registry.h"
 #include "runtime/contracts/mechanisms/room_temperature_readout.h"
 #include "runtime/contracts/environment/terrain_elevation_region.h"
 #include "runtime/contracts/environment/terrain_elevation_readout.h"
@@ -58,6 +59,10 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     [[nodiscard]] std::string composition_certification_status() const;
     [[nodiscard]] RuntimeBatchFailureStatus batch_failure_status() const;
     RuntimeCapabilities capabilities() const noexcept;
+    // Only a healthy, certified realized owner exposes this detached view.
+    // The returned contract copies are not execution tickets or run receipts.
+    [[nodiscard]] std::vector<runtime::scheduler::StageNodeManifest>
+    maintained_stage_node_manifests() const;
     [[nodiscard]] RuntimeCompositionEvidenceResult export_composition_evidence() const;
     [[nodiscard]] RuntimeCompositionEvidenceComparison
     compare_composition_evidence(const RuntimeCompositionEvidence &expected) const;

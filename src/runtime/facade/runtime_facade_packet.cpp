@@ -754,6 +754,9 @@ RuntimeFacade::export_diagnostics_traces(const EngagementBatchRequest &request) 
 }
 
 RuntimeWindowResult RuntimeFacade::run_window(const RuntimeWindowRequest &request) {
+    if (!runtime_) {
+        throw std::logic_error("runtime window requires a live facade");
+    }
     return execute_runtime_window(
         request,
         RuntimeWindowCoordinatorCallbacks{
@@ -778,7 +781,8 @@ RuntimeWindowResult RuntimeFacade::run_window(const RuntimeWindowRequest &reques
                 [this](const EngagementBatchRequest &engagement_request) {
                     return export_diagnostics_traces(engagement_request);
                 },
-        });
+        },
+        runtime_->maintained_stage_node_manifests());
 }
 
 EngagementEventPacket

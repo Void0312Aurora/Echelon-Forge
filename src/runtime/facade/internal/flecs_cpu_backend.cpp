@@ -311,6 +311,14 @@ bool FlecsCpuBackend::room_temperature_readout_is_current(
     return runtime_.room_temperature_readout_is_current(readout);
 }
 
+const std::vector<runtime::scheduler::StageNodeManifest> &
+FlecsCpuBackend::maintained_stage_node_manifests() const {
+    if (!runtime_.batch_healthy()) {
+        throw std::logic_error("stage catalog unavailable on a failed-closed batch");
+    }
+    return maintained_stages_;
+}
+
 runtime::environment::TerrainElevationReadout
 FlecsCpuBackend::read_terrain_elevation(std::size_t world_index, double x_m, double y_m) const {
     return runtime_.read_terrain_elevation(world_index, x_m, y_m);

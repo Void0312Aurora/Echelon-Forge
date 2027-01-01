@@ -55,6 +55,8 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
     bool room_temperature_readout_is_current(
         const runtime::mechanisms::reference_physics::RoomTemperatureReadout &readout)
         const override;
+    const std::vector<runtime::scheduler::StageNodeManifest> &
+    maintained_stage_node_manifests() const override;
     runtime::environment::TerrainElevationReadout
     read_terrain_elevation(std::size_t world_index, double x_m, double y_m) const override;
     bool terrain_elevation_readout_is_current(
@@ -134,5 +136,10 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
     // WorldBatchRuntime's own failure fence; apply the same fence here.
     void ensure_native_branch_source_healthy() const;
     WorldBatchRuntime runtime_;
+    // The closed profile is fixed at construction, even across reset and resize.
+    // Keep the selected contracts immutable; the window loop must not copy all
+    // packet/shard/trace strings per step or re-select a profile by name.
+    const std::vector<runtime::scheduler::StageNodeManifest> maintained_stages_ =
+        runtime_.maintained_stage_node_manifests();
     std::vector<std::uint64_t> native_step_sequences_;
 };

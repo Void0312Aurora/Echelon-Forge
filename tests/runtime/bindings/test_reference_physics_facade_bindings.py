@@ -352,19 +352,29 @@ def test_python_closed_plan_selection_survives_zero_world_resize() -> None:
 
 
 def test_python_finite_admitted_model_runtime_failure_closes_batch_until_reset() -> None:
+    from tests.runtime.bindings.event_history_install_probe import fidelity_request
+
+    claim = fidelity_request()
     runtime = ef_py.RuntimeFacade(2, PLAN_PATH.read_text(encoding="utf-8"))
     spawned = runtime.apply_world_setup(_setup(100.0))
     assert not list(spawned.entity_ids)
     assert len(spawned.typed_platform_spawn_results) == 3
     assert all(value.materialized and value.admitted for value in spawned.typed_platform_spawn_results)
     assert runtime.batch_failure_status().healthy
+    assert runtime.admit_fidelity_request(claim).admitted
     with pytest.raises(RuntimeError, match="stability contract"):
         runtime.step_batch()
     assert not runtime.batch_failure_status().healthy
+    assert not runtime.maintained_stage_node_manifests()
+    refused = runtime.admit_fidelity_request(claim)
+    assert not refused.admitted and not refused.evidence_refs and not refused.selected_stage_node_id
+    assert refused.rejection_reason == "fidelity_profile_requires_healthy_batch"
     with pytest.raises(RuntimeError):
         runtime.step_batch()
     runtime.reset_batch()
+    assert len(runtime.maintained_stage_node_manifests()) == 9
     assert runtime.batch_failure_status().healthy
+    assert runtime.admit_fidelity_request(claim).admitted
     runtime.step_batch()
     assert runtime.export_composition_evidence().available
 

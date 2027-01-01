@@ -27,6 +27,15 @@ ground movement、sensing、fires、damage 或 full ground runtime 已可用。
 - 在 `*_types.h` 或 facade public header 中直接 include `core/engine/*`。
 - 通过 facade 命名或 capability flag 宣称仍 held 的 ground-domain runtime 行为。
 
+## 执行阶段选择与保真度
+
+`maintained_stage_node_manifests()` 仅在批次健康且有已认证的实际 World 证据时返回
+本后端所选阶段的副本（默认 3 个，参考物理 9 个），否则返回空集合。副本可用于核对
+契约，不证明阶段执行，也不授予权限。`run_window` 在输入注入前从后端的不可变清单
+选择 P7、P9 和 P10，要求与固定 v1 契约一致且每个分片只有唯一发布者。默认清单是
+兼容性约束，不为缺失的后端提供阶段。六个参考物理阶段仍由原生流水线调度，不会在
+门面再次执行。精确保真度准入也检查同一 P10 发布者。
+
 ## 单位定义
 
 设置前可用 `admit_unit_catalog(UnitCatalogRequest)` 为 CPU 批次选择完整的
