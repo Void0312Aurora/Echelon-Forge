@@ -1,6 +1,7 @@
 #include "core/engine/world_batch_runtime.h"
 #include "core/engine/parallel_for_index.h"
 
+#include "components/basic/tags.h"
 #include "components/physics/geodesy.h"
 #include "runtime/contracts/environment/wind_field_parameters.h"
 #include "components/systems/data_link.h"
@@ -14,11 +15,13 @@
 #include "runtime/contracts/composition/resolved_execution_plan.v1.generated.h"
 #include "runtime/contracts/authority/runtime_authority_contract.h"
 #include "core/engine/default_executable_composition_graph.h"
+#include "core/interfaces/unit_factory.h"
 
 #include <bit>
 #include <cmath>
 #include <exception>
 #include <limits>
+#include <mutex>
 #include <stdexcept>
 #include <thread>
 
@@ -313,9 +316,25 @@ void WorldBatchRuntime::resize(size_t world_count) {
         worlds_.reserve(world_count);
         world_healthy_.reserve(world_count);
         world_failures_.reserve(world_count);
+        std::vector<std::unique_ptr<SimulationKernel>> staged;
+        staged.reserve(world_count - existing_count);
         for (size_t i = existing_count; i < world_count; ++i) {
-            worlds_.push_back(std::make_unique<SimulationKernel>(resolved_execution_plan_json_,
-                                                                 composition_options_));
+            auto world = std::make_unique<SimulationKernel>(resolved_execution_plan_json_,
+                                                            composition_options_);
+            if (unit_catalog_snapshot_) {
+                auto *factory = world->unit_factory();
+                if (!factory) throw std::logic_error("unit_catalog.factory_unavailable");
+                auto prepared = factory->prepare_unit_catalog(unit_catalog_snapshot_);
+                if (!prepared) throw std::logic_error("unit catalog factory prepared no result");
+                prepared->commit();
+                world->world_state_mutated_ = true;
+            }
+            staged.push_back(std::move(world));
+        }
+        // Construction/content preparation may throw. Publish only the complete
+        // growth after all new owners are ready; the append cannot allocate.
+        for (auto &world : staged) {
+            worlds_.push_back(std::move(world));
             world_healthy_.push_back(1);
             world_failures_.push_back(nullptr);
         }
@@ -985,6 +1004,55 @@ void WorldBatchRuntime::step_worlds(const std::vector<uint64_t> &world_indices) 
         dispatch_failure = std::current_exception();
     }
     finalize_world_step_batch(worker_failures, std::move(dispatch_failure));
+}
+
+runtime::content::UnitCatalogResult
+WorldBatchRuntime::admit_unit_catalog(const runtime::content::UnitCatalogRequest &request) {
+    using namespace runtime::content;
+    UnitCatalogResult result;
+    // Serialized owner operation, not a concurrent lease. Hold every actual
+    // world owner while preparing all factory publications, then commit only
+    // after the complete selected closure and all target owners have admitted.
+    ensure_batch_healthy();
+    std::vector<std::unique_lock<std::recursive_mutex>> locks;
+    locks.reserve(worlds_.size());
+    try {
+        if (worlds_.empty() || unit_catalog_snapshot_) {
+            throw std::invalid_argument("unit_catalog.pristine_batch_required");
+        }
+        for (const auto &world : worlds_) {
+            locks.push_back(world->acquire_composition_operation());
+            world->ensure_active("admit_unit_catalog");
+            if (world->world_state_mutated_ || world->ecs.is_readonly() ||
+                world->ecs.is_deferred() || world->ecs.count<SimObject>() != 0) {
+                throw std::invalid_argument("unit_catalog.pristine_world_required");
+            }
+        }
+        auto snapshot = content::read_unit_catalog(request.manifest_path, request.catalog_id,
+                                                   request.exact_version, request.manifest_pin);
+        std::vector<std::unique_ptr<IUnitFactory::PreparedUnitCatalog>> prepared;
+        prepared.reserve(worlds_.size());
+        for (const auto &world : worlds_) {
+            auto *factory = world->unit_factory();
+            if (!factory) throw std::invalid_argument("unit_catalog.factory_unavailable");
+            prepared.push_back(factory->prepare_unit_catalog(snapshot));
+            if (!prepared.back()) throw std::logic_error("unit catalog factory prepared no result");
+        }
+        // Allocate all detached result fields before publishing any owner.
+        result.catalog_id = snapshot->catalog_id();
+        result.exact_version = snapshot->exact_version();
+        result.manifest_sha256 = snapshot->manifest_sha256();
+        result.definition_count = snapshot->definitions().size();
+        for (std::size_t i = 0; i < worlds_.size(); ++i) {
+            prepared[i]->commit();
+            worlds_[i]->world_state_mutated_ = true;
+        }
+        unit_catalog_snapshot_ = std::move(snapshot);
+        result.status = UnitCatalogAdmission::Admitted;
+    } catch (const std::invalid_argument &error) {
+        result.diagnostic = error.what();
+    }
+    return result;
 }
 
 bool WorldBatchRuntime::load_database(const std::string &path) {

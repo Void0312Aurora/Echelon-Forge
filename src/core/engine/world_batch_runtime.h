@@ -17,6 +17,11 @@
 #include "runtime/contracts/stage_node_manifest_registry.h"
 #include "runtime/contracts/world_batch_contracts.h"
 #include "runtime/contracts/platform_capability_contracts.h"
+#include "runtime/contracts/content/unit_catalog_admission.h"
+
+namespace content {
+class UnitCatalogSnapshot;
+}
 
 struct WorldEntityKinematics {
     double x = 0.0;
@@ -165,6 +170,8 @@ class WorldBatchRuntime {
 
     bool load_database(const std::string &path);
     bool load_unit_definitions(const std::string &path, std::string *error = nullptr);
+    runtime::content::UnitCatalogResult
+    admit_unit_catalog(const runtime::content::UnitCatalogRequest &request);
     void set_time_step(double dt);
     void clear_zones_batch(const std::vector<uint64_t> &world_indices = {});
     std::vector<uint64_t> spawn_units_batch(const std::vector<WorldSpawnRequest> &requests);
@@ -268,6 +275,7 @@ class WorldBatchRuntime {
     runtime::composition_contracts::BuiltinExecutionProfile execution_profile_ =
         runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility;
     std::vector<std::unique_ptr<SimulationKernel>> worlds_;
+    std::shared_ptr<const content::UnitCatalogSnapshot> unit_catalog_snapshot_;
     size_t worker_threads_ = 1;
     mutable bool batch_healthy_ = true;
     mutable bool global_batch_failure_ = false;

@@ -67,6 +67,14 @@ setup write. Success publishes a new source and retires that World's previous
 terrain writer. Rejection or an absent-resource no-op preserves the source and
 writer. Neither operation replaces a sibling World's reservation.
 
+## Selected unit catalog
+
+`WorldBatchRuntime::admit_unit_catalog` prepares every factory before publishing
+any of them. A World must be active, unmodified and free of `SimObject` rows,
+including rows added through a lease. Growth prepares new Worlds from the
+retained [catalog](../../../docs/systems/content/unit_catalog_admission.md)
+before appending them. Reset does not reread files or restore built-ins.
+
 ## Selected native scenario transfer
 
 `NativeWorldStateCodec::capture_scenario_transfer` pairs settings with the existing
