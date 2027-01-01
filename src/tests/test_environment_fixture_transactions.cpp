@@ -760,6 +760,13 @@ TEST_SUITE("environment_fixture_transactions") {
             standalone, {saved.scenario.terrain.begin(), saved.scenario.terrain.end()}));
         CHECK_FALSE(SimulationKernelTerrainTestAccess::world_state_mutated(standalone));
         CHECK(Codec::capture_scenario_transfer(standalone) == original);
+        const auto epoch = Codec::snapshot_incarnation(standalone);
+        auto mixed = Codec::capture_transfer(standalone, 0, index);
+        mixed.scenario.terrain = saved.scenario.terrain;
+        CHECK_THROWS_WITH_AS((void)Codec::restore_transfer(standalone, mixed),
+                             "native_state_transfer.event_history_mismatch", std::invalid_argument);
+        CHECK_FALSE(epoch.expired());
+        CHECK(Codec::capture_scenario_transfer(standalone) == original);
         SimulationKernel first, second;
         (void)Codec::restore_transfer(first, saved);
         (void)Codec::restore_transfer(second, saved);

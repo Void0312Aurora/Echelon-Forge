@@ -330,7 +330,7 @@ TEST_SUITE("unit_catalog_admission") {
         const auto digest_at = terrain.find(original);
         REQUIRE(digest_at < position);
         // Change only JSON whitespace and update both envelope digests. The
-        // original file pin, not merely parseability, must decide acceptance.
+        // complete capture must reject the substitution before catalog preparation.
         const auto start = terrain.size() - frozen::kFieldOverlayJson.byte_length;
         REQUIRE(kernel::sha256_hex(std::string_view(terrain).substr(start)) ==
                 frozen::kFieldOverlayJson.sha256);
@@ -344,7 +344,7 @@ TEST_SUITE("unit_catalog_admission") {
         envelope["terrain_sha256"] = kernel::sha256_hex(terrain);
         broken.scenario.settings = envelope.dump();
         CHECK_THROWS_WITH_AS((void)Codec::restore_transfer(receiver, broken),
-                             "native receiver rejected scenario history", std::runtime_error);
+                             "native_state_transfer.event_history_mismatch", std::invalid_argument);
         CHECK_FALSE(epoch.expired());
         CHECK_FALSE(Codec::retained_unit_catalog(receiver));
         const auto after = Codec::capture_transfer(receiver, 0, ids);

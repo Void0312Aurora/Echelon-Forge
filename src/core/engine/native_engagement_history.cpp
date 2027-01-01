@@ -29,10 +29,6 @@ struct NativeEventHistory {
     std::int64_t epoch_frame;
     std::vector<std::string> keys;
     std::string identity;
-    std::string world_digest;
-    std::string clock;
-    std::uint64_t episode_seed;
-    std::uint64_t step;
 };
 
 namespace {
@@ -154,9 +150,7 @@ template <typename Rebind> struct EventFields {
 } // namespace
 
 NativeEventCapture NativeWorldStateCodec::capture_events(SimulationKernel &kernel,
-                                                         const NativeWorldCapture &world,
-                                                         const std::string &clock,
-                                                         std::uint64_t step) {
+                                                         const NativeLocalEntityIndex &local_ids) {
     const auto &store = require_store(kernel.engagement_event_store());
     auto history = std::make_shared<NativeEventHistory>();
     history->rows = store.recent_engagement_events_;
@@ -164,10 +158,6 @@ NativeEventCapture NativeWorldStateCodec::capture_events(SimulationKernel &kerne
     history->pending = store.pending_effects_launch_event_id_;
     history->epoch_time = store.recent_engagement_event_epoch_time_s_;
     history->epoch_frame = store.recent_engagement_event_epoch_frame_;
-    history->world_digest = echelon_forge::kernel::sha256_hex(world.payload);
-    history->clock = clock;
-    history->step = step;
-    history->episode_seed = world.episode_seed;
 
     // First use in the fixed traversal defines slot order. No iteration order
     // or address from the local index contributes to the history identity.
@@ -179,7 +169,7 @@ NativeEventCapture NativeWorldStateCodec::capture_events(SimulationKernel &kerne
         const auto raw = ref.entity_id;
         if (!raw) return;
         if (live.empty()) {
-            for (const auto &[key, id] : world.local_ids_by_key)
+            for (const auto &[key, id] : local_ids)
                 live.emplace(id, key);
         }
         if (const auto found = live.find(raw); found != live.end()) {
@@ -221,9 +211,7 @@ void NativeWorldStateCodec::require_event_receiver(SimulationKernel &kernel,
         throw std::invalid_argument("native_state_transfer.event_receiver_not_pristine");
     }
     if (!history || history->identity != transfer.events.identity ||
-        history->step != transfer.step || history->episode_seed != transfer.episode_seed ||
-        history->clock != transfer.clock ||
-        history->world_digest != echelon_forge::kernel::sha256_hex(transfer.world)) {
+        transfer.captured_ != transfer.identity()) {
         throw std::invalid_argument("native_state_transfer.event_history_mismatch");
     }
 }
