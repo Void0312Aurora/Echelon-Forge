@@ -38,6 +38,12 @@ ground movement、sensing、fires、damage 或 full ground runtime 已可用。
 配置，返回匹配该挂载物的最小挂点编号，支持一个挂点配置多个挂载物。名称或挂载物
 不存在时明确报错。返回值不代表实时余量或释放权限。
 
+## 原生观测样本
+
+实体缺失或已销毁时，空的智能体观测仍使用当前 World 时间，不将时钟退回零。
+原生分支按请求顺序把有效逻辑引用解析至本地实体，同时返回对应的智能体观测和仪表状态。
+无效的分支请求仍整体失败，不返回部分结果。
+
 ## 生产共享边界
 
 生产扩展经 `RuntimeFacade` 及其现有的 owned `RuntimeFacadeNativeBranch`

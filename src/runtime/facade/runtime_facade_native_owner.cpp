@@ -532,6 +532,7 @@ RuntimeFacadeNativeBranch::read_observation_packet(const std::vector<WorldEntity
             // the child-local Flecs id is an implementation detail.
             observation.id = ref.entity_id;
             packet.agent_observations.push_back(std::move(observation));
+            packet.instrument_states.push_back(state_->kernel->get_instrument_state(*entity_id));
         }
         if (!packet.agent_observations.empty()) {
             packet.source_time_s = packet.agent_observations.front().sim_time;
