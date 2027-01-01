@@ -203,7 +203,7 @@ void NativeWorldStateCodec::require_event_receiver(SimulationKernel &kernel,
     has_records = has_records || !store.recent_engagement_events_.name.empty();
 #include "runtime/contracts/detail/engagement/recent_engagement_events.inc"
     // Recording through the published service need not mark the ECS dirty.
-    // Check it independently before installing any rows or clock.
+    // Check it independently before installing any catalog, rows or clock.
     if (has_records || store.next_engagement_event_id_ != 1 ||
         store.pending_effects_launch_event_id_ != 0 ||
         store.recent_engagement_event_epoch_time_s_ != 0 ||

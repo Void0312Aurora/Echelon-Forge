@@ -1805,6 +1805,7 @@ NativeWorldTransfer::CaptureIdentity NativeWorldTransfer::identity() const {
             clock,
             sha256_hex(scenario.settings),
             sha256_hex(scenario.terrain),
+            catalog,
             execution,
             events.history};
 }
@@ -1823,8 +1824,9 @@ NativeWorldTransfer NativeWorldStateCodec::capture_transfer(SimulationKernel &so
     transfer.clock = serialize_clock(source, step, step + 1);
     transfer.events = capture_events(source, world.local_ids_by_key);
     transfer.rng = serialize_rng(source);
-    transfer.scenario =
-        capture_scenario(source, runtime::environment::TerrainTransferScope::WorldHistory);
+    transfer.catalog = retained_unit_catalog(source);
+    transfer.scenario = capture_scenario(source, transfer.catalog,
+                                         runtime::environment::TerrainTransferScope::WorldHistory);
     transfer.captured_ = transfer.identity();
     index = std::move(world.local_ids_by_key);
     return transfer;
@@ -1841,10 +1843,22 @@ NativeWorldStateCodec::restore_transfer(SimulationKernel &receiver,
         throw std::invalid_argument("native transfer requires a matching pristine receiver");
     }
     require_event_receiver(receiver, transfer);
+    // The selected factory prepares without publishing. A refused Environment
+    // closure must not consume the receiver or install an unrelated catalog.
+    // Entity decoding below needs the committed factory for immutable handles.
+    std::unique_ptr<IUnitFactory::PreparedUnitCatalog> catalog;
+    if (transfer.catalog) {
+        auto *factory = receiver.unit_factory();
+        if (!factory) throw std::invalid_argument("native child catalog requires a unit factory");
+        catalog = factory->prepare_unit_catalog(transfer.catalog);
+        if (!catalog)
+            throw std::runtime_error("native child catalog admission produced no receiver");
+    }
     if (!restore_scenario(receiver, transfer.scenario,
                           runtime::environment::TerrainTransferScope::WorldHistory)) {
         throw std::runtime_error("native receiver rejected scenario history");
     }
+    if (catalog) catalog->commit();
     NativeLocalEntityIndex restored;
     if (!restore_world_with_index(receiver, bytes(transfer.world), {}, &restored) ||
         !restore_rng(receiver, bytes(transfer.rng)) ||
@@ -1857,9 +1871,10 @@ NativeWorldStateCodec::restore_transfer(SimulationKernel &receiver,
     NativeLocalEntityIndex index;
     const auto actual = capture_transfer(receiver, transfer.step, index);
     if (actual.episode_seed != transfer.episode_seed ||
-        actual.events.identity != transfer.events.identity || actual.world != transfer.world ||
-        actual.rng != transfer.rng || actual.clock != transfer.clock ||
-        actual.scenario != transfer.scenario || actual.execution != transfer.execution) {
+        actual.events.identity != transfer.events.identity || actual.catalog != transfer.catalog ||
+        actual.world != transfer.world || actual.rng != transfer.rng ||
+        actual.clock != transfer.clock || actual.scenario != transfer.scenario ||
+        actual.execution != transfer.execution) {
         throw std::runtime_error("native receiver did not reproduce admitted source state");
     }
     return index;

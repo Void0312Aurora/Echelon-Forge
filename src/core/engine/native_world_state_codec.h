@@ -11,6 +11,9 @@
 #include "systems/system_contribution_registry.h"
 
 class SimulationKernel;
+namespace content {
+class UnitCatalogSnapshot;
+}
 
 namespace runtime::contracts {
 
@@ -59,13 +62,14 @@ struct NativeEventCapture {
 };
 
 // Same-build, process-local history. Local entity indices are returned separately
-// and never retained here. Captured event values are immutable.
+// and never retained here. Content and captured event values are immutable.
 struct NativeWorldTransfer {
     std::uint64_t step;
     std::string world;
     std::string rng;
     std::string clock;
     NativeScenarioTransfer scenario;
+    std::shared_ptr<const ::content::UnitCatalogSnapshot> catalog;
     NativeExecutionSelection execution;
     std::uint64_t episode_seed;
     NativeEventCapture events;
@@ -78,6 +82,7 @@ struct NativeWorldTransfer {
     struct CaptureIdentity {
         std::uint64_t step, episode_seed;
         std::string world_digest, rng_digest, clock, settings_digest, terrain_digest;
+        std::shared_ptr<const ::content::UnitCatalogSnapshot> catalog;
         NativeExecutionSelection execution;
         // Equal event bytes (especially two empty lists) do not associate
         // another capture's recorder with this operation.
@@ -117,7 +122,15 @@ struct NativeWorldStateCodec {
                                                      std::uint64_t barrier_sequence);
     [[nodiscard]] static bool restore_clock(SimulationKernel &kernel,
                                             const std::vector<std::uint8_t> &payload);
-    [[nodiscard]] static std::string serialize_scenario_settings(SimulationKernel &kernel);
+    // Selected content is not encoded by scenario-settings.v1. Composite native
+    // callers must explicitly bind the same owner-issued retained snapshot and
+    // independently admit it into their receiver before restoring World state.
+    // The ordinary wrapper supplies no closure and remains built-in-only.
+    [[nodiscard]] static std::string serialize_scenario_settings(
+        SimulationKernel &kernel,
+        const std::shared_ptr<const ::content::UnitCatalogSnapshot> &bound_catalog = {});
+    [[nodiscard]] static std::shared_ptr<const ::content::UnitCatalogSnapshot>
+    retained_unit_catalog(SimulationKernel &kernel);
     [[nodiscard]] static bool restore_scenario_settings(SimulationKernel &kernel,
                                                         const std::vector<std::uint8_t> &payload);
     // Exact selected Environment resource closure. An empty payload means the
@@ -128,13 +141,17 @@ struct NativeWorldStateCodec {
     [[nodiscard]] static bool
     restore_terrain_resource_closure(SimulationKernel &kernel,
                                      const std::vector<std::uint8_t> &payload);
-    [[nodiscard]] static NativeScenarioTransfer capture_scenario_transfer(SimulationKernel &kernel);
+    [[nodiscard]] static NativeScenarioTransfer capture_scenario_transfer(
+        SimulationKernel &kernel,
+        const std::shared_ptr<const ::content::UnitCatalogSnapshot> &bound_catalog = {});
     [[nodiscard]] static bool restore_scenario_transfer(SimulationKernel &kernel,
                                                         const NativeScenarioTransfer &transfer);
 
   private:
     [[nodiscard]] static NativeScenarioTransfer
-    capture_scenario(SimulationKernel &kernel, runtime::environment::TerrainTransferScope scope);
+    capture_scenario(SimulationKernel &kernel,
+                     const std::shared_ptr<const ::content::UnitCatalogSnapshot> &bound_catalog,
+                     runtime::environment::TerrainTransferScope scope);
     [[nodiscard]] static bool restore_scenario(SimulationKernel &kernel,
                                                const NativeScenarioTransfer &transfer,
                                                runtime::environment::TerrainTransferScope scope);
