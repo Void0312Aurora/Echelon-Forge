@@ -734,12 +734,14 @@ AgentObservation SimulationKernel::get_agent_observation(uint64_t entity_id) con
     obs.health = 0.0;
     obs.total_reward = 0.0;
 
-    auto e = ecs.entity(entity_id);
-    if (!e.is_alive()) return obs; // Empty
-
-    // Time
+    // The sample belongs to the current World even when the selected entity
+    // no longer exists. An empty dead-host sample must not rewind its clock to
+    // zero and make a synchronized roster appear to span different times.
     const ecs_world_info_t *info = ecs_get_world_info(ecs.c_ptr());
     if (info) obs.sim_time = (double)info->world_time_total;
+
+    auto e = ecs.entity(entity_id);
+    if (!e.is_alive()) return obs; // Empty, at the current World clock.
 
     // Self State
     const Transform *p = e.get<Transform>();

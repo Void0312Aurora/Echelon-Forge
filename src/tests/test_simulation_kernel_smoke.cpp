@@ -1753,6 +1753,29 @@ TEST_SUITE("simulation_kernel_smoke") {
         CHECK(std::isfinite(obs.total_reward));
     }
 
+    TEST_CASE("missing and destroyed observation samples retain the current world clock") {
+        SimulationKernel kernel;
+        kernel.reset(42);
+        kernel.set_time_step(0.05);
+        auto entity = kernel.spawn_unit(Side::Blue, "Aircraft", 0.0, 0.0, 5000.0, 0.0, 0.0, 0.0,
+                                        200.0, 0.0, 0.0);
+        const auto id = entity.id();
+        kernel.step();
+        const auto live = kernel.get_agent_observation(id);
+        REQUIRE(live.sim_time > 0.0);
+        REQUIRE(live.health > 0.0);
+        entity.destruct();
+        kernel.step();
+        for (const auto missing : {id, std::uint64_t{0}}) {
+            const auto sample = kernel.get_agent_observation(missing);
+            CHECK(sample.id == missing);
+            CHECK(sample.sim_time == doctest::Approx(0.1));
+            CHECK(sample.health == 0.0);
+            CHECK(sample.x == 0.0);
+            CHECK(sample.contacts.empty());
+        }
+    }
+
     TEST_CASE("get_instrument_state_for_active_unit") {
         SimulationKernel kernel;
         kernel.reset(42);

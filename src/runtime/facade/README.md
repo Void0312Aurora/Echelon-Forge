@@ -41,6 +41,14 @@ lowest authored station matching the store in the executing factory, including
 multi-store lists. Missing names or stores fail. This is a configuration read,
 not an ammunition count or a release permission.
 
+## Native observation samples
+
+A missing or destroyed entity yields an empty agent observation at the current
+World time, not a sample from time zero. A native branch resolves each valid
+logical reference to its own entity and returns a matching agent observation
+and instrument state in request order. Invalid branch requests still fail as a
+whole rather than returning a partial packet.
+
 ## Production shared boundary
 
 The production extension consumes the private `ef_facade_backend` image through

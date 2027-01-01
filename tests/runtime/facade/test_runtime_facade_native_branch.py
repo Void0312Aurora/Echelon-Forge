@@ -117,7 +117,12 @@ def test_native_branch_preserves_agent_handles_across_restore_and_nested_fork() 
 
     child = facade.fork_native_branch(0, "a" * 64, 2)
     assert child is not None
-    initial = child.read_observation_packet([ref]).agent_observations[0]
+    initial_packet = child.read_observation_packet([ref])
+    initial = initial_packet.agent_observations[0]
+    assert len(initial_packet.instrument_states) == len(initial_packet.refs) == 1
+    parent_instruments = facade.get_instrument_states_batch([ref])[0]
+    assert initial_packet.instrument_states[0].alt_baro == parent_instruments.alt_baro
+    assert initial_packet.instrument_states[0].ias == parent_instruments.ias
     assert initial.id == entity_id
     assert initial.speed == 150.0
 
