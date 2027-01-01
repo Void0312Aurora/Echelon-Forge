@@ -85,6 +85,11 @@ facade/Python/public ABI for retaining writers is introduced. Existing exact
 terrain/height/slope consumers and failure-atomic Environment publication remain
 the actual resource semantics.
 
+An explicit native terrain restore replaces state rather than competing for a
+setup write. Success publishes a new source and retires that World's previous
+terrain writer. Rejection or an absent-resource no-op preserves the source and
+writer. Neither operation replaces a sibling World's reservation.
+
 ## Selected native scenario transfer
 
 `NativeWorldStateCodec::capture_scenario_transfer` pairs settings with the existing

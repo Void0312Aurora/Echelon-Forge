@@ -45,6 +45,11 @@
 
 `SimulationKernel` 为了兼容 Python 绑定和现有测试仍保留较宽 public API。新的 C++ 调用点如果只需要 command/tasking 写入或读取，应优先使用窄命令 surface。
 
+## 地形设置与恢复
+
+显式原生地形恢复属于状态替换，不是普通设置写入。成功替换会发布新来源并使目标 World 的
+旧地形写入权失效。拒绝恢复或无资源的空操作保留原来源和写入权。其他 World 的保留权不变。
+
 ## 原生场景及资源迁移
 
 `NativeWorldStateCodec::capture_scenario_transfer` 在内核操作锁内将设置与选定的 Eastern

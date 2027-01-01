@@ -1,5 +1,6 @@
 #include "core/interfaces/environment_model.h"
 #include "models/environment/default_environment_resources.h"
+#include "models/environment/terrain_transfer_bytes.h"
 #include "models/environment/default_environment_snapshot.h"
 #include "models/environment/eastern_plain_fixture_data.h"
 #include "echelon_forge/kernel/file_bytes.h"
@@ -26,6 +27,13 @@
 #include "models/environment/elevation_partition_index.h"
 
 namespace {
+
+using environment::terrain_bytes::append_string;
+using environment::terrain_bytes::append_u32;
+using environment::terrain_bytes::append_u64;
+using environment::terrain_bytes::read_string;
+using environment::terrain_bytes::read_u32;
+using environment::terrain_bytes::read_u64;
 
 struct WeatherZoneImpl {
     Vec3 center;
@@ -655,25 +663,8 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         }
     }
 
-    static void append_u32(std::vector<std::uint8_t> &out, std::uint32_t value) {
-        for (unsigned shift = 0; shift < 32; shift += 8)
-            out.push_back(static_cast<std::uint8_t>((value >> shift) & 0xffU));
-    }
-
-    static void append_u64(std::vector<std::uint8_t> &out, std::uint64_t value) {
-        for (unsigned shift = 0; shift < 64; shift += 8)
-            out.push_back(static_cast<std::uint8_t>((value >> shift) & 0xffU));
-    }
-
     static void append_f64(std::vector<std::uint8_t> &out, double value) {
         append_u64(out, std::bit_cast<std::uint64_t>(value));
-    }
-
-    static void append_string(std::vector<std::uint8_t> &out, const std::string &value) {
-        if (value.size() > std::numeric_limits<std::uint32_t>::max())
-            throw std::length_error("terrain closure string is too large");
-        append_u32(out, static_cast<std::uint32_t>(value.size()));
-        out.insert(out.end(), value.begin(), value.end());
     }
 
     static void append_feature(std::vector<std::uint8_t> &out,
@@ -687,40 +678,11 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         }
     }
 
-    static bool read_u32(const std::vector<std::uint8_t> &bytes, std::size_t &cursor,
-                         std::uint32_t &out) {
-        if (cursor > bytes.size() || bytes.size() - cursor < 4) return false;
-        out = static_cast<std::uint32_t>(bytes[cursor]) |
-              (static_cast<std::uint32_t>(bytes[cursor + 1]) << 8U) |
-              (static_cast<std::uint32_t>(bytes[cursor + 2]) << 16U) |
-              (static_cast<std::uint32_t>(bytes[cursor + 3]) << 24U);
-        cursor += 4;
-        return true;
-    }
-
-    static bool read_u64(const std::vector<std::uint8_t> &bytes, std::size_t &cursor,
-                         std::uint64_t &out) {
-        if (cursor > bytes.size() || bytes.size() - cursor < 8) return false;
-        out = 0;
-        for (unsigned shift = 0; shift < 64; shift += 8)
-            out |= static_cast<std::uint64_t>(bytes[cursor++]) << shift;
-        return true;
-    }
-
     static bool read_f64(const std::vector<std::uint8_t> &bytes, std::size_t &cursor, double &out) {
         std::uint64_t bits = 0;
         if (!read_u64(bytes, cursor, bits)) return false;
         out = std::bit_cast<double>(bits);
         return std::isfinite(out);
-    }
-
-    static bool read_string(const std::vector<std::uint8_t> &bytes, std::size_t &cursor,
-                            std::string &out) {
-        std::uint32_t size = 0;
-        if (!read_u32(bytes, cursor, size) || size > bytes.size() - cursor) return false;
-        out.assign(reinterpret_cast<const char *>(bytes.data() + cursor), size);
-        cursor += size;
-        return true;
     }
 
     static bool read_feature(const std::vector<std::uint8_t> &bytes, std::size_t &cursor,
@@ -731,7 +693,9 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
             return false;
         }
         out.polygon = bytes[cursor++] != 0;
-        if (count < (out.polygon ? 3U : 2U)) return false;
+        if (count < (out.polygon ? 3U : 2U) ||
+            count > (bytes.size() - cursor) / (2 * sizeof(double)))
+            return false;
         out.points.reserve(count);
         for (std::uint32_t index = 0; index < count; ++index) {
             double x = 0.0;
@@ -851,7 +815,8 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
             }
             std::uint64_t cells = 0;
             const std::uint64_t expected_cells = static_cast<std::uint64_t>(width) * height;
-            if (!read_u64(bytes, cursor, cells) || cells != expected_cells || cells > 20'000'000ULL)
+            if (!read_u64(bytes, cursor, cells) || cells != expected_cells ||
+                cells > 20'000'000ULL || cells > (bytes.size() - cursor) / (sizeof(double) + 1))
                 return false;
             TerrainRasterData data;
             data.elevation_grid = {static_cast<std::int64_t>(height),
@@ -865,16 +830,22 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
             data.landcover.resize(static_cast<std::size_t>(cells));
             for (std::size_t index = 0; index < data.elevation.size(); ++index) {
                 double elevation = 0.0;
-                if (!read_f64(bytes, cursor, elevation) || cursor >= bytes.size()) return false;
+                if (!read_f64(bytes, cursor, elevation) ||
+                    std::abs(elevation) > std::numeric_limits<float>::max())
+                    return false;
                 data.elevation[index] = static_cast<float>(elevation);
                 data.landcover[index] = bytes[cursor++];
             }
             std::uint32_t river_count = 0, bridge_count = 0;
-            if (!read_u32(bytes, cursor, river_count) || river_count > 100'000U) return false;
+            if (!read_u32(bytes, cursor, river_count) ||
+                river_count != frozen::kHydrologyFeatures.size())
+                return false;
             data.rivers.resize(river_count);
             for (auto &feature : data.rivers)
                 if (!read_feature(bytes, cursor, feature)) return false;
-            if (!read_u32(bytes, cursor, bridge_count) || bridge_count > 100'000U) return false;
+            if (!read_u32(bytes, cursor, bridge_count) ||
+                bridge_count > frozen::kRoadFeatures.size())
+                return false;
             data.bridges.resize(bridge_count);
             for (auto &feature : data.bridges)
                 if (!read_feature(bytes, cursor, feature)) return false;
@@ -903,8 +874,7 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
                     {reinterpret_cast<const char *>(raw.data()), raw.size()});
             };
             if (digest(elevation_raw) != frozen::kExpectedRastersElevationF32Le.sha256 ||
-                digest(data.landcover) != frozen::kExpectedRastersLandcoverU8.sha256 ||
-                data.rivers.size() != frozen::kHydrologyFeatures.size())
+                digest(data.landcover) != frozen::kExpectedRastersLandcoverU8.sha256)
                 return false;
             const auto same_geometry = [](const TerrainFeatureGeometry &actual,
                                           const frozen::Feature &expected) {
@@ -957,35 +927,42 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         }
     }
 
-  public:
-    DefaultEnvironmentModel() {
-        // Initialize with default weather
-        weather_zones_.push_back({{15000.0, 15000.0, 5000.0}, 3000.0, 0.8, 0.6});
-
+    static RasterGrid analytic_base_layer() {
+        RasterGrid grid{};
         // Initialize Raster Base Layer (20km x 20km centered at Origin)
-        raster_layer_.origin = {-10000.0, -10000.0, 0.0};
-        raster_layer_.resolution = 100.0; // 100m per cell
-        raster_layer_.step_x = raster_layer_.resolution;
-        raster_layer_.step_y = raster_layer_.resolution;
-        raster_layer_.width = 200;
-        raster_layer_.height = 200;
-        raster_layer_.data.resize(raster_layer_.width * raster_layer_.height);
+        grid.origin = {-10000.0, -10000.0, 0.0};
+        grid.resolution = 100.0; // 100m per cell
+        grid.step_x = grid.resolution;
+        grid.step_y = grid.resolution;
+        grid.width = 200;
+        grid.height = 200;
+        grid.data.resize(grid.width * grid.height);
 
         // Procedural Generation: Checkerboard Pattern (1km patches)
-        for (int y = 0; y < raster_layer_.height; ++y) {
-            for (int x = 0; x < raster_layer_.width; ++x) {
+        for (int y = 0; y < grid.height; ++y) {
+            for (int x = 0; x < grid.width; ++x) {
                 // 1km = 10 cells
                 bool patch = ((x / 10) + (y / 10)) % 2 == 0;
-                raster_layer_.data[y * raster_layer_.width + x] =
-                    patch ? IEnvironmentModel::SurfaceType::SoftDirt
-                          : IEnvironmentModel::SurfaceType::HardPacked;
+                grid.data[y * grid.width + x] = patch ? IEnvironmentModel::SurfaceType::SoftDirt
+                                                      : IEnvironmentModel::SurfaceType::HardPacked;
             }
         }
 
-        // Initialize Default Zones
-        // Zones are now loaded via API (add_zone).
+        return grid;
+    }
 
-        // Raster initialized above.
+  public:
+    DefaultEnvironmentModel() : raster_layer_(analytic_base_layer()) {
+        weather_zones_.push_back({{15000.0, 15000.0, 5000.0}, 3000.0, 0.8, 0.6});
+    }
+
+    void discard_selected_terrain() {
+
+        // Rebuild the original procedural surface before replacing the raster,
+        // held overlay and lazy region index together. Preserve the chosen profile.
+        raster_layer_ = analytic_base_layer();
+        ++elevation_revision_;
+        ++elevation_representation_revision_;
     }
 
     AtmosphericData get_atmosphere_at(double /*x*/, double /*y*/, double z) override {
@@ -1949,6 +1926,14 @@ bool environment::load_eastern_plain_field_overlay(IEnvironmentModel &env,
                                                    const std::filesystem::path &fixture_root) {
     auto *model = dynamic_cast<DefaultEnvironmentModel *>(&env);
     return model != nullptr && model->load_eastern_plain_field_overlay(fixture_root);
+}
+
+void environment::discard_selected_terrain_for_setup(IEnvironmentModel &env) {
+    if (!env.has_external_terrain_resource()) return;
+    auto *model = dynamic_cast<DefaultEnvironmentModel *>(&env);
+    if (!model)
+        throw std::logic_error("provider cannot replace selected terrain with an analytic profile");
+    model->discard_selected_terrain();
 }
 
 bool environment::export_eastern_plain_terrain_closure(

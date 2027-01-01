@@ -1288,13 +1288,23 @@ std::vector<uint64_t> WorldBatchRuntime::apply_world_setup_batch(
     parallel_for_index(worlds_.size(), worker_threads_, [&](size_t world_index) {
         auto &world = checked_world(world_index);
         auto rebuild = world.begin_destructive_setup();
-        world_batch_setup::apply_world_setup(
-            world, world_index, worlds_.size(), seeds, terrain_assignments,
-            terrain_grouped[world_index], wind_assignments, wind_grouped[world_index],
-            sun_assignments, sun_grouped[world_index], geodetic_anchor_assignments,
-            anchor_grouped[world_index], zones, zone_grouped[world_index], requests,
-            spawn_grouped[world_index], time_steps, maritime_assignments,
-            maritime_grouped[world_index], &out, spawn_from_request);
+        world_batch_setup::apply_setup_time_step(world, world_index, time_steps);
+        world_batch_setup::apply_setup_terrain_assignments(world, terrain_assignments,
+                                                           terrain_grouped[world_index]);
+        world_batch_setup::apply_setup_wind_assignments(world, wind_assignments,
+                                                        wind_grouped[world_index]);
+        world_batch_setup::apply_setup_sun_assignments(world, sun_assignments,
+                                                       sun_grouped[world_index]);
+        world_batch_setup::apply_setup_geodetic_anchor_assignments(
+            world, geodetic_anchor_assignments, anchor_grouped[world_index]);
+        world_batch_setup::apply_setup_maritime_assignments(world, maritime_assignments,
+                                                            maritime_grouped[world_index]);
+        world_batch_setup::replace_zones(world, zones, zone_grouped[world_index]);
+        world.reset_for_analytic_setup(
+            world_batch_setup::resolve_reset_seed(world_index, worlds_.size(), seeds));
+        for (const auto item_index : spawn_grouped[world_index]) {
+            out[item_index] = spawn_from_request(world, requests[item_index]);
+        }
     });
     return out;
 }
@@ -1338,7 +1348,7 @@ std::vector<uint64_t> WorldBatchRuntime::apply_world_layout(
             }
             return grouped;
         }());
-        world.reset(seed);
+        world.reset_for_analytic_setup(seed);
 
         std::vector<uint64_t> out;
         out.reserve(requests.size());

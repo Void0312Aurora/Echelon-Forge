@@ -129,7 +129,8 @@ struct NativeWorldStateCodec {
     [[nodiscard]] static bool restore_scenario_settings(SimulationKernel &kernel,
                                                         const std::vector<std::uint8_t> &payload);
     // Exact selected Environment resource closure. An empty payload means the
-    // provider has no loaded transfer resource; a non-empty payload is an
+    // provider has no loaded transfer resource. Restoring it is a no-op only
+    // for a receiver that can also export settings alone. A non-empty payload is an
     // owner-defined closure and is never interpreted as a generic asset.
     [[nodiscard]] static std::string serialize_terrain_resource_closure(SimulationKernel &kernel);
     [[nodiscard]] static bool

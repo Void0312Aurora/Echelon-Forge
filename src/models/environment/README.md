@@ -121,6 +121,10 @@ only, with no movement, passability, visibility, cover or fire-control authority
 See the [fixture tests](../../tests/test_environment_fixture_transactions.cpp)
 and [catalog rejection and retry](../../tests/test_unit_catalog_admission.cpp).
 
+An empty terrain-only payload means no selected resource. It succeeds without
+mutation only when the receiver also has no external terrain and can export
+settings alone. It cannot clear or silently retain a loaded raster or overlay.
+
 ### Recursive elevation query partitions
 
 Exact subregion queries use an owner-private
@@ -229,8 +233,10 @@ fence the batch. Providers without a wind source make no freshness claim.
 Wind and elevation are distinct logical Fields even in the same provider: terrain
 admission/layout and surface changes preserve wind facts and reservations; wind
 changes preserve elevation facts and its derived elevation index. Changed geodetic frame
-retires both. Settings restore invalidates wind facts when its parameters/frame
-change; full receiver restoration issues receiver-local World/source scopes.
+retires both. Settings-only restore retires wind readouts only when wind or
+frame changes. Restoring a terrain-backed scenario pair replaces the receiving
+Environment publication, including wind, even with identical parameters and
+frame. Its previous wind writer is stale; sibling Worlds keep their writers.
 Existing settings carry all three future-relevant parameters, not live writers or
 read receipts. Native branch continuation therefore reuses the existing codec.
 Query samples are disposable, while parameters are persistent future state.

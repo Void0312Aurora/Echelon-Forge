@@ -90,6 +90,9 @@ child 并比较。如果装载请求或原有夹具操作已经加载 Eastern �
 或静默替换已有伴随项。其他栅格集合、未保留的旧内容仍不支持。叠加层仍限元数据，不授予运动、通行、视线、掩护或火控权限。
 见[夹具测试](../../tests/test_environment_fixture_transactions.cpp)及[目录拒绝与重试](../../tests/test_unit_catalog_admission.cpp)。
 
+仅地形载荷为空表示未选择外部资源。只有接收方也无外部地形且能独立导出设置时，
+恢复才会成功且不改变状态。空载荷不能清除或默许保留已装载的栅格或叠加层。
+
 ### 递归 elevation 查询分区
 
 精确子区域查询使用 Environment 私有的
@@ -171,8 +174,9 @@ right，该 scope 不是 spatial tile。
 
 Wind 与 elevation 即使同 provider 也为不同逻辑 Field：terrain admission/layout、surface 变化
 保留 wind fact/reservation；wind 变化保留 elevation fact/derived elevation index。Geodetic frame
-变化使两者失效。Settings restore 仅在 wind 参数/frame 变化时退休 wind facts；完整 receiver
-restore 使用接收方自己的 World/source scope。原 settings 已覆盖影响未来的三个参数，不携带
+变化使两者失效。仅恢复设置时，只有风参数或坐标系变化才使原风场读数失效。恢复带地形的场景配对
+会重新发布接收方的环境状态，即使风参数与坐标系相同，也会使原风场读数及写入权失效。
+其他 World 的写入权不变。原 settings 已覆盖影响未来的三个参数，不携带
 live writer/read receipt，因此 native branch 复用原 codec。Sample 可丢弃，参数是 persistent state。
 
 [Native owner/实际 Air consumer 测试](../../tests/test_environment_fixture_transactions.cpp)和
