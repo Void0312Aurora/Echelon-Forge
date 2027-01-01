@@ -51,6 +51,24 @@ does not enable another scheduler, adaptive stepping, arbitrary writer
 replacement, runtime snapshot transfer, or freshness guarantees across an
 unrelated owner/lifetime.
 
+Both thermal and motion workspaces retain the sampled immutable model/binding,
+source values, native timestamp and interval as disposable preconditions.
+Dependent stages and the final publisher reject changed configuration, same-index
+source changes, changed native pose/velocity projections, foreign windows and
+competing contributions. A process-local publication high-water mark prevents a
+second commit at the same native timestamp. Sampling opens a window and only
+successful publication closes it. Reset clears both facts. Native reference snapshots and
+branches remain unsupported. The closed v1 graph/header identities and
+fixed phase/function mapping are unchanged. Authored `stateful` remains the
+historical workspace annotation; `clock_policy.state_scope`, persistent shards
+and explicit one-window feedback identify actual persistence independently of
+the `per_second` numerical unit.
+
+Successful terminal publication completes only this reference population.
+Validation failure commits none of its candidates; arbitrary trusted callback
+writes and earlier/later owners are outside that boundary. In particular, detecting
+a foreign source write does not undo it or establish whole-World rollback.
+
 ## Gravity/thrust contribution publication
 
 `ComputeForces` keeps gravity independent of command availability and thrust

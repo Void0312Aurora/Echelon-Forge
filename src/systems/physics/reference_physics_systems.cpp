@@ -17,6 +17,17 @@ bool finite(const Vec3 &value) {
     return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
 }
 
+bool same(const Vec3 &a, const Vec3 &b) {
+    return a.x == b.x && a.y == b.y && a.z == b.z;
+}
+
+double window_time(flecs::world &world) {
+    const auto *info = ecs_get_world_info(world.c_ptr());
+    if (info == nullptr || !std::isfinite(info->world_time_total))
+        throw std::runtime_error("reference publication requires a finite native window");
+    return info->world_time_total;
+}
+
 void record_failure(FailureState &failure, std::uint64_t entity_id, const char *stage,
                     const char *reason) noexcept {
     if (failure.failed) return;
@@ -133,6 +144,17 @@ void validate_thermal_source(const ThermalState &state, const ThermalWorkspace &
             "thermal committed state changed after sampling");
 }
 
+void validate_thermal_binding(flecs::entity entity, const ThermalModel &model,
+                              const ThermalWorkspace &pending, double now) {
+    const auto *placement = entity.get<Transform>();
+    require(model == pending.source_model,
+            "thermal configuration or runtime binding changed after sampling");
+    require(placement && same({placement->x, placement->y, placement->z}, pending.source_position),
+            "thermal sample position changed after sampling");
+    require(pending.window_time_s == now,
+            "thermal candidate belongs to a different native publication window");
+}
+
 void validate_motion(const MotionModel &model, const MotionState &state, double dt) {
     validate_time_and_index(dt, state.publication_index);
     require(std::isfinite(model.drag_coefficient_kg_per_s) &&
@@ -147,7 +169,7 @@ void validate_motion(const MotionModel &model, const MotionState &state, double 
             "linear drag step exceeds the bounded nonoscillating stability contract");
 }
 
-void validate_thermal_candidate(flecs::entity entity, double current_dt_seconds) {
+void validate_thermal_candidate(flecs::entity entity, double current_dt_seconds, double now) {
     const auto *model = entity.get<ThermalModel>();
     const auto *state = entity.get<ThermalState>();
     const auto *pending = entity.get<ThermalWorkspace>();
@@ -157,12 +179,32 @@ void validate_thermal_candidate(flecs::entity entity, double current_dt_seconds)
             "thermal candidate is not ready for publication");
     validate_thermal(*model, *state, current_dt_seconds);
     validate_thermal_source(*state, *pending, current_dt_seconds);
+    validate_thermal_binding(entity, *model, *pending, now);
     require(std::isfinite(pending->candidate_temperature_k) &&
                 pending->candidate_temperature_k >= 0.0,
             "thermal candidate must be finite Kelvin");
 }
 
-void validate_motion_candidate(flecs::entity entity) {
+void validate_motion_source(flecs::entity entity, const MotionModel &model,
+                            const MotionState &state, const MotionWorkspace &pending, double dt,
+                            double now) {
+    require(pending.sample_ready && pending.dt_seconds == dt && pending.window_time_s == now,
+            "motion candidate interval does not match this publication window");
+    require(model == pending.source_model,
+            "motion configuration or runtime binding changed after sampling");
+    require(pending.previous_publication_index == state.publication_index &&
+                same(pending.previous_position, state.position) &&
+                same(pending.previous_velocity, state.velocity),
+            "motion committed state changed after sampling");
+    const auto *placement = entity.get<Transform>();
+    const auto *velocity = entity.get<Velocity>();
+    require(placement && velocity &&
+                same({placement->x, placement->y, placement->z}, pending.source_position) &&
+                same({velocity->vx, velocity->vy, velocity->vz}, pending.source_velocity),
+            "motion published projection changed after sampling");
+}
+
+void validate_motion_candidate(flecs::entity entity, double dt, double now) {
     const auto *model = entity.get<MotionModel>();
     const auto *state = entity.get<MotionState>();
     const auto *pending = entity.get<MotionWorkspace>();
@@ -170,9 +212,8 @@ void validate_motion_candidate(flecs::entity entity) {
             "motion entity is missing its owned state/workspace");
     require(pending->sample_ready && pending->force_ready && pending->candidate_ready,
             "motion candidate is not ready for publication");
-    validate_motion(*model, *state, pending->dt_seconds);
-    require(pending->previous_publication_index == state->publication_index,
-            "motion committed state changed after sampling");
+    validate_motion(*model, *state, dt);
+    validate_motion_source(entity, *model, *state, *pending, dt, now);
     require(finite(pending->candidate_position) && finite(pending->candidate_velocity),
             "motion candidate must be finite local ENU");
     require(entity.has<Transform>() && entity.has<Velocity>(),
@@ -195,6 +236,11 @@ void register_sample_environment(flecs::world &ecs) {
                 return;
             }
             const double dt = it.delta_time();
+            const double now = window_time(world);
+            require(!failure.last_publication_time_s || now > *failure.last_publication_time_s,
+                    "reference publication window was already committed or moved backwards");
+            require(!failure.window_open, "reference publication window is already open");
+            failure.window_open = true;
             world.each([&](flecs::entity entity, const ThermalModel &model) {
                 entity_stage(failure, entity, "sample_temperature", [&] {
                     auto *pending = entity.get_mut<ThermalWorkspace>();
@@ -207,6 +253,9 @@ void register_sample_environment(flecs::world &ecs) {
                     *pending = {};
                     validate_thermal(model, *state, dt);
                     pending->dt_seconds = dt;
+                    pending->window_time_s = now;
+                    pending->source_model = model;
+                    pending->source_position = {placement->x, placement->y, placement->z};
                     pending->previous_publication_index = state->publication_index;
                     pending->previous_temperature_k = state->temperature_k;
                     pending->previous_publication_interval_seconds =
@@ -219,6 +268,8 @@ void register_sample_environment(flecs::world &ecs) {
                             "ambient temperature must be fresh finite Kelvin");
                     pending->ambient_temperature_k = atmosphere.temperature;
                     pending->sample_ready = true;
+                    validate_thermal_source(*state, *pending, dt);
+                    validate_thermal_binding(entity, model, *pending, now);
                 });
             });
             world.each([&](flecs::entity entity, const MotionModel &model) {
@@ -233,16 +284,24 @@ void register_sample_environment(flecs::world &ecs) {
                             "entity has ambiguous motion/thermal ownership");
                     *pending = {};
                     validate_motion(model, *state, dt);
+                    pending->dt_seconds = dt;
+                    pending->window_time_s = now;
+                    pending->source_model = model;
+                    pending->previous_position = state->position;
+                    pending->previous_velocity = state->velocity;
+                    pending->source_position = {placement->x, placement->y, placement->z};
+                    const auto *velocity = entity.get<Velocity>();
+                    pending->source_velocity = {velocity->vx, velocity->vy, velocity->vz};
+                    pending->previous_publication_index = state->publication_index;
                     require(finite({placement->x, placement->y, placement->z}),
                             "wind sampling position must be finite local ENU");
                     const auto atmosphere = environment(world).get_atmosphere_at(
                         placement->x, placement->y, placement->z);
                     require(finite(atmosphere.wind_velocity),
                             "wind must be fresh finite local ENU m/s");
-                    pending->dt_seconds = dt;
                     pending->wind_velocity_mps = atmosphere.wind_velocity;
-                    pending->previous_publication_index = state->publication_index;
                     pending->sample_ready = true;
+                    validate_motion_source(entity, model, *state, *pending, dt, now);
                 });
             });
         }));
@@ -263,6 +322,7 @@ void register_thermal_flow(flecs::world &ecs) {
                     require(pending != nullptr && state != nullptr && pending->sample_ready,
                             "thermal flow requires this step's sample");
                     validate_thermal_source(*state, *pending, it.delta_time());
+                    validate_thermal_binding(entity, model, *pending, window_time(world));
                     require(!pending->flow_ready && !pending->candidate_ready,
                             "thermal flow has a competing candidate in this window");
                     pending->wall_heat_flow_w =
@@ -291,6 +351,7 @@ void register_thermal_integrate(flecs::world &ecs) {
                     require(pending != nullptr && state != nullptr && pending->flow_ready,
                             "thermal integration requires this step's flow");
                     validate_thermal_source(*state, *pending, it.delta_time());
+                    validate_thermal_binding(entity, model, *pending, window_time(world));
                     require(!pending->candidate_ready,
                             "thermal integration has a competing candidate in this window");
                     pending->candidate_temperature_k =
@@ -320,6 +381,10 @@ void register_motion_force(flecs::world &ecs) {
                     const auto *state = entity.get<MotionState>();
                     require(pending != nullptr && state != nullptr && pending->sample_ready,
                             "linear drag requires this step's wind sample");
+                    validate_motion_source(entity, model, *state, *pending, it.delta_time(),
+                                           window_time(world));
+                    require(!pending->force_ready && !pending->candidate_ready,
+                            "motion force has a competing candidate in this window");
                     pending->force_n = {
                         -model.drag_coefficient_kg_per_s *
                             (state->velocity.x - pending->wind_velocity_mps.x),
@@ -349,6 +414,10 @@ void register_motion_integrate(flecs::world &ecs) {
                     const auto *state = entity.get<MotionState>();
                     require(pending != nullptr && state != nullptr && pending->force_ready,
                             "motion integration requires this step's force");
+                    validate_motion_source(entity, model, *state, *pending, it.delta_time(),
+                                           window_time(world));
+                    require(!pending->candidate_ready,
+                            "motion integration has a competing candidate in this window");
                     const double scale = pending->dt_seconds / model.mass_kg;
                     pending->candidate_velocity = {
                         state->velocity.x + scale * pending->force_n.x,
@@ -397,16 +466,20 @@ void register_publish(flecs::world &ecs) {
             };
             std::vector<ThermalCommit> thermal_commits;
             std::vector<MotionCommit> motion_commits;
+            const double now = window_time(world);
+            require(!failure.last_publication_time_s || now > *failure.last_publication_time_s,
+                    "reference publication window was already committed or moved backwards");
+            require(failure.window_open, "reference publication requires a prepared window");
             world.each([&](flecs::entity entity, const ThermalModel &) {
                 entity_stage(failure, entity, "publish_temperature", [&] {
-                    validate_thermal_candidate(entity, it.delta_time());
+                    validate_thermal_candidate(entity, it.delta_time(), now);
                     thermal_commits.push_back(
                         {entity.get_mut<ThermalState>(), entity.get<ThermalWorkspace>()});
                 });
             });
             world.each([&](flecs::entity entity, const MotionModel &) {
                 entity_stage(failure, entity, "publish_motion", [&] {
-                    validate_motion_candidate(entity);
+                    validate_motion_candidate(entity, it.delta_time(), now);
                     motion_commits.push_back(
                         {entity.get_mut<MotionState>(), entity.get<MotionWorkspace>(),
                          entity.get_mut<Transform>(), entity.get_mut<Velocity>()});
@@ -434,6 +507,8 @@ void register_publish(flecs::world &ecs) {
                 commit.velocity->vy = commit.state->velocity.y;
                 commit.velocity->vz = commit.state->velocity.z;
             }
+            failure.last_publication_time_s = now;
+            failure.window_open = false;
         }));
 }
 

@@ -8,6 +8,7 @@
 #include <flecs.h>
 
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <new>
 #include <stdexcept>
@@ -26,10 +27,12 @@ struct ReferenceEnvironment final : IEnvironmentModel {
     bool throw_on_sample = false;
     bool throw_bad_alloc = false;
     bool throw_nonstandard = false;
+    std::function<void()> on_sample;
     std::vector<Vec3> sampled_positions;
 
     AtmosphericData get_atmosphere_at(double x, double y, double z) override {
         sampled_positions.push_back({x, y, z});
+        if (on_sample) on_sample();
         if (throw_on_sample) {
             throw std::runtime_error("synthetic environment child fault");
         }
@@ -100,11 +103,148 @@ struct ReferenceRig {
     }
 
     const reference::FailureState &failure() const { return *world.get<reference::FailureState>(); }
+
+    void between(const char *predecessor, const char *successor, std::function<void()> callback) {
+        const auto gate = world.entity("ReferenceBindingMutationPhase")
+                              .add(flecs::Phase)
+                              .depends_on(world.lookup(predecessor));
+        world.lookup(successor).depends_on(gate);
+        world.system<>("ReferenceBindingMutation")
+            .kind(gate)
+            .immediate()
+            .run([callback = std::move(callback)](flecs::iter &) { callback(); });
+    }
 };
 
 } // namespace
 
 TEST_SUITE("reference_physics_execution") {
+
+    TEST_CASE("configuration identity and runtime binding cannot change inside a prepared window") {
+        for (const bool thermal : {false, true}) {
+            for (const bool change_identity : {false, true}) {
+                ReferenceRig rig;
+                const auto room = rig.room(100);
+                const auto moving = rig.motion();
+                rig.between("ReferencePhysicsSampleEnvironmentPhase",
+                            "ReferencePhysicsThermalFlowPhase", [&] {
+                                if (thermal) {
+                                    auto &model = *room.get_mut<reference::ThermalModel>();
+                                    if (change_identity)
+                                        model.binding_id = "different.binding";
+                                    else
+                                        model.heater_power_w = 42;
+                                } else {
+                                    auto &model = *moving.get_mut<reference::MotionModel>();
+                                    if (change_identity)
+                                        model.identity_digest = "different.configuration";
+                                    else
+                                        model.mass_kg = 20;
+                                }
+                            });
+                REQUIRE(rig.world.progress(0.5f));
+                REQUIRE(rig.failure().failed);
+                CHECK(rig.failure().reason.find("configuration or runtime binding changed") !=
+                      std::string::npos);
+                CHECK(room.get<reference::ThermalState>()->publication_index == 0);
+                CHECK(moving.get<reference::MotionState>()->publication_index == 0);
+                CHECK(moving.get<Velocity>()->vx == 5);
+            }
+        }
+    }
+
+    TEST_CASE("motion source values and actual interval are checked beyond a matching publication "
+              "index") {
+        for (int mutation = 0; mutation != 6; ++mutation) {
+            ReferenceRig rig;
+            const auto room = rig.room(100), moving = rig.motion();
+            rig.between("ReferencePhysicsMotionIntegratePhase", "ReferencePhysicsPublishPhase",
+                        [&] {
+                            auto &pending = *moving.get_mut<reference::MotionWorkspace>();
+                            REQUIRE(pending.candidate_ready);
+                            switch (mutation) {
+                            case 0:
+                                pending.previous_position.x += 1;
+                                break;
+                            case 1:
+                                pending.previous_velocity.x += 1;
+                                break;
+                            case 2:
+                                pending.dt_seconds = 0.25;
+                                break;
+                            case 3:
+                                pending.window_time_s += 1;
+                                break;
+                            case 4:
+                                moving.get_mut<Transform>()->x = 99;
+                                break;
+                            case 5:
+                                moving.get_mut<Velocity>()->vx = 99;
+                                break;
+                            }
+                        });
+            REQUIRE(rig.world.progress(0.5f));
+            REQUIRE(rig.failure().failed);
+            CHECK(room.get<reference::ThermalState>()->publication_index == 0);
+            CHECK(moving.get<reference::MotionState>()->publication_index == 0);
+            CHECK(moving.get<reference::MotionState>()->velocity.x == 5);
+            // Trusted foreign projection writes are detected, not rolled back.
+            CHECK(moving.get<Transform>()->x == (mutation == 4 ? 99 : 0));
+            CHECK(moving.get<Velocity>()->vx == (mutation == 5 ? 99 : 5));
+        }
+    }
+
+    TEST_CASE("callback source mutation is rejected before a dependent contribution") {
+        ReferenceRig rig;
+        const auto room = rig.room(100), moving = rig.motion();
+        rig.environment.on_sample = [&] {
+            if (rig.environment.sampled_positions.size() == 2)
+                moving.get_mut<reference::MotionState>()->velocity.x = 7;
+        };
+        REQUIRE(rig.world.progress(0.5f));
+        REQUIRE(rig.failure().failed);
+        CHECK(room.get<reference::ThermalState>()->publication_index == 0);
+        CHECK(moving.get<reference::MotionState>()->publication_index == 0);
+        CHECK(moving.get<reference::MotionState>()->velocity.x == 7);
+        CHECK(moving.get<Velocity>()->vx == 5);
+    }
+
+    TEST_CASE("motion contributors reject competing candidates at each preparation boundary") {
+        for (const bool integration : {false, true}) {
+            ReferenceRig rig;
+            const auto moving = rig.motion();
+            rig.between(integration ? "ReferencePhysicsMotionForcePhase"
+                                    : "ReferencePhysicsSampleEnvironmentPhase",
+                        integration ? "ReferencePhysicsMotionIntegratePhase"
+                                    : "ReferencePhysicsMotionForcePhase",
+                        [&] {
+                            auto &pending = *moving.get_mut<reference::MotionWorkspace>();
+                            if (integration)
+                                pending.candidate_ready = true;
+                            else
+                                pending.force_ready = true;
+                        });
+            REQUIRE(rig.world.progress(0.5f));
+            REQUIRE(rig.failure().failed);
+            CHECK(rig.failure().reason.find("competing candidate") != std::string::npos);
+            CHECK(moving.get<reference::MotionState>()->publication_index == 0);
+        }
+    }
+
+    TEST_CASE("same timestamp cannot publish a prepared reference population twice") {
+        ReferenceRig rig;
+        const auto room = rig.room(0), moving = rig.motion();
+        REQUIRE(rig.world.progress(0.5f));
+        REQUIRE_FALSE(rig.failure().failed);
+        const auto before = *moving.get<reference::MotionState>();
+        // Actual native system reentry at the same world time, not a forged DTO.
+        ecs_run(rig.world.c_ptr(), rig.world.lookup("EFReferencePublish").id(), 0.5f, nullptr);
+        REQUIRE(rig.failure().failed);
+        CHECK(rig.failure().reason.find("already committed") != std::string::npos);
+        CHECK(room.get<reference::ThermalState>()->publication_index == 1);
+        CHECK(moving.get<reference::MotionState>()->publication_index == 1);
+        CHECK(moving.get<reference::MotionState>()->position.x == before.position.x);
+    }
 
     TEST_CASE("fixed stage systems and phase dependency chain are realized") {
         ReferenceRig rig;
