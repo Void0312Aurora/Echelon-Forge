@@ -62,6 +62,27 @@
 地形配对。独立设置不接受已加载的资源，独立场景配对和仅地形路径不接受叠加层。
 原生分支和检查点入口仍使用独立设置路径，不会通过丢弃已加载的地形来生成子实例。
 
+## 分支复制中的本地实体身份
+
+`NativeWorldStateCodec::capture_world` 一次给出规范载荷、回合种子和编码 SimObject
+行时已核验的一一对应索引。只有载荷用于恢复。源和私有接收端分别解析含当前代次的
+本地 ID。逻辑键未必是 Flecs 路径：
+嵌套的唯一子实体可保留短名，不同父实体下的同名挂点则按需限定父级。索引仅在此次
+捕获操作中有效，不是持久实体标识或写权限。
+
+[World 编解码器](native_world_state_codec.cpp)在捕获和替换接收端之前检查同一套回合序号约束。
+每个 `KeyEntity` 必须携带 `StableEntitySerial`；迁移集合中的每个序号必须
+唯一且位于 `[1, next_serial)`。允许实体退役留下空号；不要求为未带键的惰性行增加身份。
+本地句柄、逻辑行键和回合序号不能互相替代。[站位关系](simulation_kernel_relations.cpp)用稳定的
+源集合标识逻辑选择，但写入前要解析并保留接收端的本地句柄。
+
+迁移范围是直接持有 `SimObject` 的全部记录，不能只按普通 Flecs 查询返回的记录计算。
+捕获在临时拆除层级边之前对比普通查询数量和完整标签计数。如果 `SimObject` 被禁用
+或标记为 prefab，就以 `native_state_transfer.hidden_sim_object` 拒绝捕获。导出表还必须
+覆盖全部可见记录。恢复在替换接收端之前按解析后的 ID 拒绝这两种隐藏标签。系统、
+元数据等不持有 `SimObject` 的本地记录不会因为带有这些标签而加入迁移。此检查不定义
+休眠实体或 prefab 生命周期。
+
 ## 依赖方向
 
 本层可以依赖 `systems/`、`models/`、`components/`、`content/` 和 `core/interfaces`。它不依赖 `runtime/facade` 或 `interfaces/python`。
