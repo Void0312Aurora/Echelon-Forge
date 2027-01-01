@@ -50,9 +50,12 @@ snapshot surface codes retain their row-major contract. Raw paired terrain-point
 queries retain their existing explicit coverage/source semantics. The effective
 scalar readout retains the historical off-raster analytic fallback and makes no
 datum-aware paired-surface, passability or richer `query_terrain` claim. Rich
-optional query seams remain unavailable. Loaded raster/overlay settings export
-and native resource reconstruction remain unsupported rather than dropping them
-from a child World.
+optional query seams remain unavailable. Standalone settings export rejects
+loaded terrain. The Environment provider retains the exact selected raster
+and layout, verifies their original byte pins and geometry on import, and
+rebuilds query partitions on demand. A terrain-only export cannot omit a
+loaded overlay. Only the internal World-history form carries the exact held
+companion metadata. It grants no additional Ground behavior.
 
 ### Admission and evidence boundary
 

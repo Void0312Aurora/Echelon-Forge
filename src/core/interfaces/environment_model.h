@@ -123,6 +123,12 @@ class IEnvironmentModel {
         return std::nullopt;
     }
 
+    // True when the provider has a selected external/metric terrain resource
+    // beyond its analytic default. State transfer must either export that
+    // resource through its owner closure or reject; it must not silently treat
+    // the live resource as equivalent to settings-only state.
+    virtual bool has_external_terrain_resource() const noexcept { return false; }
+
     using TerrainRasterLayout = runtime::environment::TerrainRasterLayout;
     // Exact storage permutation of an already admitted metric raster only.
     // This neither imports new content nor changes resolution/source semantics.

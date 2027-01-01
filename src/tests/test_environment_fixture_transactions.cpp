@@ -9,6 +9,7 @@
 #include "runtime/facade/runtime_facade.h"
 #include "runtime/facade/internal/testing/runtime_facade_test_access.h"
 #include "tests/terrain_raster_fixture.h"
+#include "echelon_forge/kernel/hash.h"
 
 #include <doctest/doctest.h>
 
@@ -350,6 +351,91 @@ TEST_SUITE("environment_fixture_transactions") {
         }
     }
 
+    TEST_CASE(
+        "selected terrain transfer reconstructs query partitions instead of persisting caches") {
+        using Access = environment::DefaultEnvironmentTestAccess;
+        auto source = make_default_environment_model();
+        auto receiver = make_default_environment_model();
+        REQUIRE(environment::load_eastern_plain_terrain_fixture(*source, eastern_root()));
+        runtime::environment::TerrainResourceClosure before, after;
+        REQUIRE(environment::export_eastern_plain_terrain_closure(*source, &before));
+        CHECK_FALSE(Access::cached_elevation_partitions(*source));
+        REQUIRE(source->read_terrain_elevation_region({0, 0, 8, 8}));
+        const auto cached = Access::cached_elevation_partitions(*source);
+        REQUIRE(cached);
+        REQUIRE(environment::export_eastern_plain_terrain_closure(*source, &after));
+        CHECK(before.payload == after.payload);
+        CHECK(before.payload_sha256 == after.payload_sha256);
+        REQUIRE(environment::restore_eastern_plain_terrain_closure(*receiver, after));
+        CHECK_FALSE(Access::cached_elevation_partitions(*receiver));
+        REQUIRE(receiver->read_terrain_elevation_region({0, 0, 8, 8}));
+        REQUIRE(Access::cached_elevation_partitions(*receiver));
+        CHECK(Access::cached_elevation_partitions(*receiver) != cached);
+    }
+
+    TEST_CASE("held overlay history never grants a standalone restore or a different population") {
+        using Scope = runtime::environment::TerrainTransferScope;
+        using Closure = runtime::environment::TerrainResourceClosure;
+        auto source = make_default_environment_model();
+        auto receiver = make_default_environment_model();
+        REQUIRE(environment::load_eastern_plain_terrain_fixture(*source, eastern_root()));
+        Closure plain;
+        REQUIRE(environment::export_eastern_plain_terrain_closure(*source, &plain));
+        REQUIRE(environment::load_eastern_plain_field_overlay(*source, eastern_root()));
+        IEnvironmentModel::Settings settings;
+        Closure held;
+        REQUIRE(
+            environment::export_eastern_plain_terrain_closure(*source, &held, Scope::WorldHistory));
+        REQUIRE(environment::export_eastern_plain_companion_settings(*source, &settings,
+                                                                     Scope::WorldHistory));
+        CHECK_FALSE(environment::restore_eastern_plain_terrain_closure(*source, plain));
+        CHECK(source->get_ground_field_semantic_observation(0, 0).configured);
+        const auto height = receiver->terrain_elevation_source_reference();
+        const auto wind = receiver->wind_field_source_reference();
+        REQUIRE(height);
+        REQUIRE(wind);
+        CHECK_FALSE(environment::restore_eastern_plain_terrain_closure(*receiver, held));
+        CHECK_FALSE(environment::restore_eastern_plain_environment(*receiver, settings, held,
+                                                                   Scope::TerrainOnly));
+        auto reject = [&](Closure bad) {
+            bad.payload_sha256 = echelon_forge::kernel::sha256_hex(
+                {reinterpret_cast<const char *>(bad.payload.data()), bad.payload.size()});
+            CHECK_FALSE(environment::restore_eastern_plain_environment(*receiver, settings, bad,
+                                                                       Scope::WorldHistory));
+            CHECK_FALSE(receiver->get_ground_field_semantic_observation(0, 0).configured);
+            REQUIRE(receiver->terrain_elevation_source_reference());
+            REQUIRE(receiver->wind_field_source_reference());
+            CHECK(height->same_current_source(*receiver->terrain_elevation_source_reference()));
+            CHECK(wind->same_current_source(*receiver->wind_field_source_reference()));
+        };
+        auto bad = held;
+        bad.payload.pop_back();
+        reject(std::move(bad));
+        bad = held;
+        bad.payload.push_back(0);
+        reject(std::move(bad));
+        bad = held;
+        bad.payload.resize(held.payload.size() - frozen::kFieldOverlayJson.byte_length);
+        reject(std::move(bad));
+        bad = held;
+        bad.descriptor_pin.digest = frozen::kFieldOverlayJson.sha256;
+        reject(std::move(bad));
+        bad = plain;
+        bad.payload.insert(bad.payload.end(),
+                           held.payload.end() - frozen::kFieldOverlayJson.byte_length,
+                           held.payload.end());
+        reject(std::move(bad));
+        REQUIRE(environment::restore_eastern_plain_environment(*receiver, settings, held,
+                                                               Scope::WorldHistory));
+        CHECK(receiver->get_ground_field_semantic_observation(0, 0).configured);
+        CHECK_FALSE(height->same_current_source(*receiver->terrain_elevation_source_reference()));
+        CHECK_FALSE(wind->same_current_source(*receiver->wind_field_source_reference()));
+        Closure current;
+        REQUIRE(environment::export_eastern_plain_terrain_closure(*receiver, &current,
+                                                                  Scope::WorldHistory));
+        CHECK(current.payload == held.payload);
+    }
+
     TEST_CASE("native field readout scopes storage conversions and existing ground consumers") {
         WorldBatchRuntime runtime(2);
         auto &kernel = runtime.world_raw_quarantine(0);
@@ -450,7 +536,7 @@ TEST_SUITE("environment_fixture_transactions") {
         REQUIRE(environment::load_eastern_plain_field_overlay(*model, copy.root));
         CHECK(model->get_ground_field_semantic_observation(0.0, 0.0).configured);
         IEnvironmentModel::Settings settings;
-        CHECK_FALSE(model->export_settings(&settings)); // no lossless World raster format
+        CHECK_FALSE(model->export_settings(&settings)); // standalone settings exclude raster state
     }
 
     TEST_CASE("missing truncated changed and redirected fixed files preserve raster overlay and "
