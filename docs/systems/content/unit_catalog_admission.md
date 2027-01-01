@@ -69,5 +69,28 @@ keeps the factory alive and commits before any other mutation or spawn.
 
 The no-throw commit replaces the built-ins and retains the immutable snapshot.
 Separate factories can share the snapshot but own separate definition tables.
-A selected factory rejects legacy overlays. This operation does not select a
-catalog through the runtime facade or change World restore behavior.
+A selected factory rejects legacy overlays.
+
+## Publication and lifetime
+
+Admission requires a nonempty healthy batch, pristine unmutated World owners,
+the supported default factory, no previous external/selected catalog, and no
+reference-physics profile. All input/semantic closure and all per-World factory
+tables are prepared before any table changes. Final publication uses no-throw
+table swaps and owner snapshot retention. Input/admission failures retain all
+original Worlds/factories and permit a corrected attempt; unexpected allocation
+or implementation failures remain observable rather than becoming success.
+
+The population replaces the lookup table, including built-ins; it is not an
+overlay. One immutable snapshot can supply separate factory tables in multiple
+Worlds. Resets retain resources; growth uses the retained snapshot, without
+reopening the manifest. Mutable World state and factory caches remain separately
+owned. Runtime destruction releases its references. The detached result reports
+identity/count/status, not currentness or a read grant.
+
+V1 has no hot replacement/revocation protocol. Re-admission, admission after
+reset/step/setup and legacy loading into a selected factory fail. Select a fresh
+pristine runtime for a new catalog. Legacy file/directory loading retains its
+previous semantics when strict selection has not been chosen.
+
+This is a native batch operation. It does not change facade or World transfer support.

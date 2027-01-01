@@ -1,3 +1,6 @@
+#include "components/basic/tags.h"
+#include "core/engine/testing/simulation_kernel_composition_test_access.h"
+#include "core/engine/world_batch_runtime.h"
 #include "content/unit_catalog.h"
 #include "echelon_forge/kernel/hash.h"
 #include "models/core/default_unit_factory.h"
@@ -246,6 +249,13 @@ TEST_SUITE("unit_catalog_admission") {
         CHECK(factory.get_definition("Aircraft") != nullptr);
         CHECK(factory.get_definition("SelectedAircraft") == nullptr);
         CHECK_FALSE(factory.retained_unit_catalog());
+        WorldBatchRuntime batch(2);
+        const auto rejected = batch.admit_unit_catalog(request);
+        CHECK_FALSE(rejected.admitted());
+        for (std::size_t i = 0; i < 2; ++i) {
+            CHECK(batch.resolve_factory_platform_spawn_plan(i, "Aircraft").admitted);
+            CHECK_FALSE(batch.resolve_factory_platform_spawn_plan(i, "SelectedAircraft").admitted);
+        }
         CatalogFixture corrected;
         corrected.simple();
         const auto retry = corrected.request();
@@ -254,5 +264,59 @@ TEST_SUITE("unit_catalog_admission") {
                 retry.manifest_path, retry.catalog_id, retry.exact_version, retry.manifest_pin))
             ->commit();
         CHECK(factory.get_definition("SelectedFacility") != nullptr);
+        CHECK(batch.admit_unit_catalog(retry).admitted());
+    }
+
+    TEST_CASE("dirty sibling rejects entire batch without changing pristine sibling") {
+        CatalogFixture fixture;
+        fixture.simple();
+        WorldBatchRuntime batch(2);
+        SUBCASE("owner mutation") {
+            batch.world_raw_quarantine(1).set_time_step(0.03);
+        }
+        SUBCASE("row authored through a lease") {
+            auto lease = batch.world_raw_quarantine(1).acquire_world_lease();
+            lease.world().entity("existing").add<SimObject>();
+        }
+        const auto result = batch.admit_unit_catalog(fixture.request());
+        CHECK_FALSE(result.admitted());
+        CHECK(result.diagnostic == "unit_catalog.pristine_world_required");
+        const auto plan = batch.resolve_factory_platform_spawn_plan(0, "SelectedFacility");
+        CHECK_FALSE(plan.admitted);
+        CHECK(batch.resolve_factory_platform_spawn_plan(0, "Facility").admitted);
+    }
+
+    TEST_CASE("later factory rejection discards already prepared sibling without publication") {
+        CatalogFixture fixture;
+        fixture.simple();
+        WorldBatchRuntime batch(2);
+        // Exercise the factory boundary independently of the World dirty flag.
+        // This internal seam is absent from the production facade/bindings.
+        std::string error;
+        REQUIRE(SimulationKernelCompositionTestAccess::load_factory_definitions_for_testing(
+            batch.world_raw_quarantine(1), (fixture.root / "selected.json").string(), &error));
+        const auto result = batch.admit_unit_catalog(fixture.request());
+        CHECK_FALSE(result.admitted());
+        CHECK(result.diagnostic == "unit_catalog.factory_not_pristine");
+        CHECK(batch.resolve_factory_platform_spawn_plan(0, "Facility").admitted);
+        CHECK_FALSE(batch.resolve_factory_platform_spawn_plan(0, "SelectedFacility").admitted);
+        CHECK(batch.resolve_factory_platform_spawn_plan(1, "SelectedFacility").admitted);
+    }
+
+    TEST_CASE("a batch grows from retained definitions without reopening its source") {
+        CatalogFixture fixture;
+        fixture.simple();
+        WorldBatchRuntime batch(2);
+        const auto request = fixture.request();
+        const auto result = batch.admit_unit_catalog(request);
+        REQUIRE_MESSAGE(result.admitted(), result.diagnostic);
+        CHECK(result.manifest_sha256 == request.manifest_pin.digest);
+        REQUIRE(fs::remove(fixture.root / "selected.json"));
+        batch.resize(3);
+        for (std::size_t i = 0; i < 3; ++i) {
+            CHECK(batch.resolve_factory_platform_spawn_plan(i, "SelectedFacility").admitted);
+            CHECK_FALSE(batch.resolve_factory_platform_spawn_plan(i, "Facility").admitted);
+        }
+        CHECK_FALSE(batch.admit_unit_catalog(request).admitted());
     }
 }

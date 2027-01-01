@@ -24,6 +24,11 @@ class SimulationKernelCompositionTestAccess {
     [[nodiscard]] static SimulationKernelCompositionFailureProbeResult
     probe_default_provider_publication_failure_for_testing(SimulationKernel &kernel);
 
+    // Factory-boundary preflight witness without marking the enclosing World
+    // dirty first; the normal public loader always marks that mutation.
+    static bool load_factory_definitions_for_testing(SimulationKernel &kernel,
+                                                     const std::string &path, std::string *error);
+
     [[nodiscard]] static std::string rng_state_for_testing(SimulationKernel &kernel) {
         auto guard = kernel.acquire_composition_operation();
         kernel.ensure_active("testing_rng_state");

@@ -56,6 +56,13 @@
 显式原生地形恢复属于状态替换，不是普通设置写入。成功替换会发布新来源并使目标 World 的
 旧地形写入权失效。拒绝恢复或无资源的空操作保留原来源和写入权。其他 World 的保留权不变。
 
+## 选择单位目录
+
+`WorldBatchRuntime::admit_unit_catalog` 先准备所有工厂，再统一提交。每个 World 都必须
+处于活动状态、尚未修改且没有 `SimObject`，包括经租约添加的行。扩容先使用保留的
+[单位目录](../../../docs/systems/content/unit_catalog_admission.md)准备新 World，再加入批次。
+重置不会重读文件或改回内置定义。
+
 ## 原生场景及资源迁移
 
 `NativeWorldStateCodec::capture_scenario_transfer` 在内核操作锁内将设置与选定的 Eastern
