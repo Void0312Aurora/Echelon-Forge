@@ -1723,25 +1723,37 @@ static bool decode_stable_identity(const nlohmann::json &encoded, StableIdentity
     return true;
 }
 
-// next_serial must exceed every serial in the document.
+// The same episode invariant applies to all admitted profiles in both
+// directions. Inert SimObjects need not be keyed. A present serial, however,
+// must denote exactly one row and leave the next allocation unambiguous.
 static bool identity_covers_serials(const nlohmann::json &document,
                                     const StableIdentityState &identity) {
+    if (identity.next_serial == 0) return false;
+    std::unordered_set<std::uint64_t> serials;
     for (const auto &result : document.at("results")) {
         const auto components = result.find("components");
-        if (components == result.end() || !components->contains("StableEntitySerial")) {
+        if (components == result.end() || !components->is_object()) return false;
+        const auto serial = components->find("StableEntitySerial");
+        if (serial == components->end()) {
+            if (components->contains("KeyEntity")) return false;
             continue;
         }
-        const auto &serial = (*components)["StableEntitySerial"];
-        if (!serial.is_object() || !serial.contains("value") ||
-            !serial["value"].is_number_unsigned() ||
-            serial["value"].get<std::uint64_t>() >= identity.next_serial) {
+        if (!serial->is_object() || serial->size() != 1 || !serial->contains("value") ||
+            !serial->at("value").is_number_unsigned())
             return false;
-        }
+        const auto value = serial->at("value").get<std::uint64_t>();
+        if (!identity.in_serial_range(value) || !serials.insert(value).second) return false;
     }
     return true;
 }
 
 namespace {
+// Only tags whose records remain visible to the SimObject transfer query can
+// enter a checkpoint. Check the resolved id, not a particular path spelling.
+bool transferable_tag(ecs_world_t *world, ecs_entity_t id) {
+    return id != 0 && id != EcsDisabled && id != EcsPrefab && ecs_id_is_tag(world, id);
+}
+
 void ensure_world_transfer_admitted(
     runtime::composition_contracts::BuiltinExecutionProfile profile) {
     if (profile != runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
@@ -1765,12 +1777,16 @@ std::weak_ptr<const void> NativeWorldStateCodec::snapshot_incarnation(Simulation
 }
 
 std::string NativeWorldStateCodec::serialize_world(SimulationKernel &kernel) {
-    auto lock = kernel.acquire_composition_operation();
-    kernel.ensure_active("state_transfer_export_world");
-    return serialize_world_locked(kernel);
+    return capture_world(kernel).payload;
 }
 
-std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kernel) {
+NativeWorldCapture NativeWorldStateCodec::capture_world(SimulationKernel &kernel) {
+    auto lock = kernel.acquire_composition_operation();
+    kernel.ensure_active("state_transfer_export_world");
+    return capture_world_locked(kernel);
+}
+
+NativeWorldCapture NativeWorldStateCodec::capture_world_locked(SimulationKernel &kernel) {
     ensure_world_transfer_admitted(kernel.execution_profile_);
     aero_state::require_quiescent(kernel.ecs);
     flight_dynamics::propulsion::require_quiescent(kernel.ecs);
@@ -1796,7 +1812,9 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
     };
     std::vector<DetachedChildOf> detached_child_of;
     std::unordered_map<ecs_entity_t, std::size_t> detached_index_by_child;
+    int visible_objects = 0;
     kernel.ecs.query<SimObject>().each([&](flecs::entity entity, const SimObject &) {
+        ++visible_objects;
         const ecs_entity_t parent = ecs_get_target(kernel.ecs.c_ptr(), entity.id(), EcsChildOf, 0);
         if (parent != 0) {
             const char *existing_name = ecs_get_name(kernel.ecs.c_ptr(), entity.id());
@@ -1810,6 +1828,12 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
             });
         }
     });
+    // A normal query excludes Disabled and Prefab tables. The Flecs id count
+    // includes those owned rows. Reject before detaching any ChildOf edge:
+    // comparing two exports with the same omission cannot prove completeness.
+    if (visible_objects != kernel.ecs.count<SimObject>()) {
+        throw std::runtime_error("native_state_transfer.hidden_sim_object");
+    }
     // Query callbacks execute with table storage locked. Apply the temporary
     // relation changes only after enumeration has completed. Assign a unique
     // temporary name before moving named children into the root scope so
@@ -1859,8 +1883,15 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
     ecs_os_free(json);
     auto document = nlohmann::json::parse(output);
     std::vector<std::string> unreflected_components;
-    if (document.contains("results") && document.at("results").is_array()) {
+    NativeWorldCapture capture;
+    if (!document.contains("results") || !document.at("results").is_array()) {
+        throw std::runtime_error("Flecs SimObject snapshot has no entity rows");
+    }
+    {
         auto &results = document.at("results");
+        if (results.size() != static_cast<std::size_t>(visible_objects)) {
+            throw std::runtime_error("native_state_transfer.incomplete_sim_object_export");
+        }
         std::unordered_map<std::uint64_t, std::string> entity_keys;
         entity_keys.reserve(results.size());
         nlohmann::json child_of = nlohmann::json::array();
@@ -1905,12 +1936,10 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
                 .parent_id = parent_id,
             });
         }
-        std::unordered_map<std::uint64_t, std::string> resolved_names;
-        resolved_names.reserve(raw_entries.size());
         std::unordered_set<std::uint64_t> visiting_ids;
         std::function<std::string(std::uint64_t)> resolve_logical_name =
             [&](std::uint64_t id) -> std::string {
-            if (const auto found = resolved_names.find(id); found != resolved_names.end()) {
+            if (const auto found = entity_keys.find(id); found != entity_keys.end()) {
                 return found->second;
             }
             if (!visiting_ids.insert(id).second) {
@@ -1926,20 +1955,18 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
                 logical_name = resolve_logical_name(entry.parent_id) + "::" + entry.base_name;
             }
             visiting_ids.erase(id);
-            resolved_names.emplace(id, logical_name);
+            entity_keys.emplace(id, logical_name);
             return logical_name;
         };
-        std::unordered_set<std::string> seen_logical_names;
-        seen_logical_names.reserve(results.size());
+        capture.local_ids_by_key.reserve(results.size());
         for (std::size_t idx = 0; idx < results.size(); ++idx) {
             auto &result = results[idx];
             const std::uint64_t local_entity_id = raw_entries[idx].local_entity_id;
             std::string logical_name = resolve_logical_name(local_entity_id);
-            if (!seen_logical_names.insert(logical_name).second) {
+            if (!capture.local_ids_by_key.emplace(logical_name, local_entity_id).second) {
                 throw std::runtime_error(
                     "Flecs SimObject snapshot contains a duplicate entity name");
             }
-            entity_keys.emplace(local_entity_id, logical_name);
             result["id"] = local_entity_id;
             result["name"] = std::move(logical_name);
         }
@@ -2132,8 +2159,12 @@ std::string NativeWorldStateCodec::serialize_world_locked(SimulationKernel &kern
     if (identity == nullptr) {
         throw std::runtime_error("ECS snapshot requires the StableIdentityState singleton");
     }
+    if (!identity_covers_serials(document, *identity))
+        throw std::runtime_error("native_state_transfer.invalid_stable_identity");
     document["identity"] = encode_stable_identity(*identity);
-    return document.dump();
+    capture.episode_seed = identity->episode_seed;
+    capture.payload = document.dump();
+    return capture;
 }
 
 static bool decode_hitbox_config_ref(const nlohmann::json &decoded_value,
@@ -2450,7 +2481,7 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
                     }
                     const ecs_entity_t tag_id =
                         ecs_lookup(kernel.ecs.c_ptr(), tag.get_ref<const std::string &>().c_str());
-                    if (tag_id == 0 || !ecs_id_is_tag(kernel.ecs.c_ptr(), tag_id)) {
+                    if (!transferable_tag(kernel.ecs.c_ptr(), tag_id)) {
                         return false;
                     }
                 }
@@ -2466,7 +2497,7 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
         }
         if (rollback_enabled) {
             try {
-                before_payload = bytes(serialize_world_locked(kernel));
+                before_payload = bytes(capture_world_locked(kernel).payload);
                 captured_preimage = true;
             } catch (...) {
                 return false;
@@ -2513,7 +2544,7 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
                     }
                     const ecs_entity_t tag_id =
                         ecs_lookup(kernel.ecs.c_ptr(), tag.get_ref<const std::string &>().c_str());
-                    if (tag_id == 0 || !ecs_id_is_tag(kernel.ecs.c_ptr(), tag_id)) {
+                    if (!transferable_tag(kernel.ecs.c_ptr(), tag_id)) {
                         return false;
                     }
                     ecs_add_id(kernel.ecs.c_ptr(), entity.id(), tag_id);

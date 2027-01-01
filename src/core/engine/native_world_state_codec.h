@@ -4,6 +4,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 class SimulationKernel;
@@ -26,6 +27,17 @@ struct NativeScenarioTransfer {
     bool operator==(const NativeScenarioTransfer &) const = default;
 };
 
+using NativeLocalEntityIndex = std::unordered_map<std::string, std::uint64_t>;
+
+// Only payload is transferable. The index associates each canonical row key
+// with its live, generation-bearing SimObject id in this capture's owner.
+// Use it only within the snapshot operation, never as a lookup path or grant.
+struct NativeWorldCapture {
+    std::string payload;
+    std::uint64_t episode_seed = 0;
+    NativeLocalEntityIndex local_ids_by_key;
+};
+
 // Friend access carrier for SimulationKernel private state serialization.
 struct NativeWorldStateCodec {
     // Internal native state-transfer operation boundary. Held across a
@@ -34,6 +46,7 @@ struct NativeWorldStateCodec {
     acquire_snapshot_operation(SimulationKernel &kernel);
     // Non-owning native epoch, never a transferable snapshot or resource.
     [[nodiscard]] static std::weak_ptr<const void> snapshot_incarnation(SimulationKernel &kernel);
+    [[nodiscard]] static NativeWorldCapture capture_world(SimulationKernel &kernel);
     [[nodiscard]] static std::string serialize_world(SimulationKernel &kernel);
     [[nodiscard]] static bool restore_world(SimulationKernel &kernel,
                                             const std::vector<std::uint8_t> &payload);
@@ -64,7 +77,7 @@ struct NativeWorldStateCodec {
                                                         const NativeScenarioTransfer &transfer);
 
   private:
-    [[nodiscard]] static std::string serialize_world_locked(SimulationKernel &kernel);
+    [[nodiscard]] static NativeWorldCapture capture_world_locked(SimulationKernel &kernel);
 };
 
 // Shared pure state-serialization entrypoints consumed by the maintained facade

@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
 #include "components/basic/common.h"
+#include "components/basic/tags.h"
+#include "components/basic/stable_identity.h"
 #include "components/command/command_link.h"
 #include "components/physics/control_law.h"
 #include "components/physics/dynamics.h"
@@ -181,6 +183,108 @@ void install_missile(SimulationKernel &kernel, Missile missile) {
 } // namespace
 
 TEST_SUITE("native_world_state_codec") {
+
+    TEST_CASE("station identity requires unambiguous episode serials on capture and restore") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source, receiver;
+        const auto a = source.spawn_unit(Side::Blue, "Ship", 0, 0, 0, 0, 0, 0, 0, 8, 0);
+        const auto b = source.spawn_unit(Side::Blue, "Ship", 20, 0, 0, 0, 0, 0, 0, 8, 0);
+        const auto first = a.get<StableEntitySerial>()->value;
+        const auto second = b.get<StableEntitySerial>()->value;
+        REQUIRE(first != second);
+        const auto good = Codec::serialize_world(source);
+        auto bad = nlohmann::json::parse(good);
+        auto &components = bad.at("results").at(0).at("components");
+        REQUIRE(components.contains("KeyEntity"));
+        auto &serial = components.at("StableEntitySerial").at("value");
+        auto subject = serial == first ? a : b;
+        SUBCASE("duplicate serial") {
+            const auto other = serial == first ? second : first;
+            serial = other;
+            subject.get_mut<StableEntitySerial>()->value = other;
+        }
+        SUBCASE("zero serial") {
+            serial = 0U;
+            subject.get_mut<StableEntitySerial>()->value = 0;
+        }
+        SUBCASE("missing keyed identity") {
+            components.erase("StableEntitySerial");
+            subject.remove<StableEntitySerial>();
+        }
+        SUBCASE("allocator behind a live serial") {
+            bad.at("identity").at("next_serial") = second;
+            auto lease = source.acquire_world_lease();
+            lease.world().get_mut<StableIdentityState>()->next_serial = second;
+        }
+        CHECK_THROWS_WITH_AS((void)Codec::serialize_world(source),
+                             "native_state_transfer.invalid_stable_identity", std::runtime_error);
+        const auto before = Codec::serialize_world(receiver);
+        const auto epoch = Codec::snapshot_incarnation(receiver);
+        CHECK_FALSE(Codec::restore_world(receiver, to_bytes(bad.dump())));
+        CHECK_FALSE(epoch.expired());
+        CHECK(Codec::serialize_world(receiver) == before);
+        REQUIRE(Codec::restore_world(receiver, to_bytes(good)));
+        CHECK(Codec::serialize_world(receiver) == good);
+    }
+
+    TEST_CASE("episode identity preserves retired gaps and does not stamp inert rows on restore") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source, receiver;
+        auto spawn = [](SimulationKernel &kernel) {
+            return kernel.spawn_unit(Side::Blue, "Ship", 0, 0, 0, 0, 0, 0, 0, 8, 0);
+        };
+        const auto retired = spawn(source);
+        const auto live = spawn(source);
+        const auto last = live.get<StableEntitySerial>()->value;
+        REQUIRE(last > retired.get<StableEntitySerial>()->value);
+        retired.destruct();
+        {
+            auto lease = source.acquire_world_lease();
+            lease.world().entity("Inert").add<SimObject>();
+        }
+        const auto capture = Codec::capture_world(source);
+        const auto &saved = capture.payload;
+        CHECK(capture.local_ids_by_key.size() == 2);
+        CHECK(capture.local_ids_by_key.contains("Inert"));
+        REQUIRE(Codec::restore_world(receiver, to_bytes(saved)));
+        CHECK(Codec::serialize_world(receiver) == saved);
+        {
+            auto lease = receiver.acquire_world_lease();
+            const auto inert = lease.world().lookup("Inert");
+            REQUIRE(inert.has<SimObject>());
+            CHECK_FALSE(inert.has<StableEntitySerial>());
+        }
+        const auto next = spawn(receiver);
+        CHECK(next.get<StableEntitySerial>()->value == last + 1);
+    }
+
+    TEST_CASE("hidden SimObject tags cannot enter restore or replace an existing World") {
+        SimulationKernel source;
+        source.reset(71);
+        const auto blue = source.spawn_unit(Side::Blue, "Aircraft", 100.0, 200.0, 5000.0, 0.0, 0.0,
+                                            0.0, 0.0, 180.0, 0.0);
+        REQUIRE(blue.is_valid());
+        const auto bytes = runtime::contracts::serialize_native_world_state(source);
+        for (const auto tag : {EcsDisabled, EcsPrefab}) {
+            CAPTURE(tag);
+            SimulationKernel receiver;
+            receiver.reset(999);
+            const auto before = runtime::contracts::serialize_native_world_state(receiver);
+            auto document = nlohmann::json::parse(bytes);
+            REQUIRE_FALSE(document.at("results").empty());
+            {
+                auto lease = receiver.acquire_world_lease();
+                const auto name = lease.world().entity(tag).path(".", "");
+                REQUIRE(ecs_lookup(lease.world().c_ptr(), name.c_str()) == tag);
+                document.at("results").back().at("tags").push_back(name.c_str());
+            }
+            CHECK_FALSE(runtime::contracts::restore_native_world_state(receiver,
+                                                                       to_bytes(document.dump())));
+            CHECK(runtime::contracts::serialize_native_world_state(receiver) == before);
+            CHECK(runtime::contracts::restore_native_world_state(receiver, to_bytes(bytes)));
+            CHECK(runtime::contracts::serialize_native_world_state(receiver) == bytes);
+        }
+    }
 
     TEST_CASE("world, RNG, clock, and scenario settings round-trip cleanly") {
         SimulationKernel source;

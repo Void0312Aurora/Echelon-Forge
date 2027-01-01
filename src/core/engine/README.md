@@ -77,6 +77,34 @@ Standalone settings still reject loaded resources. The standalone scenario
 pair and terrain codec exclude overlays. The branch and checkpoint entry points still use the
 settings-only path; they do not drop loaded terrain to manufacture a child.
 
+### Local entity identity during native cloning
+
+`NativeWorldStateCodec::capture_world` returns the ordinary canonical payload,
+its episode seed and the one-to-one index already checked while encoding the
+SimObject rows. Only the payload crosses the restore boundary. The source and
+private receiver each resolve full local ids, including live generations.
+A key need not be a Flecs path: a unique child can keep its short name even
+under a nested parent, while repeated station names require qualification.
+The index is local to the capture operation, not a persisted id or a writer.
+
+The [World codec](native_world_state_codec.cpp) checks the same episode serial
+invariant at capture and before replacing a receiver. Each `KeyEntity` needs its `StableEntitySerial`. Each serial
+present in the transfer must be unique and in `[1, next_serial)`. Gaps left
+by retired entities are legal, and inert, unkeyed rows need no new identity.
+A local handle, a logical row key and an episode serial are not interchangeable.
+[Station relations](simulation_kernel_relations.cpp) use stable source membership
+for the label but resolve and reserve receiver-local handles for writes.
+
+The transfer population is **all owned `SimObject` rows**, not merely the
+rows a normal Flecs query sees. Before temporarily detaching hierarchy edges,
+capture compares the ordinary population with the full tag count. A disabled
+or prefab `SimObject` is unsupported and rejects capture with
+`native_state_transfer.hidden_sim_object`. The table export must account for
+every visible row. Restore rejects either hiding tag by resolved id during
+preflight, before replacing the receiver. Local non-`SimObject` rows, including
+systems and metadata, do not join the transfer just because they carry either
+tag. These checks add no dormant-entity or prefab lifecycle semantics.
+
 ## Dependency Direction
 
 This layer may depend on `systems/`, `models/`, `components/`, `content/`, and `core/interfaces`. It does not depend on `runtime/facade` or `interfaces/python`.
