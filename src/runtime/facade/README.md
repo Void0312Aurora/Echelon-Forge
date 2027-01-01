@@ -36,6 +36,11 @@ CPU batch. Check `result.admitted()` before setup. A rejected request leaves
 all tables unchanged. Other backends return `UnsupportedBackend`. This does
 not enable public snapshots or forks for a selected catalog.
 
+`resolve_default_loadout_station(world_index, platform, store)` returns the
+lowest authored station matching the store in the executing factory, including
+multi-store lists. Missing names or stores fail. This is a configuration read,
+not an ammunition count or a release permission.
+
 ## Production shared boundary
 
 The production extension consumes the private `ef_facade_backend` image through

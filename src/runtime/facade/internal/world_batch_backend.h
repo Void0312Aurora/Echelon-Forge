@@ -258,6 +258,10 @@ class IWorldBatchBackend {
     virtual void configure(const runtime::backend::ConfigureRequest &request) = 0;
     virtual runtime::backend::ContentResult
     load_content(const runtime::backend::ContentRequest &request) = 0;
+    virtual int resolve_default_loadout_station(std::size_t, const std::string &,
+                                                const std::string &) const {
+        throw std::logic_error("selected backend does not expose default loadout stations");
+    }
     virtual void reset(const runtime::backend::ResetRequest &request) = 0;
     virtual runtime::backend::SetupResult setup(const runtime::backend::SetupRequest &request) = 0;
     virtual runtime::backend::InputResult inject(const runtime::backend::InputBatch &input) = 0;

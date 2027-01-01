@@ -4,6 +4,8 @@ The native `UnitDefinitionLoader` owns how `default_loadout` is materialized.
 This reader follows the same JSON shape (a station maps to one store name or an
 ordered list of store names) so Python callers can name a weapon instead of a
 hardpoint number. It does not validate admission; the native spawn gate does.
+This is an offline authored-file query. Executing scripted demos instead ask
+their RuntimeFacade.resolve_default_loadout_station for its actual factory data.
 """
 
 from __future__ import annotations

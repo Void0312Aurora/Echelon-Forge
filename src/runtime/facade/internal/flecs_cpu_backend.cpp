@@ -123,6 +123,12 @@ FlecsCpuBackend::load_content(const runtime::backend::ContentRequest &request) {
     throw std::invalid_argument("unknown backend content kind");
 }
 
+int FlecsCpuBackend::resolve_default_loadout_station(std::size_t world_index,
+                                                     const std::string &platform,
+                                                     const std::string &store) const {
+    return runtime_.resolve_default_loadout_station(world_index, platform, store);
+}
+
 void FlecsCpuBackend::reset(const runtime::backend::ResetRequest &request) {
     runtime_.reset_batch(request.seeds.get());
     std::fill(native_step_sequences_.begin(), native_step_sequences_.end(), 0);

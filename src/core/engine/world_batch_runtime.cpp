@@ -17,11 +17,13 @@
 #include "core/engine/default_executable_composition_graph.h"
 #include "core/interfaces/unit_factory.h"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <exception>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <thread>
 
@@ -1053,6 +1055,33 @@ WorldBatchRuntime::admit_unit_catalog(const runtime::content::UnitCatalogRequest
         result.diagnostic = error.what();
     }
     return result;
+}
+
+int WorldBatchRuntime::resolve_default_loadout_station(std::size_t world_index,
+                                                       const std::string &platform,
+                                                       const std::string &store) const {
+    ensure_batch_healthy();
+    const auto &world = checked_world(world_index);
+    auto operation_lock = world.acquire_composition_operation();
+    world.ensure_active("resolve_default_loadout_station");
+    if (platform.empty() || store.empty()) {
+        throw std::invalid_argument("unit_loadout.nonempty_platform_and_store_required");
+    }
+    const auto *factory = world.unit_factory();
+    if (!factory) throw std::logic_error("unit_loadout.factory_unavailable");
+    const auto *definition = factory->get_definition(platform);
+    if (!definition) throw std::invalid_argument("unit_loadout.unknown_platform:" + platform);
+    // The same factory supplies spawn. Never reopen a locator or interpret a
+    // second JSON shape here, and never retain a pointer across owner operations.
+    std::optional<int> selected;
+    for (const auto &[station, stores] : definition->default_loadout) {
+        if (std::find(stores.begin(), stores.end(), store) != stores.end() &&
+            (!selected || station < *selected)) {
+            selected = station;
+        }
+    }
+    if (!selected) throw std::invalid_argument("unit_loadout.store_not_loaded:" + store);
+    return *selected;
 }
 
 bool WorldBatchRuntime::load_database(const std::string &path) {

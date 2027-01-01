@@ -38,6 +38,8 @@ class FlecsCpuBackend final : public IWorldBatchBackend, public IWorldBatchCompa
     void configure(const runtime::backend::ConfigureRequest &request) override;
     runtime::backend::ContentResult
     load_content(const runtime::backend::ContentRequest &request) override;
+    int resolve_default_loadout_station(std::size_t world_index, const std::string &platform,
+                                        const std::string &store) const override;
     void reset(const runtime::backend::ResetRequest &request) override;
     runtime::backend::SetupResult setup(const runtime::backend::SetupRequest &request) override;
     runtime::backend::InputResult inject(const runtime::backend::InputBatch &input) override;

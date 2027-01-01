@@ -34,6 +34,10 @@ ground movement、sensing、fires、damage 或 full ground runtime 已可用。
 `result.admitted()`。拒绝时原有定义表保持不变，其他后端返回 `UnsupportedBackend`。
 这不为已选目录开放公共快照或分支接口。
 
+`resolve_default_loadout_station(world_index, platform, store)` 从运行中的工厂读取
+配置，返回匹配该挂载物的最小挂点编号，支持一个挂点配置多个挂载物。名称或挂载物
+不存在时明确报错。返回值不代表实时余量或释放权限。
+
 ## 生产共享边界
 
 生产扩展经 `RuntimeFacade` 及其现有的 owned `RuntimeFacadeNativeBranch`
