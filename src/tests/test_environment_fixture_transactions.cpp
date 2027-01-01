@@ -44,6 +44,17 @@ fs::path eastern_root() {
            "eastern_plain_infantry_phase1";
 }
 
+runtime::environment::TerrainResourceRequest resource_request(const fs::path &root) {
+    return {"eastern_plain.metric_terrain",
+            "1",
+            {"raw-file-sha256.v1", std::string(frozen::kExpectedBundleJson.sha256)},
+            root.string(),
+            std::string(frozen::kHorizontalFrame),
+            std::string(frozen::kVerticalDatum),
+            "metre",
+            std::string(frozen::kTileId)};
+}
+
 // Copies only exact members used by the native terrain/overlay operations.
 // Every corruption below affects a private disposable copy, never the originals.
 struct RelocatedFixture {
@@ -211,14 +222,17 @@ TEST_SUITE("environment_fixture_transactions") {
 
         const auto wind_writer = runtime.bind_wind_field_writer("independent.wind", current);
         CHECK_THROWS_AS(kernel.set_geodetic_anchor(30, 120, 0), std::logic_error);
-        REQUIRE(kernel.load_eastern_plain_terrain_fixture(eastern_root().string()));
+        const auto terrain_writer =
+            runtime.bind_terrain_resource_writer("independent.terrain", terrain);
+        CHECK(runtime.commit_terrain_resource(resource_request(eastern_root()), terrain_writer) ==
+              TerrainResourceAdmission::Admitted);
         CHECK_FALSE(runtime.terrain_elevation_readout_is_current(terrain));
         CHECK(runtime.wind_field_readout_is_current(current));
         CHECK(runtime.commit_wind_field({5, 90, -10}, wind_writer) == WindFieldAdmission::Admitted);
         CHECK(runtime.read_wind_field(0, 1000).wind_to_mps().x == doctest::Approx(0));
     }
 
-    TEST_CASE("destructive setup retires wind writers only in admitted Worlds") {
+    TEST_CASE("destructive setup retires wind and terrain writers only in admitted Worlds") {
         using runtime::environment::WindFieldAdmission;
         for (bool layout : {false, true}) {
             for (bool change : {false, true}) {
@@ -231,6 +245,12 @@ TEST_SUITE("environment_fixture_transactions") {
                 const auto sibling = facade.read_wind_field(1, 0);
                 const auto writer = facade.bind_wind_field_writer("previous", before);
                 const auto peer = facade.bind_wind_field_writer("peer", sibling);
+                auto &batch =
+                    runtime::facade::testing::RuntimeFacadeTestAccess::world_batch_runtime(facade);
+                const auto terrain = batch.bind_terrain_resource_writer(
+                    "previous.terrain", batch.read_terrain_elevation(0, 0, 0));
+                const auto other = batch.bind_terrain_resource_writer(
+                    "peer.terrain", batch.read_terrain_elevation(1, 0, 0));
                 const auto previous = facade.native_snapshot_expectation(0);
                 RuntimeWorldLayoutRequest one{};
                 one.seed = 99;
@@ -259,9 +279,7 @@ TEST_SUITE("environment_fixture_transactions") {
                 const auto current = facade.read_wind_field(0, 0);
                 CHECK_FALSE(current.source().same_state_instance(before.source()));
                 CHECK(current.wind_to_mps().x == doctest::Approx(change ? 17 : 0));
-                auto &kernel =
-                    runtime::facade::testing::RuntimeFacadeTestAccess::world_batch_runtime(facade)
-                        .world_raw_quarantine(0);
+                auto &kernel = batch.world_raw_quarantine(0);
                 CHECK(kernel.get_geodetic_anchor().latitude_deg == one.anchor_latitude_deg);
                 CHECK(kernel.get_geodetic_anchor().longitude_deg == one.anchor_longitude_deg);
                 CHECK(facade.validate_native_snapshot_expectation(0, previous).status ==
@@ -270,6 +288,13 @@ TEST_SUITE("environment_fixture_transactions") {
                 CHECK(
                     facade.commit_wind_field({4, 0, 0}, peer) ==
                     (layout ? WindFieldAdmission::Admitted : WindFieldAdmission::SourceNotCurrent));
+                using runtime::environment::TerrainResourceAdmission;
+                const auto resource = resource_request(eastern_root());
+                CHECK(batch.commit_terrain_resource(resource, terrain) ==
+                      TerrainResourceAdmission::SourceNotCurrent);
+                CHECK(batch.commit_terrain_resource(resource, other) ==
+                      (layout ? TerrainResourceAdmission::Admitted
+                              : TerrainResourceAdmission::SourceNotCurrent));
                 const auto replacement = facade.bind_wind_field_writer("replacement", current);
                 CHECK(facade.commit_wind_field({3, 0, 0}, replacement) ==
                       WindFieldAdmission::Admitted);
@@ -351,6 +376,123 @@ TEST_SUITE("environment_fixture_transactions") {
                   facade.native_snapshot_facts(0).state_digest);
             CHECK(facade.wind_field_readout_is_current(source));
         }
+    }
+
+    TEST_CASE("only a successful terrain restore supersedes the target setup writer") {
+        using namespace runtime::contracts;
+        using runtime::environment::TerrainResourceAdmission;
+        SimulationKernel source;
+        REQUIRE(source.load_eastern_plain_terrain_fixture(eastern_root().string()));
+        const auto bytes = serialize_native_terrain_resource_closure(source);
+        WorldBatchRuntime batch(2);
+        auto &target = batch.world_raw_quarantine(0);
+        const auto previous = batch.read_terrain_elevation(0, 0, 0);
+        const auto sibling = batch.read_terrain_elevation(1, 0, 0);
+        const auto writer = batch.bind_terrain_resource_writer("setup", previous);
+        const auto peer = batch.bind_terrain_resource_writer("peer", sibling);
+        const auto request = resource_request(eastern_root());
+        REQUIRE_FALSE(
+            restore_native_terrain_resource_closure(target, {bytes.begin(), bytes.end() - 1}));
+        CHECK(batch.terrain_elevation_readout_is_current(previous));
+        SUBCASE("a rejected restore preserves the right to commit") {
+            CHECK(batch.commit_terrain_resource(request, writer) ==
+                  TerrainResourceAdmission::Admitted);
+        }
+        SUBCASE("intentional replacement is not competing ordinary setup") {
+            REQUIRE(restore_native_terrain_resource_closure(target, {bytes.begin(), bytes.end()}));
+            CHECK_FALSE(batch.terrain_elevation_readout_is_current(previous));
+            CHECK(batch.commit_terrain_resource(request, writer) ==
+                  TerrainResourceAdmission::SourceNotCurrent);
+        }
+        CHECK(batch.terrain_elevation_readout_is_current(sibling));
+        CHECK(batch.commit_terrain_resource(request, peer) == TerrainResourceAdmission::Admitted);
+    }
+
+    TEST_CASE("explicit terrain setup writer has exclusive current scope and one final publisher") {
+        static_assert(
+            !std::is_default_constructible_v<runtime::environment::TerrainResourceWriter>);
+        using Admission = runtime::environment::TerrainResourceAdmission;
+        WorldBatchRuntime runtime(2);
+        WorldBatchRuntime foreign(2);
+        const auto initial = runtime.read_terrain_elevation(0, 0.0, 0.0);
+        const auto sibling = runtime.read_terrain_elevation(1, 0.0, 0.0);
+        const auto request = resource_request(eastern_root());
+        const auto writer = runtime.bind_terrain_resource_writer("scenario.terrain", initial);
+        CHECK(writer.writer_id() == "scenario.terrain");
+        CHECK(writer.world_index() == 0);
+        CHECK_THROWS_AS((void)runtime.bind_terrain_resource_writer("other.producer", initial),
+                        std::logic_error);
+        CHECK(foreign.commit_terrain_resource(request, writer) == Admission::SourceNotCurrent);
+        CHECK(runtime.admit_terrain_resource(request, initial) == Admission::ResourceRejected);
+        CHECK(runtime.terrain_elevation_readout_is_current(initial));
+        CHECK(runtime.terrain_elevation_readout_is_current(sibling));
+
+        // A rejected candidate is no publication and does not consume the chosen
+        // writer. The existing exact-population owner does the actual decoding.
+        auto unsupported = request;
+        unsupported.elevation_unit = "kilometre";
+        CHECK(runtime.commit_terrain_resource(unsupported, writer) ==
+              Admission::UnsupportedSelection);
+        CHECK(runtime.terrain_elevation_readout_is_current(initial));
+        RelocatedFixture broken;
+        RelocatedFixture::change_one_byte(broken.root /
+                                          frozen::kExpectedRastersLandcoverU8.relative_path);
+        CHECK(runtime.commit_terrain_resource(resource_request(broken.root), writer) ==
+              Admission::ResourceRejected);
+        CHECK(runtime.terrain_elevation_readout_is_current(initial));
+        REQUIRE(runtime.commit_terrain_resource(request, writer) == Admission::Admitted);
+        CHECK_FALSE(runtime.terrain_elevation_readout_is_current(initial));
+        CHECK(runtime.terrain_elevation_readout_is_current(sibling));
+        CHECK(runtime.commit_terrain_resource(request, writer) == Admission::SourceNotCurrent);
+
+        // The same native owner still serves actual height/slope consumers; this
+        // write grant never grants a ground runtime or a numerical deformation.
+        const auto published = runtime.read_terrain_elevation(0, 0.0, 0.0);
+        auto &kernel = runtime.world_raw_quarantine(0);
+        CHECK(kernel.get_ground_terrain_observation(0.0, 0.0)[0] == published.elevation_m());
+        const auto next = runtime.bind_terrain_resource_writer("next.setup", published);
+        REQUIRE(runtime.set_terrain_raster_layout(
+            0, IEnvironmentModel::TerrainRasterLayout::ColumnMajor));
+        CHECK(runtime.commit_terrain_resource(request, next) == Admission::SourceNotCurrent);
+        const auto converted = runtime.read_terrain_elevation(0, 0.0, 0.0);
+        const auto replacement =
+            runtime.bind_terrain_resource_writer("after.representation", converted);
+        runtime.reset_world(0);
+        CHECK(runtime.commit_terrain_resource(request, replacement) == Admission::SourceNotCurrent);
+        CHECK(runtime.terrain_elevation_readout_is_current(sibling));
+        CHECK_THROWS_AS((void)runtime.bind_terrain_resource_writer("stale", initial),
+                        std::invalid_argument);
+    }
+
+    TEST_CASE(
+        "terrain writer lifetime releases only its selected authority and not sibling scopes") {
+        using Writer = runtime::environment::TerrainResourceWriter;
+        using Admission = runtime::environment::TerrainResourceAdmission;
+        WorldBatchRuntime runtime(2);
+        const auto initial = runtime.read_terrain_elevation(0, 0.0, 0.0);
+        const auto other = runtime.read_terrain_elevation(1, 0.0, 0.0);
+        const auto sibling_writer = runtime.bind_terrain_resource_writer("sibling.setup", other);
+        {
+            const auto temporary = runtime.bind_terrain_resource_writer("temporary", initial);
+            const auto copy = temporary;
+            CHECK(copy.writer_id() == temporary.writer_id());
+            CHECK_THROWS_AS((void)runtime.bind_terrain_resource_writer("overlap", initial),
+                            std::logic_error);
+        }
+        const auto replacement = runtime.bind_terrain_resource_writer("replacement", initial);
+        CHECK(runtime.commit_terrain_resource(resource_request(eastern_root()), sibling_writer) ==
+              Admission::Admitted);
+        CHECK(runtime.terrain_elevation_readout_is_current(initial));
+        CHECK(runtime.commit_terrain_resource(resource_request(eastern_root()), replacement) ==
+              Admission::Admitted);
+        std::optional<Writer> retired;
+        {
+            WorldBatchRuntime transient(1);
+            retired = transient.bind_terrain_resource_writer(
+                "retired", transient.read_terrain_elevation(0, 0.0, 0.0));
+        }
+        CHECK(runtime.commit_terrain_resource(resource_request(eastern_root()), *retired) ==
+              Admission::SourceNotCurrent);
     }
 
     TEST_CASE("terrain closure and envelope share bounded little-endian fields") {

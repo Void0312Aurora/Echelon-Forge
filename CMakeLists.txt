@@ -786,6 +786,7 @@ if (EF_PRODUCTION_FACADE_ONLY)
     )
     target_link_libraries(ef_py PRIVATE
         ef_facade_backend
+        EchelonForge::kernel
         flecs::flecs
         spdlog::spdlog
         nlohmann_json::nlohmann_json

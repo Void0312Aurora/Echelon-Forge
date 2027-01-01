@@ -123,6 +123,18 @@ class WorldBatchRuntime {
         const runtime::environment::TerrainElevationReadout &readout) const;
     bool set_terrain_raster_layout(std::size_t world_index,
                                    IEnvironmentModel::TerrainRasterLayout layout);
+    runtime::environment::TerrainResourceAdmission
+    admit_terrain_resource(const runtime::environment::TerrainResourceRequest &request,
+                           const runtime::environment::TerrainElevationReadout &expected);
+    // Trusted native setup owner selects one exact replacement contributor.
+    // Binding explicitly grants only this setup write; source/read identities
+    // and Policy decisions never imply it. Operations remain caller-serialized.
+    [[nodiscard]] runtime::environment::TerrainResourceWriter
+    bind_terrain_resource_writer(std::string writer_id,
+                                 const runtime::environment::TerrainElevationReadout &expected);
+    runtime::environment::TerrainResourceAdmission
+    commit_terrain_resource(const runtime::environment::TerrainResourceRequest &request,
+                            const runtime::environment::TerrainResourceWriter &writer);
     [[nodiscard]] runtime::state::ChildOfPartitionReadout
     read_child_of_partition(const WorldEntityRef &root) const;
     [[nodiscard]] bool
