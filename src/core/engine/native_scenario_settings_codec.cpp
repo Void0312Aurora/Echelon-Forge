@@ -554,7 +554,11 @@ bool NativeWorldStateCodec::restore_scenario_settings(SimulationKernel &kernel,
 }
 
 NativeScenarioTransfer NativeWorldStateCodec::capture_scenario_transfer(SimulationKernel &kernel) {
-    constexpr auto scope = TerrainTransferScope::TerrainOnly;
+    return capture_scenario(kernel, TerrainTransferScope::TerrainOnly);
+}
+
+NativeScenarioTransfer NativeWorldStateCodec::capture_scenario(SimulationKernel &kernel,
+                                                               TerrainTransferScope scope) {
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_capture_scenario_pair");
     const auto *factory = kernel.unit_factory();
@@ -585,7 +589,12 @@ NativeScenarioTransfer NativeWorldStateCodec::capture_scenario_transfer(Simulati
 
 bool NativeWorldStateCodec::restore_scenario_transfer(SimulationKernel &kernel,
                                                       const NativeScenarioTransfer &transfer) {
-    constexpr auto scope = TerrainTransferScope::TerrainOnly;
+    return restore_scenario(kernel, transfer, TerrainTransferScope::TerrainOnly);
+}
+
+bool NativeWorldStateCodec::restore_scenario(SimulationKernel &kernel,
+                                             const NativeScenarioTransfer &transfer,
+                                             TerrainTransferScope scope) {
     auto lock = kernel.acquire_composition_operation();
     kernel.ensure_active("state_transfer_restore_scenario_pair");
     if (transfer.terrain.empty())

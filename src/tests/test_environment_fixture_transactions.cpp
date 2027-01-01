@@ -727,6 +727,84 @@ TEST_SUITE("environment_fixture_transactions") {
         CHECK(Codec::capture_scenario_transfer(source) == transfer);
     }
 
+    TEST_CASE("held overlay history restores after the selected files and original owner retire") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        using Layout = IEnvironmentModel::TerrainRasterLayout;
+        runtime::contracts::NativeLocalEntityIndex index;
+        const auto [saved, initial] = [&] {
+            SimulationKernel source;
+            source.reset(817);
+            RelocatedFixture copy;
+            REQUIRE(source.load_eastern_plain_terrain_fixture(copy.root.string()));
+            REQUIRE(source.load_eastern_plain_field_overlay(copy.root.string()));
+            REQUIRE(source.set_terrain_raster_layout(Layout::ColumnMajor));
+            source.set_wind(14.0, 47.0, 2.0);
+            source.set_sun_direction(17.0, 25.0);
+            source.add_zone("selected", 22, 14, 14, 80, 30,
+                            static_cast<int>(IEnvironmentModel::SurfaceType::Concrete));
+            const auto initial = observe(source);
+            REQUIRE(initial.field[0] == 1.0);
+            // Neither capture nor restore may resolve the original location again.
+            REQUIRE(fs::remove(copy.root / frozen::kFieldOverlayJson.relative_path));
+            REQUIRE(fs::remove(copy.root / frozen::kExpectedRastersElevationF32Le.relative_path));
+            CHECK_THROWS((void)Codec::serialize_scenario_settings(source));
+            CHECK_THROWS((void)Codec::serialize_terrain_resource_closure(source));
+            CHECK_THROWS((void)Codec::capture_scenario_transfer(source));
+            return std::pair{Codec::capture_transfer(source, 0, index), initial};
+        }();
+        REQUIRE_FALSE(saved.scenario.terrain.empty());
+        SimulationKernel standalone;
+        const auto original = Codec::capture_scenario_transfer(standalone);
+        CHECK_FALSE(Codec::restore_scenario_transfer(standalone, saved.scenario));
+        CHECK_FALSE(Codec::restore_terrain_resource_closure(
+            standalone, {saved.scenario.terrain.begin(), saved.scenario.terrain.end()}));
+        CHECK_FALSE(SimulationKernelTerrainTestAccess::world_state_mutated(standalone));
+        CHECK(Codec::capture_scenario_transfer(standalone) == original);
+        SimulationKernel first, second;
+        (void)Codec::restore_transfer(first, saved);
+        (void)Codec::restore_transfer(second, saved);
+        CHECK(Codec::capture_transfer(first, 0, index).scenario == saved.scenario);
+        CHECK(Codec::capture_transfer(second, 0, index).scenario == saved.scenario);
+        CHECK(observe(first).field == initial.field);
+        CHECK(observe(first).transition == initial.transition);
+        CHECK(observe(first).terrain == initial.terrain);
+        REQUIRE(first.set_terrain_raster_layout(Layout::ColumnMajor));
+        CHECK(Codec::capture_transfer(first, 0, index).scenario == saved.scenario);
+        REQUIRE(first.set_terrain_raster_layout(Layout::RowMajor));
+        CHECK(observe(first).field == initial.field);
+        REQUIRE(first.load_eastern_plain_terrain_fixture(eastern_root().string()));
+        CHECK(observe(first).field[0] == 0.0);
+        CHECK(observe(second).field == initial.field);
+        CHECK(Codec::capture_transfer(second, 0, index).scenario == saved.scenario);
+    }
+
+    TEST_CASE("held overlay history survives a flat profile without becoming a terrain input") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source, receiver;
+        REQUIRE(source.load_eastern_plain_terrain_fixture(eastern_root().string()));
+        const auto raster = observe(source);
+        source.set_terrain_type("flat");
+        const auto flat = observe(source);
+        REQUIRE(source.load_eastern_plain_field_overlay(eastern_root().string()));
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto saved = Codec::capture_transfer(source, 0, ids);
+        (void)Codec::restore_transfer(receiver, saved);
+        const auto restored = observe(receiver);
+        CHECK(restored.field[0] == 1.0);
+        CHECK(restored.field == observe(source).field);
+        CHECK(restored.terrain == flat.terrain);
+        CHECK(restored.transition == flat.transition);
+        CHECK_FALSE(receiver.set_terrain_raster_layout(
+            IEnvironmentModel::TerrainRasterLayout::ColumnMajor));
+        receiver.set_terrain_type("legacy");
+        const auto active = observe(receiver);
+        CHECK(active.field == restored.field);
+        CHECK(active.terrain == raster.terrain);
+        CHECK(active.transition == raster.transition);
+        CHECK(Codec::capture_transfer(receiver, 0, ids).scenario != saved.scenario);
+        CHECK(Codec::capture_transfer(source, 0, ids).scenario == saved.scenario);
+    }
+
     TEST_CASE("held overlay history never grants a standalone restore or a different population") {
         using Scope = runtime::environment::TerrainTransferScope;
         using Closure = runtime::environment::TerrainResourceClosure;

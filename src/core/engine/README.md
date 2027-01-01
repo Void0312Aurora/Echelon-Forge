@@ -113,6 +113,31 @@ services must refer to the live owner, and populated value columns must belong
 to `SimObject` tables. This check does not serialize provider pointers or grant
 snapshot support to a new execution profile.
 
+`capture_transfer` and `restore_transfer` join those checks to the World, RNG,
+clock, scenario and event history for the default CPU profile with built-in
+definitions. A receiver must be fresh and unpublished, with matching composition,
+executable graph, domains, phase policy and realized scheduler. Discard it if
+installation fails. This internal path does not change facade snapshot or branch
+eligibility, nor provide rollback of an in-place import.
+
+### Bounded event history
+
+The [native transfer](native_engagement_history.cpp) copies the recorder's
+14 typed lists in insertion order, the next id, the pending association and
+both rewind markers. A sorted export would change eviction and reverse lookup.
+The transfer uses the existing DTO field lists to visit nested values for
+identity and rebinding. Live references become slots keyed by the same
+logical rows as the World capture. As for component references, a retired
+local handle in range is cleared only in the copy. A foreign World slot,
+a live row outside the population or an unresolved id rejects capture.
+
+Before installation the codec checks for a pristine recorder and matches
+history identity, World payload, episode seed, step and clock. It resolves
+slots against the restored rows and gives the new recorder its own lists.
+A complete re-export must match before publication. This same-build value is
+not a durable log, an extension of the standalone ECS payload or a grant.
+See the [codec tests](../../tests/test_native_world_state_codec.cpp).
+
 ## Dependency Direction
 
 This layer may depend on `systems/`, `models/`, `components/`, `content/`, and `core/interfaces`. It does not depend on `runtime/facade` or `interfaces/python`.

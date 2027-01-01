@@ -9,6 +9,10 @@
 #include "core/engine/engagement_event_types.h"
 #include "core/interfaces/engagement_event_store.h"
 
+namespace runtime::contracts {
+struct NativeWorldStateCodec;
+}
+
 class SimulationKernelEngagementEventStore final : public IEngagementEventStore {
   public:
     explicit SimulationKernelEngagementEventStore(flecs::world &ecs);
@@ -54,6 +58,8 @@ class SimulationKernelEngagementEventStore final : public IEngagementEventStore 
     void clear() override;
 
   private:
+    // Only a complete, operation-locked native transfer can install history.
+    friend struct runtime::contracts::NativeWorldStateCodec;
     void reset_if_event_clock_rewound(double event_time_s);
 
     flecs::world &ecs_;

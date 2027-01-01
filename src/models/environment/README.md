@@ -102,9 +102,13 @@ geometry; a caller-recomputed digest does not select arbitrary data. Failure
 preserves target data, source revisions and mutation state. Success advances the
 receiver's own revisions, never copies a source epoch or writer authority.
 
-The standalone terrain and paired scenario operations reject an active overlay.
-Only the internal World-history format distinguishes supported held metadata.
-Neither the transfer nor the readout changes Ground behavior.
+Only the internal `NativeWorldStateCodec::capture_transfer` path can retain the
+already loaded Eastern companion together with the terrain. Environment checks
+its original length and file pin and decodes the geometry against the receiving
+raster. It does not reopen the source directory or copy the old region index.
+A separate `flat` profile suppresses the raster without erasing held metadata.
+Standalone settings, terrain and scenario-pair operations reject an active overlay.
+The facade branch path remains settings-only. No Ground behavior is added.
 
 An empty terrain-only payload means no selected resource. It succeeds without
 mutation only when the receiver also has no external terrain and can export
