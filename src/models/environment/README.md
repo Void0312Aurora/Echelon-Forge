@@ -108,7 +108,7 @@ its original length and file pin and decodes the geometry against the receiving
 raster. It does not reopen the source directory or copy the old region index.
 A separate `flat` profile suppresses the raster without erasing held metadata.
 Standalone settings, terrain and scenario-pair operations reject an active overlay.
-The facade branch path remains settings-only. No Ground behavior is added.
+Default CPU facade branches use the complete native transfer instead. No Ground behavior is added.
 
 An empty terrain-only payload means no selected resource. It succeeds without
 mutation only when the receiver also has no external terrain and can export

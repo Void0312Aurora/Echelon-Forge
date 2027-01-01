@@ -347,8 +347,37 @@ TEST_SUITE("unit_catalog_admission") {
         REQUIRE(ids.size() == 3);
         CHECK(std::all_of(ids.begin(), ids.end(), [](auto id) { return id != 0; }));
         CHECK_FALSE(facade.load_database(fixture.root.string()));
-        // The public branch has no catalog transfer contract yet.
-        CHECK_THROWS((void)facade.native_snapshot_expectation());
+        const auto expected = facade.native_snapshot_expectation();
+        CHECK(facade.validate_native_snapshot_expectation(0, expected).current());
+        auto fork = facade.fork_native_branch_if_current(0, expected, std::string(64, 'a'), 4);
+        REQUIRE(fork.status == RuntimeNativeBranchForkStatus::Forked);
+        auto branch = std::move(fork.branch);
+        REQUIRE(branch);
+        auto &child_kernel =
+            runtime::facade::testing::RuntimeFacadeTestAccess::native_branch_kernel(*branch);
+        const auto retained =
+            runtime::contracts::NativeWorldStateCodec::retained_unit_catalog(child_kernel);
+        REQUIRE(retained);
+        // The unbound scalar wire codec must not imply it transferred Content.
+        CHECK_THROWS(runtime::contracts::serialize_native_scenario_settings(child_kernel));
+        CHECK_FALSE(runtime::contracts::NativeWorldStateCodec::serialize_scenario_settings(
+                        child_kernel, retained)
+                        .empty());
+        CatalogFixture other;
+        other.simple();
+        const auto other_request = other.request();
+        const auto independent_snapshot =
+            content::read_unit_catalog(other_request.manifest_path, other_request.catalog_id,
+                                       other_request.exact_version, other_request.manifest_pin);
+        CHECK(independent_snapshot->manifest_sha256() == retained->manifest_sha256());
+        CHECK_THROWS(runtime::contracts::NativeWorldStateCodec::serialize_scenario_settings(
+            child_kernel, independent_snapshot));
+        CHECK(branch->snapshot_facts().state_digest == facade.native_snapshot_facts().state_digest);
+        CHECK(branch->step_pilot_actions({}));
+        auto saved = branch->checkpoint();
+        REQUIRE(saved);
+        CHECK(saved->snapshot_facts().state_digest == branch->snapshot_facts().state_digest);
+        CHECK(facade.validate_native_snapshot_expectation(0, expected).current());
         RuntimeFacade independent(1);
         WorldSpawnRequest builtin{};
         builtin.type_name = "Facility";

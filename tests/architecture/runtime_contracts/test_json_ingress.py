@@ -34,8 +34,6 @@ EXCEPTIONS = {
     3, "is a separate leaf that passes its own 16-level, 4 KiB limits, or reads its own output"),
   "src/runtime/facade/runtime_facade.cpp": (
     1, "re-reads an execution plan already admitted through the ingress"),
-  "src/runtime/facade/runtime_facade_native_owner.cpp": (
-    2, "reads the world state this process has just serialized"),
 }
 
 

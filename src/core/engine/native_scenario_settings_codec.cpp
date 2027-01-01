@@ -538,6 +538,15 @@ NativeWorldStateCodec::retained_unit_catalog(SimulationKernel &kernel) {
     return factory ? factory->retained_unit_catalog() : nullptr;
 }
 
+std::string NativeWorldStateCodec::retained_unit_catalog_identity(SimulationKernel &kernel) {
+    const auto catalog = retained_unit_catalog(kernel);
+    return catalog ? echelon_forge::kernel::sha256_hex(
+                         Json::array({catalog->catalog_id(), catalog->exact_version(),
+                                      catalog->manifest_sha256()})
+                             .dump())
+                   : std::string{};
+}
+
 bool NativeWorldStateCodec::restore_scenario_settings(SimulationKernel &kernel,
                                                       const std::vector<std::uint8_t> &payload) {
     auto lock = kernel.acquire_composition_operation();

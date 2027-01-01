@@ -32,7 +32,7 @@ ground movement、sensing、fires、damage 或 full ground runtime 已可用。
 设置前可用 `admit_unit_catalog(UnitCatalogRequest)` 为 CPU 批次选择完整的
 [单位目录](../../../docs/systems/content/unit_catalog_admission.md)。调用方应检查
 `result.admitted()`。拒绝时原有定义表保持不变，其他后端返回 `UnsupportedBackend`。
-这不为已选目录开放公共快照或分支接口。
+原生预期与分支保留该目录，不迁移旧式可变定义表。
 
 `resolve_default_loadout_station(world_index, platform, store)` 从运行中的工厂读取
 配置，返回匹配该挂载物的最小挂点编号，支持一个挂点配置多个挂载物。名称或挂载物
@@ -146,17 +146,14 @@ owner 与 codec 检查。不创建子世界，结果为 `Current`、`RetiredExpe
 Current 仅表示该次检查时当前，不赋予持续 lease、转移权或其他 owner
 权限。Python 的 `facts` 返回独立副本，不提供预期对象的公开构造和持久化。
 
-现有 clone/checkpoint 不再仅依赖逐项 restore 的成功返回。未发布的 child
-必须通过原有 codec 重新导出相同的 canonical logical world、RNG、clock
-及 scenario-settings payload，并具有相同的实际 executable graph、domain
-mask、phase policy。scope-local incarnation、generation 和 Flecs id
-独立，未承诺转移任意 provider 状态或 manifest metadata。任何不一致均
-拒绝该 child，而不是发布非完整的 owner。继续拒绝原有不支持的
-MechanismReferenceV1 world transfer 和不可重现的 scenario settings。
-Python 还公开同一现有 guarded fork，返回原生结果的只读 status/diagnostic，
-通过一次性的 `take_branch()` 获取独立 child；拒绝或已取出的结果没有 child。
-不引入新的历史 restore 或调度能力，不扩大原有 profile/resource admission。重新导出有额外验证开销，不构成新的
-性能资格声明。
+默认 CPU 分支和嵌套检查点都使用[原生迁移](../../core/engine/README.zh.md#有界事件历史)。
+预期同时绑定时钟、场景、选定地形与目录、有界事件、组合和实际调度。即使步号及独立
+facts 不变，记录器变化也可使预期失效。接收端重新导出一致后方可发布；按逻辑行键重绑
+实体，不用全局名称查找，不同父级下的同名子实体互不混淆。
+
+支持内置定义或已准入的保留目录、Eastern Plain 栅格及已选伴随层。旧式可变定义、未提交
+的执行状态、不支持的组件分布和参考物理配置（包括空 World）仍拒绝迁移。不会转移旧的
+写入权、所有者代次或可变文件路径。Python 的 `take_branch()` 只能取出一次独立子分支。
 
 ## Owner-scoped State source readout
 

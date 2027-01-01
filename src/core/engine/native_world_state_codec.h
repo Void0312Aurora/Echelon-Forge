@@ -131,6 +131,8 @@ struct NativeWorldStateCodec {
         const std::shared_ptr<const ::content::UnitCatalogSnapshot> &bound_catalog = {});
     [[nodiscard]] static std::shared_ptr<const ::content::UnitCatalogSnapshot>
     retained_unit_catalog(SimulationKernel &kernel);
+    // Owner-projected identity only; the facade never interprets Content fields.
+    [[nodiscard]] static std::string retained_unit_catalog_identity(SimulationKernel &kernel);
     [[nodiscard]] static bool restore_scenario_settings(SimulationKernel &kernel,
                                                         const std::vector<std::uint8_t> &payload);
     // Exact selected Environment resource closure. An empty payload means the
