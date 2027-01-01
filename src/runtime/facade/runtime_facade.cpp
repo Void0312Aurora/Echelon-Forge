@@ -470,25 +470,12 @@ RuntimeNativeWorldCheckpoint::RuntimeNativeWorldCheckpoint(
     : state_(std::move(state)) {}
 
 std::size_t RuntimeNativeWorldCheckpoint::world_count() const noexcept {
-    return state_->checkpoint.worlds.size();
+    return state_->checkpoint.world_count();
 }
 
 bool RuntimeNativeWorldCheckpoint::same_state_as(
     const RuntimeNativeWorldCheckpoint &other) const noexcept {
-    const auto &a = state_->checkpoint;
-    const auto &b = other.state_->checkpoint;
-    if (a.plan != b.plan || a.selection != b.selection ||
-        a.catalog_identity != b.catalog_identity || a.worlds.size() != b.worlds.size())
-        return false;
-    for (std::size_t i = 0; i < a.worlds.size(); ++i) {
-        const auto &x = a.worlds[i];
-        const auto &y = b.worlds[i];
-        if (x.step != y.step || x.world != y.world || x.rng != y.rng || x.clock != y.clock ||
-            x.scenario != y.scenario || x.execution != y.execution ||
-            x.episode_seed != y.episode_seed || x.events.identity != y.events.identity)
-            return false;
-    }
-    return true;
+    return state_->checkpoint.same_state_as(other.state_->checkpoint);
 }
 
 RuntimeNativeWorldCheckpoint
@@ -515,7 +502,8 @@ RuntimeFacade::capture_world_batch(const std::vector<RuntimeNativeSnapshotExpect
 
 RuntimeRestoredBatch
 RuntimeFacade::restore_world_batch(const RuntimeNativeWorldCheckpoint &checkpoint) {
-    RuntimeFacade receiver(checkpoint.world_count(), checkpoint.state_->checkpoint.plan);
+    RuntimeFacade receiver(checkpoint.world_count(),
+                           checkpoint.state_->checkpoint.execution_plan());
     auto refs = receiver.runtime_->restore_world_batch(checkpoint);
     verify_certified_realized_identities(*receiver.identity_, *receiver.runtime_);
     return {std::move(receiver), std::move(refs)};

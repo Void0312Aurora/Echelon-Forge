@@ -13,6 +13,7 @@
 #include "systems/system_contribution_registry.h"
 
 class SimulationKernel;
+class WorldBatchRuntime;
 namespace content {
 class UnitCatalogSnapshot;
 }
@@ -98,6 +99,14 @@ struct NativeWorldTransfer {
 // One immutable cohort: no caller can splice unrelated per-World captures.
 // A roster is ordered across Worlds, and a logical key is only World-local.
 struct NativeWorldBatchCheckpoint {
+    [[nodiscard]] std::size_t world_count() const noexcept { return worlds.size(); }
+    [[nodiscard]] std::uint64_t step_at(std::size_t index) const { return worlds.at(index).step; }
+    [[nodiscard]] const std::string &execution_plan() const noexcept { return plan; }
+    [[nodiscard]] bool same_state_as(const NativeWorldBatchCheckpoint &other) const noexcept;
+
+  private:
+    friend class ::WorldBatchRuntime;
+    NativeWorldBatchCheckpoint() = default;
     std::vector<NativeWorldTransfer> worlds;
     std::string plan;
     std::string catalog_identity;

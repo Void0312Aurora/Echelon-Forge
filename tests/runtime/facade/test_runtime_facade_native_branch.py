@@ -153,6 +153,36 @@ def test_single_world_preserves_in_flight_builtin_aircraft_command_without_reiss
     assert phases == [False, False, False, True, True]
 
 
+def test_batch_checkpoint_restores_interleaved_refs_and_independent_owners() -> None:
+    source = ef_py.RuntimeFacade(2)
+    setup = ef_py.BatchWorldSetupRequest()
+    setup.seeds = [23, 42]
+    spawns = []
+    for index, world in enumerate((0, 1, 0)):
+        spawn = ef_py.WorldSpawnRequest()
+        spawn.type_name, spawn.world_index = "Aircraft", world
+        spawn.x, spawn.z, spawn.vy = 100.0 * (index + 1), 1200, 150
+        spawns.append(spawn)
+    setup.spawn_requests = spawns
+    ids = source.apply_world_setup(setup).entity_ids
+    roster = []
+    for index in (2, 1, 0):
+        ref = ef_py.WorldEntityRef()
+        ref.world_index, ref.entity_id = spawns[index].world_index, ids[index]
+        roster.append(ref)
+    expected = [source.native_snapshot_expectation(i) for i in range(2)]
+    saved = source.capture_world_batch(expected, roster)
+    assert saved.world_count == 2
+    source.reset_batch()
+    child, mapped = ef_py.RuntimeFacade.restore_world_batch(saved)
+    assert [ref.world_index for ref in mapped] == [0, 1, 0]
+    assert [obs.x for obs in child.get_agent_observations_batch(mapped)] == [300.0, 200.0, 100.0]
+    current = [child.native_snapshot_expectation(i) for i in range(2)]
+    assert saved.same_state_as(child.capture_world_batch(current, mapped))
+    with pytest.raises(ValueError):
+        child.capture_world_batch(expected, mapped)
+
+
 def test_native_branch_preserves_agent_handles_across_restore_and_nested_fork() -> None:
     facade = ef_py.RuntimeFacade(1)
     setup = ef_py.BatchWorldSetupRequest()

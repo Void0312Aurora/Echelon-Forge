@@ -435,8 +435,8 @@ std::vector<WorldEntityRef>
 FlecsCpuBackend::restore_world_batch(const RuntimeNativeWorldCheckpoint &checkpoint) {
     const auto &state = checkpoint.state_->checkpoint;
     auto refs = runtime_.restore_world_batch(state);
-    for (std::size_t i = 0; i < state.worlds.size(); ++i) {
-        native_step_sequences_.at(i) = state.worlds[i].step;
+    for (std::size_t i = 0; i < state.world_count(); ++i) {
+        native_step_sequences_.at(i) = state.step_at(i);
     }
     return refs;
 }

@@ -344,6 +344,24 @@ void WorldBatchRuntime::resize(size_t world_count) {
     }
 }
 
+bool runtime::contracts::NativeWorldBatchCheckpoint::same_state_as(
+    const NativeWorldBatchCheckpoint &other) const noexcept {
+    const auto &a = *this;
+    const auto &b = other;
+    if (a.plan != b.plan || a.selection != b.selection ||
+        a.catalog_identity != b.catalog_identity || a.worlds.size() != b.worlds.size())
+        return false;
+    for (std::size_t i = 0; i < a.worlds.size(); ++i) {
+        const auto &x = a.worlds[i];
+        const auto &y = b.worlds[i];
+        if (x.step != y.step || x.world != y.world || x.rng != y.rng || x.clock != y.clock ||
+            x.scenario != y.scenario || x.execution != y.execution ||
+            x.episode_seed != y.episode_seed || x.events.identity != y.events.identity)
+            return false;
+    }
+    return true;
+}
+
 runtime::contracts::NativeWorldBatchCheckpoint
 WorldBatchRuntime::capture_world_batch(const std::vector<std::uint64_t> &steps,
                                        const std::vector<WorldEntityRef> &refs) {
@@ -414,7 +432,9 @@ std::vector<WorldEntityRef> WorldBatchRuntime::restore_world_batch(
     const auto &catalog = checkpoint.worlds.front().catalog;
     std::vector<std::unordered_map<std::string, std::size_t>> slots(count);
     for (std::size_t i = 0; i < count; ++i) {
-        if (checked_world(i).world_state_mutated_ || checkpoint.worlds[i].catalog != catalog) {
+        auto &receiver = checked_world(i);
+        if (receiver.world_state_mutated_ || receiver.ecs.count<SimObject>() != 0 ||
+            checkpoint.worlds[i].catalog != catalog) {
             throw std::invalid_argument(
                 "native checkpoint requires fresh Worlds and a shared catalog");
         }
