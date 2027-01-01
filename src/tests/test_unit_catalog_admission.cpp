@@ -1,3 +1,4 @@
+#include "components/basic/stable_identity.h"
 #include "components/basic/tags.h"
 #include "core/engine/testing/simulation_kernel_composition_test_access.h"
 #include "core/engine/world_batch_runtime.h"
@@ -18,6 +19,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <utility>
 
 namespace {
@@ -463,6 +465,132 @@ TEST_SUITE("unit_catalog_admission") {
         CHECK(actual.clock == expected.clock);
         CHECK(actual.scenario == expected.scenario);
         CHECK(actual.events.identity == expected.events.identity);
+    }
+
+    TEST_CASE("selected catalog and raster continue with repeated station names across roots") {
+        using Access = runtime::facade::testing::RuntimeFacadeTestAccess;
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        namespace frozen = environment::eastern_plain;
+        CatalogFixture fixture;
+        fixture.add("platform.json",
+                    {{"name", "SelectedAircraft"},
+                     {"type", "Aircraft"},
+                     {"hardpoints", json::array({{{"station_id", 3}, {"capacity_kg", 50.0}}})},
+                     {"default_loadout", {{"3", json::array({"Store", "Store"})}}}});
+        fixture.add("store.json", {{"name", "Store"}, {"type", "Missile"}, {"mass_kg", 10.0}});
+        RuntimeFacade facade(1);
+        const auto admission = facade.admit_unit_catalog(fixture.request());
+        REQUIRE_MESSAGE(admission.admitted(), admission.diagnostic);
+        fixture.write("platform.json", "removed after admission");
+        WorldSpawnRequest first{};
+        first.type_name = "SelectedAircraft";
+        first.entity_name = "Zulu";
+        first.z = 1500;
+        first.vy = 170;
+        auto second = first;
+        second.entity_name = "Alpha";
+        second.x = 200;
+        BatchWorldSetupRequest setup;
+        setup.seeds = {37};
+        setup.time_steps = {0.125};
+        setup.spawn_requests = {first, second};
+        const auto ids = facade.apply_world_setup(setup).entity_ids;
+        REQUIRE(ids.size() == 2);
+        const auto root = fs::path(EF_SOURCE_ROOT) /
+                          "tests/scenario/fixtures/environment_substrate/arnis_bundle_v1/"
+                          "eastern_plain_infantry_phase1";
+        runtime::environment::TerrainResourceRequest request{
+            "eastern_plain.metric_terrain",
+            "1",
+            {"raw-file-sha256.v1", std::string(frozen::kExpectedBundleJson.sha256)},
+            root.string(),
+            std::string(frozen::kHorizontalFrame),
+            std::string(frozen::kVerticalDatum),
+            "metre",
+            std::string(frozen::kTileId)};
+        REQUIRE(facade.admit_terrain_resource(request, facade.read_terrain_elevation(0, 0, 0)) ==
+                runtime::environment::TerrainResourceAdmission::Admitted);
+        REQUIRE(facade.set_terrain_raster_layout(
+            0, IEnvironmentModel::TerrainRasterLayout::ColumnMajor));
+        facade.step_batch();
+        const auto a = facade.read_child_of_partition({0, ids[0]});
+        const auto b = facade.read_child_of_partition({0, ids[1]});
+        REQUIRE(a.nodes().size() == 3);
+        REQUIRE(b.nodes().size() == 3);
+        auto &source = Access::world_batch_runtime(facade).world_raw_quarantine(0);
+        const auto stations = [](SimulationKernel &kernel) {
+            // Keep the real factory's unnamed roots. Check every local name
+            // against both stable serials rather than guessing a lookup path.
+            std::map<std::pair<std::uint64_t, std::string>, std::uint64_t> rows;
+            auto lease = kernel.acquire_world_lease();
+            auto &world = lease.world();
+            world.each([&](flecs::entity entity, const SimObject &, const StableEntitySerial &id) {
+                const auto parent = ecs_get_target(world.c_ptr(), entity.id(), EcsChildOf, 0);
+                if (!parent) return;
+                const auto *root_id = world.entity(parent).get<StableEntitySerial>();
+                const auto *name = ecs_get_name(world.c_ptr(), entity.id());
+                REQUIRE(root_id);
+                REQUIRE(name);
+                CHECK(ecs_lookup_child(world.c_ptr(), parent, name) == entity.id());
+                CHECK(rows.emplace(std::make_pair(root_id->value, name), id.value).second);
+            });
+            return rows;
+        };
+        const auto original = stations(source);
+        REQUIRE(original.size() == 4);
+        const auto catalog = Codec::retained_unit_catalog(source);
+        REQUIRE(catalog);
+        const auto scenario = Codec::capture_scenario_transfer(source, catalog);
+        REQUIRE_FALSE(scenario.terrain.empty());
+        const auto expected = facade.native_snapshot_expectation();
+        const auto history = facade.capture_single_world(expected, {ids[1], ids[0]});
+        auto [receiver, remapped] = RuntimeFacade::restore_single_world(history);
+        REQUIRE(remapped.size() == 2);
+        auto &resumed = Access::world_batch_runtime(receiver).world_raw_quarantine(0);
+        CHECK(Codec::retained_unit_catalog(resumed) == catalog);
+        CHECK(Codec::capture_scenario_transfer(resumed, catalog) == scenario);
+        CHECK(stations(resumed) == original);
+        CHECK(history.same_state_as(
+            receiver.capture_single_world(receiver.native_snapshot_expectation(), remapped)));
+        auto result = facade.fork_native_branch_if_current(0, expected, std::string(64, 'a'), 8);
+        REQUIRE_MESSAGE(result.status == RuntimeNativeBranchForkStatus::Forked, result.diagnostic);
+        REQUIRE(result.branch);
+        auto saved = result.branch->checkpoint();
+        REQUIRE(saved);
+        auto nested = saved->fork_native_branch(std::string(64, 'b'), 5);
+        REQUIRE(nested);
+        CHECK(facade.validate_native_snapshot_expectation(0, expected).current());
+        CHECK(facade.child_of_partition_is_current(a));
+        CHECK(facade.child_of_partition_is_current(b));
+        for (auto *branch : {result.branch.get(), saved.get(), nested.get()}) {
+            auto &restored = Access::native_branch_kernel(*branch);
+            CHECK(Codec::retained_unit_catalog(restored) == catalog);
+            CHECK(Codec::capture_scenario_transfer(restored, catalog) == scenario);
+            CHECK(restored.get_ground_terrain_observation(0, 0) ==
+                  source.get_ground_terrain_observation(0, 0));
+            CHECK(stations(restored) == original);
+        }
+        const auto held = saved->snapshot_expectation();
+        for (int i = 0; i < 4; ++i) {
+            facade.step_batch();
+            receiver.step_batch();
+            CHECK(receiver.native_snapshot_facts() == facade.native_snapshot_facts());
+            REQUIRE(result.branch->step_pilot_actions({}));
+            REQUIRE(nested->step_pilot_actions({}));
+            CHECK(result.branch->snapshot_facts() == facade.native_snapshot_facts());
+            CHECK(nested->snapshot_facts() == facade.native_snapshot_facts());
+            CHECK(Codec::serialize_clock(Access::native_branch_kernel(*nested), i + 2, i + 3) ==
+                  Codec::serialize_clock(source, i + 2, i + 3));
+        }
+        facade.reset_batch();
+        CHECK_FALSE(facade.child_of_partition_is_current(a));
+        CHECK(saved->validate_snapshot_expectation(held).current());
+        REQUIRE(nested->step_pilot_actions({}));
+        CHECK_FALSE(nested->step_pilot_actions({}));
+        CHECK(Codec::capture_scenario_transfer(Access::native_branch_kernel(*saved), catalog) ==
+              scenario);
+        receiver.resize(2);
+        CHECK(receiver.resolve_default_loadout_station(1, "SelectedAircraft", "Store") == 3);
     }
 
     TEST_CASE("transfer binds the actual selected catalog even for byte-identical selections") {

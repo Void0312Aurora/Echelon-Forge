@@ -329,6 +329,11 @@ catalog identity and ordered selection. It does not compare local handles or
 validate current ownership. This is a same-build, in-process value, not a file
 format. Hosts must serialize calls as for branch operations.
 
+For exactly one World, `capture_single_world(expected, entity_ids)` and
+`RuntimeFacade.restore_single_world(checkpoint)` use the same batch operation
+and return the new facade and ordered local IDs. Unlike a live expectation,
+a saved checkpoint can be restored after source reset or destruction.
+
 ## Exact metric Field setup
 
 `admit_terrain_resource(request, expected)` is a synchronous selected-resource

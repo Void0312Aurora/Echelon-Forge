@@ -309,6 +309,15 @@ void bind_runtime_facade(nb::module_ &m) {
                 return nb::make_tuple(std::move(result.facade), std::move(result.refs));
             },
             nb::arg("checkpoint"))
+        .def("capture_single_world", &RuntimeFacade::capture_single_world, nb::arg("expected"),
+             nb::arg("entity_ids"))
+        .def_static(
+            "restore_single_world",
+            [](const RuntimeNativeWorldCheckpoint &checkpoint) {
+                auto result = RuntimeFacade::restore_single_world(checkpoint);
+                return nb::make_tuple(std::move(result.facade), std::move(result.entity_ids));
+            },
+            nb::arg("checkpoint"))
         .def("validate_native_snapshot_expectation",
              &RuntimeFacade::validate_native_snapshot_expectation, nb::arg("world_index"),
              nb::arg("expected"))

@@ -99,6 +99,54 @@ def test_maintained_facade_exposes_native_identity_and_isolated_child_branch() -
     assert checkpoint.fork_native_branch("b" * 64, 1).valid()
 
 
+def test_single_world_preserves_in_flight_builtin_aircraft_command_without_reissuing() -> None:
+    source = ef_py.RuntimeFacade(1)
+    setup = ef_py.BatchWorldSetupRequest()
+    setup.seeds, setup.time_steps = [23], [0.05]
+    spawn = ef_py.WorldSpawnRequest()
+    spawn.type_name, spawn.entity_name, spawn.z, spawn.vy = "Aircraft", "Delayed", 1200, 220
+    spawn.side, spawn.is_agent = ef_py.Side.Blue, True
+    setup.spawn_requests = [spawn]
+    entity, = source.apply_world_setup(setup).entity_ids
+    command = ef_py.MissionCommand()
+    command.active, command.command_code, command.authorization_to_fire = True, 2, False
+    command.cmd_heading_deg, command.cmd_altitude_m, command.cmd_speed_mps = 75, 1350, 180
+    assignment = ef_py.WorldMissionCommandMaintainedAssignment()
+    assignment.world_index, assignment.entity_id = 0, entity
+    assignment.mission_command = ef_py.mission_command_maintained_batch_contract(command)
+    source.set_mission_commands_maintained_batch([assignment])
+
+    def capture(owner, local_id):
+        return owner.capture_single_world(owner.native_snapshot_expectation(0), [local_id])
+
+    def read(owner, local_id):
+        ref = ef_py.WorldEntityRef()
+        ref.world_index, ref.entity_id = 0, local_id
+        core = owner.get_mission_commands_maintained_batch([ref])[0].shared_core
+        clock = owner.get_agent_observations_batch([ref])[0].sim_time
+        return clock, (core.active, core.command_code, core.cmd_heading_deg,
+                       core.cmd_altitude_m, core.cmd_speed_mps, core.authorization_to_fire)
+
+    # The built-in 0.2 s link already exists even when is_agent is set. Capture
+    # after one step so resetting the delay at restore would miss the deadline.
+    source.step_batch()
+    child, (local_id,) = ef_py.RuntimeFacade.restore_single_world(capture(source, entity))
+    phases = []
+    for step in range(1, 6):
+        if step > 1:
+            source.step_batch()
+            child.step_batch()
+        clock, fields = read(source, entity)
+        assert read(child, local_id) == (clock, fields)
+        assert capture(source, entity).same_state_as(capture(child, local_id))
+        if clock < 0.2:
+            assert fields[:2] == (False, 0)
+        else:
+            assert fields == (True, 2, 75, 1350, 180, False)
+        phases.append(fields[0])
+    assert phases == [False, False, False, True, True]
+
+
 def test_batch_checkpoint_restores_interleaved_refs_and_independent_owners() -> None:
     source = ef_py.RuntimeFacade(2)
     setup = ef_py.BatchWorldSetupRequest()
