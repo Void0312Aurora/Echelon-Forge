@@ -2,10 +2,13 @@
 
 #include "core/interfaces/environment_model.h"
 #include "core/engine/testing/simulation_kernel_terrain_test_access.h"
+#include "core/engine/world_batch_runtime.h"
+#include "models/environment/eastern_plain_fixture_data.h"
 #include "runtime/facade/internal/testing/runtime_facade_test_access.h"
 #include "runtime/facade/runtime_facade.h"
 #include "tests/terrain_raster_fixture.h"
 
+#include <filesystem>
 #include <limits>
 #include <type_traits>
 
@@ -14,6 +17,7 @@ using Bounds = runtime::environment::TerrainCellBounds;
 using Region = runtime::environment::TerrainElevationRegion;
 using Relation = runtime::environment::TerrainRegionRelation;
 using Access = environment::DefaultEnvironmentTestAccess;
+namespace frozen = environment::eastern_plain;
 
 auto data() {
     auto v = terrain_raster_fixture::raster_data(
@@ -26,6 +30,10 @@ auto model() {
     auto env = make_default_environment_model();
     if (!Access::replace_raster(*env, data())) throw std::runtime_error("region fixture rejected");
     return env;
+}
+auto root() {
+    return std::filesystem::path(EF_SOURCE_ROOT) / "tests/scenario/fixtures/environment_substrate/"
+                                                   "arnis_bundle_v1/eastern_plain_infantry_phase1";
 }
 } // namespace
 
@@ -211,5 +219,27 @@ TEST_SUITE("terrain_elevation_regions") {
         CHECK(blocked.blocking_x == 10);
         CHECK(blocked.blocking_terrain_height_m == 103);
         CHECK(blocked.blocking_ray_height_m == 102);
+    }
+
+    TEST_CASE("selected native receiver rebuilds regions without copying source handles or "
+              "mutating resources") {
+        auto source = make_default_environment_model(), receiver = make_default_environment_model();
+        REQUIRE(environment::load_eastern_plain_terrain_fixture(*source, root()));
+        runtime::environment::TerrainResourceClosure before, after;
+        REQUIRE(environment::export_eastern_plain_terrain_closure(*source, &before));
+        const auto region = source->read_terrain_elevation_region({0, 0, 10, 10});
+        REQUIRE(region);
+        REQUIRE(environment::export_eastern_plain_terrain_closure(*source, &after));
+        CHECK(before.payload == after.payload);
+        REQUIRE(environment::restore_eastern_plain_terrain_closure(*receiver, after));
+        CHECK_FALSE(Access::cached_elevation_partitions(*receiver));
+        CHECK_FALSE(receiver->correspond_terrain_elevation_region(*region));
+        const auto own = receiver->read_terrain_elevation_region(region->bounds());
+        REQUIRE(own);
+        CHECK(own->minimum_m() == region->minimum_m());
+        CHECK(own->maximum_m() == region->maximum_m());
+        CHECK(own->semantics() == region->semantics());
+        CHECK_FALSE(own->source().same_state_instance(region->source()));
+        CHECK(receiver->terrain_elevation_region_is_current(*own));
     }
 }

@@ -11,6 +11,7 @@
 
 #include <bit>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <vector>
 #include <algorithm>
@@ -18,6 +19,7 @@
 #include <limits>
 #include <stdexcept>
 #include <numbers>
+#include <type_traits>
 
 #include <nlohmann/json.hpp>
 
@@ -53,6 +55,9 @@ using environment::TerrainFeatureGeometry;
 using environment::TerrainGridGeometry;
 using environment::TerrainRasterData;
 namespace frozen = environment::eastern_plain;
+using runtime::environment::TerrainTransferScope;
+constexpr std::string_view kTerrainClosure = "terrain-closure.v1";
+constexpr std::string_view kHeldOverlayClosure = "terrain-closure.held-overlay.v1";
 
 struct RasterGrid {
     IEnvironmentModel::TerrainRasterLayout layout =
@@ -71,7 +76,10 @@ struct RasterGrid {
     std::vector<TerrainFeatureGeometry> bridge_features;
     std::vector<TerrainFeatureGeometry> tree_line_features;
     std::vector<TerrainFeatureGeometry> settlement_features;
-    bool field_overlay_loaded = false;
+    // Exact owner-verified bytes are the selection. Geometry is rebuilt from
+    // these on restore, not accepted as an independently editable layer.
+    std::vector<std::uint8_t> field_overlay_bytes;
+    [[nodiscard]] bool has_field_overlay() const noexcept { return !field_overlay_bytes.empty(); }
     bool metric_source_raster = false;
     bool eastern_plain_fixture = false;
     std::string horizontal_frame;
@@ -330,6 +338,12 @@ bool json_finite_pair(const Json &value, double &first, double &second) {
     return std::isfinite(first) && std::isfinite(second);
 }
 
+bool matches_fixed_file(const std::vector<std::uint8_t> &bytes, const frozen::FilePin &pin) {
+    return bytes.size() == pin.byte_length &&
+           echelon_forge::kernel::sha256_hex(
+               {reinterpret_cast<const char *>(bytes.data()), bytes.size()}) == pin.sha256;
+}
+
 // Hash and interpret the same owned read; descriptor/vector originals are
 // identity evidence only and never select runtime metadata or payload paths.
 bool read_fixed_file(const std::filesystem::path &root, const frozen::FilePin &pin,
@@ -340,8 +354,7 @@ bool read_fixed_file(const std::filesystem::path &root, const frozen::FilePin &p
         !echelon_forge::kernel::read_size_checked_file_bytes(path, pin.byte_length, bytes)) {
         return false;
     }
-    return echelon_forge::kernel::sha256_hex(
-               {reinterpret_cast<const char *>(bytes.data()), bytes.size()}) == pin.sha256;
+    return matches_fixed_file(bytes, pin);
 }
 
 bool fixed_fixture_root(const std::filesystem::path &selected, std::filesystem::path &root) {
@@ -569,8 +582,19 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
 #ifdef EF_ENVIRONMENT_TESTING
     friend class environment::DefaultEnvironmentTestAccess;
 #endif
+    friend bool environment::export_eastern_plain_terrain_closure(
+        IEnvironmentModel &, runtime::environment::TerrainResourceClosure *, TerrainTransferScope);
+    friend bool environment::restore_eastern_plain_terrain_closure(
+        IEnvironmentModel &, const runtime::environment::TerrainResourceClosure &);
+    friend bool environment::export_eastern_plain_companion_settings(IEnvironmentModel &,
+                                                                     IEnvironmentModel::Settings *,
+                                                                     TerrainTransferScope);
+    friend bool environment::restore_eastern_plain_environment(
+        IEnvironmentModel &, const IEnvironmentModel::Settings &,
+        const runtime::environment::TerrainResourceClosure &, TerrainTransferScope);
 
-    bool replace_raster(TerrainRasterData data, bool eastern_plain_fixture = false) {
+    bool replace_raster(TerrainRasterData data, bool eastern_plain_fixture = false,
+                        std::vector<std::uint8_t> overlay = {}) {
         const auto &grid = data.elevation_grid;
         const auto &landcover_grid = data.landcover_grid;
         std::size_t cells = 0;
@@ -613,7 +637,11 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
                 range[1] = std::max(range[1], candidate.elevation[i]);
                 candidate.data[i] = surface_for_landcover(candidate.landcover[i]);
             }
-            // A complete new raster also clears its predecessor's companion overlay.
+            // Decode against the unpublished raster, never the previous World.
+            if (!overlay.empty() && (!eastern_plain_fixture ||
+                                     !install_verified_overlay(candidate, std::move(overlay))))
+                return false;
+            // A raster-only selection clears its predecessor's companion overlay.
             // No member of the active raster changes on any failed candidate.
             raster_layer_ = std::move(candidate);
             flat_terrain_ = false;
@@ -623,6 +651,308 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         } catch (const std::bad_alloc &) {
             return false;
         } catch (const std::length_error &) {
+            return false;
+        }
+    }
+
+    static void append_u32(std::vector<std::uint8_t> &out, std::uint32_t value) {
+        for (unsigned shift = 0; shift < 32; shift += 8)
+            out.push_back(static_cast<std::uint8_t>((value >> shift) & 0xffU));
+    }
+
+    static void append_u64(std::vector<std::uint8_t> &out, std::uint64_t value) {
+        for (unsigned shift = 0; shift < 64; shift += 8)
+            out.push_back(static_cast<std::uint8_t>((value >> shift) & 0xffU));
+    }
+
+    static void append_f64(std::vector<std::uint8_t> &out, double value) {
+        append_u64(out, std::bit_cast<std::uint64_t>(value));
+    }
+
+    static void append_string(std::vector<std::uint8_t> &out, const std::string &value) {
+        if (value.size() > std::numeric_limits<std::uint32_t>::max())
+            throw std::length_error("terrain closure string is too large");
+        append_u32(out, static_cast<std::uint32_t>(value.size()));
+        out.insert(out.end(), value.begin(), value.end());
+    }
+
+    static void append_feature(std::vector<std::uint8_t> &out,
+                               const TerrainFeatureGeometry &feature) {
+        append_u32(out, static_cast<std::uint32_t>(feature.points.size()));
+        append_f64(out, feature.width_m);
+        out.push_back(feature.polygon ? 1U : 0U);
+        for (const auto &[x, y] : feature.points) {
+            append_f64(out, x);
+            append_f64(out, y);
+        }
+    }
+
+    static bool read_u32(const std::vector<std::uint8_t> &bytes, std::size_t &cursor,
+                         std::uint32_t &out) {
+        if (cursor > bytes.size() || bytes.size() - cursor < 4) return false;
+        out = static_cast<std::uint32_t>(bytes[cursor]) |
+              (static_cast<std::uint32_t>(bytes[cursor + 1]) << 8U) |
+              (static_cast<std::uint32_t>(bytes[cursor + 2]) << 16U) |
+              (static_cast<std::uint32_t>(bytes[cursor + 3]) << 24U);
+        cursor += 4;
+        return true;
+    }
+
+    static bool read_u64(const std::vector<std::uint8_t> &bytes, std::size_t &cursor,
+                         std::uint64_t &out) {
+        if (cursor > bytes.size() || bytes.size() - cursor < 8) return false;
+        out = 0;
+        for (unsigned shift = 0; shift < 64; shift += 8)
+            out |= static_cast<std::uint64_t>(bytes[cursor++]) << shift;
+        return true;
+    }
+
+    static bool read_f64(const std::vector<std::uint8_t> &bytes, std::size_t &cursor, double &out) {
+        std::uint64_t bits = 0;
+        if (!read_u64(bytes, cursor, bits)) return false;
+        out = std::bit_cast<double>(bits);
+        return std::isfinite(out);
+    }
+
+    static bool read_string(const std::vector<std::uint8_t> &bytes, std::size_t &cursor,
+                            std::string &out) {
+        std::uint32_t size = 0;
+        if (!read_u32(bytes, cursor, size) || size > bytes.size() - cursor) return false;
+        out.assign(reinterpret_cast<const char *>(bytes.data() + cursor), size);
+        cursor += size;
+        return true;
+    }
+
+    static bool read_feature(const std::vector<std::uint8_t> &bytes, std::size_t &cursor,
+                             TerrainFeatureGeometry &out) {
+        std::uint32_t count = 0;
+        if (!read_u32(bytes, cursor, count) || count > 10'000'000U ||
+            !read_f64(bytes, cursor, out.width_m) || cursor >= bytes.size()) {
+            return false;
+        }
+        out.polygon = bytes[cursor++] != 0;
+        if (count < (out.polygon ? 3U : 2U)) return false;
+        out.points.reserve(count);
+        for (std::uint32_t index = 0; index < count; ++index) {
+            double x = 0.0;
+            double y = 0.0;
+            if (!read_f64(bytes, cursor, x) || !read_f64(bytes, cursor, y)) return false;
+            out.points.emplace_back(x, y);
+        }
+        return std::isfinite(out.width_m) && out.width_m >= 0.0;
+    }
+
+    bool export_terrain_closure(runtime::environment::TerrainResourceClosure *out,
+                                TerrainTransferScope scope) const {
+        const bool held = raster_layer_.has_field_overlay();
+        if (out == nullptr || !raster_layer_.eastern_plain_fixture ||
+            (held && scope != TerrainTransferScope::WorldHistory) ||
+            !raster_layer_.metric_source_raster || raster_layer_.width <= 0 ||
+            raster_layer_.height <= 0) {
+            return false;
+        }
+        std::vector<std::uint8_t> payload;
+        const auto magic = held ? kHeldOverlayClosure : kTerrainClosure;
+        payload.insert(payload.end(), magic.begin(), magic.end());
+        payload.push_back(0);
+        append_u32(payload, static_cast<std::uint32_t>(raster_layer_.width));
+        append_u32(payload, static_cast<std::uint32_t>(raster_layer_.height));
+        append_f64(payload, raster_layer_.origin.x);
+        append_f64(payload, raster_layer_.origin.y);
+        append_f64(payload, raster_layer_.step_x);
+        append_f64(payload, raster_layer_.step_y);
+        payload.push_back(raster_layer_.layout == TerrainRasterLayout::ColumnMajor ? 1U : 0U);
+        append_string(payload, raster_layer_.horizontal_frame);
+        append_string(payload, raster_layer_.vertical_datum);
+        append_string(payload, raster_layer_.elevation_source);
+        append_string(payload, raster_layer_.surface_source);
+        append_string(payload, raster_layer_.tile_id);
+        const std::size_t cells = static_cast<std::size_t>(raster_layer_.width) *
+                                  static_cast<std::size_t>(raster_layer_.height);
+        append_u64(payload, static_cast<std::uint64_t>(cells));
+        for (int row = 0; row < raster_layer_.height; ++row) {
+            for (int col = 0; col < raster_layer_.width; ++col) {
+                const auto index = raster_layer_.storage_index(col, row);
+                append_f64(payload, raster_layer_.elevation.at(index));
+                payload.push_back(raster_layer_.landcover.at(index));
+            }
+        }
+        append_u32(payload, static_cast<std::uint32_t>(raster_layer_.river_features.size()));
+        for (const auto &feature : raster_layer_.river_features)
+            append_feature(payload, feature);
+        append_u32(payload, static_cast<std::uint32_t>(raster_layer_.bridge_features.size()));
+        for (const auto &feature : raster_layer_.bridge_features)
+            append_feature(payload, feature);
+        if (held) {
+            const auto &bytes = raster_layer_.field_overlay_bytes;
+            payload.insert(payload.end(), bytes.begin(), bytes.end());
+        }
+        out->resource_id = "eastern_plain.metric_terrain";
+        out->exact_version = "1";
+        out->descriptor_pin = {"raw-file-sha256.v1",
+                               std::string(frozen::kExpectedBundleJson.sha256)};
+        out->horizontal_frame = frozen::kHorizontalFrame;
+        out->vertical_datum = frozen::kVerticalDatum;
+        out->elevation_unit = "metre";
+        out->coverage_id = frozen::kTileId;
+        out->payload_sha256 = echelon_forge::kernel::sha256_hex(
+            {reinterpret_cast<const char *>(payload.data()), payload.size()});
+        out->payload = std::move(payload);
+        return true;
+    }
+
+    bool restore_terrain_closure(const runtime::environment::TerrainResourceClosure &closure,
+                                 TerrainTransferScope scope) {
+        if (raster_layer_.has_field_overlay() ||
+            closure.resource_id != "eastern_plain.metric_terrain" || closure.exact_version != "1" ||
+            closure.descriptor_pin.profile != "raw-file-sha256.v1" ||
+            closure.descriptor_pin.digest != frozen::kExpectedBundleJson.sha256 ||
+            closure.horizontal_frame != frozen::kHorizontalFrame ||
+            closure.vertical_datum != frozen::kVerticalDatum || closure.elevation_unit != "metre" ||
+            closure.coverage_id != frozen::kTileId) {
+            return false;
+        }
+        try {
+            const auto &bytes = closure.payload;
+            if (closure.payload_sha256 !=
+                echelon_forge::kernel::sha256_hex(
+                    {reinterpret_cast<const char *>(bytes.data()), bytes.size()}))
+                return false;
+            const bool held =
+                bytes.size() > kHeldOverlayClosure.size() &&
+                std::equal(kHeldOverlayClosure.begin(), kHeldOverlayClosure.end(), bytes.begin());
+            if (held && scope != TerrainTransferScope::WorldHistory) return false;
+            const auto magic = held ? kHeldOverlayClosure : kTerrainClosure;
+            if (bytes.size() <= magic.size() ||
+                !std::equal(magic.begin(), magic.end(), bytes.begin()) || bytes[magic.size()] != 0)
+                return false;
+            std::size_t cursor = magic.size() + 1;
+            std::uint32_t width = 0, height = 0;
+            double origin_x = 0.0, origin_y = 0.0, step_x = 0.0, step_y = 0.0;
+            if (!read_u32(bytes, cursor, width) || !read_u32(bytes, cursor, height) || width == 0 ||
+                height == 0 || width > std::numeric_limits<int>::max() ||
+                height > std::numeric_limits<int>::max() || !read_f64(bytes, cursor, origin_x) ||
+                !read_f64(bytes, cursor, origin_y) || !read_f64(bytes, cursor, step_x) ||
+                !read_f64(bytes, cursor, step_y) || step_x == 0.0 || step_y == 0.0 ||
+                cursor >= bytes.size())
+                return false;
+            if (bytes[cursor] > 1U) return false;
+            const bool column_major = bytes[cursor++] == 1U;
+            if (width != static_cast<std::uint32_t>(frozen::kShape[1]) ||
+                height != static_cast<std::uint32_t>(frozen::kShape[0]) ||
+                origin_x != frozen::kOriginXYM[0] || origin_y != frozen::kOriginXYM[1] ||
+                step_x != frozen::kStepXYM[0] || step_y != frozen::kStepXYM[1])
+                return false;
+            std::string horizontal, vertical, elevation_source, surface_source, tile;
+            if (!read_string(bytes, cursor, horizontal) || !read_string(bytes, cursor, vertical) ||
+                !read_string(bytes, cursor, elevation_source) ||
+                !read_string(bytes, cursor, surface_source) || !read_string(bytes, cursor, tile)) {
+                return false;
+            }
+            std::uint64_t cells = 0;
+            const std::uint64_t expected_cells = static_cast<std::uint64_t>(width) * height;
+            if (!read_u64(bytes, cursor, cells) || cells != expected_cells || cells > 20'000'000ULL)
+                return false;
+            TerrainRasterData data;
+            data.elevation_grid = {static_cast<std::int64_t>(height),
+                                   static_cast<std::int64_t>(width),
+                                   origin_x,
+                                   origin_y,
+                                   step_x,
+                                   step_y};
+            data.landcover_grid = data.elevation_grid;
+            data.elevation.resize(static_cast<std::size_t>(cells));
+            data.landcover.resize(static_cast<std::size_t>(cells));
+            for (std::size_t index = 0; index < data.elevation.size(); ++index) {
+                double elevation = 0.0;
+                if (!read_f64(bytes, cursor, elevation) || cursor >= bytes.size()) return false;
+                data.elevation[index] = static_cast<float>(elevation);
+                data.landcover[index] = bytes[cursor++];
+            }
+            std::uint32_t river_count = 0, bridge_count = 0;
+            if (!read_u32(bytes, cursor, river_count) || river_count > 100'000U) return false;
+            data.rivers.resize(river_count);
+            for (auto &feature : data.rivers)
+                if (!read_feature(bytes, cursor, feature)) return false;
+            if (!read_u32(bytes, cursor, bridge_count) || bridge_count > 100'000U) return false;
+            data.bridges.resize(bridge_count);
+            for (auto &feature : data.bridges)
+                if (!read_feature(bytes, cursor, feature)) return false;
+            // The optional tail is exactly one pinned evidence file. Neither
+            // an outer digest nor a caller-supplied length selects its contents.
+            std::vector<std::uint8_t> overlay;
+            if (held) {
+                if (bytes.size() - cursor != frozen::kFieldOverlayJson.byte_length) return false;
+                overlay.assign(bytes.begin() + static_cast<std::ptrdiff_t>(cursor), bytes.end());
+                if (!matches_fixed_file(overlay, frozen::kFieldOverlayJson)) return false;
+                cursor = bytes.size();
+            }
+            if (cursor != bytes.size() || horizontal != frozen::kHorizontalFrame ||
+                vertical != frozen::kVerticalDatum || tile != frozen::kTileId ||
+                elevation_source != frozen::kElevationSource ||
+                surface_source != frozen::kSurfaceSource)
+                return false;
+            // A self-consistent digest is not admission of a different raster.
+            // Verify original byte pins and the literal setup geometry too.
+            std::vector<std::uint8_t> elevation_raw;
+            elevation_raw.reserve(data.elevation.size() * sizeof(float));
+            for (float value : data.elevation)
+                append_u32(elevation_raw, std::bit_cast<std::uint32_t>(value));
+            const auto digest = [](const auto &raw) {
+                return echelon_forge::kernel::sha256_hex(
+                    {reinterpret_cast<const char *>(raw.data()), raw.size()});
+            };
+            if (digest(elevation_raw) != frozen::kExpectedRastersElevationF32Le.sha256 ||
+                digest(data.landcover) != frozen::kExpectedRastersLandcoverU8.sha256 ||
+                data.rivers.size() != frozen::kHydrologyFeatures.size())
+                return false;
+            const auto same_geometry = [](const TerrainFeatureGeometry &actual,
+                                          const frozen::Feature &expected) {
+                return actual.width_m == expected.width_m && actual.polygon == expected.polygon &&
+                       actual.points.size() == expected.points.size() &&
+                       std::equal(actual.points.begin(), actual.points.end(),
+                                  expected.points.begin());
+            };
+            for (std::size_t index = 0; index < data.rivers.size(); ++index)
+                if (!same_geometry(data.rivers[index], frozen::kHydrologyFeatures[index]))
+                    return false;
+            std::size_t bridge_index = 0;
+            for (const auto &feature : frozen::kRoadFeatures) {
+                const bool bridge =
+                    std::any_of(feature.attributes.begin(), feature.attributes.end(),
+                                [](const auto &attribute) {
+                                    const auto *value = std::get_if<bool>(&attribute.value);
+                                    return attribute.name == "bridge" && value != nullptr && *value;
+                                });
+                if (bridge && (bridge_index >= data.bridges.size() ||
+                               !same_geometry(data.bridges[bridge_index++], feature)))
+                    return false;
+            }
+            if (bridge_index != data.bridges.size()) return false;
+            data.horizontal_frame = std::move(horizontal);
+            data.vertical_datum = std::move(vertical);
+            data.elevation_source = std::move(elevation_source);
+            data.surface_source = std::move(surface_source);
+            data.tile_id = std::move(tile);
+            // Layout permutation allocates too: prepare both operations before
+            // replacing any live raster or changing a source revision.
+            DefaultEnvironmentModel candidate;
+            if (!candidate.replace_raster(std::move(data), true)) return false;
+            if (column_major &&
+                !candidate.set_terrain_raster_layout(TerrainRasterLayout::ColumnMajor))
+                return false;
+            runtime::environment::TerrainResourceClosure canonical;
+            if (held && !install_verified_overlay(candidate.raster_layer_, std::move(overlay)))
+                return false;
+            if (!candidate.export_terrain_closure(&canonical, scope) || canonical.payload != bytes)
+                return false;
+            static_assert(std::is_nothrow_move_assignable_v<RasterGrid>);
+            raster_layer_ = std::move(candidate.raster_layer_);
+            flat_terrain_ = false;
+            ++elevation_revision_;
+            ++elevation_representation_revision_;
+            return true;
+        } catch (const std::exception &) {
             return false;
         }
     }
@@ -714,6 +1044,10 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
             "default_environment.wind.nav_from_linear_altitude.binary64",
             0,
             wind_epoch_};
+    }
+
+    bool has_external_terrain_resource() const noexcept override {
+        return raster_layer_.metric_source_raster;
     }
 
     std::optional<runtime::environment::TerrainElevationRegion>
@@ -1033,7 +1367,7 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
     GroundFieldSemanticObservation get_ground_field_semantic_observation(double x,
                                                                          double y) override {
         GroundFieldSemanticObservation observation;
-        observation.configured = raster_layer_.field_overlay_loaded;
+        observation.configured = raster_layer_.has_field_overlay();
         if (!observation.configured) return observation;
 
         auto inspect = [x, y](const std::vector<TerrainFeatureGeometry> &features, double &distance,
@@ -1258,7 +1592,8 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         ++wind_revision_;
     }
 
-    bool load_eastern_plain_terrain_fixture(const std::filesystem::path &fixture_root) {
+    bool load_eastern_plain_terrain_fixture(const std::filesystem::path &fixture_root,
+                                            bool with_field_overlay = false) {
         try {
             std::filesystem::path root;
             if (!fixed_fixture_root(fixture_root, root)) return false;
@@ -1299,7 +1634,12 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
                                 });
                 if (bridge) data.bridges.push_back(geometry(feature));
             }
-            return replace_raster(std::move(data), true);
+            std::vector<std::uint8_t> overlay;
+            if (with_field_overlay && !read_fixed_file(root, frozen::kFieldOverlayJson, overlay))
+                return false;
+            return replace_raster(std::move(data), true, std::move(overlay));
+        } catch (const Json::exception &) {
+            return false;
         } catch (const std::bad_alloc &) {
             return false;
         } catch (const std::length_error &) {
@@ -1307,22 +1647,26 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         }
     }
 
+  private:
+    static bool install_verified_overlay(RasterGrid &layer, std::vector<std::uint8_t> bytes) {
+        std::vector<TerrainFeatureGeometry> tree_lines;
+        std::vector<TerrainFeatureGeometry> settlements;
+        if (!decode_field_overlay(bytes, layer, tree_lines, settlements)) return false;
+        layer.tree_line_features = std::move(tree_lines);
+        layer.settlement_features = std::move(settlements);
+        layer.field_overlay_bytes = std::move(bytes);
+        return true;
+    }
+
+  public:
     bool load_eastern_plain_field_overlay(const std::filesystem::path &fixture_root) {
         if (!raster_layer_.eastern_plain_fixture) return false;
         try {
             std::filesystem::path root;
             std::vector<std::uint8_t> bytes;
-            std::vector<TerrainFeatureGeometry> tree_lines;
-            std::vector<TerrainFeatureGeometry> settlements;
-            if (!fixed_fixture_root(fixture_root, root) ||
-                !read_fixed_file(root, frozen::kFieldOverlayJson, bytes) ||
-                !decode_field_overlay(bytes, raster_layer_, tree_lines, settlements)) {
-                return false;
-            }
-            raster_layer_.tree_line_features = std::move(tree_lines);
-            raster_layer_.settlement_features = std::move(settlements);
-            raster_layer_.field_overlay_loaded = true;
-            return true;
+            return fixed_fixture_root(fixture_root, root) &&
+                   read_fixed_file(root, frozen::kFieldOverlayJson, bytes) &&
+                   install_verified_overlay(raster_layer_, std::move(bytes));
         } catch (const Json::exception &) {
             return false;
         } catch (const std::bad_alloc &) {
@@ -1416,9 +1760,18 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         // content identity with which a fresh child could reload them. Reject
         // a partial export instead of silently changing the child's terrain.
         if (out == nullptr || raster_layer_.metric_source_raster ||
-            raster_layer_.field_overlay_loaded) {
+            raster_layer_.has_field_overlay()) {
             return false;
         }
+        return export_companion_settings(out, TerrainTransferScope::TerrainOnly);
+    }
+
+  private:
+    bool export_companion_settings(Settings *out, TerrainTransferScope scope) const {
+        if (out == nullptr ||
+            (raster_layer_.has_field_overlay() && scope != TerrainTransferScope::WorldHistory) ||
+            (raster_layer_.metric_source_raster && !raster_layer_.eastern_plain_fixture))
+            return false;
         Settings settings{
             .wind_speed_mps = base_wind_speed_mps_,
             .wind_dir_from_deg = base_wind_dir_from_deg_,
@@ -1453,6 +1806,42 @@ class DefaultEnvironmentModel : public IEnvironmentModel {
         return true;
     }
 
+    bool restore_environment(const Settings &settings,
+                             const runtime::environment::TerrainResourceClosure &closure,
+                             TerrainTransferScope scope) {
+        if (raster_layer_.has_field_overlay() ||
+            (raster_layer_.metric_source_raster && !raster_layer_.eastern_plain_fixture))
+            return false;
+        try {
+            DefaultEnvironmentModel candidate;
+            if (!candidate.restore_terrain_closure(closure, scope) ||
+                !candidate.restore_settings(settings))
+                return false;
+            // Scalar assignments and moves are nonthrowing after all allocation,
+            // decoding and domain validation. Keep this owner's epoch, never the
+            // candidate's epoch or any source writer authority.
+            static_assert(std::is_nothrow_move_assignable_v<RasterGrid>);
+            static_assert(std::is_nothrow_move_assignable_v<decltype(zones_)>);
+            raster_layer_ = std::move(candidate.raster_layer_);
+            zones_ = std::move(candidate.zones_);
+            base_wind_speed_mps_ = candidate.base_wind_speed_mps_;
+            base_wind_dir_from_deg_ = candidate.base_wind_dir_from_deg_;
+            wind_shear_mps_per_km_ = candidate.wind_shear_mps_per_km_;
+            sun_azimuth_deg_ = candidate.sun_azimuth_deg_;
+            sun_elevation_deg_ = candidate.sun_elevation_deg_;
+            maritime_state_ = candidate.maritime_state_;
+            geodetic_anchor_ = candidate.geodetic_anchor_;
+            flat_terrain_ = candidate.flat_terrain_;
+            ++elevation_revision_;
+            ++elevation_representation_revision_;
+            ++wind_revision_;
+            return true;
+        } catch (const std::exception &) {
+            return false;
+        }
+    }
+
+  public:
     // Restores exported values after validating maritime/thermocline invariants
     // against the shared setter contract before mutating any state.
     bool restore_settings(const Settings &settings) override {
@@ -1560,6 +1949,60 @@ bool environment::load_eastern_plain_field_overlay(IEnvironmentModel &env,
                                                    const std::filesystem::path &fixture_root) {
     auto *model = dynamic_cast<DefaultEnvironmentModel *>(&env);
     return model != nullptr && model->load_eastern_plain_field_overlay(fixture_root);
+}
+
+bool environment::export_eastern_plain_terrain_closure(
+    IEnvironmentModel &env, runtime::environment::TerrainResourceClosure *out,
+    TerrainTransferScope scope) {
+    auto *model = dynamic_cast<DefaultEnvironmentModel *>(&env);
+    return model != nullptr && model->export_terrain_closure(out, scope);
+}
+
+bool environment::restore_eastern_plain_terrain_closure(
+    IEnvironmentModel &env, const runtime::environment::TerrainResourceClosure &closure) {
+    auto *model = dynamic_cast<DefaultEnvironmentModel *>(&env);
+    return model != nullptr &&
+           model->restore_terrain_closure(closure, TerrainTransferScope::TerrainOnly);
+}
+
+bool environment::export_eastern_plain_companion_settings(IEnvironmentModel &env,
+                                                          IEnvironmentModel::Settings *out,
+                                                          TerrainTransferScope scope) {
+    auto *model = dynamic_cast<DefaultEnvironmentModel *>(&env);
+    return model != nullptr && model->raster_layer_.eastern_plain_fixture &&
+           model->export_companion_settings(out, scope);
+}
+
+bool environment::restore_eastern_plain_environment(
+    IEnvironmentModel &env, const IEnvironmentModel::Settings &settings,
+    const runtime::environment::TerrainResourceClosure &closure, TerrainTransferScope scope) {
+    auto *model = dynamic_cast<DefaultEnvironmentModel *>(&env);
+    return model != nullptr && model->restore_environment(settings, closure, scope);
+}
+
+runtime::environment::TerrainResourceAdmission
+environment::admit_terrain_resource(IEnvironmentModel &env,
+                                    const runtime::environment::TerrainResourceRequest &request) {
+    using Admission = runtime::environment::TerrainResourceAdmission;
+    if (request.resource_id != "eastern_plain.metric_terrain" || request.exact_version != "1" ||
+        request.descriptor_pin.profile != "raw-file-sha256.v1" ||
+        request.descriptor_pin.digest != frozen::kExpectedBundleJson.sha256 ||
+        request.horizontal_frame != frozen::kHorizontalFrame ||
+        request.vertical_datum != frozen::kVerticalDatum || request.elevation_unit != "metre" ||
+        request.coverage_id != frozen::kTileId || request.resource_root.empty()) {
+        return Admission::UnsupportedSelection;
+    }
+    auto *model = dynamic_cast<DefaultEnvironmentModel *>(&env);
+    if (model == nullptr) return Admission::UnsupportedBackend;
+    if (request.field_overlay_pin &&
+        (request.field_overlay_pin->profile != "raw-file-sha256.v1" ||
+         request.field_overlay_pin->digest != frozen::kFieldOverlayJson.sha256)) {
+        return Admission::UnsupportedSelection;
+    }
+    return model->load_eastern_plain_terrain_fixture(request.resource_root,
+                                                     request.field_overlay_pin.has_value())
+               ? Admission::Admitted
+               : Admission::ResourceRejected;
 }
 
 #ifdef EF_ENVIRONMENT_TESTING

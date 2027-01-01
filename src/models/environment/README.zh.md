@@ -43,8 +43,9 @@ Wind、仅 surface 的 zone、companion field overlay 不改变 elevation。输�
 仍按 row-major 输出。Raw paired terrain-point query 保持原 coverage/source 语义。
 Effective scalar readout 保留原 off-raster analytic fallback，不声明 datum-aware paired
 surface、passability 或 richer `query_terrain`。Rich optional query 仍 unavailable；
-loaded raster/overlay settings export 与 native resource reconstruction 仍未支持，
-不会在 child World 中静默丢失。
+独立设置导出拒绝已加载的地形。Environment 仅保留选定栅格及布局，导入时重新核对
+原始字节摘要与几何，查询分区按需重建。仅地形导出不能丢弃已加载的叠加层；只有内部
+World 历史格式可携带该固定伴随元数据，不增加 Ground 行为。
 
 ### 准入与证据边界
 
