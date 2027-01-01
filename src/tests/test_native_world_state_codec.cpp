@@ -569,8 +569,8 @@ TEST_SUITE("native_world_state_codec") {
         using Codec = runtime::contracts::NativeWorldStateCodec;
         using Profile = runtime::systems::BuiltinExecutionProfile;
         namespace physics = runtime::mechanisms::reference_physics;
-        SimulationKernel source(std::string(
-            runtime::contracts::generated::kMechanismReferenceResolvedExecutionPlanJson));
+        SimulationKernel source{std::string(
+            runtime::contracts::generated::kMechanismReferenceResolvedExecutionPlanJson)};
         const auto baseline = Codec::capture_execution(source);
         const auto common =
             runtime::systems::selected_contribution_view(Profile::DefaultCompatibility);
