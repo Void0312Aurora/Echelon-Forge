@@ -44,6 +44,7 @@
 #include <algorithm>
 #include <functional>
 #include <span>
+#include <stdexcept>
 #include <unordered_set>
 
 void SimulationKernel::register_components_and_systems() {
@@ -156,6 +157,9 @@ std::string SimulationKernel::cpu_scheduler_topology_digest(std::string *report)
         return result;
     };
 
+    // A fixed-step transfer has no timer or rate-filter state to resume.
+    // Activity may change, but a different cadence changes the next step.
+    bool fixed_step = ecs_get_world_info(ecs.c_ptr())->time_scale == 1.0;
     Json nodes = Json::array();
     auto it = ecs_each_id(ecs.c_ptr(), EcsSystem);
     while (ecs_each_next(&it)) {
@@ -166,6 +170,10 @@ std::string SimulationKernel::cpu_scheduler_topology_digest(std::string *report)
                 std::find_if(installed_system_nodes_.begin(), installed_system_nodes_.end(),
                              [&](const auto &entry) { return entry.first == path; });
             const auto *system = ecs_system_get(ecs.c_ptr(), id);
+            if (system->tick_source || ecs_has(ecs.c_ptr(), id, EcsTimer) ||
+                ecs_has(ecs.c_ptr(), id, EcsRateFilter)) {
+                fixed_step = false;
+            }
             // Fixed reference tasks use no-query run callbacks. Their absence
             // of a query is evidence too, not a reason to call Flecs with null.
             char *query = system->query == nullptr ? nullptr : ecs_query_str(system->query);
@@ -178,6 +186,11 @@ std::string SimulationKernel::cpu_scheduler_topology_digest(std::string *report)
                  {"immediate", system->immediate}});
             ecs_os_free(query);
         }
+    }
+    // Both construction and transfer request admission, not a diagnostic
+    // report. Finish the Flecs iterator before rejecting the selection.
+    if (!report && !fixed_step) {
+        throw std::runtime_error("native_state_transfer.unsupported_scheduler_cadence");
     }
     std::sort(nodes.begin(), nodes.end(), [](const Json &a, const Json &b) {
         return a.at("path").get<std::string>() < b.at("path").get<std::string>();

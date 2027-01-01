@@ -69,6 +69,23 @@ struct NativeWorldTransfer {
     NativeExecutionSelection execution;
     std::uint64_t episode_seed;
     NativeEventCapture events;
+
+  private:
+    friend struct NativeWorldStateCodec;
+    NativeWorldTransfer() = default;
+    // The owner binds all members once, under the same operation lock. Keep
+    // digests of large byte strings rather than retaining a second World.
+    struct CaptureIdentity {
+        std::uint64_t step, episode_seed;
+        std::string world_digest, rng_digest, clock, settings_digest, terrain_digest;
+        NativeExecutionSelection execution;
+        // Equal event bytes (especially two empty lists) do not associate
+        // another capture's recorder with this operation.
+        std::shared_ptr<const NativeEventHistory> history;
+        bool operator==(const CaptureIdentity &) const = default;
+    };
+    [[nodiscard]] CaptureIdentity identity() const;
+    CaptureIdentity captured_;
 };
 
 // Friend access carrier for SimulationKernel private state serialization.
@@ -127,9 +144,7 @@ struct NativeWorldStateCodec {
                                                        WorldRestoreOptions options,
                                                        NativeLocalEntityIndex *restored);
     [[nodiscard]] static NativeEventCapture capture_events(SimulationKernel &kernel,
-                                                           const NativeWorldCapture &world,
-                                                           const std::string &clock,
-                                                           std::uint64_t step);
+                                                           const NativeLocalEntityIndex &local_ids);
     static void require_event_receiver(SimulationKernel &kernel,
                                        const NativeWorldTransfer &transfer);
     static void install_events(SimulationKernel &kernel, const NativeEventHistory &history,

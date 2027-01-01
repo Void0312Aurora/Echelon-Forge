@@ -108,6 +108,9 @@ tag. These checks add no dormant-entity or prefab lifecycle semantics.
 `NativeWorldStateCodec::capture_execution` checks the actual CPU pipeline at
 an operation boundary. Its topology must match the scheduler installed by the
 kernel, not a later raw edit. Activity can change without changing topology.
+Fixed-step admission requires unit World time scale and rejects system tick
+sources, timers and rate filters. The topology digest alone does not capture
+these conditions.
 The same component registration rows identify allowed populations. Singleton
 services must refer to the live owner, and populated value columns must belong
 to `SimObject` tables. This check does not serialize provider pointers or grant
@@ -131,9 +134,12 @@ logical rows as the World capture. As for component references, a retired
 local handle in range is cleared only in the copy. A foreign World slot,
 a live row outside the population or an unresolved id rejects capture.
 
-Before installation the codec checks for a pristine recorder and matches
-history identity, World payload, episode seed, step and clock. It resolves
-slots against the restored rows and gives the new recorder its own lists.
+Before installation the receiver must have no `SimObject` rows and an unused
+recorder. Inspecting the World through a lease is fine; creating a row is not.
+The codec binds the World, RNG, clock, episode seed, step, execution selection,
+scenario settings, terrain companion and immutable event history in one capture.
+Even identical event lists from a separate capture cannot replace that history.
+The new recorder gets independent lists with slots resolved against restored rows.
 A complete re-export must match before publication. This same-build value is
 not a durable log, an extension of the standalone ECS payload or a grant.
 See the [codec tests](../../tests/test_native_world_state_codec.cpp).

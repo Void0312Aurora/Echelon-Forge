@@ -1796,24 +1796,36 @@ NativeExecutionSelection NativeWorldStateCodec::capture_execution(SimulationKern
             std::move(topology), kernel.domain_mask(), kernel.pipeline_phase_policy()};
 }
 
+NativeWorldTransfer::CaptureIdentity NativeWorldTransfer::identity() const {
+    using echelon_forge::kernel::sha256_hex;
+    return {step,
+            episode_seed,
+            sha256_hex(world),
+            sha256_hex(rng),
+            clock,
+            sha256_hex(scenario.settings),
+            sha256_hex(scenario.terrain),
+            execution,
+            events.history};
+}
+
 NativeWorldTransfer NativeWorldStateCodec::capture_transfer(SimulationKernel &source,
                                                             std::uint64_t step,
                                                             NativeLocalEntityIndex &index) {
     auto lock = acquire_snapshot_operation(source);
-    auto execution = capture_execution(source);
+    NativeWorldTransfer transfer{};
+    transfer.execution = capture_execution(source);
     auto world = capture_world_locked(source);
+    transfer.world = std::move(world.payload);
+    transfer.episode_seed = world.episode_seed;
+    transfer.step = step;
     // The nonzero barrier sequence is local to this transfer, including step zero.
-    auto clock = serialize_clock(source, step, step + 1);
-    auto events = capture_events(source, world, clock, step);
-    NativeWorldTransfer transfer{
-        step,
-        std::move(world.payload),
-        serialize_rng(source),
-        std::move(clock),
-        capture_scenario(source, runtime::environment::TerrainTransferScope::WorldHistory),
-        std::move(execution),
-        world.episode_seed,
-        std::move(events)};
+    transfer.clock = serialize_clock(source, step, step + 1);
+    transfer.events = capture_events(source, world.local_ids_by_key);
+    transfer.rng = serialize_rng(source);
+    transfer.scenario =
+        capture_scenario(source, runtime::environment::TerrainTransferScope::WorldHistory);
+    transfer.captured_ = transfer.identity();
     index = std::move(world.local_ids_by_key);
     return transfer;
 }
@@ -1822,7 +1834,10 @@ NativeLocalEntityIndex
 NativeWorldStateCodec::restore_transfer(SimulationKernel &receiver,
                                         const NativeWorldTransfer &transfer) {
     auto lock = acquire_snapshot_operation(receiver);
-    if (receiver.world_state_mutated_ || capture_execution(receiver) != transfer.execution) {
+    // A mutable lease can create rows without setting the dirty flag. Use
+    // the full owned population, as at the composition rebuild barrier.
+    if (receiver.world_state_mutated_ || receiver.ecs.count<SimObject>() != 0 ||
+        capture_execution(receiver) != transfer.execution) {
         throw std::invalid_argument("native transfer requires a matching pristine receiver");
     }
     require_event_receiver(receiver, transfer);
