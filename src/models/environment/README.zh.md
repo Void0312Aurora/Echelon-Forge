@@ -80,8 +80,11 @@ Environment 先在独立实例中准备全部 raster/layout、zones、frame、we
 geometry；caller 重算 digest 不会选择其他数据。失败保留接收方数据、source revisions 与 mutation
 state；成功推进接收方自身 revisions，不复制源 epoch 或 writer authority。
 
-仅地形及场景配对操作均拒绝已加载的叠加层。只有内部 World 历史格式区分受支持的伴随元数据。
-迁移和读取操作均不改变 Ground 行为。
+只有内部 `NativeWorldStateCodec::capture_transfer` 路径可连同地形保留已装载的 Eastern
+伴随层。Environment 重新核对原始长度与文件摘要，在接收方栅格上解码几何，不重开源目录，
+也不复制旧区域索引。原地切换 `flat` 模式可停用栅格而不清除元数据；这不是重建 World。
+独立设置、仅地形与场景配对操作均拒绝已装载的叠加层。门面分支仍使用独立设置路径。
+没有新增 Ground 行为。
 
 仅地形载荷为空表示未选择外部资源。只有接收方也无外部地形且能独立导出设置时，
 恢复才会成功且不改变状态。空载荷不能清除或默许保留已装载的栅格或叠加层。

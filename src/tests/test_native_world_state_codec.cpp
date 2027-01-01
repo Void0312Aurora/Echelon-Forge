@@ -15,6 +15,7 @@
 #include "components/domains/ground/physiology/endurance_ground.h"
 #include "core/engine/legacy_snapshot_migrator.h"
 #include "core/engine/native_world_state_codec.h"
+#include "core/interfaces/engagement_event_store.h"
 #include "core/engine/simulation_kernel.h"
 #include "core/interfaces/unit_factory.h"
 #include "runtime/contracts/composition/mechanism_reference_execution_plan.v1.generated.h"
@@ -263,6 +264,253 @@ TEST_SUITE("native_world_state_codec") {
         CHECK(next.get<StableEntitySerial>()->value == last + 1);
     }
 
+    TEST_CASE("event history binds the selected World and clock before receiver mutation") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source, receiver;
+        source.reset(731);
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto prior = Codec::capture_transfer(source, 0, ids);
+        source.step();
+        const auto later = Codec::capture_transfer(source, 1, ids);
+        const auto before = Codec::serialize_world(receiver);
+        const auto epoch = Codec::snapshot_incarnation(receiver);
+        auto check = [&](const auto &bad) {
+            CHECK_THROWS_WITH_AS((void)Codec::restore_transfer(receiver, bad),
+                                 "native_state_transfer.event_history_mismatch",
+                                 std::invalid_argument);
+            CHECK_FALSE(epoch.expired());
+            CHECK(Codec::serialize_world(receiver) == before);
+        };
+        auto mixed = later;
+        REQUIRE(prior.events.identity == later.events.identity);
+        mixed.events = prior.events;
+        check(mixed);
+        mixed = later;
+        mixed.events.history.reset();
+        check(mixed);
+        mixed = later;
+        mixed.step++;
+        check(mixed);
+        {
+            auto lease = source.acquire_world_lease();
+            REQUIRE(lease.world()
+                        .get<EngagementEventRecorderRef>()
+                        ->recorder->record_nearest_approach_event({}) == 1);
+        }
+        const auto appended = Codec::capture_transfer(source, 1, ids);
+        REQUIRE(appended.world == later.world);
+        REQUIRE(appended.clock == later.clock);
+        REQUIRE(appended.events.identity != later.events.identity);
+        mixed = later;
+        mixed.events.history = appended.events.history;
+        check(mixed);
+        mixed.events = appended.events;
+        check(mixed);
+        mixed = later;
+        mixed.clock = prior.clock;
+        check(mixed);
+        mixed = later;
+        mixed.episode_seed++;
+        check(mixed);
+        mixed = later;
+        mixed.world = before;
+        check(mixed);
+        CHECK_NOTHROW((void)Codec::restore_transfer(receiver, later));
+        CHECK(epoch.expired());
+    }
+
+    TEST_CASE(
+        "a valid RNG, scenario or matching scheduler from another capture cannot be spliced") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        const SimulationKernelCompositionOptions legacy{
+            .phase_policy = runtime::systems::PipelinePhasePolicy::LegacyRegistrationOrder};
+        SimulationKernel source, other, alternate(legacy);
+        runtime::contracts::NativeLocalEntityIndex ids;
+        source.reset(111);
+        source.set_wind(3, 0);
+        const auto saved = Codec::capture_transfer(source, 0, ids);
+        other.reset(222);
+        other.set_wind(22, 0);
+        const auto different = Codec::capture_transfer(other, 0, ids);
+        auto refuse = [&](SimulationKernel &receiver, const auto &mixed) {
+            const auto before = Codec::capture_transfer(receiver, 0, ids);
+            REQUIRE(before.execution == mixed.execution);
+            const auto epoch = Codec::snapshot_incarnation(receiver);
+            CHECK_THROWS_WITH_AS((void)Codec::restore_transfer(receiver, mixed),
+                                 "native_state_transfer.event_history_mismatch",
+                                 std::invalid_argument);
+            CHECK_FALSE(epoch.expired());
+            const auto after = Codec::capture_transfer(receiver, 0, ids);
+            CHECK(after.world == before.world);
+            CHECK(after.rng == before.rng);
+            CHECK(after.clock == before.clock);
+            CHECK(after.scenario == before.scenario);
+            CHECK(after.events.identity == before.events.identity);
+        };
+        SimulationKernel receiver;
+        auto mixed = saved;
+        REQUIRE(saved.rng != different.rng);
+        mixed.rng = different.rng;
+        refuse(receiver, mixed);
+        mixed = saved;
+        mixed.scenario = different.scenario;
+        refuse(receiver, mixed);
+        source.set_wind(9, 0);
+        const auto later = Codec::capture_transfer(source, 0, ids);
+        REQUIRE(later.world == saved.world);
+        REQUIRE(later.clock == saved.clock);
+        REQUIRE(later.scenario != saved.scenario);
+        mixed.scenario = later.scenario;
+        refuse(receiver, mixed);
+        alternate.reset(111);
+        alternate.set_wind(3, 0);
+        const auto other_plan = Codec::capture_transfer(alternate, 0, ids);
+        REQUIRE(other_plan.world == saved.world);
+        REQUIRE(other_plan.clock == saved.clock);
+        REQUIRE(other_plan.execution != saved.execution);
+        SimulationKernel matching(legacy);
+        mixed = saved;
+        mixed.execution = other_plan.execution;
+        refuse(matching, mixed);
+        CHECK_NOTHROW((void)Codec::restore_transfer(matching, other_plan));
+        CHECK_NOTHROW((void)Codec::restore_transfer(receiver, saved));
+        CHECK(Codec::capture_transfer(receiver, 0, ids).scenario == saved.scenario);
+    }
+
+    TEST_CASE("an inspection lease is allowed but an existing SimObject prevents installation") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source, occupied, inspected;
+        {
+            auto lease = source.acquire_world_lease();
+            lease.world().entity("source_row").add<SimObject>();
+        }
+        {
+            auto lease = occupied.acquire_world_lease();
+            lease.world().entity("receiver_row").add<SimObject>();
+        }
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto saved = Codec::capture_transfer(source, 0, ids);
+        const auto before = Codec::capture_world(occupied);
+        REQUIRE(before.local_ids_by_key.contains("receiver_row"));
+        const auto epoch = Codec::snapshot_incarnation(occupied);
+        CHECK_THROWS_WITH_AS((void)Codec::restore_transfer(occupied, saved),
+                             "native transfer requires a matching pristine receiver",
+                             std::invalid_argument);
+        CHECK_FALSE(epoch.expired());
+        const auto after = Codec::capture_world(occupied);
+        CHECK(after.payload == before.payload);
+        CHECK(after.local_ids_by_key == before.local_ids_by_key);
+        {
+            auto lease = inspected.acquire_world_lease();
+            REQUIRE(lease.world().count<SimObject>() == 0);
+        }
+        CHECK(Codec::restore_transfer(inspected, saved).contains("source_row"));
+    }
+
+    TEST_CASE("event history keeps frame rewind and pending association private to each receiver") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source, left, right;
+        const auto initial_clock = Codec::serialize_clock(source, 0, 1);
+        source.step();
+        source.step();
+        auto record = [](SimulationKernel &kernel) {
+            auto lease = kernel.acquire_world_lease();
+            return lease.world()
+                .get<EngagementEventRecorderRef>()
+                ->recorder->record_nearest_approach_event({});
+        };
+        REQUIRE(record(source) == 1);
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto saved = Codec::capture_transfer(source, 2, ids);
+        (void)Codec::restore_transfer(left, saved);
+        (void)Codec::restore_transfer(right, saved);
+        CHECK(record(left) == 2);
+        CHECK(left.export_recent_engagement_events().nearest_approach_events.size() == 2);
+        REQUIRE(Codec::restore_clock(right, to_bytes(initial_clock)));
+        CHECK(record(right) == 1);
+        CHECK(right.export_recent_engagement_events().nearest_approach_events.size() == 1);
+        CHECK(record(source) == 2);
+        CHECK(record(left) == 3);
+        CHECK(record(right) == 2);
+    }
+
+    TEST_CASE("event history refuses a pending-only receiver without clearing it") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source, receiver;
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto selected = Codec::capture_transfer(source, 0, ids);
+        auto lease = receiver.acquire_world_lease();
+        auto *store = dynamic_cast<IEngagementEventStore *>(
+            lease.world().get<EngagementEventRecorderRef>()->recorder);
+        REQUIRE(store);
+        store->set_pending_effects_launch_event_id(79);
+        const auto epoch = Codec::snapshot_incarnation(receiver);
+        CHECK_THROWS_WITH_AS((void)Codec::restore_transfer(receiver, selected),
+                             "native_state_transfer.event_receiver_not_pristine",
+                             std::invalid_argument);
+        CHECK_FALSE(epoch.expired());
+        CHECK(store->record_effects_damage_event({}) == 1);
+        const auto recorded = store->export_recent_events_sorted();
+        REQUIRE(recorded.diagnostics_traces.size() == 1);
+        CHECK(recorded.diagnostics_traces.front().launch_event_id == 79);
+    }
+
+    TEST_CASE("event history clears retired handles and preserves the replacement generation") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source;
+        std::uint64_t removed = 0, replacement = 0;
+        {
+            auto lease = source.acquire_world_lease();
+            auto &world = lease.world();
+            auto old = world.entity("retired").add<SimObject>();
+            removed = old.id();
+            auto *recorder = world.get<EngagementEventRecorderRef>()->recorder;
+            EngagementNearestApproachEventRecord record{};
+            record.munition_entity_id = removed;
+            recorder->record_nearest_approach_event(record);
+            old.destruct();
+            replacement = world.entity("replacement").add<SimObject>().id();
+            REQUIRE(static_cast<std::uint32_t>(replacement) == static_cast<std::uint32_t>(removed));
+            REQUIRE(replacement != removed);
+            record.munition_entity_id = replacement;
+            recorder->record_nearest_approach_event(record);
+        }
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto saved = Codec::capture_transfer(source, 0, ids);
+        SimulationKernel receiver;
+        const auto restored = Codec::restore_transfer(receiver, saved);
+        const auto events = receiver.export_recent_engagement_events();
+        REQUIRE(events.nearest_approach_events.size() == 2);
+        const auto &rows = events.nearest_approach_events;
+        CHECK(rows[0].header.munition.entity_id == 0);
+        CHECK(rows[1].header.munition.entity_id == restored.at("replacement"));
+        CHECK(rows[0].header.event_id != rows[1].header.event_id);
+        CHECK(source.export_recent_engagement_events()
+                  .nearest_approach_events.front()
+                  .header.munition.entity_id == removed);
+    }
+
+    TEST_CASE(
+        "event history does not overwrite an already used recorder in a nominally fresh World") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source, receiver;
+        source.reset(81);
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto transfer = Codec::capture_transfer(source, 0, ids);
+        {
+            auto lease = receiver.acquire_world_lease();
+            lease.world()
+                .get<EngagementEventRecorderRef>()
+                ->recorder->record_nearest_approach_event({});
+        }
+        const auto before = Codec::serialize_world(receiver);
+        const auto epoch = Codec::snapshot_incarnation(receiver);
+        CHECK_THROWS_AS((void)Codec::restore_transfer(receiver, transfer), std::invalid_argument);
+        CHECK_FALSE(epoch.expired());
+        CHECK(Codec::serialize_world(receiver) == before);
+        CHECK(receiver.export_recent_engagement_events().nearest_approach_events.size() == 1);
+    }
+
     TEST_CASE("fixed-step execution rejects changes in the actual Flecs cadence") {
         using Codec = runtime::contracts::NativeWorldStateCodec;
         SimulationKernel source;
@@ -272,6 +520,8 @@ TEST_SUITE("native_world_state_codec") {
             lease.world().entity("Active").add<SimObject>().set<ForceAccumulator>({.fx = 123.0});
         }
         CHECK(Codec::capture_execution(source) == baseline);
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto saved = Codec::capture_transfer(source, 0, ids);
         auto refuse = [&](auto change) {
             SimulationKernel changed;
             {
@@ -283,6 +533,14 @@ TEST_SUITE("native_world_state_codec") {
             constexpr auto reason = "native_state_transfer.unsupported_scheduler_cadence";
             CHECK_THROWS_WITH_AS((void)Codec::capture_execution(changed), reason,
                                  std::runtime_error);
+            const auto before = Codec::serialize_world(changed);
+            const auto epoch = Codec::snapshot_incarnation(changed);
+            CHECK_THROWS_WITH_AS((void)Codec::capture_transfer(changed, 0, ids), reason,
+                                 std::runtime_error);
+            CHECK_THROWS_WITH_AS((void)Codec::restore_transfer(changed, saved), reason,
+                                 std::runtime_error);
+            CHECK_FALSE(epoch.expired());
+            CHECK(Codec::serialize_world(changed) == before);
         };
         refuse([](auto *world, auto node) { ecs_set_interval(world, node, 1.0); });
         refuse([](auto *world, auto node) { ecs_set_rate(world, node, 2, 0); });
@@ -290,8 +548,20 @@ TEST_SUITE("native_world_state_codec") {
             ecs_set_tick_source(world, node, ecs_set_interval(world, 0, 1.0));
         });
         refuse([](auto *world, auto) { ecs_set_time_scale(world, 0.5); });
-        source.step();
-        CHECK(Codec::capture_execution(source) == baseline);
+        SimulationKernel child;
+        (void)Codec::restore_transfer(child, saved);
+        for (std::uint64_t step = 1; step <= 3; ++step) {
+            source.step();
+            child.step();
+            CHECK(Codec::capture_execution(source) == baseline);
+            CHECK(Codec::serialize_world(child) == Codec::serialize_world(source));
+            CHECK(Codec::serialize_clock(child, step, step + 1) ==
+                  Codec::serialize_clock(source, step, step + 1));
+        }
+        auto lease = child.acquire_world_lease();
+        const auto *forces = lease.world().lookup("Active").get<ForceAccumulator>();
+        REQUIRE(forces);
+        CHECK(forces->fx == 0.0);
     }
 
     TEST_CASE(
@@ -384,6 +654,87 @@ TEST_SUITE("native_world_state_codec") {
             exercise(name, lookup(name, false), false);
         }
         CHECK(Codec::capture_execution(source) == baseline);
+    }
+
+    TEST_CASE("transfer execution cannot replace a pristine receiver with a divergent scheduler") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source;
+        source.reset(119);
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto transfer = Codec::capture_transfer(source, 0, ids);
+        SimulationKernel receiver;
+        const auto before = Codec::serialize_world(receiver);
+        const auto epoch = Codec::snapshot_incarnation(receiver);
+        {
+            auto lease = receiver.acquire_world_lease();
+            lease.world().lookup("ClearForces").disable();
+        }
+        CHECK_THROWS_WITH_AS((void)Codec::restore_transfer(receiver, transfer),
+                             "native_state_transfer.scheduler_topology_mismatch",
+                             std::runtime_error);
+        CHECK_FALSE(epoch.expired());
+        CHECK(Codec::serialize_world(receiver) == before);
+        {
+            auto lease = receiver.acquire_world_lease();
+            lease.world().lookup("ClearForces").enable();
+        }
+        CHECK_NOTHROW((void)Codec::restore_transfer(receiver, transfer));
+        CHECK(epoch.expired());
+        CHECK(Codec::serialize_world(receiver) == Codec::serialize_world(source));
+    }
+
+    TEST_CASE("transfer execution selection is independently required for historical receivers") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source;
+        source.reset(918);
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto selected = Codec::capture_transfer(source, 0, ids);
+        SimulationKernel receiver;
+        const auto before = Codec::serialize_world(receiver);
+        const auto epoch = Codec::snapshot_incarnation(receiver);
+        const auto refuse = [&](auto change) {
+            auto wrong = selected;
+            change(wrong.execution);
+            CHECK_THROWS_AS((void)Codec::restore_transfer(receiver, wrong), std::invalid_argument);
+            CHECK_FALSE(epoch.expired());
+            CHECK(Codec::serialize_world(receiver) == before);
+        };
+        refuse([](auto &e) { e.domains = runtime::systems::ContributionDomain::Core; });
+        refuse([](auto &e) {
+            e.phases = runtime::systems::PipelinePhasePolicy::LegacyRegistrationOrder;
+        });
+        refuse([](auto &e) { e.executable_graph = std::string(64, '1'); });
+        refuse([](auto &e) { e.resolved_composition = std::string(64, '2'); });
+        refuse([](auto &e) { e.scheduler_topology = std::string(64, '3'); });
+        CHECK_NOTHROW((void)Codec::restore_transfer(receiver, selected));
+        CHECK(epoch.expired());
+        CHECK(Codec::serialize_world(receiver) == Codec::serialize_world(source));
+    }
+
+    TEST_CASE("transfer execution checks receiver phase policy before any installation") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source;
+        source.reset(239);
+        source.step();
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto transfer = Codec::capture_transfer(source, 1, ids);
+        SimulationKernel wrong(SimulationKernelCompositionOptions{
+            .phase_policy = runtime::systems::PipelinePhasePolicy::LegacyRegistrationOrder});
+        REQUIRE(source.executable_composition_graph_sha256() ==
+                wrong.executable_composition_graph_sha256());
+        const auto before = Codec::serialize_world(wrong);
+        const auto prior_rng = Codec::serialize_rng(wrong);
+        const auto epoch = Codec::snapshot_incarnation(wrong);
+        CHECK_THROWS((void)Codec::restore_transfer(wrong, transfer));
+        CHECK_FALSE(epoch.expired());
+        CHECK(Codec::serialize_world(wrong) == before);
+        CHECK(Codec::serialize_rng(wrong) == prior_rng);
+        SimulationKernel receiver;
+        CHECK_NOTHROW((void)Codec::restore_transfer(receiver, transfer));
+        source.step();
+        receiver.step();
+        CHECK(Codec::serialize_world(receiver) == Codec::serialize_world(source));
+        CHECK(Codec::serialize_clock(receiver, 2, 3) == Codec::serialize_clock(source, 2, 3));
     }
 
     TEST_CASE("hidden SimObject tags cannot enter restore or replace an existing World") {

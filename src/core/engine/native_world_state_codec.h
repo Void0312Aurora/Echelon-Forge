@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "runtime/contracts/environment/terrain_resource_admission.h"
 #include "systems/system_contribution_registry.h"
 
 class SimulationKernel;
@@ -51,6 +52,42 @@ struct NativeExecutionSelection {
     bool operator==(const NativeExecutionSelection &) const = default;
 };
 
+struct NativeEventHistory;
+struct NativeEventCapture {
+    std::string identity;
+    std::shared_ptr<const NativeEventHistory> history;
+};
+
+// Same-build, process-local history. Local entity indices are returned separately
+// and never retained here. Captured event values are immutable.
+struct NativeWorldTransfer {
+    std::uint64_t step;
+    std::string world;
+    std::string rng;
+    std::string clock;
+    NativeScenarioTransfer scenario;
+    NativeExecutionSelection execution;
+    std::uint64_t episode_seed;
+    NativeEventCapture events;
+
+  private:
+    friend struct NativeWorldStateCodec;
+    NativeWorldTransfer() = default;
+    // The owner binds all members once, under the same operation lock. Keep
+    // digests of large byte strings rather than retaining a second World.
+    struct CaptureIdentity {
+        std::uint64_t step, episode_seed;
+        std::string world_digest, rng_digest, clock, settings_digest, terrain_digest;
+        NativeExecutionSelection execution;
+        // Equal event bytes (especially two empty lists) do not associate
+        // another capture's recorder with this operation.
+        std::shared_ptr<const NativeEventHistory> history;
+        bool operator==(const CaptureIdentity &) const = default;
+    };
+    [[nodiscard]] CaptureIdentity identity() const;
+    CaptureIdentity captured_;
+};
+
 // Friend access carrier for SimulationKernel private state serialization.
 struct NativeWorldStateCodec {
     // Internal native state-transfer operation boundary. Held across a
@@ -61,6 +98,11 @@ struct NativeWorldStateCodec {
     [[nodiscard]] static std::weak_ptr<const void> snapshot_incarnation(SimulationKernel &kernel);
     [[nodiscard]] static NativeWorldCapture capture_world(SimulationKernel &kernel);
     [[nodiscard]] static NativeExecutionSelection capture_execution(SimulationKernel &kernel);
+    [[nodiscard]] static NativeWorldTransfer
+    capture_transfer(SimulationKernel &source, std::uint64_t step, NativeLocalEntityIndex &index);
+    // The receiver must be a fresh, unpublished kernel with the selected plan.
+    [[nodiscard]] static NativeLocalEntityIndex
+    restore_transfer(SimulationKernel &receiver, const NativeWorldTransfer &transfer);
     [[nodiscard]] static std::string serialize_world(SimulationKernel &kernel);
     [[nodiscard]] static bool restore_world(SimulationKernel &kernel,
                                             const std::vector<std::uint8_t> &payload);
@@ -91,7 +133,22 @@ struct NativeWorldStateCodec {
                                                         const NativeScenarioTransfer &transfer);
 
   private:
+    [[nodiscard]] static NativeScenarioTransfer
+    capture_scenario(SimulationKernel &kernel, runtime::environment::TerrainTransferScope scope);
+    [[nodiscard]] static bool restore_scenario(SimulationKernel &kernel,
+                                               const NativeScenarioTransfer &transfer,
+                                               runtime::environment::TerrainTransferScope scope);
     [[nodiscard]] static NativeWorldCapture capture_world_locked(SimulationKernel &kernel);
+    [[nodiscard]] static bool restore_world_with_index(SimulationKernel &kernel,
+                                                       const std::vector<std::uint8_t> &payload,
+                                                       WorldRestoreOptions options,
+                                                       NativeLocalEntityIndex *restored);
+    [[nodiscard]] static NativeEventCapture capture_events(SimulationKernel &kernel,
+                                                           const NativeLocalEntityIndex &local_ids);
+    static void require_event_receiver(SimulationKernel &kernel,
+                                       const NativeWorldTransfer &transfer);
+    static void install_events(SimulationKernel &kernel, const NativeEventHistory &history,
+                               const NativeLocalEntityIndex &restored);
 };
 
 // Shared pure state-serialization entrypoints consumed by the maintained facade

@@ -1,6 +1,7 @@
 #include "core/engine/native_world_state_codec.h"
 
 #include "core/engine/legacy_snapshot_migrator.h"
+#include "core/engine/native_entity_reference.h"
 #include "core/engine/state_transfer_component_reflection.h"
 
 #include "components/basic/stable_identity.h"
@@ -239,7 +240,7 @@ constexpr std::size_t kAircraftVulnerabilityFieldCount =
             EF_WORLD_STATE_VULNERABILITY_PROFILE_DOUBLE_FIELDS(EF_COUNT_FIELD);
 #undef EF_COUNT_FIELD
 
-std::vector<std::uint8_t> bytes(std::string value) {
+std::vector<std::uint8_t> bytes(const std::string &value) {
     return {value.begin(), value.end()};
 }
 
@@ -1554,15 +1555,9 @@ bool encode_entity_references(nlohmann::json &value, const ecs_world_t *world,
         // destructed entity id. Clear expired historical ids to 0 so they
         // cannot alias live target-world entities while still failing closed on
         // live non-SimObject escapes or out-of-range fabricated ids.
-        if (world != nullptr && !ecs_is_alive(world, raw)) {
-            const ecs_entity_t raw_index =
-                static_cast<ecs_entity_t>(static_cast<std::uint32_t>(raw));
-            const ecs_entity_t max_index =
-                static_cast<ecs_entity_t>(static_cast<std::uint32_t>(ecs_get_max_id(world)));
-            if (raw_index > 0 && raw_index <= max_index) {
-                candidate = std::uint64_t{0};
-                return true;
-            }
+        if (entity_transfer::retired_in_range(world, raw)) {
+            candidate = std::uint64_t{0};
+            return true;
         }
         if (require_remap && unresolved_detail != nullptr && unresolved_detail->empty()) {
             // Name the offending field and raw id.  A fail-closed reference
@@ -1799,6 +1794,75 @@ NativeExecutionSelection NativeWorldStateCodec::capture_execution(SimulationKern
     }
     return {kernel.resolved_composition_sha256(), kernel.executable_composition_graph_sha256(),
             std::move(topology), kernel.domain_mask(), kernel.pipeline_phase_policy()};
+}
+
+NativeWorldTransfer::CaptureIdentity NativeWorldTransfer::identity() const {
+    using echelon_forge::kernel::sha256_hex;
+    return {step,
+            episode_seed,
+            sha256_hex(world),
+            sha256_hex(rng),
+            clock,
+            sha256_hex(scenario.settings),
+            sha256_hex(scenario.terrain),
+            execution,
+            events.history};
+}
+
+NativeWorldTransfer NativeWorldStateCodec::capture_transfer(SimulationKernel &source,
+                                                            std::uint64_t step,
+                                                            NativeLocalEntityIndex &index) {
+    auto lock = acquire_snapshot_operation(source);
+    NativeWorldTransfer transfer{};
+    transfer.execution = capture_execution(source);
+    auto world = capture_world_locked(source);
+    transfer.world = std::move(world.payload);
+    transfer.episode_seed = world.episode_seed;
+    transfer.step = step;
+    // The nonzero barrier sequence is local to this transfer, including step zero.
+    transfer.clock = serialize_clock(source, step, step + 1);
+    transfer.events = capture_events(source, world.local_ids_by_key);
+    transfer.rng = serialize_rng(source);
+    transfer.scenario =
+        capture_scenario(source, runtime::environment::TerrainTransferScope::WorldHistory);
+    transfer.captured_ = transfer.identity();
+    index = std::move(world.local_ids_by_key);
+    return transfer;
+}
+
+NativeLocalEntityIndex
+NativeWorldStateCodec::restore_transfer(SimulationKernel &receiver,
+                                        const NativeWorldTransfer &transfer) {
+    auto lock = acquire_snapshot_operation(receiver);
+    // A mutable lease can create rows without setting the dirty flag. Use
+    // the full owned population, as at the composition rebuild barrier.
+    if (receiver.world_state_mutated_ || receiver.ecs.count<SimObject>() != 0 ||
+        capture_execution(receiver) != transfer.execution) {
+        throw std::invalid_argument("native transfer requires a matching pristine receiver");
+    }
+    require_event_receiver(receiver, transfer);
+    if (!restore_scenario(receiver, transfer.scenario,
+                          runtime::environment::TerrainTransferScope::WorldHistory)) {
+        throw std::runtime_error("native receiver rejected scenario history");
+    }
+    NativeLocalEntityIndex restored;
+    if (!restore_world_with_index(receiver, bytes(transfer.world), {}, &restored) ||
+        !restore_rng(receiver, bytes(transfer.rng)) ||
+        !restore_clock(receiver, bytes(transfer.clock))) {
+        throw std::runtime_error("native receiver could not restore complete transfer");
+    }
+    install_events(receiver, *transfer.events.history, restored);
+    // Successful reads alone do not qualify a child. Require the actual canonical
+    // state, resources and executable composition before publishing any owner.
+    NativeLocalEntityIndex index;
+    const auto actual = capture_transfer(receiver, transfer.step, index);
+    if (actual.episode_seed != transfer.episode_seed ||
+        actual.events.identity != transfer.events.identity || actual.world != transfer.world ||
+        actual.rng != transfer.rng || actual.clock != transfer.clock ||
+        actual.scenario != transfer.scenario || actual.execution != transfer.execution) {
+        throw std::runtime_error("native receiver did not reproduce admitted source state");
+    }
+    return index;
 }
 
 NativeWorldCapture NativeWorldStateCodec::capture_world_locked(SimulationKernel &kernel) {
@@ -2350,10 +2414,16 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
 bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
                                           const std::vector<std::uint8_t> &payload,
                                           WorldRestoreOptions options) {
+    return restore_world_with_index(kernel, payload, options, nullptr);
+}
+
+bool NativeWorldStateCodec::restore_world_with_index(SimulationKernel &kernel,
+                                                     const std::vector<std::uint8_t> &payload,
+                                                     WorldRestoreOptions options,
+                                                     NativeLocalEntityIndex *restored_index) {
     if (kernel.execution_profile_ !=
-        runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility) {
+        runtime::composition_contracts::BuiltinExecutionProfile::DefaultCompatibility)
         return false;
-    }
     // Validate and stage the complete document before mutating the live ECS.
     // Pre-image serialization is opt-in (WorldRestoreOptions::capture_rollback_preimage)
     // and deferred until after read-only validation succeeds, avoiding 2x happy-path
@@ -2679,6 +2749,7 @@ bool NativeWorldStateCodec::restore_world(SimulationKernel &kernel,
             }
         }
         kernel.ecs.set<StableIdentityState>(restored_identity);
+        if (restored_index) *restored_index = std::move(target_entities);
         kernel.world_state_mutated_ = true;
         return true;
     }();
