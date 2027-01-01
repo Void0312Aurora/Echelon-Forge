@@ -439,6 +439,10 @@ void bind_runtime_facade(nb::module_ &m) {
                 return self.export_observation_packet(request);
             },
             nb::arg("request"))
+        .def("publish_observation_packet", &RuntimeFacade::publish_observation_packet,
+             nb::arg("request"))
+        .def("observation_publication_is_current",
+             &RuntimeFacade::observation_publication_is_current, nb::arg("publication"))
         .def("export_tasking_packet", &RuntimeFacade::export_tasking_packet, nb::arg("request"))
         .def("export_engagement_event_packet", &RuntimeFacade::export_engagement_event_packet,
              nb::arg("request"))

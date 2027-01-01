@@ -54,6 +54,25 @@ struct RuntimeSelectedRoomEpisode {
     std::optional<Completion> completion;
 };
 
+struct RuntimeObservationBinding {
+    std::string configuration_sha256;
+    echelon_forge::runtime_contracts::v1::RuntimeWorldRef world;
+    std::uint64_t generation;
+    std::shared_ptr<const void> epoch;
+    std::shared_ptr<const void> publication_epoch;
+};
+
+struct RuntimeObservationPublication::State {
+    ObservationBatchPacket packet;
+    RuntimeNativeSnapshotExpectation source;
+    std::string configuration_sha256;
+    std::uint64_t binding_generation;
+    std::uint64_t publication_index;
+    std::size_t world_index;
+    std::weak_ptr<const void> binding_epoch;
+    std::weak_ptr<const void> publication_epoch;
+};
+
 struct RuntimeNativeWorldCheckpoint::State {
     runtime::contracts::NativeWorldBatchCheckpoint checkpoint;
 };
@@ -73,6 +92,8 @@ struct RuntimeFacadeIdentity {
     // facade-owned incarnation makes shrink/regrow evidence identities ABA-safe.
     std::uint64_t composition_incarnation = 1;
     std::optional<RuntimeSelectedRoomEpisode> selected_room_episode;
+    std::optional<RuntimeObservationBinding> observation_binding;
+    std::uint64_t observation_publication_sequence = 0;
 };
 
 namespace runtime_facade_internal {

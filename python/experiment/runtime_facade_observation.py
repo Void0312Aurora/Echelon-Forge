@@ -23,6 +23,8 @@ class RuntimeFacadeAgentObservationProvider:
         runtime: object,
         ref_factory: Callable[[object | None, str], object],
         agent_ids: tuple[str, ...],
+        *,
+        publication_request_factory: Callable[..., object] | None = None,
     ) -> None:
         if not callable(ref_factory):
             raise RuntimeCandidateError("RuntimeFacade Agent ref factory must be callable")
@@ -37,9 +39,21 @@ class RuntimeFacadeAgentObservationProvider:
             raise RuntimeCandidateError(
                 "RuntimeFacade Agent provider requires maintained observation packet bindings"
             )
+        if publication_request_factory is not None:
+            if not callable(publication_request_factory):
+                raise RuntimeCandidateError("publication request factory must be callable")
+            self._require_publication_surface(runtime)
         self._runtime = runtime
         self._ref_factory = ref_factory
         self._agent_ids = agent_ids
+        self._publication_request_factory = publication_request_factory
+
+    @staticmethod
+    def _require_publication_surface(runtime: object) -> None:
+        if not all(callable(getattr(runtime, name, None)) for name in (
+            "publish_observation_packet", "observation_publication_is_current",
+        )):
+            raise RuntimeCandidateError("selected owner has no observation publication bindings")
 
     @staticmethod
     def _has_packet_surface(runtime: object) -> bool:
@@ -62,6 +76,9 @@ class RuntimeFacadeAgentObservationProvider:
 
     def observation_packet_reader(self, handle: object | None = None) -> object:
         source = self._runtime if handle is None else handle
+        if self._publication_request_factory is not None:
+            self._require_publication_surface(source)
+            return _FacadePublishedPacketReader(source, self._publication_request_factory)
         if callable(getattr(source, "read_observation_packet", None)):
             return source
         if callable(getattr(source, "export_observation_packet", None)):
@@ -89,6 +106,31 @@ class _FacadeExportPacketReader:
         # flags remain available when the caller supplies RuntimeFacadeAdapter.
         del include_agent_observations, include_instrument_states
         return self._facade.export_observation_packet(refs)
+
+
+class _FacadePublishedPacketReader:
+    """Explicit owner-selected publication; no detached-export fallback.
+
+    The caller chooses the native request factory and supported source profile.
+    This does not infer permission from a packet or admit opaque branch handles.
+    """
+
+    def __init__(self, facade: object, request_factory: Callable[..., object]) -> None:
+        self._facade = facade
+        self._request_factory = request_factory
+
+    def read_observation_packet(
+        self, refs: list[object], *, include_agent_observations: bool = True,
+        include_instrument_states: bool = True,
+    ) -> object:
+        request = self._request_factory(
+            refs, include_agent_observations=include_agent_observations,
+            include_instrument_states=include_instrument_states,
+        )
+        publication = self._facade.publish_observation_packet(request)
+        if not self._facade.observation_publication_is_current(publication):
+            raise RuntimeCandidateError("observation publication is no longer current")
+        return publication.packet
 
 
 __all__ = ["RuntimeFacadeAgentObservationProvider"]

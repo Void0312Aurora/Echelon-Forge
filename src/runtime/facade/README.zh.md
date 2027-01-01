@@ -36,6 +36,21 @@ ground movement、sensing、fires、damage 或 full ground runtime 已可用。
 兼容性约束，不为缺失的后端提供阶段。六个参考物理阶段仍由原生流水线调度，不会在
 门面再次执行。精确保真度准入也检查同一 P10 发布者。
 
+## 观测发布
+
+`publish_observation_packet(ObservationBatchRequest)` 仅支持已认证默认 CPU 的单个 World。
+选择不重复、存活且有运动状态的实体，至少请求一种输出（智能体观测或仪表）。P10 发布者在
+读取前后核对同一原生快照预期，返回不可变的 `RuntimeObservationPublication`。完整快照检查
+比比较步号开销大。参考物理支持分支但不支持该操作。`export_observation_packet` 仍返回独立样本。
+
+每次发布成功只增加发布序号，不推进仿真时间。更换 World、实体顺序或输出选项会产生新绑定。
+`observation_publication_is_current` 核对最新回执的所有者、绑定和原生状态。准备失败保留上一张
+回执，但不会使已变化或故障的来源重新有效。移动门面保留所有权，重置其他 World 不使当前来源
+失效。调用方须串行操作；回执不是租约或检查点。
+
+Python 返回独立的包副本。实验层可为 `RuntimeFacadeAgentObservationProvider` 指定
+`publication_request_factory`，在数值投影前检查有效性，不回退到独立样本。
+
 ## 单位定义
 
 设置前可用 `admit_unit_catalog(UnitCatalogRequest)` 为 CPU 批次选择完整的
