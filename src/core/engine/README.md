@@ -62,6 +62,11 @@ World, provider or layout cannot reuse it. Ordinary profile, fixture and frame
 setters respect the reservation. An admitted destructive setup retires both
 terrain and wind writers under the configuration lock, only for replaced Worlds.
 
+An explicit native terrain restore replaces state rather than competing for a
+setup write. Success publishes a new source and retires that World's previous
+terrain writer. Rejection or an absent-resource no-op preserves the source and
+writer. Neither operation replaces a sibling World's reservation.
+
 ## Selected native scenario transfer
 
 `NativeWorldStateCodec::capture_scenario_transfer` pairs settings with the existing

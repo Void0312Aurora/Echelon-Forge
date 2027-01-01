@@ -210,6 +210,59 @@ def test_ordinary_facade_setup_admits_analytic_field_not_metric_raster(profile, 
     assert runtime.terrain_elevation_readout_is_current(sibling)
 
 
+@pytest.mark.parametrize("layout", [True, False], ids=["layout", "batch"])
+@pytest.mark.parametrize("profile", ["flat", "legacy"])
+@pytest.mark.parametrize("held", [False, True], ids=["raster", "overlay"])
+def test_analytic_setup_matches_fresh_world_after_metric_admission(layout, profile, held):
+    from python.scenario.environment_substrate import _eastern_plain_fixture_data as frozen
+
+    def setup(runtime, dt):
+        if layout:
+            one = ef_py.RuntimeWorldLayoutRequest()
+            one.seed, one.terrain_type, one.time_steps = 17, profile, [dt]
+            runtime.apply_world_layout(one)
+        else:
+            row = ef_py.WorldTerrainAssignment()
+            row.terrain_type = profile
+            runtime.apply_world_setup_batch([17], [row], [], [], [], [dt])
+
+    fresh, reused = ef_py.RuntimeFacade(2), ef_py.RuntimeFacade(2)
+    request = _resource_request()
+    if held:
+        pin = ef_py.ResourceContentPin()
+        pin.profile, pin.digest = "raw-file-sha256.v1", frozen.FIXED_FILES["field_overlay.json"][1]
+        request.field_overlay_pin = pin
+    area = ef_py.TerrainCellBounds(100, 100, 101, 101)
+    for index in range(2):
+        previous = reused.read_terrain_elevation(index, 0, 0)
+        assert reused.admit_terrain_resource(request, previous) == ef_py.TerrainResourceAdmission.Admitted
+    assert reused.read_terrain_elevation_region(0, area) is not None
+    reused.reset_batch()
+    prior = reused.read_terrain_elevation_region(0, area)
+    peer = reused.read_terrain_elevation_region(1, area)
+    assert prior is not None and peer is not None
+    with pytest.raises(ValueError):
+        setup(reused, -1.0)
+    assert reused.batch_failure_status().healthy
+    assert reused.terrain_elevation_region_is_current(prior)
+    assert reused.terrain_elevation_region_is_current(peer)
+
+    setup(fresh, 0.1)
+    setup(reused, 0.1)
+    grid = prior.semantics
+    x, y = grid.origin_x_m + 100 * grid.step_x_m, grid.origin_y_m + 100 * grid.step_y_m
+    actual = reused.read_terrain_elevation(0, x, y)
+    expected = fresh.read_terrain_elevation(0, x, y)
+    assert actual.elevation_m == expected.elevation_m
+    assert actual.source.representation_id == expected.source.representation_id
+    assert not reused.terrain_elevation_region_is_current(prior)
+    assert reused.read_terrain_elevation_region(0, area) is None
+    assert not reused.set_terrain_raster_layout(0, ef_py.TerrainRasterLayout.ColumnMajor)
+    assert reused.terrain_elevation_region_is_current(peer) == layout
+    assert (reused.read_terrain_elevation_region(1, area) is not None) == layout
+    assert reused.fork_native_branch(0, "a" * 64, 1) is not None
+
+
 def test_measured_cell_regions_refine_and_correspond_only_in_their_actual_world():
     from python.scenario.environment_substrate import _eastern_plain_fixture_data as frozen
 

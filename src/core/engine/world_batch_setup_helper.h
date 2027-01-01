@@ -150,40 +150,4 @@ inline std::uint32_t resolve_reset_seed(std::size_t world_index, std::size_t wor
     return seed;
 }
 
-template <typename SpawnFn>
-inline void apply_world_setup(SimulationKernel &world, std::size_t world_index,
-                              std::size_t world_count, const std::vector<std::uint32_t> &seeds,
-                              const std::vector<WorldTerrainAssignment> &terrain_assignments,
-                              const std::vector<std::size_t> &terrain_grouped_indices,
-                              const std::vector<WorldWindAssignment> &wind_assignments,
-                              const std::vector<std::size_t> &wind_grouped_indices,
-                              const std::vector<WorldSunAssignment> &sun_assignments,
-                              const std::vector<std::size_t> &sun_grouped_indices,
-                              const std::vector<WorldGeodeticAnchorAssignment> &anchor_assignments,
-                              const std::vector<std::size_t> &anchor_grouped_indices,
-                              const std::vector<WorldZoneDefinition> &zones,
-                              const std::vector<std::size_t> &zone_grouped_indices,
-                              const std::vector<WorldSpawnRequest> &requests,
-                              const std::vector<std::size_t> &spawn_grouped_indices,
-                              const std::vector<double> &time_steps,
-                              const std::vector<WorldMaritimeAssignment> &maritime_assignments,
-                              const std::vector<std::size_t> &maritime_grouped_indices,
-                              std::vector<std::uint64_t> *out_entity_ids, SpawnFn &&spawn_fn) {
-    apply_setup_time_step(world, world_index, time_steps);
-    apply_setup_terrain_assignments(world, terrain_assignments, terrain_grouped_indices);
-    apply_setup_wind_assignments(world, wind_assignments, wind_grouped_indices);
-    apply_setup_sun_assignments(world, sun_assignments, sun_grouped_indices);
-    apply_setup_geodetic_anchor_assignments(world, anchor_assignments, anchor_grouped_indices);
-    apply_setup_maritime_assignments(world, maritime_assignments, maritime_grouped_indices);
-    replace_zones(world, zones, zone_grouped_indices);
-    world.reset(resolve_reset_seed(world_index, world_count, seeds));
-
-    if (out_entity_ids == nullptr) {
-        return;
-    }
-    for (const std::size_t item_index : spawn_grouped_indices) {
-        (*out_entity_ids)[item_index] = spawn_fn(world, requests[item_index]);
-    }
-}
-
 } // namespace world_batch_setup

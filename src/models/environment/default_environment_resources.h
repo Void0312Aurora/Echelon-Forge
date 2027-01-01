@@ -48,6 +48,10 @@ bool load_eastern_plain_terrain_fixture(IEnvironmentModel &model,
 bool load_eastern_plain_field_overlay(IEnvironmentModel &model,
                                       const std::filesystem::path &fixture_root);
 
+// Only destructive analytic setup replaces the selected resource. An episode
+// reset or an in-place profile switch keeps the existing raster and metadata.
+void discard_selected_terrain_for_setup(IEnvironmentModel &model);
+
 // Standalone operations never carry or overwrite an active companion. Only
 // complete history retains the exact, separately admitted held metadata.
 // Neither path accepts a different raster or promotes Ground behavior.

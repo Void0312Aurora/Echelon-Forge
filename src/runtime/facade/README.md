@@ -337,6 +337,14 @@ overlapping writer. Direct internal native setup consumers can bind/commit that
 writer through `WorldBatchRuntime`; there is no new retained-writer facade or
 Python/public ABI. See [native setup ownership](../../core/engine/README.md#scoped-terrain-setup-publication).
 
+Destructive `apply_world_layout` (one World) and `apply_world_setup` or
+`apply_world_setup_batch` (all Worlds) select analytic terrain, including
+when the profile is omitted. They replace the old metric raster, companion
+and region index with the original procedural surface before spawning.
+A plain `reset_batch` starts another episode with the selection intact.
+Rejected preflight leaves the prior selection current. Execution faults still
+fence the batch; setup does not promise rollback after mutation.
+
 ## Generated detail layout
 
 Generated facade X-macro lists under `detail/` are grouped into `batch`,
