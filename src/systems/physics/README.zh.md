@@ -58,3 +58,17 @@ one-window feedback 区分，独立于 `per_second` 数值单位。
 成功 terminal publication 仅完成本 reference population。校验失败不提交本 owner candidate；
 任意可信 callback 写入以及更早／更晚 owner 均在边界之外。发现外部源写入不会撤销该写入，
 也不建立 whole-World rollback。
+
+## 重力与推力贡献的发布
+
+`ComputeForces` 不依赖指令即可计算重力，推力仍取决于主控输入。总质量无效或非正时
+仍跳过该项，不补造质量或指令。系统先在本次调用中准备所有匹配对象的力，再统一写入
+`ForceAccumulator`，保留原有力矩并叠加已有力。若实际使用的姿态、推力或原有力含非有限值，
+或计算结果溢出，则记录失败，本系统不发布任何候选结果。
+
+执行中或失败后，宿主阻止重试、原生状态转移及直接执行和跟踪；回合重置会清除故障并
+退役旧实体。此边界不回滚已执行的 `ClearForces`、其他贡献或积分，也不涵盖升阻力、
+接触、感知与毁伤。[发布测试](../../tests/test_force_publication.cpp)覆盖跨表晚期失败、
+溢出、既有输出保留、重力与推力叠加、转移、重置及 facade 隔离；
+[原有测试](../../tests/test_force_system.cpp)保留无指令重力与冻结力积分的兼容性检查。
+这些数值检查不代表力学标定。

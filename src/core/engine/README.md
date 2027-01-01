@@ -72,7 +72,9 @@ and source under the existing operation lock, then calls the existing bounded
 Environment decoder/publisher. Rejected selections/bytes publish nothing and
 retain the writer for correction; a successful commit consumes it. Another
 World/provider, reset, representation/source change and retired owners cannot
-reuse an old writer. Sibling scopes remain independent. The ordinary facade's
+reuse an old writer. Sibling scopes remain independent. Ordinary profile, fixture
+and frame setters respect the reservation. Destructive setup retires terrain
+and wind reservations under the configuration lock only in the replaced Worlds. The ordinary facade's
 existing synchronous admission now selects the same binding internally and
 cannot bypass an already selected writer.
 

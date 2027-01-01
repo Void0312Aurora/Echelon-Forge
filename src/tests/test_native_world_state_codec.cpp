@@ -248,7 +248,10 @@ TEST_SUITE("native_world_state_codec") {
             auto lease = source.acquire_world_lease();
             lease.world().entity("Inert").add<SimObject>();
         }
-        const auto saved = Codec::serialize_world(source);
+        const auto capture = Codec::capture_world(source);
+        const auto &saved = capture.payload;
+        CHECK(capture.local_ids_by_key.size() == 2);
+        CHECK(capture.local_ids_by_key.contains("Inert"));
         REQUIRE(Codec::restore_world(receiver, to_bytes(saved)));
         CHECK(Codec::serialize_world(receiver) == saved);
         {

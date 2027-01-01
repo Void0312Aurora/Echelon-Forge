@@ -45,7 +45,13 @@
 
 `SimulationKernel` 为了兼容 Python 绑定和现有测试仍保留较宽 public API。新的 C++ 调用点如果只需要 command/tasking 写入或读取，应优先使用窄命令 surface。
 
-## 地形设置与恢复
+## 地形设置写入权
+
+`WorldBatchRuntime::bind_terrain_resource_writer` 为当前 World 的整个有效高程场保留写入权。
+读取凭据只是前置条件，不授予权限。副本共享同一份写入权，最后一份释放时解除保留。
+输入被拒绝后仍可重试，`commit_terrain_resource` 成功后消耗写入权。World、提供方或布局
+失效后不能复用。普通地形模式、夹具和坐标系设置遵守保留权。获准的破坏性设置只在
+被替换的 World 上、配置锁内退役地形和风场写入权。
 
 显式原生地形恢复属于状态替换，不是普通设置写入。成功替换会发布新来源并使目标 World 的
 旧地形写入权失效。拒绝恢复或无资源的空操作保留原来源和写入权。其他 World 的保留权不变。
