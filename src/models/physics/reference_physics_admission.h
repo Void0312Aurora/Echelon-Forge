@@ -110,27 +110,45 @@ inline void verify_room_package(std::string_view bytes) {
                         {"publish", "reference_physics::publish_temperature"}});
 }
 
+// This is the sole reproducible compiled selection. Both ingress and a
+// same-build receiver must agree on its full key, format, pin and exact bytes.
+inline const platform_capabilities::CompiledDefinitionArtifact &pinned_room_artifact() {
+    static const platform_capabilities::CompiledDefinitionArtifact artifact{
+        .key_namespace = "reference_physics",
+        .local_id = "room_temperature",
+        .exact_version = "1",
+        .kind = "static.compiled_definition",
+        .owner_ref = "python.mechanisms.reference_physics.room_temperature_graph",
+        .media_type = "application/json",
+        .format_version = "reference-physics-graph-identity.v1",
+        .digest_profile = "raw-file-sha256.v1",
+        .digest = std::string(kRoomOwnerPinnedDigest),
+        .data = std::string(kRoomGraphJson)};
+    return artifact;
+}
+
 inline void verify_room_artifact(const platform_capabilities::MechanismBindingDescriptor &binding) {
     if (!binding.compiled_definition_artifact) return;
     const auto &artifact = *binding.compiled_definition_artifact;
+    const auto &expected = pinned_room_artifact();
     // Only the independently selected ordinary room definition has artifact
     // ingress; no caller-directed package, graph interpretation or new owner.
     require(binding.graph_id == kRoomGraphId, "compiled_definition_owner_not_admitted");
-    require(artifact.key_namespace == "reference_physics" &&
-                artifact.local_id == "room_temperature" && artifact.exact_version == "1" &&
-                artifact.kind == "static.compiled_definition" &&
-                artifact.owner_ref == "python.mechanisms.reference_physics.room_temperature_graph",
+    require(artifact.key_namespace == expected.key_namespace &&
+                artifact.local_id == expected.local_id &&
+                artifact.exact_version == expected.exact_version &&
+                artifact.kind == expected.kind && artifact.owner_ref == expected.owner_ref,
             "compiled_definition_selection_mismatch");
-    require(artifact.media_type == "application/json" &&
-                artifact.format_version == "reference-physics-graph-identity.v1" &&
-                artifact.digest_profile == "raw-file-sha256.v1",
+    require(artifact.media_type == expected.media_type &&
+                artifact.format_version == expected.format_version &&
+                artifact.digest_profile == expected.digest_profile,
             "compiled_definition_compatibility_mismatch");
-    require(artifact.digest == kRoomOwnerPinnedDigest &&
+    require(artifact.digest == expected.digest &&
                 binding.graph_identity_digest == kRoomOwnerPinnedDigest,
             "compiled_definition_pin_mismatch");
     // Size/equality are checked before parsing; no re-open, decode/encode,
     // additional product selection or graph outside the closed package.
-    require(artifact.data == kRoomGraphJson, "compiled_definition_bytes_mismatch");
+    require(artifact.data == expected.data, "compiled_definition_bytes_mismatch");
     verify_room_package(artifact.data);
 }
 
@@ -226,6 +244,8 @@ inline void stamp(Model &model, const platform_capabilities::MechanismBindingDes
     model.graph_identity_digest = binding.graph_identity_digest;
     model.parameter_overrides_sha256 = binding.parameter_overrides_sha256;
     model.identity_digest = binding.identity_digest;
+    model.source = {binding.graph_id, binding.parameter_overrides_json,
+                    binding.compiled_definition_artifact.has_value()};
 }
 
 } // namespace admission_detail

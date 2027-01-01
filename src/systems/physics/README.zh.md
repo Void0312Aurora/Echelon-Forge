@@ -45,6 +45,19 @@ producer 或隐式合并策略。在实际 pipeline 中，flow/integration 拒�
 不会随源推进。上述 metadata 不引入第二 scheduler、自适应步长、任意
 writer 替换、runtime snapshot transfer 或跨无关 owner/lifetime 的有效性承诺。
 
+Thermal 与 motion workspace 都保留采样时的 immutable model/binding、源值、native
+timestamp 和 interval，作为可丢弃的前置事实。依赖 stage 与最终 publisher 拦下配置变化、
+同 index 源值变化、native pose/velocity projection 变化、异窗候选和竞争贡献。
+进程内 publication high-water mark 阻止同 native timestamp 的第二次提交；reset 清除该值。
+采样打开窗口，仅成功发布才会关闭，reset 同时清除此标记。参考物理的原生快照和分支仍未开放。
+Closed v1 graph/header identity 及固定 phase/function mapping 不变；历史 `stateful` workspace
+注解继续保留，实际 persistence 由 `clock_policy.state_scope`、persistent shards 与显式
+one-window feedback 区分，独立于 `per_second` 数值单位。
+
+成功 terminal publication 仅完成本 reference population。校验失败不提交本 owner candidate；
+任意可信 callback 写入以及更早／更晚 owner 均在边界之外。发现外部源写入不会撤销该写入，
+也不建立 whole-World rollback。
+
 ## 重力与推力贡献的发布
 
 `ComputeForces` 不依赖指令即可计算重力，推力仍取决于主控输入。总质量无效或非正时

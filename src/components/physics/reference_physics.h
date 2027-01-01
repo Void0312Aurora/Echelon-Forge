@@ -8,6 +8,16 @@
 
 namespace runtime::mechanisms::reference_physics {
 
+// The native parameter digest covers the supplied *spelling*, not a number
+// round trip. The only selected artifact is byte-identical to the owner's
+// pinned room package. Retain that selection separately from graph identity.
+struct BindingSource {
+    std::string graph_id;
+    std::string parameter_overrides_json;
+    bool selected_room_artifact = false;
+    bool operator==(const BindingSource &) const = default;
+};
+
 // Immutable owner-admitted entity parameters/identity. These are not providers,
 // executable graph descriptors, or an alternate runtime dispatch surface.
 struct ThermalModel {
@@ -19,6 +29,8 @@ struct ThermalModel {
     std::string graph_identity_digest;
     std::string parameter_overrides_sha256;
     std::string identity_digest;
+    BindingSource source;
+    bool operator==(const ThermalModel &) const = default;
 };
 
 struct ThermalState {
@@ -43,6 +55,11 @@ struct ThermalWorkspace {
     bool sample_ready = false;
     bool flow_ready = false;
     bool candidate_ready = false;
+    // Immutable sampled binding/configuration and actual native window. These
+    // are disposable preconditions, not an independently evolving model copy.
+    ThermalModel source_model;
+    Vec3 source_position{};
+    double window_time_s = 0.0;
 };
 
 struct MotionModel {
@@ -52,6 +69,8 @@ struct MotionModel {
     std::string graph_identity_digest;
     std::string parameter_overrides_sha256;
     std::string identity_digest;
+    BindingSource source;
+    bool operator==(const MotionModel &) const = default;
 };
 
 struct MotionState {
@@ -70,6 +89,10 @@ struct MotionWorkspace {
     bool sample_ready = false;
     bool force_ready = false;
     bool candidate_ready = false;
+    MotionModel source_model;
+    Vec3 previous_position{}, previous_velocity{};
+    Vec3 source_position{}, source_velocity{};
+    double window_time_s = 0.0;
 };
 
 // A persistent world singleton. Callbacks record the first failure instead of
@@ -80,6 +103,10 @@ struct FailureState {
     bool failed = false;
     std::string reason;
     std::uint64_t failed_entity_id = 0;
+    // Reset clears the high-water mark. Any future reference transfer must
+    // restore it with the native clock, never an unpublished window.
+    std::optional<double> last_publication_time_s;
+    bool window_open = false;
 };
 
 // Owner token payload, not an eighth ECS component and not a graph executor.
