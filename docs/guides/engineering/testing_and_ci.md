@@ -118,10 +118,14 @@ The order is:
 4. `smoke / selected validation` passes only if every selected job passed. Its
    summary names the tested commit and lists the jobs that were not selected.
 
-A pull request tests its merge with main. If main or the pull request moves
-before the run ends, the first or last step fails and asks for a new run: update
-the branch, because re-running the old one tests the old merge. A new push, a
-retarget or a return to draft cancels the running check.
+A pull request tests the integrated merge with its target branch. For a stacked
+pull request, the first parent of that candidate may be the upstream pull
+request's synthetic merge instead of the target branch tip. The scope compares
+the candidate with that integrated parent. The first and last checks require
+the live base and head refs to match the event's branch tips and the live merge
+ref to name the tested candidate. If any of these move before the run ends, update
+the pull request and start a new run: re-running the old one tests the old merge.
+A new push, a retarget or a return to draft cancels the running check.
 
 Each job uploads its JUnit reports as an artifact, also when it fails.
 

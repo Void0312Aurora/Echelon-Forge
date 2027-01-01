@@ -256,8 +256,10 @@ SimulationKernel::CompositionOperationLock SimulationKernel::begin_destructive_s
     auto lock = acquire_composition_operation();
     ensure_active("begin_destructive_setup");
     // Admitted setup configures the replacement before reset retires entities.
-    // Retire the outgoing reservation under the same lock as configuration and
-    // reset. Ordinary wind and frame setters never bypass a live writer.
+    // Retire the outgoing reservations under the same lock as configuration and
+    // reset. Ordinary wind, terrain and frame setters never bypass a live writer.
+    terrain_resource_writer_.reset();
+    terrain_resource_writer_source_.reset();
     wind_field_writer_.reset();
     wind_field_writer_source_.reset();
     return lock;

@@ -226,12 +226,13 @@ TEST_SUITE("environment_fixture_transactions") {
             runtime.bind_terrain_resource_writer("independent.terrain", terrain);
         CHECK(runtime.commit_terrain_resource(resource_request(eastern_root()), terrain_writer) ==
               TerrainResourceAdmission::Admitted);
+        CHECK_FALSE(runtime.terrain_elevation_readout_is_current(terrain));
         CHECK(runtime.wind_field_readout_is_current(current));
         CHECK(runtime.commit_wind_field({5, 90, -10}, wind_writer) == WindFieldAdmission::Admitted);
         CHECK(runtime.read_wind_field(0, 1000).wind_to_mps().x == doctest::Approx(0));
     }
 
-    TEST_CASE("destructive setup retires wind writers only in admitted Worlds") {
+    TEST_CASE("destructive setup retires wind and terrain writers only in admitted Worlds") {
         using runtime::environment::WindFieldAdmission;
         for (bool layout : {false, true}) {
             for (bool change : {false, true}) {
@@ -244,6 +245,12 @@ TEST_SUITE("environment_fixture_transactions") {
                 const auto sibling = facade.read_wind_field(1, 0);
                 const auto writer = facade.bind_wind_field_writer("previous", before);
                 const auto peer = facade.bind_wind_field_writer("peer", sibling);
+                auto &batch =
+                    runtime::facade::testing::RuntimeFacadeTestAccess::world_batch_runtime(facade);
+                const auto terrain = batch.bind_terrain_resource_writer(
+                    "previous.terrain", batch.read_terrain_elevation(0, 0, 0));
+                const auto other = batch.bind_terrain_resource_writer(
+                    "peer.terrain", batch.read_terrain_elevation(1, 0, 0));
                 const auto previous = facade.native_snapshot_expectation(0);
                 RuntimeWorldLayoutRequest one{};
                 one.seed = 99;
@@ -272,9 +279,7 @@ TEST_SUITE("environment_fixture_transactions") {
                 const auto current = facade.read_wind_field(0, 0);
                 CHECK_FALSE(current.source().same_state_instance(before.source()));
                 CHECK(current.wind_to_mps().x == doctest::Approx(change ? 17 : 0));
-                auto &kernel =
-                    runtime::facade::testing::RuntimeFacadeTestAccess::world_batch_runtime(facade)
-                        .world_raw_quarantine(0);
+                auto &kernel = batch.world_raw_quarantine(0);
                 CHECK(kernel.get_geodetic_anchor().latitude_deg == one.anchor_latitude_deg);
                 CHECK(kernel.get_geodetic_anchor().longitude_deg == one.anchor_longitude_deg);
                 CHECK(facade.validate_native_snapshot_expectation(0, previous).status ==
@@ -283,6 +288,13 @@ TEST_SUITE("environment_fixture_transactions") {
                 CHECK(
                     facade.commit_wind_field({4, 0, 0}, peer) ==
                     (layout ? WindFieldAdmission::Admitted : WindFieldAdmission::SourceNotCurrent));
+                using runtime::environment::TerrainResourceAdmission;
+                const auto resource = resource_request(eastern_root());
+                CHECK(batch.commit_terrain_resource(resource, terrain) ==
+                      TerrainResourceAdmission::SourceNotCurrent);
+                CHECK(batch.commit_terrain_resource(resource, other) ==
+                      (layout ? TerrainResourceAdmission::Admitted
+                              : TerrainResourceAdmission::SourceNotCurrent));
                 const auto replacement = facade.bind_wind_field_writer("replacement", current);
                 CHECK(facade.commit_wind_field({3, 0, 0}, replacement) ==
                       WindFieldAdmission::Admitted);

@@ -70,7 +70,8 @@ bool restore_eastern_plain_environment(IEnvironmentModel &model,
                                        runtime::environment::TerrainTransferScope scope);
 
 // Typed production setup reuses the same exact-population decoder/transaction.
-// No overlay, arbitrary descriptor, alternate raster or Ground capability admission.
+// Only explicitly pinned companion metadata; no arbitrary descriptors, alternate
+// rasters, or Ground capability admission.
 runtime::environment::TerrainResourceAdmission
 admit_terrain_resource(IEnvironmentModel &model,
                        const runtime::environment::TerrainResourceRequest &request);

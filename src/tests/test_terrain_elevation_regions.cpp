@@ -1,6 +1,6 @@
 #include <doctest/doctest.h>
 
-#include "core/engine/native_world_state_codec.h"
+#include "core/interfaces/environment_model.h"
 #include "core/engine/testing/simulation_kernel_terrain_test_access.h"
 #include "core/engine/world_batch_runtime.h"
 #include "models/environment/eastern_plain_fixture_data.h"

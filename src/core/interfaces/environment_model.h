@@ -678,10 +678,6 @@ class IEnvironmentModel {
     // Providers that cannot reproduce their settings exactly return false;
     // state transfer then fails closed instead of copying a partial state.
     virtual bool export_settings(Settings * /*out*/) const { return false; }
-    // Resource-aware transfer may use this only together with the provider's
-    // independently exported resource closure. It is deliberately separate
-    // from export_settings(): a settings object alone never claims to contain
-    // loaded raster, bundle, or overlay bytes.
     virtual bool restore_settings(const Settings & /*settings*/) { return false; }
 
   protected:
