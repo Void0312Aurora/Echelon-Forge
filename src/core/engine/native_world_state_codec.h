@@ -18,6 +18,14 @@ struct WorldRestoreOptions {
     bool capture_rollback_preimage = false;
 };
 
+// Coherent native-owner pair, not a durable artifact or independent settings
+// payload. Resource-backed settings bind the exact companion transfer digest.
+struct NativeScenarioTransfer {
+    std::string settings;
+    std::string terrain;
+    bool operator==(const NativeScenarioTransfer &) const = default;
+};
+
 // Friend access carrier for SimulationKernel private state serialization.
 struct NativeWorldStateCodec {
     // Internal native state-transfer operation boundary. Held across a
@@ -43,6 +51,17 @@ struct NativeWorldStateCodec {
     [[nodiscard]] static std::string serialize_scenario_settings(SimulationKernel &kernel);
     [[nodiscard]] static bool restore_scenario_settings(SimulationKernel &kernel,
                                                         const std::vector<std::uint8_t> &payload);
+    // Exact selected Environment resource closure. An empty payload means the
+    // provider has no loaded transfer resource. Restoring it is a no-op only
+    // for a receiver that can also export settings alone. A non-empty payload is an
+    // owner-defined closure and is never interpreted as a generic asset.
+    [[nodiscard]] static std::string serialize_terrain_resource_closure(SimulationKernel &kernel);
+    [[nodiscard]] static bool
+    restore_terrain_resource_closure(SimulationKernel &kernel,
+                                     const std::vector<std::uint8_t> &payload);
+    [[nodiscard]] static NativeScenarioTransfer capture_scenario_transfer(SimulationKernel &kernel);
+    [[nodiscard]] static bool restore_scenario_transfer(SimulationKernel &kernel,
+                                                        const NativeScenarioTransfer &transfer);
 
   private:
     [[nodiscard]] static std::string serialize_world_locked(SimulationKernel &kernel);
@@ -67,5 +86,9 @@ struct NativeWorldStateCodec {
 [[nodiscard]] std::string serialize_native_scenario_settings(SimulationKernel &kernel);
 [[nodiscard]] bool restore_native_scenario_settings(SimulationKernel &kernel,
                                                     const std::vector<std::uint8_t> &payload);
+[[nodiscard]] std::string serialize_native_terrain_resource_closure(SimulationKernel &kernel);
+[[nodiscard]] bool
+restore_native_terrain_resource_closure(SimulationKernel &kernel,
+                                        const std::vector<std::uint8_t> &payload);
 
 } // namespace runtime::contracts

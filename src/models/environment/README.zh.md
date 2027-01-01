@@ -43,9 +43,7 @@ Wind、仅 surface 的 zone、companion field overlay 不改变 elevation。输�
 仍按 row-major 输出。Raw paired terrain-point query 保持原 coverage/source 语义。
 Effective scalar readout 保留原 off-raster analytic fallback，不声明 datum-aware paired
 surface、passability 或 richer `query_terrain`。Rich optional query 仍 unavailable；
-独立设置导出拒绝已加载的地形。Environment 仅保留选定栅格及布局，导入时重新核对
-原始字节摘要与几何，查询分区按需重建。仅地形导出不能丢弃已加载的叠加层；只有内部
-World 历史格式可携带该固定伴随元数据，不增加 Ground 行为。
+独立 settings export 仍阻断 loaded raster/overlay；完整 selected native transfer 使用另一条成对路径。
 
 ### 准入与证据边界
 
@@ -63,6 +61,21 @@ World 历史格式可携带该固定伴随元数据，不增加 Ground 行为。
 保持不变。正向 public raster 声明之前仍需 owner 批准的 typed metric-resource setup request、
 backend admission、原子 publication/failure 与普通 facade consumer qualification；
 公开 fixture loader 或绕过 unsupported transfer 不等于这些实现。
+
+### 完整 selected native transfer
+
+Native codec 在同一个 kernel operation lock 下捕获 settings 与精确 Eastern terrain closure。
+Resource-backed settings 绑定 companion digest，独立 settings reader 不接纳该 envelope。
+Environment 先在独立实例中准备全部 raster/layout、zones、frame、weather 和 maritime settings，
+再进行一次无抛出发布。重建重新核对固定 geometry、原 raster byte pins 及 literal river/bridge
+geometry；caller 重算 digest 不会选择其他数据。失败保留接收方数据、source revisions 与 mutation
+state；成功推进接收方自身 revisions，不复制源 epoch 或 writer authority。
+
+仅地形及场景配对操作均拒绝已加载的叠加层。只有内部 World 历史格式区分受支持的伴随元数据。
+迁移和读取操作均不改变 Ground 行为。
+
+仅地形载荷为空表示未选择外部资源。只有接收方也无外部地形且能独立导出设置时，
+恢复才会成功且不改变状态。空载荷不能清除或默许保留已装载的栅格或叠加层。
 
 ### 递归 elevation 查询分区
 
@@ -131,8 +144,9 @@ right，该 scope 不是 spatial tile。
 
 Wind 与 elevation 即使同 provider 也为不同逻辑 Field：terrain admission/layout、surface 变化
 保留 wind fact/reservation；wind 变化保留 elevation fact/derived elevation index。Geodetic frame
-变化使两者失效。Settings restore 仅在 wind 参数/frame 变化时退休 wind facts；完整 receiver
-restore 使用接收方自己的 World/source scope。原 settings 已覆盖影响未来的三个参数，不携带
+变化使两者失效。仅恢复设置时，只有风参数或坐标系变化才使原风场读数失效。恢复带地形的场景配对
+会重新发布接收方的环境状态，即使风参数与坐标系相同，也会使原风场读数及写入权失效。
+其他 World 的写入权不变。原 settings 已覆盖影响未来的三个参数，不携带
 live writer/read receipt，因此 native branch 复用原 codec。Sample 可丢弃，参数是 persistent state。
 
 [Native owner/实际 Air consumer 测试](../../tests/test_environment_fixture_transactions.cpp)和

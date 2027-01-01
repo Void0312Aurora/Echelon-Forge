@@ -463,6 +463,7 @@ class SimulationKernel {
                              const std::vector<runtime::naval::StationRelationUpdate> &updates);
     void require_station_relation_unreserved(std::uint64_t entity_id) const;
     void ensure_active(const char *operation) const;
+    static void validate_missile_tuning(const MissileTuning &tuning);
     void ensure_state_transfer_component_reflection();
     // The in-place composition rebuild is retired from the production API.
     // The test accessor is the only remaining caller so rollback/fault-injection

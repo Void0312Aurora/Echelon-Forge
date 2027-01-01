@@ -2752,4 +2752,13 @@ bool restore_native_scenario_settings(SimulationKernel &kernel,
     return NativeWorldStateCodec::restore_scenario_settings(kernel, payload);
 }
 
+std::string serialize_native_terrain_resource_closure(SimulationKernel &kernel) {
+    return NativeWorldStateCodec::serialize_terrain_resource_closure(kernel);
+}
+
+bool restore_native_terrain_resource_closure(SimulationKernel &kernel,
+                                             const std::vector<std::uint8_t> &payload) {
+    return NativeWorldStateCodec::restore_terrain_resource_closure(kernel, payload);
+}
+
 } // namespace runtime::contracts

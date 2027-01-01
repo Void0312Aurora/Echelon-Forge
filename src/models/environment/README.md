@@ -50,12 +50,8 @@ snapshot surface codes retain their row-major contract. Raw paired terrain-point
 queries retain their existing explicit coverage/source semantics. The effective
 scalar readout retains the historical off-raster analytic fallback and makes no
 datum-aware paired-surface, passability or richer `query_terrain` claim. Rich
-optional query seams remain unavailable. Standalone settings export rejects
-loaded terrain. The Environment provider retains the exact selected raster
-and layout, verifies their original byte pins and geometry on import, and
-rebuilds query partitions on demand. A terrain-only export cannot omit a
-loaded overlay. Only the internal World-history form carries the exact held
-companion metadata. It grants no additional Ground behavior.
+optional query seams remain unavailable. Standalone settings export still rejects
+loaded raster/overlay state; complete selected native transfer is a separate pair.
 
 ### Admission and evidence boundary
 
@@ -78,6 +74,26 @@ is unchanged. An owner-approved typed metric-resource setup request, backend
 admission, atomic publication/failure behavior and ordinary facade consumer
 qualification must precede a positive public raster claim; exposing a fixture
 loader or bypassing unsupported transfer is not that implementation.
+
+### Complete selected native transfer
+
+The native codec captures settings and the exact selected Eastern terrain closure
+under one kernel operation lock. Resource-backed settings bind the companion's
+digest and are not accepted by the standalone settings reader. Environment
+prepares the full raster/layout, zones, frame, weather and maritime settings in a
+private instance before one nonthrowing publication. Terrain reconstruction
+rechecks fixed geometry, original raster byte pins and literal river/bridge
+geometry; a caller-recomputed digest does not select arbitrary data. Failure
+preserves target data, source revisions and mutation state. Success advances the
+receiver's own revisions, never copies a source epoch or writer authority.
+
+The standalone terrain and paired scenario operations reject an active overlay.
+Only the internal World-history format distinguishes supported held metadata.
+Neither the transfer nor the readout changes Ground behavior.
+
+An empty terrain-only payload means no selected resource. It succeeds without
+mutation only when the receiver also has no external terrain and can export
+settings alone. It cannot clear or silently retain a loaded raster or overlay.
 
 ### Recursive elevation query partitions
 
@@ -170,8 +186,10 @@ fence the batch. Providers without a wind source make no freshness claim.
 Wind and elevation are distinct logical Fields even in the same provider: terrain
 admission/layout and surface changes preserve wind facts and reservations; wind
 changes preserve elevation facts and its derived elevation index. Changed geodetic frame
-retires both. Settings restore invalidates wind facts when its parameters/frame
-change; full receiver restoration issues receiver-local World/source scopes.
+retires both. Settings-only restore retires wind readouts only when wind or
+frame changes. Restoring a terrain-backed scenario pair replaces the receiving
+Environment publication, including wind, even with identical parameters and
+frame. Its previous wind writer is stale; sibling Worlds keep their writers.
 Existing settings carry all three future-relevant parameters, not live writers or
 read receipts. Native branch continuation therefore reuses the existing codec.
 Query samples are disposable, while parameters are persistent future state.
