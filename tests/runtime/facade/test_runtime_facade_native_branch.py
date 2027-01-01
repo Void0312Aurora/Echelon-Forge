@@ -99,6 +99,12 @@ def test_maintained_facade_exposes_native_identity_and_isolated_child_branch() -
     assert checkpoint.fork_native_branch("b" * 64, 1).valid()
 
 
+def test_station_identity_follows_the_same_source_set_across_local_allocation_orders() -> None:
+    from tests.runtime.bindings.ship_motion_install_probe import exercise_station_history
+
+    exercise_station_history()
+
+
 def test_single_world_preserves_in_flight_builtin_aircraft_command_without_reissuing() -> None:
     source = ef_py.RuntimeFacade(1)
     setup = ef_py.BatchWorldSetupRequest()
