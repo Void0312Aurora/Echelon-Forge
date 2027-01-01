@@ -7,6 +7,7 @@
 #include "components/physics/control_law.h"
 #include "components/physics/dynamics.h"
 #include "components/physics/forces.h"
+#include "components/physics/reference_physics.h"
 #include "components/systems/logistics.h"
 #include "components/combat/common/weapon_common.h"
 #include "components/systems/sensor.h"
@@ -16,11 +17,13 @@
 #include "core/engine/native_world_state_codec.h"
 #include "core/engine/simulation_kernel.h"
 #include "core/interfaces/unit_factory.h"
+#include "runtime/contracts/composition/mechanism_reference_execution_plan.v1.generated.h"
 #include "runtime/facade/runtime_facade.h"
 #include "runtime/facade/internal/testing/runtime_facade_test_access.h"
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -30,6 +33,8 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -256,6 +261,129 @@ TEST_SUITE("native_world_state_codec") {
         }
         const auto next = spawn(receiver);
         CHECK(next.get<StableEntitySerial>()->value == last + 1);
+    }
+
+    TEST_CASE("fixed-step execution rejects changes in the actual Flecs cadence") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source;
+        const auto baseline = Codec::capture_execution(source);
+        {
+            auto lease = source.acquire_world_lease();
+            lease.world().entity("Active").add<SimObject>().set<ForceAccumulator>({.fx = 123.0});
+        }
+        CHECK(Codec::capture_execution(source) == baseline);
+        auto refuse = [&](auto change) {
+            SimulationKernel changed;
+            {
+                auto lease = changed.acquire_world_lease();
+                const auto node = lease.world().lookup("ClearForces");
+                REQUIRE(node.is_valid());
+                change(lease.world().c_ptr(), node.id());
+            }
+            constexpr auto reason = "native_state_transfer.unsupported_scheduler_cadence";
+            CHECK_THROWS_WITH_AS((void)Codec::capture_execution(changed), reason,
+                                 std::runtime_error);
+        };
+        refuse([](auto *world, auto node) { ecs_set_interval(world, node, 1.0); });
+        refuse([](auto *world, auto node) { ecs_set_rate(world, node, 2, 0); });
+        refuse([](auto *world, auto node) {
+            ecs_set_tick_source(world, node, ecs_set_interval(world, 0, 1.0));
+        });
+        refuse([](auto *world, auto) { ecs_set_time_scale(world, 0.5); });
+        source.step();
+        CHECK(Codec::capture_execution(source) == baseline);
+    }
+
+    TEST_CASE(
+        "transfer execution covers every registered component population and special column") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        using Profile = runtime::systems::BuiltinExecutionProfile;
+        namespace physics = runtime::mechanisms::reference_physics;
+        SimulationKernel source{std::string(
+            runtime::contracts::generated::kMechanismReferenceResolvedExecutionPlanJson)};
+        const auto baseline = Codec::capture_execution(source);
+        const auto common =
+            runtime::systems::selected_contribution_view(Profile::DefaultCompatibility);
+        const auto reference =
+            runtime::systems::selected_contribution_view(Profile::MechanismReferenceV1);
+        std::unordered_set<std::string_view> owned;
+        for (const auto &domain : runtime::systems::all_domain_contribution_manifests()) {
+            for (const auto &row : domain.components) {
+                REQUIRE(owned.insert(row.component_id).second);
+            }
+        }
+        // Independent receiver-side inventory. No pointer binding or persistent
+        // singleton belongs in a SimObject table. New unreflected columns must
+        // acquire an explicit codec, not an exemption from this check.
+        const std::unordered_set<std::string_view> singleton{
+            "StableIdentityState", "EffectsModelRef",     "EngagementEventRecorderRef",
+            "SensorModelRef",      "AcousticModelRef",    "ControlModelRef",
+            "GuidanceModelRef",    "EnvironmentModelRef", "WeaponReleaseServiceRef"};
+        const std::unordered_set<std::string_view> custom{"SystemHealth", "ComponentDamageState",
+                                                          "Missile", "HitboxConfig"};
+        std::unordered_set<ecs_entity_t> columns;
+        const auto exercise = [&](std::string_view name, ecs_entity_t id, bool global) {
+            CAPTURE(name);
+            REQUIRE(id != 0);
+            REQUIRE(columns.insert(id).second);
+            {
+                auto lease = source.acquire_world_lease();
+                auto &world = lease.world();
+                REQUIRE(ecs_is_alive(world.c_ptr(), id));
+                REQUIRE(ecs_owns_id(world.c_ptr(), id, id) == global);
+                // The component is valid; its table is deliberately outside
+                // the owner's admitted population. No simulation runs here.
+                world.entity("misplaced").add(id);
+            }
+            const auto reason = std::string(global ? "native_state_transfer.invalid_singleton:"
+                                                   : "native_state_transfer.orphan_component:") +
+                                std::string(name);
+            CHECK_THROWS_WITH_AS((void)Codec::capture_execution(source), reason.c_str(),
+                                 std::runtime_error);
+            {
+                auto lease = source.acquire_world_lease();
+                lease.world().lookup("misplaced").destruct();
+            }
+        };
+        const auto lookup = [&](std::string_view name, bool require_reflection) {
+            auto lease = source.acquire_world_lease();
+            auto *world = lease.world().c_ptr();
+            const auto id = ecs_lookup(world, std::string(name).c_str());
+            REQUIRE(id != 0);
+            if (require_reflection) CHECK(ecs_has_id(world, id, ecs_id(EcsTypeSerializer)));
+            return id;
+        };
+        std::size_t reflected = 0;
+        for (const auto &row : common.components) {
+            const auto name = row.component_id;
+            CAPTURE(name);
+            CHECK(owned.erase(name) == 1);
+            const bool reflected_value = !singleton.contains(name) && !custom.contains(name);
+            if (reflected_value) ++reflected;
+            exercise(name, lookup(name, reflected_value), singleton.contains(name));
+        }
+        CHECK(owned.empty());
+        CHECK(reflected + singleton.size() + custom.size() == common.components.size());
+        const auto extra = reference.components.subspan(common.components.size());
+        const std::array extensions{
+            std::pair{"ReferenceThermalModel", flecs::type_id<physics::ThermalModel>()},
+            std::pair{"ReferenceThermalState", flecs::type_id<physics::ThermalState>()},
+            std::pair{"ReferenceThermalWorkspace", flecs::type_id<physics::ThermalWorkspace>()},
+            std::pair{"ReferenceMotionModel", flecs::type_id<physics::MotionModel>()},
+            std::pair{"ReferenceMotionState", flecs::type_id<physics::MotionState>()},
+            std::pair{"ReferenceMotionWorkspace", flecs::type_id<physics::MotionWorkspace>()},
+            std::pair{"ReferenceFailureState", flecs::type_id<physics::FailureState>()}};
+        REQUIRE(extra.size() == extensions.size());
+        for (const auto &[name, id] : extensions) {
+            REQUIRE(std::count_if(extra.begin(), extra.end(),
+                                  [&](const auto &row) { return row.component_id == name; }) == 1);
+            exercise(name, id, std::string_view(name) == "ReferenceFailureState");
+        }
+        for (const auto *name : {"AircraftVulnerabilityProfile", "HitboxConfigRef",
+                                 "AircraftVulnerabilityProfileRef"}) {
+            exercise(name, lookup(name, false), false);
+        }
+        CHECK(Codec::capture_execution(source) == baseline);
     }
 
     TEST_CASE("hidden SimObject tags cannot enter restore or replace an existing World") {

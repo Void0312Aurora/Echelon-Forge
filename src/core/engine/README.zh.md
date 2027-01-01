@@ -83,6 +83,13 @@
 元数据等不持有 `SimObject` 的本地记录不会因为带有这些标签而加入迁移。此检查不定义
 休眠实体或 prefab 生命周期。
 
+`NativeWorldStateCodec::capture_execution` 在操作边界核对实际 CPU 流水线。调度拓扑必须
+与内核安装时一致，不能采信后续裸访问的修改；活动集合变化不等于拓扑变化。检查复用
+现有组件注册表，单例服务必须指向当前所有者，有数据的值列必须属于 `SimObject` 表。
+核验不会序列化服务指针，也不为其他执行配置开放快照。
+固定步进要求 World 时间倍率为 1，系统不得使用外部或自身的 tick 源、计时器或分频器。
+仅比较拓扑摘要不能证明这些条件成立。
+
 ## 依赖方向
 
 本层可以依赖 `systems/`、`models/`、`components/`、`content/` 和 `core/interfaces`。它不依赖 `runtime/facade` 或 `interfaces/python`。
