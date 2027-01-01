@@ -508,6 +508,33 @@ def _qualification_owner_snapshots(graph):
         "EFReferenceMotionIntegrate": "reference.motion_integrate.v1",
         "EFReferencePublish": "reference.publish.v1",
     }
+    feedback = ["reference.thermal.state", "reference.motion.state"]
+    reads = {
+        "sample_environment": [*feedback, "environment", "transform"],
+        "wall_heat_flow": [feedback[0], "reference.workspace.sample"],
+        "thermal_integrate": [feedback[0], "reference.workspace.thermal_flow"],
+        "linear_drag_force": [feedback[1], "reference.workspace.sample"],
+        "motion_integrate": [feedback[1], "reference.workspace.motion_force"],
+        "publish": [*feedback, "reference.workspace.thermal_candidate", "reference.workspace.motion_candidate"],
+    }
+    latency = {
+        "sample_environment": "after_post_update_and_workspace_reset",
+        "thermal_integrate": "explicit_euler_candidate_only",
+        "motion_integrate": "semi_implicit_euler_candidate_only",
+        "publish": "after_all_reference_candidates_validate",
+    }
+    sample = stages["EFReferenceSampleEnvironment"]
+    publish = stages["EFReferencePublish"]
+    connections = {sample: [], publish: []}
+    for name in ("Thermal", "Motion"):
+        middle = stages["EFReference" + name + ("Flow" if name == "Thermal" else "Force")]
+        last = stages["EFReference" + name + "Integrate"]
+        connections[sample].append(sample + "->" + middle)
+        connections[middle] = [middle + "->" + last]
+        connections[last] = [last + "->" + publish]
+        connections[publish].extend(connections[last])
+    barriers = {"publish": ["all_reference_candidates_validated", "stage_publish"],
+                "sample_environment": ["reference_step_reset"]}
     return {
         stages[systems[node_id]]: {
             "node_id": stages[systems[node_id]],
@@ -515,18 +542,19 @@ def _qualification_owner_snapshots(graph):
             "owner_module": "src/systems/physics/reference_physics_systems.cpp",
             "input_packets": sorted({port.schema for port in spec.inputs}),
             "output_packets": sorted({port.schema for port in spec.outputs}),
-            "read_state_shards": ["reference.workspace"],
+            "read_state_shards": reads[node_id],
             "write_state_shards": ["reference.thermal.state", "reference.motion.state", "transform", "velocity"]
             if node_id == "publish" else [],
-            "read_snapshot_policy": "same_window",
+            "read_snapshot_policy": "committed" if node_id == "sample_environment" else "same_window",
             "write_commit_policy": "stage_publish" if node_id == "publish" else "scratch_only",
             "clock_domain": "reference_fixed_step_seconds",
-            "latency_policy": "same_window",
+            "latency_policy": "same_window_" + latency.get(node_id, "after_environment_sample"),
             "sync_policy": "serial_native_phase_dependency",
-            "allowed_same_window_edges": ["fixture.explicit_edge"],
-            "required_barriers": ["stage_publish"] if node_id == "publish" else ["native_fixed_step"],
+            "allowed_same_window_edges": connections[stages[systems[node_id]]],
+            "required_barriers": ["native_fixed_step", *barriers.get(node_id, [])],
             "event_families_emitted": [],
-            "diagnostic_trace_obligations": ["failed", "failed_entity_id", "reason"],
+            "diagnostic_trace_obligations": ["failed", "failed_entity_id", "reason"]
+            + (["publication_index"] if node_id == "publish" else []),
             "facade_visibility": "internal",
             "adapter_projection_allowed": False,
         }
@@ -551,7 +579,7 @@ def test_reference_owner_projection_uses_existing_strict_qualification(factory):
         project_reference_physics_qualification(graph, snapshots, pipeline_order=tuple(reversed(order)))
     with pytest.raises(MechanismGraphError, match="realized_order_unresolved"):
         project_reference_physics_qualification(graph, snapshots, pipeline_order=order[:-1])
-    next(iter(snapshots.values()))["read_snapshot_policy"] = "pre_window"
+    next(iter(snapshots.values()))["diagnostic_trace_obligations"].append("new_owner_fact")
     with pytest.raises(MechanismGraphError, match="native_stage_manifest_stale"):
         project_reference_physics_qualification(
             graph, snapshots, expected_manifest_registry_digest=projected.manifest_registry_digest
@@ -563,6 +591,10 @@ def test_reference_owner_projection_uses_existing_strict_qualification(factory):
     ("packet", "native_stage_packet_mismatch"),
     ("scratch_writer", "native_stage_write_shard_conflict"),
     ("publisher", "native_stage_publication_mismatch"),
+    ("clock", "native_stage_clock_mismatch"),
+    ("snapshot", "native_stage_snapshot_mismatch"),
+    ("commit", "native_stage_publication_mismatch"),
+    ("projection", "native_stage_projection_mismatch"),
 ])
 def test_reference_owner_projection_rejects_wrong_owner_packets_and_publication(mutation, match):
     graph = room_temperature_graph()
@@ -574,6 +606,14 @@ def test_reference_owner_projection_rejects_wrong_owner_packets_and_publication(
         sample["output_packets"] = ["WrongPacket.v1"]
     elif mutation == "scratch_writer":
         sample["write_state_shards"] = ["reference.thermal.state"]
+    elif mutation == "clock":
+        sample["clock_domain"] = "caller_chosen_clock"
+    elif mutation == "snapshot":
+        sample["read_snapshot_policy"] = "same_window"
+    elif mutation == "commit":
+        sample["write_commit_policy"] = "stage_publish"
+    elif mutation == "projection":
+        sample["adapter_projection_allowed"] = True
     else:
         snapshots["reference.publish.v1"]["write_state_shards"] = []
     with pytest.raises(MechanismGraphError, match=match):
@@ -593,3 +633,21 @@ def test_heated_room_projection_identifies_only_the_exact_lowered_child():
     })
     with pytest.raises(MechanismGraphError, match="closed owner graph"):
         project_reference_physics_qualification(changed, snapshots)
+
+
+@pytest.mark.parametrize(("stage", "field", "replacement", "reason"), [
+    ("sample_environment", "required_barriers", ["native_fixed_step"], "barrier_mismatch"),
+    ("thermal_flow", "read_state_shards", ["reference.motion.state", "reference.workspace.sample"], "dependency_mismatch"),
+    ("thermal_integrate", "latency_policy", "same_window_semi_implicit_euler_candidate_only", "barrier_mismatch"),
+    ("thermal_integrate", "allowed_same_window_edges", ["reference.publish.v1->reference.thermal_integrate.v1"],
+     "dependency_mismatch"),
+    ("publish", "read_state_shards", ["reference.thermal.state"], "dependency_mismatch"),
+    ("publish", "required_barriers", ["stage_publish", "native_fixed_step"], "barrier_mismatch"),
+    ("publish", "diagnostic_trace_obligations", ["failed", "failed_entity_id", "reason"], "failure_evidence_missing"),
+])
+def test_reference_projection_rejects_incompatible_authority_even_with_fresh_digest(stage, field, replacement, reason):
+    graph = room_temperature_graph()
+    snapshots = _qualification_owner_snapshots(graph)
+    snapshots[f"reference.{stage}.v1"][field] = replacement
+    with pytest.raises(MechanismGraphError, match=reason):
+        project_reference_physics_qualification(graph, snapshots)

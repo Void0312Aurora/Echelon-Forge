@@ -304,7 +304,63 @@ def require_healthy(facade: Any) -> None:
         raise RuntimeError(f"Native batch failed: {status.failure_reason}")
 
 
-def composition_evidence(facade: Any, reference: bool) -> dict[str, Any]:
+def _world_stage_evidence(
+    facade: Any, result: Any, setup: Any, graphs: dict[str, Any], reference: bool
+) -> dict[str, Any]:
+    """Qualify only admitted workloads, outside timing and on the executing facade."""
+    from python.mechanisms.reference_physics import project_reference_physics_qualification
+
+    catalog = facade.maintained_stage_node_manifests()
+    stages = {item.node_id: item for item in catalog}
+    if not stages or len(stages) != len(catalog):
+        raise RuntimeError("Missing or ambiguous maintained stage catalog")
+    topologies = result.cpu_scheduler_topology_json
+    indices = [world.world_index for world in result.evidence.world_instances]
+    if indices != list(range(len(setup.seeds))) or len(topologies) != len(indices):
+        raise RuntimeError("Composition and scheduler World coverage disagree")
+    authored = {(graph.graph_id, graph.identity_digest): graph for graph in graphs.values()}
+    workloads: list[dict[tuple[str, str], int]] = [{} for _ in indices]
+    for request in setup.typed_platform_spawn_requests:
+        workload = workloads[request.world_index]
+        bindings = request.resolved_spawn_plan.mechanism_bindings
+        if len(bindings) != int(reference):
+            raise RuntimeError("Unexpected mechanism binding count on admitted body")
+        for binding in bindings:
+            key = (binding.graph_id, binding.graph_identity_digest)
+            if key not in authored:
+                raise RuntimeError("Admitted mechanism has no matching authored graph")
+            workload[key] = workload.get(key, 0) + 1
+
+    worlds = []
+    for index, workload in enumerate(workloads):
+        order = json.loads(topologies[index])["active_pipeline_order"]
+        if workload and not order:
+            raise RuntimeError("Missing realized reference pipeline order")
+        qualifications = []
+        for key, count in sorted(workload.items()):
+            projection = project_reference_physics_qualification(
+                authored[key], stages, pipeline_order=order
+            )
+            qualifications.append({
+                "graph_id": key[0], "graph_identity_digest": key[1], "binding_count": count,
+                "projected_graph_identity_digest": projection.graph_identity_digest,
+                "manifest_registry_digest": projection.manifest_registry_digest,
+                "qualification_identity_digest": projection.identity_digest,
+                "qualification_only": projection.qualification_only,
+            })
+        worlds.append({
+            "world_index": index,
+            "reference_pipeline_order": [
+                name for name in order if name.removeprefix("::").startswith("EFReference")
+            ],
+            "qualified_graphs": qualifications,
+        })
+    return {"maintained_stage_node_ids": sorted(stages), "world_stage_qualifications": worlds}
+
+
+def composition_evidence(
+    facade: Any, reference: bool, setup: Any, graphs: dict[str, Any]
+) -> dict[str, Any]:
     result = facade.export_composition_evidence()
     if not result.available:
         raise RuntimeError(
@@ -324,7 +380,7 @@ def composition_evidence(facade: Any, reference: bool) -> dict[str, Any]:
         raise RuntimeError(
             f"Expected native Flecs CPU provider, got {evidence.backend.provider_id}"
         )
-    result = {
+    report = {
         name: getattr(evidence, name)
         for name in (
             "composition_id",
@@ -334,9 +390,10 @@ def composition_evidence(facade: Any, reference: bool) -> dict[str, Any]:
             "evidence_sha256",
         )
     }
-    result["backend_profile_id"] = evidence.backend.backend_profile_id
-    result["backend_provider_id"] = evidence.backend.provider_id
-    return result
+    report["backend_profile_id"] = evidence.backend.backend_profile_id
+    report["backend_provider_id"] = evidence.backend.provider_id
+    report.update(_world_stage_evidence(facade, result, setup, graphs, reference))
+    return report
 
 
 def construct(native: Any, case: Case, args: argparse.Namespace, closed_plan: str) -> Any:
@@ -361,7 +418,6 @@ def timing_run(
     result = facade.apply_world_setup(setup)
     setup_ns = time.perf_counter_ns() - start
     validate_setup(facade, result, case.entities_per_world * args.worlds)
-    evidence = composition_evidence(facade, case.name.startswith("reference."))
     for _ in range(args.warmup):
         facade.step_batch()
     require_healthy(facade)
@@ -384,7 +440,9 @@ def timing_run(
         "effective_worker_threads": facade.effective_worker_threads(),
         "memory_before_construction": before,
         "memory_after_steps": memory_snapshot(),
-        "composition_evidence": evidence,
+        "composition_evidence": composition_evidence(
+            facade, case.name.startswith("reference."), setup, graphs
+        ),
         "native_batch_healthy": True,
     }
     del facade, setup, result

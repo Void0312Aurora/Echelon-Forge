@@ -405,13 +405,10 @@ def test_fully_rehashed_default_closure_with_owner_drift_is_rejected(change: str
 
 def test_reference_native_owner_snapshot_qualifies_actual_profile_pipeline() -> None:
     closed_bytes = PLAN_PATH.read_text(encoding="utf-8")
-    # A zero-world native batch supplies detached owner catalog DTOs. A separate
-    # facade executes the same pinned profile and exports its realized order;
-    # this compares same-profile instances, not one shared-world scheduler.
-    owner = ef_py.WorldBatchRuntime(0, closed_bytes)
-    snapshots = {item.node_id: item for item in owner.maintained_stage_node_manifests()}
-    assert len(snapshots) == 9
-    assert sum(key.startswith("reference.") for key in snapshots) == 6
+    # Raw metadata can describe an uninstantiated registry; it cannot qualify a World.
+    catalog = ef_py.WorldBatchRuntime(0, closed_bytes).maintained_stage_node_manifests()
+    assert len(catalog) == 9
+    assert not ef_py.RuntimeFacade(0, closed_bytes).maintained_stage_node_manifests()
     defaults = {item.node_id: item for item in ef_py.WorldBatchRuntime(0).maintained_stage_node_manifests()}
     assert len(defaults) == 3 and not any(key.startswith("reference.") for key in defaults)
     runtime = ef_py.RuntimeFacade(2, closed_bytes)
@@ -436,6 +433,9 @@ def test_reference_native_owner_snapshot_qualifies_actual_profile_pipeline() -> 
     evidence = runtime.export_composition_evidence()
     assert evidence.available
     assert evidence.evidence.requested_profile_id == "builtin.mechanism_reference.v1"
+    snapshots = {item.node_id: item for item in runtime.maintained_stage_node_manifests()}
+    assert len(snapshots) == 9 and set(snapshots) == {item.node_id for item in catalog}
+    assert sum(key.startswith("reference.") for key in snapshots) == 6
     topology = json.loads(evidence.cpu_scheduler_topology_json[0])
     order = tuple(topology["active_pipeline_order"])
     expected_systems = set(ROOM_NATIVE_STAGE_BINDINGS.values()) | set(DRAG_NATIVE_STAGE_BINDINGS.values())
@@ -451,11 +451,63 @@ def test_reference_native_owner_snapshot_qualifies_actual_profile_pipeline() -> 
             project_reference_physics_qualification(graph, snapshots, pipeline_order=tuple(reversed(order)))
     graph = room_temperature_graph()
     projected = project_reference_physics_qualification(graph, snapshots)
-    snapshots["reference.sample_environment.v1"].read_snapshot_policy = "pre_window"
+    snapshots["reference.sample_environment.v1"].diagnostic_trace_obligations = [
+        "failed", "failed_entity_id", "reason", "new_owner_fact",
+    ]
     with pytest.raises(MechanismGraphError, match="native_stage_manifest_stale"):
         project_reference_physics_qualification(
             graph, snapshots, expected_manifest_registry_digest=projected.manifest_registry_digest
         )
-    fresh = {item.node_id: item for item in owner.maintained_stage_node_manifests()}
+    fresh = {item.node_id: item for item in runtime.maintained_stage_node_manifests()}
     assert fresh["reference.sample_environment.v1"].read_snapshot_policy == "committed"
     assert project_reference_physics_qualification(graph, fresh).identity_digest == projected.identity_digest
+    for field, value, diagnostic in (
+        ("clock_domain", "caller_clock", "native_stage_clock_mismatch"),
+        ("read_snapshot_policy", "same_window", "native_stage_snapshot_mismatch"),
+        ("write_commit_policy", "stage_publish", "native_stage_publication_mismatch"),
+        ("adapter_projection_allowed", True, "native_stage_projection_mismatch"),
+    ):
+        mutated = {item.node_id: item for item in runtime.maintained_stage_node_manifests()}
+        setattr(mutated["reference.sample_environment.v1"], field, value)
+        with pytest.raises(MechanismGraphError, match=diagnostic):
+            project_reference_physics_qualification(graph, mutated, pipeline_order=order)
+    # Detached mutable catalog DTOs do not mutate the owner or select new code.
+    assert project_reference_physics_qualification(
+        graph, {item.node_id: item for item in runtime.maintained_stage_node_manifests()},
+        pipeline_order=order,
+    ).identity_digest == projected.identity_digest
+
+
+@pytest.mark.parametrize(("case", "bodies", "expected"), [
+    ("default.facility", 1, {}),
+    ("reference.empty", 0, {}),
+    ("reference.mixed", 3, {"room": 2, "drag": 1}),
+    ("reference.room_variants", 2, {"room": 2}),
+    ("reference.heated_room", 1, {"heated_room": 1}),
+])
+def test_benchmark_qualifies_only_instantiated_graphs_per_world(case, bodies, expected) -> None:
+    from argparse import Namespace
+
+    from tools.benchmarks.benchmark_reference_physics import Case, timing_run
+
+    graphs = {"room": room_temperature_graph(), "drag": linear_drag_graph(),
+              "heated_room": heated_room_graph()}
+    args = Namespace(worlds=2, seed=37, dt=0.05, threads=1, steps=2, warmup=0)
+    report = timing_run(ef_py, graphs, Case(case, bodies), args, PLAN_PATH.read_text(encoding="utf-8"))
+    evidence = report["composition_evidence"]
+    stages = evidence["maintained_stage_node_ids"]
+    assert len(stages) == len(set(stages))
+    assert {"fire_control_launch.v1", "effects_damage.v1", "observation_export.v1"} <= set(stages)
+    worlds = evidence["world_stage_qualifications"]
+    assert [world["world_index"] for world in worlds] == [0, 1]
+    for world in worlds:
+        rows = {row["graph_id"]: row for row in world["qualified_graphs"]}
+        assert set(rows) == {graphs[name].graph_id for name in expected}
+        for name, count in expected.items():
+            row = rows[graphs[name].graph_id]
+            assert row["binding_count"] == count and row["qualification_only"]
+            assert row["graph_identity_digest"] == graphs[name].identity_digest
+            projected = graphs["room"] if name == "heated_room" else graphs[name]
+            assert row["projected_graph_identity_digest"] == projected.identity_digest
+            assert len(row["manifest_registry_digest"]) == len(row["qualification_identity_digest"]) == 64
+            assert world["reference_pipeline_order"]
