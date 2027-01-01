@@ -119,8 +119,11 @@ cross-process checkpoint or restore-by-path. Legacy file/directory-loaded tables
 still fail branch/expectation admission, as do unsupported native components,
 profiles or Environment closures. Reopening mutable paths is not restore.
 
-Public facade expectations and forks still reject selected catalogs. Admission
-and native World history do not by themselves change that boundary.
+Default CPU facade expectations bind the catalog ID, version and manifest pin.
+Forks and nested checkpoints retain the immutable selection and use independent
+factory tables. Mutating or deleting the original files does not change a
+captured selection. This does not admit legacy mutable tables or add a public
+catalog serialization API.
 
 ## Shipped adopter and verification
 

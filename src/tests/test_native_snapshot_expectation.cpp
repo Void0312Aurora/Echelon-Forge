@@ -1,11 +1,24 @@
 #include <doctest/doctest.h>
 
 #include "components/basic/tags.h"
+#include "components/command/command_link.h"
 #include "core/engine/native_world_state_codec.h"
+#include "core/interfaces/engagement_event_store.h"
+#include "components/physics/forces.h"
+#include "core/interfaces/acoustic_model.h"
+#include "core/interfaces/control_model.h"
+#include "core/interfaces/effects_model.h"
+#include "core/interfaces/engagement_event_recorder.h"
+#include "core/interfaces/environment_model.h"
+#include "core/interfaces/guidance_model.h"
+#include "core/interfaces/sensor_model.h"
+#include "core/interfaces/weapon_release_service.h"
 #include "runtime/contracts/composition/mechanism_reference_execution_plan.v1.generated.h"
 #include "runtime/facade/internal/testing/runtime_facade_test_access.h"
 #include "runtime/facade/runtime_facade.h"
+#include "models/environment/eastern_plain_fixture_data.h"
 
+#include <filesystem>
 #include <string>
 #include <utility>
 #include <vector>
@@ -182,6 +195,96 @@ TEST_SUITE("NativeSnapshotExpectation") {
               CheckStatus::SourceRejected);
     }
 
+    TEST_CASE("selected metric terrain branches retain full native future and independent epochs") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        using CheckStatus = RuntimeNativeSnapshotCheckStatus;
+        namespace frozen = environment::eastern_plain;
+        RuntimeFacade facade(2);
+        BatchWorldSetupRequest setup;
+        setup.seeds = {7, 13};
+        setup.time_steps = {0.125};
+        WorldSpawnRequest spawn;
+        spawn.type_name = "Aircraft";
+        spawn.entity_name = "TerrainPilot";
+        spawn.z = 3000.0;
+        spawn.vx = 150.0;
+        setup.spawn_requests = {spawn};
+        (void)facade.apply_world_setup(setup);
+        const auto root = std::filesystem::path(EF_SOURCE_ROOT) /
+                          "tests/scenario/fixtures/environment_substrate/arnis_bundle_v1/"
+                          "eastern_plain_infantry_phase1";
+        runtime::environment::TerrainResourceRequest request{
+            "eastern_plain.metric_terrain",
+            "1",
+            {"raw-file-sha256.v1", std::string(frozen::kExpectedBundleJson.sha256)},
+            root.string(),
+            std::string(frozen::kHorizontalFrame),
+            std::string(frozen::kVerticalDatum),
+            "metre",
+            std::string(frozen::kTileId)};
+        REQUIRE(facade.admit_terrain_resource(request, facade.read_terrain_elevation(0, 0, 0)) ==
+                runtime::environment::TerrainResourceAdmission::Admitted);
+        auto &batch = RuntimeFacadeTestAccess::world_batch_runtime(facade);
+        auto &source = batch.world_raw_quarantine(0);
+        source.set_wind(12, 47, 2);
+        source.set_sun_direction(17, 25);
+        source.add_zone("retained.zone", 0, 0, 100, 200, 45,
+                        static_cast<int>(IEnvironmentModel::SurfaceType::Concrete));
+        REQUIRE(facade.set_terrain_raster_layout(
+            0, IEnvironmentModel::TerrainRasterLayout::ColumnMajor));
+        SUBCASE("selected raster is the effective profile") {}
+        SUBCASE("raster remains selected while the flat effective profile is active") {
+            source.set_terrain_type("flat");
+        }
+        const auto pair = Codec::capture_scenario_transfer(source);
+        const auto settings =
+            runtime::contracts::serialize_native_scenario_settings(batch.world_raw_quarantine(1));
+        CHECK_FALSE(Codec::restore_scenario_transfer(source, {settings, pair.terrain}));
+        CHECK_FALSE(Codec::restore_scenario_transfer(source, {pair.settings, {}}));
+        auto mismatched = pair;
+        mismatched.terrain.back() ^= 1;
+        CHECK_FALSE(Codec::restore_scenario_transfer(source, mismatched));
+        CHECK(Codec::capture_scenario_transfer(source) == pair);
+        const auto expected = facade.native_snapshot_expectation();
+        const auto sibling = facade.native_snapshot_expectation(1);
+        auto result = facade.fork_native_branch_if_current(0, expected, kDigest, 8);
+        REQUIRE(result.status == ForkStatus::Forked);
+        REQUIRE(result.branch);
+        auto &child = RuntimeFacadeTestAccess::native_branch_kernel(*result.branch);
+        CHECK(Codec::capture_scenario_transfer(child) == pair);
+        CHECK(child.get_ground_terrain_observation(0, 0) ==
+              source.get_ground_terrain_observation(0, 0));
+        const auto child_expected = result.branch->snapshot_expectation();
+        CHECK(result.branch->validate_snapshot_expectation(expected).status ==
+              CheckStatus::WrongOwner);
+        auto checkpoint = result.branch->checkpoint();
+        REQUIRE(checkpoint);
+        auto nested = checkpoint->fork_native_branch(kDigest, 4);
+        REQUIRE(nested);
+        CHECK(Codec::capture_scenario_transfer(
+                  RuntimeFacadeTestAccess::native_branch_kernel(*nested)) == pair);
+        for (int step = 0; step < 3; ++step) {
+            facade.step_batch();
+            REQUIRE(result.branch->step_pilot_actions({}));
+            CHECK(result.branch->snapshot_facts() == facade.native_snapshot_facts());
+        }
+        CHECK(result.branch->validate_snapshot_expectation(child_expected).status ==
+              CheckStatus::StaleState);
+        const auto fresh = facade.native_snapshot_expectation();
+        source.set_terrain_type("legacy");
+        REQUIRE(
+            facade.set_terrain_raster_layout(0, IEnvironmentModel::TerrainRasterLayout::RowMajor));
+        CHECK(facade.validate_native_snapshot_expectation(0, fresh).status ==
+              CheckStatus::StaleState);
+        CHECK_FALSE(
+            facade.validate_native_snapshot_expectation(1, sibling).current()); // batch stepped
+        const auto checkpoint_expected = checkpoint->snapshot_expectation();
+        batch.reset_world(0, 23);
+        CHECK(checkpoint->validate_snapshot_expectation(checkpoint_expected).current());
+        CHECK(Codec::capture_scenario_transfer(
+                  RuntimeFacadeTestAccess::native_branch_kernel(*checkpoint)) == pair);
+    }
+
     TEST_CASE("native fork and checkpoint publish verified actual neutral transfer closure") {
         using CheckStatus = RuntimeNativeSnapshotCheckStatus;
         RuntimeFacade facade(1);
@@ -198,6 +301,7 @@ TEST_SUITE("NativeSnapshotExpectation") {
         const auto rng = runtime::contracts::serialize_native_rng_state(kernel);
         const auto clock = runtime::contracts::serialize_native_clock_state(kernel, 1, 2);
         const auto settings = runtime::contracts::serialize_native_scenario_settings(kernel);
+        const auto terrain = runtime::contracts::serialize_native_terrain_resource_closure(kernel);
         auto child = checked_fork(facade, 0, expected);
         REQUIRE(child.status == ForkStatus::Forked);
         REQUIRE(child.branch);
@@ -206,6 +310,7 @@ TEST_SUITE("NativeSnapshotExpectation") {
         CHECK(runtime::contracts::serialize_native_rng_state(restored) == rng);
         CHECK(runtime::contracts::serialize_native_clock_state(restored, 1, 2) == clock);
         CHECK(runtime::contracts::serialize_native_scenario_settings(restored) == settings);
+        CHECK(runtime::contracts::serialize_native_terrain_resource_closure(restored) == terrain);
         CHECK(restored.executable_composition_graph_sha256() ==
               kernel.executable_composition_graph_sha256());
         CHECK(restored.domain_mask() == kernel.domain_mask());
@@ -236,6 +341,367 @@ TEST_SUITE("NativeSnapshotExpectation") {
         CHECK(facade.validate_native_snapshot_expectation(0, expected).current());
         CHECK(runtime::contracts::serialize_native_scenario_settings(saved) == settings);
         CHECK(runtime::contracts::serialize_native_scenario_settings(kernel) == settings);
+    }
+
+    TEST_CASE("event history invalidates same-step expectations without changing legacy facts") {
+        RuntimeFacade facade(1);
+        auto &source = RuntimeFacadeTestAccess::world_batch_runtime(facade).world_raw_quarantine(0);
+        std::uint64_t id = 0;
+        {
+            auto lease = source.acquire_world_lease();
+            id = lease.world().entity("Participant").add<SimObject>().id();
+        }
+        const auto empty = facade.native_snapshot_expectation();
+        const auto publish = [&](const std::string &label, bool pending) {
+            auto lease = source.acquire_world_lease();
+            auto *binding = lease.world().get<EngagementEventRecorderRef>();
+            REQUIRE(binding);
+            auto *store = dynamic_cast<IEngagementEventStore *>(binding->recorder);
+            REQUIRE(store);
+            store->clear();
+            const auto event =
+                store->record_legacy_launch_event(0, 0, id, label, "history", -1, 0.5, 0.0);
+            if (pending) store->set_pending_effects_launch_event_id(event);
+        };
+        publish("one", false);
+        const auto recorded = facade.native_snapshot_expectation();
+        CHECK(empty.facts() == recorded.facts());
+        CHECK(checked_fork(facade, 0, empty).status == ForkStatus::StaleState);
+        publish("two", false);
+        const auto relabelled = facade.native_snapshot_expectation();
+        CHECK(checked_fork(facade, 0, recorded).status == ForkStatus::StaleState);
+        publish("two", true);
+        const auto linked = facade.native_snapshot_expectation();
+        CHECK(checked_fork(facade, 0, relabelled).status == ForkStatus::StaleState);
+        CHECK(linked.facts() == empty.facts());
+        CHECK(facade.validate_native_snapshot_expectation(0, linked).current());
+        publish("one", false);
+        CHECK(facade.validate_native_snapshot_expectation(0, recorded).current());
+    }
+
+    TEST_CASE("event history refuses unbound or foreign references before a branch is published") {
+        RuntimeFacade facade(1);
+        auto &source = RuntimeFacadeTestAccess::world_batch_runtime(facade).world_raw_quarantine(0);
+        const auto expected = facade.native_snapshot_expectation();
+        {
+            auto lease = source.acquire_world_lease();
+            EngagementLifecycleTransitionEventRecord record{};
+            SUBCASE("live non-simulation entity") {
+                record.event.wreck_entity.entity_id = lease.world().entity("local_only").id();
+            }
+            SUBCASE("invented index") {
+                record.event.wreck_entity.entity_id = 100000000;
+            }
+            SUBCASE("foreign world slot") {
+                record.event.wreck_entity.world_index = 9;
+            }
+            lease.world()
+                .get<EngagementEventRecorderRef>()
+                ->recorder->record_lifecycle_transition_event(record);
+        }
+        const auto rejected = checked_fork(facade, 0, expected);
+        CHECK(rejected.status == ForkStatus::SourceRejected);
+        CHECK_FALSE(rejected.branch);
+        CHECK_MESSAGE(rejected.diagnostic.find("event_reference") != std::string::npos,
+                      rejected.diagnostic);
+        CHECK(facade.fork_native_branch(0, kDigest, 1) == nullptr);
+        CHECK_THROWS((void)facade.native_snapshot_expectation());
+        CHECK(source.export_recent_engagement_events().lifecycle_transition_events.size() == 1);
+        source.reset(42);
+        CHECK(checked_fork(facade, 0, facade.native_snapshot_expectation()).status ==
+              ForkStatus::Forked);
+    }
+
+    TEST_CASE("native branch maps nested ChildOf observations and writes by transferred identity") {
+        RuntimeFacade facade(1);
+        auto &source = RuntimeFacadeTestAccess::world_batch_runtime(facade).world_raw_quarantine(0);
+        (void)runtime::contracts::serialize_native_world_state(source);
+        {
+            auto lease = source.acquire_world_lease();
+            lease.world().entity("source_local_only");
+        }
+        BatchWorldSetupRequest setup;
+        setup.seeds = {43};
+        setup.time_steps = {0.125};
+        for (const auto *name : {"Zulu", "Alpha", "One", "Two", "Three", "Four", "Unique"}) {
+            WorldSpawnRequest spawn{};
+            spawn.entity_name = name;
+            spawn.type_name = "Aircraft";
+            spawn.z = 1500;
+            spawn.x = 100 * (setup.spawn_requests.size() + 1);
+            spawn.vy = 150;
+            setup.spawn_requests.push_back(spawn);
+        }
+        const auto ids = facade.apply_world_setup(setup).entity_ids;
+        REQUIRE(ids.size() == 7);
+        {
+            auto lease = source.acquire_world_lease();
+            auto &world = lease.world();
+            for (std::size_t i = 0; i < 2; ++i) {
+                // Request labels are not Flecs names. Deliberately reverse
+                // the allocation and lexical root order for this fixture.
+                world.entity(ids[i]).set_name(setup.spawn_requests[i].entity_name.c_str());
+                world.entity(ids[i + 2]).child_of(ids[i]).set_name("Deck");
+                world.entity(ids[i + 4]).child_of(ids[i + 2]).set_name("Observer");
+            }
+            world.entity(ids[6]).child_of(ids[2]).set_name("Unique");
+            CommandLink link{};
+            link.sender_entity_id = ids[5];
+            world.entity(ids[4]).set<CommandLink>(link);
+        }
+        const auto partition = facade.read_child_of_partition({0, ids[0]});
+        REQUIRE(partition.parent_of(ids[4]) == ids[2]);
+        const auto before = facade.native_snapshot_expectation();
+        auto fork = facade.fork_native_branch_if_current(0, before, kDigest, 6);
+        REQUIRE_MESSAGE(fork.status == ForkStatus::Forked, fork.diagnostic);
+        REQUIRE(fork.branch);
+        const std::vector<WorldEntityRef> refs{{0, ids[5]}, {0, ids[4]}, {0, ids[6]}, {0, ids[2]},
+                                               {0, ids[3]}, {0, ids[0]}, {0, ids[1]}};
+        const auto check = [&](RuntimeFacadeNativeBranch &branch) {
+            const auto packet = branch.read_observation_packet(refs);
+            const auto parent = facade.get_agent_observations_batch(refs);
+            REQUIRE(parent.size() == refs.size());
+            REQUIRE(packet.agent_observations.size() == refs.size());
+            for (std::size_t i = 0; i < refs.size(); ++i) {
+                const auto &obs = packet.agent_observations[i];
+                CHECK(obs.id == refs[i].entity_id);
+                CHECK(obs.x == parent[i].x);
+                CHECK(obs.speed == parent[i].speed);
+                CHECK(obs.sim_time == parent[i].sim_time);
+            }
+            CHECK(branch.snapshot_facts() == facade.native_snapshot_facts());
+        };
+        check(*fork.branch);
+        {
+            auto &restored = RuntimeFacadeTestAccess::native_branch_kernel(*fork.branch);
+            auto lease = restored.acquire_world_lease();
+            const auto left = lease.world().lookup("Zulu::Deck::Observer");
+            const auto right = lease.world().lookup("Alpha::Deck::Observer");
+            REQUIRE(left.is_alive());
+            REQUIRE(right.is_alive());
+            CHECK(left.id() != ids[4]);
+            REQUIRE(left.has<CommandLink>());
+            CHECK(left.get<CommandLink>()->sender_entity_id == right.id());
+        }
+        auto saved = fork.branch->checkpoint();
+        REQUIRE(saved);
+        auto nested =
+            saved->fork_native_branch_if_current(saved->snapshot_expectation(), kDigest, 3);
+        REQUIRE(nested.branch);
+        check(*nested.branch);
+        CHECK(facade.validate_native_snapshot_expectation(0, before).current());
+        const auto held = saved->snapshot_expectation();
+        WorldPilotActionAssignment input{};
+        input.entity_id = ids[4];
+        input.action.active = true;
+        input.action.throttle = 0.25;
+        facade.set_pilot_actions_batch({input});
+        facade.step_batch();
+        REQUIRE(fork.branch->step_pilot_actions({input}));
+        REQUIRE(nested.branch->step_pilot_actions({input}));
+        check(*fork.branch);
+        check(*nested.branch);
+        auto later = nested.branch->checkpoint();
+        REQUIRE(later);
+        check(*later);
+        CHECK(saved->validate_snapshot_expectation(held).current());
+        CHECK(facade.child_of_partition_is_current(partition));
+    }
+
+    TEST_CASE("transfer execution rejects foreign or missing published provider bindings") {
+        RuntimeFacade facade(2);
+        auto &batch = RuntimeFacadeTestAccess::world_batch_runtime(facade);
+        auto &source = batch.world_raw_quarantine(0);
+        auto &other = batch.world_raw_quarantine(1);
+        const auto original = facade.native_snapshot_expectation();
+        const auto sibling = facade.native_snapshot_expectation(1);
+        const auto probe = [&]<typename Ref>(const char *name, auto member) {
+            CAPTURE(std::string(name));
+            Ref owned{}, foreign{};
+            {
+                auto lease = source.acquire_world_lease();
+                auto other_lease = other.acquire_world_lease();
+                REQUIRE(lease.world().get<Ref>() != nullptr);
+                REQUIRE(other_lease.world().get<Ref>() != nullptr);
+                owned = *lease.world().get<Ref>();
+                foreign = *other_lease.world().get<Ref>();
+                REQUIRE(owned.*member != nullptr);
+                REQUIRE(foreign.*member != nullptr);
+                REQUIRE(owned.*member != foreign.*member);
+            }
+            for (const bool missing : {false, true}) {
+                CAPTURE(missing);
+                {
+                    auto lease = source.acquire_world_lease();
+                    if (missing)
+                        lease.world().remove<Ref>();
+                    else
+                        lease.world().set<Ref>(foreign);
+                }
+                const auto status = facade.validate_native_snapshot_expectation(0, original);
+                CHECK(status.status == RuntimeNativeSnapshotCheckStatus::SourceRejected);
+                CHECK_MESSAGE(status.diagnostic.find(name) != std::string::npos, status.diagnostic);
+                auto rejected = checked_fork(facade, 0, original);
+                CHECK(rejected.status == ForkStatus::SourceRejected);
+                CHECK_FALSE(rejected.branch);
+                CHECK_THROWS((void)facade.native_snapshot_expectation());
+                CHECK(facade.fork_native_branch(0, kDigest, 1) == nullptr);
+                CHECK(facade.validate_native_snapshot_expectation(1, sibling).current());
+                {
+                    auto lease = source.acquire_world_lease();
+                    lease.world().set<Ref>(owned);
+                }
+                CHECK(facade.validate_native_snapshot_expectation(0, original).current());
+            }
+        };
+        probe.operator()<EnvironmentModelRef>("EnvironmentModelRef", &EnvironmentModelRef::model);
+        probe.operator()<EffectsModelRef>("EffectsModelRef", &EffectsModelRef::model);
+        probe.operator()<SensorModelRef>("SensorModelRef", &SensorModelRef::model);
+        probe.operator()<AcousticModelRef>("AcousticModelRef", &AcousticModelRef::model);
+        probe.operator()<ControlModelRef>("ControlModelRef", &ControlModelRef::model);
+        probe.operator()<GuidanceModelRef>("GuidanceModelRef", &GuidanceModelRef::model);
+        probe.operator()<EngagementEventRecorderRef>("EngagementEventRecorderRef",
+                                                     &EngagementEventRecorderRef::recorder);
+        probe.operator()<WeaponReleaseServiceRef>("WeaponReleaseServiceRef",
+                                                  &WeaponReleaseServiceRef::service);
+        CHECK(checked_fork(facade, 0, original).status == ForkStatus::Forked);
+    }
+
+    TEST_CASE("transfer execution checks installed scheduler, not only registration rows") {
+        RuntimeFacade facade(1);
+        auto &source = RuntimeFacadeTestAccess::world_batch_runtime(facade).world_raw_quarantine(0);
+        const auto before = facade.native_snapshot_expectation();
+        const auto declared = source.executable_composition_graph_sha256();
+        const auto prior = facade.fork_native_branch(0, kDigest, 2);
+        REQUIRE(prior);
+        SUBCASE("disabled system") {
+            auto lease = source.acquire_world_lease();
+            lease.world().lookup("ClearForces").disable();
+        }
+        SUBCASE("changed dependency") {
+            auto lease = source.acquire_world_lease();
+            lease.world()
+                .lookup("ClearForces")
+                .remove(flecs::DependsOn, flecs::OnLoad)
+                .remove(flecs::OnLoad)
+                .add(flecs::DependsOn, flecs::OnUpdate)
+                .add(flecs::OnUpdate);
+        }
+        CHECK(source.executable_composition_graph_sha256() == declared);
+        CHECK_THROWS((void)facade.native_snapshot_expectation());
+        const auto rejected = checked_fork(facade, 0, before);
+        CHECK(rejected.status == ForkStatus::SourceRejected);
+        CHECK_FALSE(rejected.branch);
+        CHECK_MESSAGE(rejected.diagnostic.find("scheduler_topology") != std::string::npos,
+                      rejected.diagnostic);
+        CHECK(facade.fork_native_branch(0, kDigest, 1) == nullptr);
+        CHECK(prior->checkpoint() != nullptr);
+    }
+
+    TEST_CASE("transfer execution rejects an uncommitted exact trace window") {
+        RuntimeFacade facade(1);
+        auto &source = RuntimeFacadeTestAccess::world_batch_runtime(facade).world_raw_quarantine(0);
+        const auto expected = facade.native_snapshot_expectation();
+        source.begin_exact_stage_trace_frame();
+        CHECK_THROWS((void)facade.native_snapshot_expectation());
+        CHECK(facade.fork_native_branch(0, kDigest, 1) == nullptr);
+        auto refused = checked_fork(facade, 0, expected);
+        CHECK(refused.status == ForkStatus::SourceRejected);
+        CHECK_FALSE(refused.branch);
+        source.end_exact_stage_trace_frame();
+        const auto after = facade.native_snapshot_expectation();
+        CHECK(checked_fork(facade, 0, after).status == ForkStatus::Forked);
+    }
+
+    TEST_CASE("transfer execution rejects deferred command buffers without flushing the caller") {
+        RuntimeFacade facade(1);
+        auto &source = RuntimeFacadeTestAccess::world_batch_runtime(facade).world_raw_quarantine(0);
+        const auto expected = facade.native_snapshot_expectation();
+        auto lease = source.acquire_world_lease();
+        auto &world = lease.world();
+        auto row = world.entity("deferred_owner");
+        REQUIRE(world.defer_begin());
+        row.add<SimObject>();
+        CHECK_THROWS((void)facade.native_snapshot_expectation());
+        CHECK(facade.fork_native_branch(0, kDigest, 1) == nullptr);
+        auto result = checked_fork(facade, 0, expected);
+        CHECK(result.status == ForkStatus::SourceRejected);
+        CHECK_FALSE(result.branch);
+        CHECK(world.is_deferred());
+        CHECK_FALSE(row.has<SimObject>());
+        REQUIRE(world.defer_end());
+        CHECK(row.has<SimObject>());
+        CHECK(facade.validate_native_snapshot_expectation(0, expected).status ==
+              RuntimeNativeSnapshotCheckStatus::StaleState);
+        CHECK(checked_fork(facade, 0, facade.native_snapshot_expectation()).status ==
+              ForkStatus::Forked);
+    }
+
+    TEST_CASE("transfer execution cannot drop registered state outside the SimObject population") {
+        RuntimeFacade facade(1);
+        auto &source = RuntimeFacadeTestAccess::world_batch_runtime(facade).world_raw_quarantine(0);
+        const auto expected = facade.native_snapshot_expectation();
+        {
+            auto lease = source.acquire_world_lease();
+            lease.world().entity("unowned").set<ForceAccumulator>({91, 23, 77, 4, 5, 6});
+        }
+        const auto rejected = checked_fork(facade, 0, expected);
+        CHECK(rejected.status == ForkStatus::SourceRejected);
+        CHECK_FALSE(rejected.branch);
+        CHECK_MESSAGE(rejected.diagnostic.find("ForceAccumulator") != std::string::npos,
+                      rejected.diagnostic);
+        CHECK_THROWS((void)facade.native_snapshot_expectation());
+        CHECK(facade.fork_native_branch(0, kDigest, 1) == nullptr);
+        // Not inert metadata: the ordinary scheduler actually consumes this row.
+        {
+            auto lease = source.acquire_world_lease();
+            REQUIRE(lease.world().lookup("unowned").get<ForceAccumulator>()->fx == 91);
+        }
+        facade.step_batch();
+        {
+            auto lease = source.acquire_world_lease();
+            auto row = lease.world().lookup("unowned");
+            CHECK(row.get<ForceAccumulator>()->fx == 0);
+            row.remove<ForceAccumulator>();
+        }
+        CHECK(checked_fork(facade, 0, facade.native_snapshot_expectation()).status ==
+              ForkStatus::Forked);
+    }
+
+    TEST_CASE("hidden SimObjects cannot disappear from an otherwise current native branch") {
+        for (const auto tag : {EcsDisabled, EcsPrefab}) {
+            RuntimeFacade facade(1);
+            auto &source =
+                RuntimeFacadeTestAccess::world_batch_runtime(facade).world_raw_quarantine(0);
+            {
+                auto lease = source.acquire_world_lease();
+                lease.world().entity("local_only").add(tag);
+            }
+            const auto expected = facade.native_snapshot_expectation();
+            REQUIRE(checked_fork(facade, 0, expected).status == ForkStatus::Forked);
+            std::uint64_t hidden = 0;
+            {
+                auto lease = source.acquire_world_lease();
+                hidden = lease.world().entity("not_disposable").add<SimObject>().add(tag).id();
+            }
+            CHECK_THROWS((void)facade.native_snapshot_expectation());
+            CHECK(facade.validate_native_snapshot_expectation(0, expected).status ==
+                  RuntimeNativeSnapshotCheckStatus::SourceRejected);
+            auto rejected = checked_fork(facade, 0, expected);
+            CHECK(rejected.status == ForkStatus::SourceRejected);
+            CHECK(rejected.branch == nullptr);
+            CHECK_MESSAGE(rejected.diagnostic.find("hidden_sim_object") != std::string::npos,
+                          rejected.diagnostic);
+            {
+                auto lease = source.acquire_world_lease();
+                const auto row = lease.world().lookup("not_disposable");
+                REQUIRE(row.id() == hidden);
+                CHECK(row.has<SimObject>());
+                CHECK(row.has(tag));
+                row.destruct();
+            }
+            CHECK(facade.validate_native_snapshot_expectation(0, expected).current());
+        }
     }
 
     TEST_CASE("native verified transfer preserves named inert record logical identity") {

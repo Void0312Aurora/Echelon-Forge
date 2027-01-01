@@ -33,8 +33,8 @@ full ground runtime are available.
 Before setup, `admit_unit_catalog(UnitCatalogRequest)` selects a complete
 [unit catalog](../../../docs/systems/content/unit_catalog_admission.md) for the
 CPU batch. Check `result.admitted()` before setup. A rejected request leaves
-all tables unchanged. Other backends return `UnsupportedBackend`. This does
-not enable public snapshots or forks for a selected catalog.
+all tables unchanged. Other backends return `UnsupportedBackend`. Native expectations
+and forks retain this selection, but not mutable legacy definition tables.
 
 `resolve_default_loadout_station(world_index, platform, store)` returns the
 lowest authored station matching the store in the executing factory, including
@@ -258,9 +258,11 @@ back to `fork_native_branch_if_current`. The expectation is an immutable,
 ephemeral precondition, not a restorable payload, persistent handle, new
 transfer capability, or cross-owner identity. Its detached `facts()` keep
 the existing world/RNG digest and step/event-cursor semantics and can still
-compare equal across owners. The expectation additionally binds the native
-clock and scenario-settings codec payloads and admitted composition identity
-to the live kernel incarnation; it never retains the kernel.
+compare equal across owners. The expectation also binds the native clock,
+scenario and selected terrain, catalog identity, bounded recorder history,
+composition and installed scheduler to the live kernel incarnation. It does
+not retain the kernel. A same-step recorder change can invalidate an
+expectation without changing its detached facts.
 
 - Construction establishes the incarnation via the constructor's reset. Native
   reset (including batch, isolated-world, batch setup and world layout reset),
@@ -302,25 +304,15 @@ to the live kernel incarnation; it never retains the kernel.
   from a callback; this is **not** a general thread-safe facade or transaction
   API. The old immediate fork/checkpoint remains
   compatible and uses the same serialized native transfer boundary.
-- A clone/checkpoint is not published solely on successful restore return
-  values. Its private restored child must re-export the same canonical
-  logical world, RNG, clock and scenario-settings payloads through the
-  existing codecs, with the same admitted executable graph, domain mask
-  and phase policy. Scope-local incarnations, generation counters and
-  Flecs ids remain independent; this does not transfer arbitrary provider
-  state or manifest metadata. A mismatch rejects the child, leaving the
-  source owner intact. The additional export is part of this verification;
-  no new cost qualification is claimed.
-- Capture uses the same codecs as the maintained clone, so unsupported
-  dependencies (in particular MechanismReferenceV1 world transfer, including
-  an empty world, and non-reproducible scenario settings) remain rejected.
-  No additional reference admission, historical restore API or new backend
-  is introduced. The guarded path may serialize the source
-  again during the existing clone; no new performance qualification is claimed.
-
-Focused ordinary-empty-world tests are included in
-`ef_composition_evidence_test` (`NativeSnapshotExpectation` suite); the
-existing reference-transfer refusal is unchanged.
+- Branches and nested checkpoints use the [native transfer](../../core/engine/README.md#bounded-event-history).
+  The new child must reproduce the captured state and realized execution before
+  publication. Remapping uses the codec's logical row keys, not a global name
+  lookup. Repeated child names under different parents remain distinct.
+- The default CPU profile supports built-ins or an admitted retained catalog and
+  the selected Eastern Plain raster with its optional held companion. No live
+  writer, source epoch or mutable file path transfers. Legacy mutable definitions,
+  uncommitted execution, unsupported component populations and reference physics
+  (including an empty reference World) still reject transfer.
 
 ## Exact metric Field setup
 

@@ -74,6 +74,15 @@ def test_selected_catalog_survives_source_changes_reset_growth_and_isolated_cons
     facade.step_batch()
     assert not facade.load_database(str(tmp_path / "source"))
     assert not facade.admit_unit_catalog(request).admitted()
+    # Only the actual admitted immutable closure, not an ambient path, reaches
+    # independent process-local native receivers.
+    expected = facade.native_snapshot_expectation(0)
+    fork = facade.fork_native_branch_if_current(0, expected, "a" * 64, 8)
+    assert fork.status == ef_py.RuntimeNativeBranchForkStatus.Forked, fork.diagnostic
+    child = fork.take_branch()
+    assert child.snapshot_facts().state_digest == facade.native_snapshot_facts(0).state_digest
+    assert child.step_pilot_actions([])
+    assert facade.validate_native_snapshot_expectation(0, expected).current()
     facade.reset_batch()
     assert all(facade.apply_world_setup(_setup(3)).entity_ids)
     sibling = ef_py.RuntimeFacade(1)
@@ -304,3 +313,68 @@ def test_legacy_loadout_projection_read_is_not_native_mutation():
     path = Path(__file__).resolve().parents[3] / "examples/config/database"
     assert facade.load_database(str(path))
     assert facade.resolve_default_loadout_station(0, "F-16C_Block50", "AIM-120C-7") == 2
+
+
+def test_retained_catalog_branch_owns_future_state_after_source_shutdown(tmp_path):
+    request, _ = _catalog(tmp_path)
+    source = ef_py.RuntimeFacade(1)
+    old = source.native_snapshot_expectation(0)
+    assert source.admit_unit_catalog(request).admitted()
+    assert not source.validate_native_snapshot_expectation(0, old).current()
+    entity_id, = source.apply_world_setup(_setup(1)).entity_ids
+    source.step_batch()
+    before = source.native_snapshot_facts(0)
+    expected = source.native_snapshot_expectation(0)
+    ref = ef_py.WorldEntityRef()
+    ref.world_index, ref.entity_id = 0, entity_id
+    fork = source.fork_native_branch_if_current(0, expected, "a" * 64, 32)
+    assert fork.status == ef_py.RuntimeNativeBranchForkStatus.Forked, fork.diagnostic
+    left = fork.take_branch()
+    right = left.checkpoint()
+    assert right is not None
+    assert left.runtime_world_ref() != right.runtime_world_ref()
+    assert not right.validate_snapshot_expectation(left.snapshot_expectation()).current()
+    assert source.validate_native_snapshot_expectation(0, expected).current()
+    assert source.native_snapshot_facts(0).state_digest == before.state_digest
+    (tmp_path / "selected.json").unlink()
+    (tmp_path / "manifest.json").unlink()
+    del source
+    for _ in range(8):
+        assert left.step_pilot_actions([]) and right.step_pilot_actions([])
+        a, b = left.snapshot_facts(), right.snapshot_facts()
+        assert (a.step, a.state_digest, a.rng_digest) == (b.step, b.state_digest, b.rng_digest)
+        assert len(left.read_observation_packet([ref]).agent_observations) == 1
+    retained = right.snapshot_expectation()
+    assert left.step_pilot_actions([])
+    assert right.validate_snapshot_expectation(retained).current()
+    saved = right.checkpoint()
+    assert saved is not None
+    assert saved.snapshot_facts().state_digest == right.snapshot_facts().state_digest
+
+
+def test_legacy_mutable_catalog_does_not_gain_branch_closure(tmp_path):
+    request, _ = _catalog(tmp_path)
+    source = ef_py.RuntimeFacade(1)
+    assert source.load_unit_definitions(str(tmp_path / "selected.json"))
+    assert source.apply_world_setup(_setup(1)).entity_ids
+    with pytest.raises(RuntimeError, match="built-in or retained selected unit catalog"):
+        source.native_snapshot_expectation(0)
+    assert source.fork_native_branch(0, "a" * 64, 4) is None
+    # A later strict selection cannot relabel the legacy owner's mutable table.
+    assert not source.admit_unit_catalog(request).admitted()
+
+
+def test_catalog_identity_is_bound_even_when_native_state_values_match(tmp_path):
+    facade = ef_py.RuntimeFacade(1)
+    expected = facade.native_snapshot_expectation(0)
+    before = facade.native_snapshot_facts(0)
+    request, _ = _catalog(tmp_path)
+    assert facade.admit_unit_catalog(request).admitted()
+    after = facade.native_snapshot_facts(0)
+    assert (before.state_digest, before.rng_digest) == (after.state_digest, after.rng_digest)
+    rejected = facade.fork_native_branch_if_current(0, expected, "a" * 64, 4)
+    assert rejected.status == ef_py.RuntimeNativeBranchForkStatus.StaleState
+    assert rejected.take_branch() is None
+    admitted = facade.fork_native_branch_if_current(0, facade.native_snapshot_expectation(0), "a" * 64, 4)
+    assert admitted.status == ef_py.RuntimeNativeBranchForkStatus.Forked
+    assert admitted.take_branch() is not None

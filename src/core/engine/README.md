@@ -87,8 +87,8 @@ selected Eastern terrain transfer under the snapshot operation lock. Its paired
 restore decodes both and validates missile tuning before Environment prepares and
 publishes the complete receiver state; tuning then moves without allocation.
 Standalone settings still reject loaded resources. The standalone scenario
-pair and terrain codec exclude overlays. The branch and checkpoint entry points still use the
-settings-only path; they do not drop loaded terrain to manufacture a child.
+pair and terrain codec exclude overlays. Native branches use `WorldHistory`
+for the selected terrain and its optional held Eastern Plain companion.
 
 ### Local entity identity during native cloning
 
@@ -133,8 +133,8 @@ snapshot support to a new execution profile.
 clock, scenario and event history for the default CPU profile with built-in
 definitions or a retained catalog. A receiver must be fresh and unpublished, with matching composition,
 executable graph, domains, phase policy and realized scheduler. Discard it if
-installation fails. This internal path does not change facade snapshot or branch
-eligibility, nor provide rollback of an in-place import.
+installation fails. The facade uses this path for expectations and forks.
+It does not provide rollback for in-place imports.
 
 ### Bounded event history
 
