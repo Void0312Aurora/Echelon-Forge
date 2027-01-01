@@ -253,8 +253,10 @@ SimulationKernel::CompositionOperationLock SimulationKernel::begin_destructive_s
     auto lock = acquire_composition_operation();
     ensure_active("begin_destructive_setup");
     // Admitted setup configures the replacement before reset retires entities.
-    // Retire the outgoing reservation under the same lock as configuration and
-    // reset. Ordinary wind and frame setters never bypass a live writer.
+    // Retire the outgoing reservations under the same lock as configuration and
+    // reset. Ordinary wind, terrain and frame setters never bypass a live writer.
+    terrain_resource_writer_.reset();
+    terrain_resource_writer_source_.reset();
     wind_field_writer_.reset();
     wind_field_writer_source_.reset();
     return lock;
@@ -563,6 +565,7 @@ Vec3 SimulationKernel::get_sun_direction() const {
 void SimulationKernel::set_terrain_type(const std::string &terrain_type) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("set_terrain_type");
+    require_terrain_resource_unreserved();
     world_state_mutated_ = true;
     if (IEnvironmentModel *model = environment_model()) {
         model->set_terrain_type(terrain_type);
@@ -572,6 +575,7 @@ void SimulationKernel::set_terrain_type(const std::string &terrain_type) {
 bool SimulationKernel::load_eastern_plain_terrain_fixture(const std::string &fixture_root) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("load_eastern_plain_terrain_fixture");
+    require_terrain_resource_unreserved();
     if (IEnvironmentModel *model = environment_model()) {
         const bool loaded = environment::load_eastern_plain_terrain_fixture(*model, fixture_root);
         if (loaded) {
@@ -771,6 +775,7 @@ void SimulationKernel::set_geodetic_anchor(double latitude_deg, double longitude
     }
     auto composition_lock = acquire_composition_operation();
     ensure_active("set_geodetic_anchor");
+    require_terrain_resource_unreserved();
     if (const auto *model = environment_model()) {
         const auto source = model->wind_field_source_reference();
         if (!wind_field_writer_.expired() && source && wind_field_writer_source_ &&
@@ -1016,6 +1021,96 @@ SimulationKernel::commit_wind_field(const runtime::environment::WindFieldParamet
     wind_field_writer_.reset();
     wind_field_writer_source_.reset();
     return Admission::Admitted;
+}
+
+void SimulationKernel::require_terrain_resource_unreserved() const {
+    const auto *model = environment_model();
+    const auto source = model ? model->terrain_elevation_source_reference() : std::nullopt;
+    if (!terrain_resource_writer_.expired() && source && terrain_resource_writer_source_ &&
+        terrain_resource_writer_source_->same_current_source(
+            source->within_scope(native_snapshot_incarnation_)))
+        throw std::logic_error("terrain Field already has an admitted setup writer");
+}
+
+runtime::environment::TerrainResourceAdmission SimulationKernel::admit_terrain_resource(
+    const runtime::environment::TerrainResourceRequest &request,
+    const runtime::environment::TerrainElevationReadout &expected) {
+    auto operation_lock = acquire_composition_operation();
+    ensure_active("admit_terrain_resource");
+    // The compatibility setup operation must not bypass an explicitly admitted
+    // writer for this same current Field publication. It grants no second writer.
+    const auto current =
+        capture_terrain_elevation_readout(expected.world_index(), expected.x_m(), expected.y_m());
+    if (!current || !current->same_current_source(expected)) {
+        return runtime::environment::TerrainResourceAdmission::SourceNotCurrent;
+    }
+    if (!terrain_resource_writer_.expired() && terrain_resource_writer_source_ && current &&
+        terrain_resource_writer_source_->same_current_source(current->source())) {
+        return runtime::environment::TerrainResourceAdmission::ResourceRejected;
+    }
+    // Existing ordinary facade/Scenario setup is a trusted native setup caller.
+    // It selects the same scoped binding, never a readout-as-permission shortcut.
+    const auto writer = bind_terrain_resource_writer("runtime.terrain_resource_setup", expected);
+    return commit_terrain_resource(request, writer);
+}
+
+runtime::environment::TerrainResourceAdmission SimulationKernel::publish_terrain_resource(
+    const runtime::environment::TerrainResourceRequest &request,
+    const runtime::environment::TerrainElevationReadout &expected) {
+    using Admission = runtime::environment::TerrainResourceAdmission;
+    // The same operation lock covers precondition, owned resource reads and the
+    // provider's single raster publication. A detached source label is not enough.
+    const auto current =
+        capture_terrain_elevation_readout(expected.world_index(), expected.x_m(), expected.y_m());
+    if (!current || !current->same_current_source(expected)) return Admission::SourceNotCurrent;
+    auto *model = environment_model();
+    if (model == nullptr) return Admission::UnsupportedBackend;
+    const auto result = environment::admit_terrain_resource(*model, request);
+    if (result == Admission::Admitted) world_state_mutated_ = true;
+    return result;
+}
+
+runtime::environment::TerrainResourceWriter SimulationKernel::bind_terrain_resource_writer(
+    std::string writer_id, const runtime::environment::TerrainElevationReadout &expected) {
+    auto operation_lock = acquire_composition_operation();
+    ensure_active("bind_terrain_resource_writer");
+    if (writer_id.empty()) throw std::invalid_argument("terrain writer requires an explicit label");
+    const auto current =
+        capture_terrain_elevation_readout(expected.world_index(), expected.x_m(), expected.y_m());
+    if (!current || !current->same_current_source(expected)) {
+        throw std::invalid_argument("terrain writer source is not current");
+    }
+    if (!terrain_resource_writer_.expired() && terrain_resource_writer_source_ &&
+        terrain_resource_writer_source_->same_current_source(current->source())) {
+        throw std::logic_error("terrain Field already has an admitted setup writer");
+    }
+    // Prepare all fallible values before publishing the one selected binding.
+    auto authority = std::make_shared<const int>(0);
+    auto source = current->source();
+    runtime::environment::TerrainResourceWriter writer(std::move(writer_id), *current, authority);
+    terrain_resource_writer_source_ = std::move(source);
+    terrain_resource_writer_ = authority;
+    return writer;
+}
+
+runtime::environment::TerrainResourceAdmission SimulationKernel::commit_terrain_resource(
+    const runtime::environment::TerrainResourceRequest &request,
+    const runtime::environment::TerrainResourceWriter &writer) {
+    auto operation_lock = acquire_composition_operation();
+    ensure_active("commit_terrain_resource");
+    const auto current_authority = terrain_resource_writer_.lock();
+    if (!current_authority || current_authority != writer.authority_) {
+        return runtime::environment::TerrainResourceAdmission::SourceNotCurrent;
+    }
+    // The existing Environment decoder is the sole final publisher. The writer
+    // can select only its bounded resource setup, not arbitrary Field values or
+    // layout, read/decision rights, another partition or native callbacks.
+    const auto outcome = publish_terrain_resource(request, writer.expected_);
+    if (outcome == runtime::environment::TerrainResourceAdmission::Admitted) {
+        terrain_resource_writer_.reset();
+        terrain_resource_writer_source_.reset();
+    }
+    return outcome;
 }
 
 double SimulationKernel::get_time_step() const {

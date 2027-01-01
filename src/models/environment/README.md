@@ -148,8 +148,25 @@ unspecified. It supports comparisons of native metre values within that source,
 not a known physical datum, a conversion or cross-source matching.
 
 Range facts and indexes are disposable, unserialized
-and local to one provider.
+and receiver-local; the selected native terrain resource reconstructs a new view.
 They add neither cross-World authority nor independent spatial commit owners.
+
+The trusted kernel's old terrain-profile, fixture-load and frame setters now
+honor an active terrain setup writer before mutation. Frame mutation also honors
+the wind writer since both logical Fields depend on the frame. Layout changes
+remain representation operations that retire an old writer precondition; they do
+not publish a new logical terrain value. Surface-only and unrelated Field updates
+retain their existing independent behavior. Raw provider access remains a trusted
+compatibility seam, not proof of arbitrary concurrent mutation isolation.
+
+[`test_terrain_elevation_regions.cpp`](../../tests/test_terrain_elevation_regions.cpp)
+exercises the actual provider, range/LOS consumer, storage correspondence, writer
+compatibility setters and independent selected-resource receiver. Range validity
+is static-source publication validity, not an interval prediction or physical
+error calibration. Exact extrema preserve admitted binary32 source cells in
+binary64; no interpolated surface or inverse from the two extrema is offered.
+Detached comparisons/proofs remain facts about their receipts: a retained user
+must call the owner to establish present currentness before consuming them live.
 
 ### Independent analytic wind Field
 

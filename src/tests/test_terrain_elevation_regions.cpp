@@ -35,6 +35,17 @@ auto root() {
     return std::filesystem::path(EF_SOURCE_ROOT) / "tests/scenario/fixtures/environment_substrate/"
                                                    "arnis_bundle_v1/eastern_plain_infantry_phase1";
 }
+auto request() {
+    return runtime::environment::TerrainResourceRequest{
+        "eastern_plain.metric_terrain",
+        "1",
+        {"raw-file-sha256.v1", std::string(frozen::kExpectedBundleJson.sha256)},
+        root().string(),
+        std::string(frozen::kHorizontalFrame),
+        std::string(frozen::kVerticalDatum),
+        "metre",
+        std::string(frozen::kTileId)};
+}
 } // namespace
 
 TEST_SUITE("terrain_elevation_regions") {
@@ -219,6 +230,36 @@ TEST_SUITE("terrain_elevation_regions") {
         CHECK(blocked.blocking_x == 10);
         CHECK(blocked.blocking_terrain_height_m == 103);
         CHECK(blocked.blocking_ray_height_m == 102);
+    }
+
+    TEST_CASE(
+        "kernel compatibility terrain and frame setters do not bypass a reserved final publisher") {
+        WorldBatchRuntime batch(2);
+        auto &kernel = batch.world_raw_quarantine(0);
+        const auto prior = batch.read_terrain_elevation(0, 0, 0);
+        const auto sibling = batch.read_terrain_elevation(1, 0, 0);
+        const auto writer = batch.bind_terrain_resource_writer("scenario.terrain", prior);
+        SimulationKernelTerrainTestAccess::clear_world_state_mutated(kernel);
+        CHECK_THROWS_AS(kernel.set_terrain_type("flat"), std::logic_error);
+        CHECK_THROWS_AS((void)kernel.load_eastern_plain_terrain_fixture(root().string()),
+                        std::logic_error);
+        CHECK_THROWS_AS(kernel.set_geodetic_anchor(30, 120, 0), std::logic_error);
+        CHECK_FALSE(SimulationKernelTerrainTestAccess::world_state_mutated(kernel));
+        CHECK(batch.terrain_elevation_readout_is_current(prior));
+        kernel.set_wind(20, 0, 0);
+        CHECK(batch.terrain_elevation_readout_is_current(prior));
+        REQUIRE(batch.commit_terrain_resource(request(), writer) ==
+                runtime::environment::TerrainResourceAdmission::Admitted);
+        CHECK(batch.terrain_elevation_readout_is_current(sibling));
+        const auto wind = batch.read_wind_field(0, 1000);
+        const auto wind_writer = batch.bind_wind_field_writer("scenario.wind", wind);
+        SimulationKernelTerrainTestAccess::clear_world_state_mutated(kernel);
+        CHECK_THROWS_AS(kernel.set_geodetic_anchor(30, 120, 0), std::logic_error);
+        CHECK_FALSE(SimulationKernelTerrainTestAccess::world_state_mutated(kernel));
+        CHECK(batch.wind_field_readout_is_current(wind));
+        CHECK(batch.commit_wind_field({10, 0, 0}, wind_writer) ==
+              runtime::environment::WindFieldAdmission::Admitted);
+        CHECK_NOTHROW(kernel.set_geodetic_anchor(30, 120, 0));
     }
 
     TEST_CASE("selected native receiver rebuilds regions without copying source handles or "

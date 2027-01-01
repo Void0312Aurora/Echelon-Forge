@@ -52,6 +52,16 @@ The `SimulationKernel` public API stays in `simulation_kernel.h`. The implementa
 bindings and existing tests. New C++ call sites should prefer the narrow command
 surface when they only need command/tasking writes or command/tasking reads.
 
+## Scoped terrain setup publication
+
+`WorldBatchRuntime::bind_terrain_resource_writer` reserves one current World’s
+entire effective elevation Field. A readout is a precondition, not permission.
+Copies share the reservation. The last copy releases it. Rejected inputs leave
+it usable, while a successful `commit_terrain_resource` consumes it. A stale
+World, provider or layout cannot reuse it. Ordinary profile, fixture and frame
+setters respect the reservation. An admitted destructive setup retires both
+terrain and wind writers under the configuration lock, only for replaced Worlds.
+
 ## Selected native scenario transfer
 
 `NativeWorldStateCodec::capture_scenario_transfer` pairs settings with the existing

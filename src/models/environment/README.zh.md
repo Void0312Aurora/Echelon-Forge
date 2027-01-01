@@ -115,7 +115,21 @@ Region 比较要求同 current source 和 geometry。Exact storage permutation �
 `source_provider_native_unspecified` 明确表示提供方未指明垂直基准，允许同一来源内按原始
 米值比较，不表示已知物理基准，也不能据此跨来源匹配。
 
-Range facts/index 可丢弃、不序列化且限于单个 provider，不带来跨 World authority 或独立 spatial commit owner。
+Range facts/index 可丢弃、不序列化且 receiver-local；selected
+native terrain resource 在新 receiver 重建它们，不带来跨 World authority 或独立 spatial commit owner。
+
+Trusted kernel 的旧 terrain-profile、fixture-load、frame setter 现先遵守 active terrain
+setup writer。Frame mutation 也检查 wind writer，因为两个 logical Field 都依赖 frame。
+Layout 仍是 representation 操作，退休旧 writer precondition，而非发布新 logical elevation。
+Surface-only 与无关 Field 更新仍独立。Raw provider access 保留为 trusted compatibility seam，
+不推导任意 concurrent mutation isolation。
+
+[`test_terrain_elevation_regions.cpp`](../../tests/test_terrain_elevation_regions.cpp)
+覆盖实际 provider、range/LOS consumer、storage correspondence、writer compatibility setter
+及独立 selected-resource receiver。Range validity 是 static-source publication 有效性，
+不是 interval prediction 或 physical error calibration。精确 extrema 在 binary64 保留已准入
+binary32 source cells；不提供 interpolated surface 或从两个 extrema 逆向重建。Detached
+comparison/proof 仅描述其 receipt；retained user 在 live 消费前仍须由 owner 确定当前有效性。
 
 ### 独立 analytic wind Field
 

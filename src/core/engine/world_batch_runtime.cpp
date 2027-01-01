@@ -729,6 +729,17 @@ bool WorldBatchRuntime::set_terrain_raster_layout(std::size_t world_index,
     return checked_world(world_index).set_terrain_raster_layout(layout);
 }
 
+runtime::environment::TerrainResourceAdmission WorldBatchRuntime::admit_terrain_resource(
+    const runtime::environment::TerrainResourceRequest &request,
+    const runtime::environment::TerrainElevationReadout &expected) {
+    ensure_batch_healthy();
+    if (expected.world_index() >= world_count()) {
+        return runtime::environment::TerrainResourceAdmission::SourceNotCurrent;
+    }
+    return checked_world(static_cast<std::size_t>(expected.world_index()))
+        .admit_terrain_resource(request, expected);
+}
+
 runtime::state::ChildOfPartitionReadout
 WorldBatchRuntime::read_child_of_partition(const WorldEntityRef &root) const {
     ensure_batch_healthy();
@@ -736,6 +747,27 @@ WorldBatchRuntime::read_child_of_partition(const WorldEntityRef &root) const {
         checked_world(static_cast<std::size_t>(root.world_index)).capture_child_of_partition(root);
     if (!source) throw std::invalid_argument("ChildOf partition requires a live stamped root");
     return *source;
+}
+
+runtime::environment::TerrainResourceWriter WorldBatchRuntime::bind_terrain_resource_writer(
+    std::string writer_id, const runtime::environment::TerrainElevationReadout &expected) {
+    ensure_batch_healthy();
+    if (expected.world_index() >= world_count()) {
+        throw std::invalid_argument("terrain writer source World is not current");
+    }
+    return checked_world(static_cast<std::size_t>(expected.world_index()))
+        .bind_terrain_resource_writer(std::move(writer_id), expected);
+}
+
+runtime::environment::TerrainResourceAdmission WorldBatchRuntime::commit_terrain_resource(
+    const runtime::environment::TerrainResourceRequest &request,
+    const runtime::environment::TerrainResourceWriter &writer) {
+    ensure_batch_healthy();
+    if (writer.world_index() >= world_count()) {
+        return runtime::environment::TerrainResourceAdmission::SourceNotCurrent;
+    }
+    return checked_world(static_cast<std::size_t>(writer.world_index()))
+        .commit_terrain_resource(request, writer);
 }
 
 bool WorldBatchRuntime::child_of_partition_is_current(

@@ -40,6 +40,8 @@
 #include "runtime/contracts/mechanisms/room_temperature_readout.h"
 #include "runtime/contracts/environment/terrain_elevation_region.h"
 #include "runtime/contracts/environment/terrain_elevation_readout.h"
+#include "runtime/contracts/environment/terrain_resource_admission.h"
+#include "runtime/contracts/environment/terrain_resource_writer.h"
 #include "runtime/contracts/environment/wind_field.h"
 #include "runtime/contracts/naval_station_relation.h"
 #include "runtime/contracts/child_of_partition_readout.h"
@@ -462,6 +464,19 @@ class SimulationKernel {
     commit_station_relations(const runtime::naval::StationRelationWriter &writer,
                              const std::vector<runtime::naval::StationRelationUpdate> &updates);
     void require_station_relation_unreserved(std::uint64_t entity_id) const;
+    runtime::environment::TerrainResourceAdmission
+    admit_terrain_resource(const runtime::environment::TerrainResourceRequest &request,
+                           const runtime::environment::TerrainElevationReadout &expected);
+    [[nodiscard]] runtime::environment::TerrainResourceWriter
+    bind_terrain_resource_writer(std::string writer_id,
+                                 const runtime::environment::TerrainElevationReadout &expected);
+    runtime::environment::TerrainResourceAdmission
+    commit_terrain_resource(const runtime::environment::TerrainResourceRequest &request,
+                            const runtime::environment::TerrainResourceWriter &writer);
+    runtime::environment::TerrainResourceAdmission
+    publish_terrain_resource(const runtime::environment::TerrainResourceRequest &request,
+                             const runtime::environment::TerrainElevationReadout &expected);
+    void require_terrain_resource_unreserved() const;
     void ensure_active(const char *operation) const;
     static void validate_missile_tuning(const MissileTuning &tuning);
     void ensure_state_transfer_component_reflection();
@@ -514,6 +529,8 @@ class SimulationKernel {
     std::shared_ptr<const std::uint64_t> native_snapshot_incarnation_;
     mutable std::map<std::uint64_t, runtime::state::ChildOfPartitionReadout>
         child_of_partition_cache_;
+    std::weak_ptr<const void> terrain_resource_writer_;
+    std::optional<runtime::state::StateSourceReference> terrain_resource_writer_source_;
     std::weak_ptr<const void> wind_field_writer_;
     std::optional<runtime::state::StateSourceReference> wind_field_writer_source_;
     mutable std::map<std::vector<std::uint64_t>, runtime::naval::StationRelationReadout>
