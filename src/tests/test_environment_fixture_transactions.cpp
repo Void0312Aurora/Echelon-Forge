@@ -5,6 +5,7 @@
 #include "core/engine/world_batch_runtime.h"
 #include "core/engine/testing/simulation_kernel_terrain_test_access.h"
 #include "models/environment/default_environment_resources.h"
+#include "models/environment/terrain_transfer_bytes.h"
 #include "models/environment/eastern_plain_fixture_data.h"
 #include "runtime/facade/runtime_facade.h"
 #include "runtime/facade/internal/testing/runtime_facade_test_access.h"
@@ -350,6 +351,102 @@ TEST_SUITE("environment_fixture_transactions") {
                   facade.native_snapshot_facts(0).state_digest);
             CHECK(facade.wind_field_readout_is_current(source));
         }
+    }
+
+    TEST_CASE("terrain closure and envelope share bounded little-endian fields") {
+        namespace bytes = environment::terrain_bytes;
+        const std::vector<std::uint8_t> expected{0xff, 0x34, 0x12, 0x80, 8, 7, 6,   5, 4,  3,
+                                                 2,    1,    3,    0,    0, 0, 'a', 0, 'b'};
+        const auto encode = [](auto &target) {
+            bytes::append_u32(target, 0x801234ffU);
+            bytes::append_u64(target, 0x0102030405060708ULL);
+            bytes::append_string(target, std::string("a\0b", 3));
+        };
+        std::vector<std::uint8_t> closure;
+        std::string envelope;
+        encode(closure);
+        encode(envelope);
+        CHECK(closure == expected);
+        CHECK(std::vector<std::uint8_t>(envelope.begin(), envelope.end()) == expected);
+        std::size_t cursor = 0;
+        std::uint32_t small = 0;
+        std::uint64_t large = 0;
+        std::string value;
+        REQUIRE(bytes::read_u32(expected, cursor, small));
+        CHECK(small == 0x801234ffU);
+        REQUIRE(bytes::read_u64(expected, cursor, large));
+        CHECK(large == 0x0102030405060708ULL);
+        CHECK(cursor == 12);
+        REQUIRE(bytes::read_string(expected, cursor, value));
+        CHECK(value == std::string("a\0b", 3));
+        CHECK(cursor == expected.size());
+        for (std::size_t n = 0; n < expected.size(); ++n) {
+            const std::vector<std::uint8_t> truncated(expected.begin(), expected.begin() + n);
+            const std::size_t start = n < 4 ? 0 : n < 12 ? 4 : 12;
+            cursor = start;
+            if (n < 4)
+                CHECK_FALSE(bytes::read_u32(truncated, cursor, small));
+            else if (n < 12)
+                CHECK_FALSE(bytes::read_u64(truncated, cursor, large));
+            else
+                CHECK_FALSE(bytes::read_string(truncated, cursor, value));
+            CHECK(cursor == start);
+        }
+        cursor = 0;
+        CHECK_FALSE(bytes::read_string({255, 255, 255, 255}, cursor, value));
+        CHECK(cursor == 0);
+        cursor = std::numeric_limits<std::size_t>::max();
+        CHECK_FALSE(bytes::read_u32(expected, cursor, small));
+        CHECK_FALSE(bytes::read_u64(expected, cursor, large));
+        CHECK_FALSE(bytes::read_string(expected, cursor, value));
+        CHECK(cursor == std::numeric_limits<std::size_t>::max());
+        CHECK(value == std::string("a\0b", 3));
+    }
+
+    TEST_CASE("absent terrain is a no-op only on a settings-only receiver") {
+        using namespace runtime::contracts;
+        SimulationKernel source;
+        const auto empty = serialize_native_terrain_resource_closure(source);
+        REQUIRE(empty.empty());
+        WorldBatchRuntime batch(1);
+        auto &receiver = batch.world_raw_quarantine(0);
+        for (int stage = 0; stage < 3; ++stage) {
+            CAPTURE(stage);
+            if (stage == 1)
+                REQUIRE(receiver.load_eastern_plain_terrain_fixture(eastern_root().string()));
+            if (stage == 2)
+                REQUIRE(receiver.load_eastern_plain_field_overlay(eastern_root().string()));
+            const auto state = observe(receiver);
+            const auto terrain = batch.read_terrain_elevation(0, 0, 0);
+            const auto wind = batch.read_wind_field(0, 0);
+            SimulationKernelTerrainTestAccess::clear_world_state_mutated(receiver);
+            CHECK(restore_native_terrain_resource_closure(receiver, {empty.begin(), empty.end()}) ==
+                  (stage == 0));
+            CHECK(batch.terrain_elevation_readout_is_current(terrain));
+            CHECK(batch.wind_field_readout_is_current(wind));
+            check_same_state(state, receiver);
+        }
+        CHECK_THROWS((void)serialize_native_terrain_resource_closure(receiver));
+    }
+
+    TEST_CASE(
+        "paired terrain restore republishes even identical wind in just the receiving World") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source;
+        REQUIRE(source.load_eastern_plain_terrain_fixture(eastern_root().string()));
+        const auto pair = Codec::capture_scenario_transfer(source);
+        WorldBatchRuntime batch(2);
+        const auto wind = batch.read_wind_field(0, 0);
+        const auto writer = batch.bind_wind_field_writer("target", wind);
+        const auto peer = batch.read_wind_field(1, 0);
+        REQUIRE(Codec::restore_scenario_transfer(batch.world_raw_quarantine(0), pair));
+        const auto after = batch.read_wind_field(0, 0);
+        CHECK(after.wind_to_mps().x == wind.wind_to_mps().x);
+        CHECK(after.wind_to_mps().y == wind.wind_to_mps().y);
+        CHECK_FALSE(batch.wind_field_readout_is_current(wind));
+        CHECK(batch.commit_wind_field({1, 2, 3}, writer) ==
+              runtime::environment::WindFieldAdmission::SourceNotCurrent);
+        CHECK(batch.wind_field_readout_is_current(peer));
     }
 
     TEST_CASE("selected metric terrain closure round-trips through the native state owner") {
