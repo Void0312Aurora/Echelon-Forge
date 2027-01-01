@@ -75,6 +75,11 @@ including rows added through a lease. Growth prepares new Worlds from the
 retained [catalog](../../../docs/systems/content/unit_catalog_admission.md)
 before appending them. Reset does not reread files or restore built-ins.
 
+Native World history binds the exact immutable catalog held by the source
+factory. A fresh factory prepares the selection before scenario installation
+and commits it before decoding entity references. Unbound scenario settings
+remain built-in-only. Legacy mutable definitions have no transfer closure.
+
 ## Selected native scenario transfer
 
 `NativeWorldStateCodec::capture_scenario_transfer` pairs settings with the existing
@@ -126,7 +131,7 @@ snapshot support to a new execution profile.
 
 `capture_transfer` and `restore_transfer` join those checks to the World, RNG,
 clock, scenario and event history for the default CPU profile with built-in
-definitions. A receiver must be fresh and unpublished, with matching composition,
+definitions or a retained catalog. A receiver must be fresh and unpublished, with matching composition,
 executable graph, domains, phase policy and realized scheduler. Discard it if
 installation fails. This internal path does not change facade snapshot or branch
 eligibility, nor provide rollback of an in-place import.
@@ -145,7 +150,7 @@ a live row outside the population or an unresolved id rejects capture.
 Before installation the receiver must have no `SimObject` rows and an unused
 recorder. Inspecting the World through a lease is fine; creating a row is not.
 The codec binds the World, RNG, clock, episode seed, step, execution selection,
-scenario settings, terrain companion and immutable event history in one capture.
+catalog, scenario settings, terrain companion and immutable event history in one capture.
 Even identical event lists from a separate capture cannot replace that history.
 The new recorder gets independent lists with slots resolved against restored rows.
 A complete re-export must match before publication. This same-build value is

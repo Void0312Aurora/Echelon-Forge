@@ -100,6 +100,25 @@ reset/step/setup and legacy loading into a selected factory fail. Select a fresh
 pristine runtime for a new catalog. Legacy file/directory loading retains its
 previous semantics when strict selection has not been chosen.
 
+## Selected catalog in native World history
+
+The internal same-build CPU codec binds the actual factory snapshot to the
+captured World, RNG, clock, execution, scenario and event history. A fresh
+receiver prepares its own factory table before applying the scenario, commits
+it only after scenario acceptance and then resolves the World against that
+factory. Re-export must reproduce the source. A subsequent installation fault
+requires discarding the unpublished receiver. Neither capture nor restore
+reopens a locator.
+
+The standalone `scenario-settings.v1` wire payload is unchanged and carries no
+catalog. Its ordinary unbound export remains built-in-only. Composite native
+capture must explicitly supply the very same owner-issued retained snapshot;
+an independently parsed equal snapshot does not stand in for that binding.
+There is no public catalog snapshot constructor, serialization/retrieval service,
+cross-process checkpoint or restore-by-path. Legacy file/directory-loaded tables
+still fail branch/expectation admission, as do unsupported native components,
+profiles or Environment closures. Reopening mutable paths is not restore.
+
 Public facade expectations and forks still reject selected catalogs. Admission
 and native World history do not by themselves change that boundary.
 

@@ -3,6 +3,9 @@
 #include "core/engine/world_batch_runtime.h"
 #include "runtime/facade/runtime_facade.h"
 #include <algorithm>
+#include "core/engine/native_world_state_codec.h"
+#include "models/environment/eastern_plain_fixture_data.h"
+#include "runtime/facade/internal/testing/runtime_facade_test_access.h"
 #include "content/unit_catalog.h"
 #include "echelon_forge/kernel/hash.h"
 #include "models/core/default_unit_factory.h"
@@ -350,5 +353,116 @@ TEST_SUITE("unit_catalog_admission") {
         WorldSpawnRequest builtin{};
         builtin.type_name = "Facility";
         CHECK(independent.apply_world_setup_batch({}, {}, {}, {}, {builtin}).front() != 0);
+    }
+
+    TEST_CASE(
+        "held overlay history refuses altered evidence before catalog or World installation") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        using Access = runtime::facade::testing::RuntimeFacadeTestAccess;
+        namespace frozen = environment::eastern_plain;
+        CatalogFixture fixture;
+        fixture.simple();
+        RuntimeFacade facade(1);
+        REQUIRE(facade.admit_unit_catalog(fixture.request()).admitted());
+        WorldSpawnRequest spawn{};
+        spawn.type_name = "SelectedFacility";
+        spawn.entity_name = "Station";
+        BatchWorldSetupRequest setup;
+        setup.seeds = {152};
+        setup.spawn_requests = {spawn};
+        REQUIRE(facade.apply_world_setup(setup).entity_ids.size() == 1);
+        auto &source = Access::world_batch_runtime(facade).world_raw_quarantine(0);
+        const auto root = fs::path(EF_SOURCE_ROOT) /
+                          "tests/scenario/fixtures/environment_substrate/arnis_bundle_v1/"
+                          "eastern_plain_infantry_phase1";
+        REQUIRE(source.load_eastern_plain_terrain_fixture(root.string()));
+        REQUIRE(source.load_eastern_plain_field_overlay(root.string()));
+        source.set_wind(14, 47, 2);
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto saved = Codec::capture_transfer(source, 0, ids);
+        REQUIRE(saved.catalog);
+        REQUIRE(fs::remove(fixture.root / "selected.json"));
+        SimulationKernel receiver;
+        const auto epoch = Codec::snapshot_incarnation(receiver);
+        const auto before = Codec::capture_transfer(receiver, 0, ids);
+        CHECK_THROWS((void)Codec::serialize_scenario_settings(source));
+        CHECK_THROWS((void)Codec::capture_scenario_transfer(receiver, saved.catalog));
+        auto broken = saved;
+        auto &terrain = broken.scenario.terrain;
+        const auto position = terrain.find("terrain-closure.held-overlay.v1");
+        REQUIRE(position != std::string::npos);
+        const auto body_digest = [&] {
+            return kernel::sha256_hex(std::string_view(terrain).substr(position));
+        };
+        const auto original = body_digest();
+        const auto digest_at = terrain.find(original);
+        REQUIRE(digest_at < position);
+        // Change only JSON whitespace and update both envelope digests. The
+        // complete capture must reject the substitution before catalog preparation.
+        const auto start = terrain.size() - frozen::kFieldOverlayJson.byte_length;
+        REQUIRE(kernel::sha256_hex(std::string_view(terrain).substr(start)) ==
+                frozen::kFieldOverlayJson.sha256);
+        const auto newline = terrain.find('\n', start);
+        REQUIRE(newline != std::string::npos);
+        terrain[newline] = ' ';
+        REQUIRE(json::parse(terrain.substr(start)) ==
+                json::parse(saved.scenario.terrain.substr(start)));
+        terrain.replace(digest_at, original.size(), body_digest());
+        auto envelope = json::parse(broken.scenario.settings);
+        envelope["terrain_sha256"] = kernel::sha256_hex(terrain);
+        broken.scenario.settings = envelope.dump();
+        CHECK_THROWS_WITH_AS((void)Codec::restore_transfer(receiver, broken),
+                             "native_state_transfer.event_history_mismatch", std::invalid_argument);
+        CHECK_FALSE(epoch.expired());
+        CHECK_FALSE(Codec::retained_unit_catalog(receiver));
+        const auto after = Codec::capture_transfer(receiver, 0, ids);
+        CHECK(after.scenario == before.scenario);
+        CHECK(after.world == before.world);
+        CHECK(after.rng == before.rng);
+        CHECK(after.clock == before.clock);
+        CHECK(after.events.identity == before.events.identity);
+        const auto restored = Codec::restore_transfer(receiver, saved);
+        REQUIRE(restored.size() == 1);
+        CHECK(Codec::retained_unit_catalog(receiver) == saved.catalog);
+        CHECK(Codec::capture_transfer(receiver, 0, ids).scenario == saved.scenario);
+        source.step();
+        receiver.step();
+        const auto actual = Codec::capture_transfer(receiver, 1, ids);
+        const auto expected = Codec::capture_transfer(source, 1, ids);
+        CHECK(actual.world == expected.world);
+        CHECK(actual.rng == expected.rng);
+        CHECK(actual.clock == expected.clock);
+        CHECK(actual.scenario == expected.scenario);
+        CHECK(actual.events.identity == expected.events.identity);
+    }
+
+    TEST_CASE("transfer binds the actual selected catalog even for byte-identical selections") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        CatalogFixture fixture;
+        fixture.simple();
+        const auto request = fixture.request();
+        WorldBatchRuntime first(1), second(1);
+        REQUIRE(first.admit_unit_catalog(request).admitted());
+        REQUIRE(second.admit_unit_catalog(request).admitted());
+        auto &source = first.world_raw_quarantine(0);
+        runtime::contracts::NativeLocalEntityIndex ids;
+        const auto saved = Codec::capture_transfer(source, 0, ids);
+        const auto other = Codec::retained_unit_catalog(second.world_raw_quarantine(0));
+        REQUIRE(saved.catalog);
+        REQUIRE(other);
+        REQUIRE(other != saved.catalog);
+        CHECK(other->manifest_sha256() == saved.catalog->manifest_sha256());
+        CHECK(Codec::capture_scenario_transfer(source, saved.catalog) == saved.scenario);
+        CHECK_THROWS((void)Codec::capture_scenario_transfer(source, other));
+        CHECK_THROWS((void)Codec::serialize_scenario_settings(source, other));
+        SimulationKernel receiver;
+        const auto epoch = Codec::snapshot_incarnation(receiver);
+        auto mixed = saved;
+        mixed.catalog = other;
+        CHECK_THROWS_AS((void)Codec::restore_transfer(receiver, mixed), std::invalid_argument);
+        CHECK_FALSE(epoch.expired());
+        CHECK_FALSE(Codec::retained_unit_catalog(receiver));
+        CHECK_NOTHROW((void)Codec::restore_transfer(receiver, saved));
+        CHECK(Codec::retained_unit_catalog(receiver) == saved.catalog);
     }
 }
