@@ -14,6 +14,7 @@
 #include "runtime/contracts/environment/terrain_elevation_region.h"
 #include "runtime/contracts/environment/terrain_elevation_readout.h"
 #include "runtime/contracts/environment/terrain_raster_layout.h"
+#include "runtime/contracts/environment/terrain_resource_admission.h"
 #include "runtime/contracts/environment/wind_field.h"
 #include "runtime/contracts/child_of_partition_readout.h"
 #include "runtime/contracts/naval_station_relation.h"
@@ -289,6 +290,11 @@ class IWorldBatchBackend {
     }
     virtual bool set_terrain_raster_layout(std::size_t, runtime::environment::TerrainRasterLayout) {
         return false;
+    }
+    virtual runtime::environment::TerrainResourceAdmission
+    admit_terrain_resource(const runtime::environment::TerrainResourceRequest &,
+                           const runtime::environment::TerrainElevationReadout &) {
+        return runtime::environment::TerrainResourceAdmission::UnsupportedBackend;
     }
 
     virtual runtime::environment::WindFieldReadout read_wind_field(std::size_t, double) const {

@@ -15,6 +15,7 @@
 #include "runtime/contracts/environment/terrain_elevation_region.h"
 #include "runtime/contracts/environment/terrain_elevation_readout.h"
 #include "runtime/contracts/environment/terrain_raster_layout.h"
+#include "runtime/contracts/environment/terrain_resource_admission.h"
 #include "runtime/contracts/environment/wind_field.h"
 #include "runtime/contracts/child_of_partition_readout.h"
 #include "runtime/contracts/naval_station_relation.h"
@@ -86,6 +87,11 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
                                     runtime::environment::TerrainCellBounds child) const;
     bool set_terrain_raster_layout(std::size_t world_index,
                                    runtime::environment::TerrainRasterLayout layout);
+    // Exact existing metric population; current owner-issued readout is the
+    // operation precondition, not a resource grant or state-transfer payload.
+    runtime::environment::TerrainResourceAdmission
+    admit_terrain_resource(const runtime::environment::TerrainResourceRequest &request,
+                           const runtime::environment::TerrainElevationReadout &expected);
 
     [[nodiscard]] runtime::environment::WindFieldReadout read_wind_field(std::size_t world_index,
                                                                          double altitude_m) const;
