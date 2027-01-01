@@ -43,9 +43,7 @@ Wind、仅 surface 的 zone、companion field overlay 不改变 elevation。输�
 仍按 row-major 输出。Raw paired terrain-point query 保持原 coverage/source 语义。
 Effective scalar readout 保留原 off-raster analytic fallback，不声明 datum-aware paired
 surface、passability 或 richer `query_terrain`。Rich optional query 仍 unavailable；
-独立设置导出拒绝已加载的地形。Environment 仅保留选定栅格及布局，导入时重新核对
-原始字节摘要与几何，查询分区按需重建。仅地形导出不能丢弃已加载的叠加层；只有内部
-World 历史格式可携带该固定伴随元数据，不增加 Ground 行为。
+独立 settings export 仍阻断 loaded raster/overlay；完整 selected native transfer 使用另一条成对路径。
 
 ### 准入与证据边界
 
@@ -63,6 +61,18 @@ World 历史格式可携带该固定伴随元数据，不增加 Ground 行为。
 保持不变。正向 public raster 声明之前仍需 owner 批准的 typed metric-resource setup request、
 backend admission、原子 publication/failure 与普通 facade consumer qualification；
 公开 fixture loader 或绕过 unsupported transfer 不等于这些实现。
+
+### 完整 selected native transfer
+
+Native codec 在同一个 kernel operation lock 下捕获 settings 与精确 Eastern terrain closure。
+Resource-backed settings 绑定 companion digest，独立 settings reader 不接纳该 envelope。
+Environment 先在独立实例中准备全部 raster/layout、zones、frame、weather 和 maritime settings，
+再进行一次无抛出发布。重建重新核对固定 geometry、原 raster byte pins 及 literal river/bridge
+geometry；caller 重算 digest 不会选择其他数据。失败保留接收方数据、source revisions 与 mutation
+state；成功推进接收方自身 revisions，不复制源 epoch 或 writer authority。
+
+仅地形及场景配对操作均拒绝已加载的叠加层。只有内部 World 历史格式区分受支持的伴随元数据。
+迁移和读取操作均不改变 Ground 行为。
 
 ### 递归 elevation 查询分区
 

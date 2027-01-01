@@ -52,6 +52,16 @@ The `SimulationKernel` public API stays in `simulation_kernel.h`. The implementa
 bindings and existing tests. New C++ call sites should prefer the narrow command
 surface when they only need command/tasking writes or command/tasking reads.
 
+## Selected native scenario transfer
+
+`NativeWorldStateCodec::capture_scenario_transfer` pairs settings with the existing
+selected Eastern terrain transfer under the snapshot operation lock. Its paired
+restore decodes both and validates missile tuning before Environment prepares and
+publishes the complete receiver state; tuning then moves without allocation.
+Standalone settings still reject loaded resources. The standalone scenario
+pair and terrain codec exclude overlays. The branch and checkpoint entry points still use the
+settings-only path; they do not drop loaded terrain to manufacture a child.
+
 ## Dependency Direction
 
 This layer may depend on `systems/`, `models/`, `components/`, `content/`, and `core/interfaces`. It does not depend on `runtime/facade` or `interfaces/python`.

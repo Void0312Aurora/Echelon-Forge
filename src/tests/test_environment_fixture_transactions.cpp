@@ -12,6 +12,7 @@
 #include "echelon_forge/kernel/hash.h"
 
 #include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
 
 #include <array>
 #include <filesystem>
@@ -351,6 +352,34 @@ TEST_SUITE("environment_fixture_transactions") {
         }
     }
 
+    TEST_CASE("selected metric terrain closure round-trips through the native state owner") {
+        SimulationKernel source;
+        SimulationKernel target;
+        const auto root = eastern_root().string();
+        REQUIRE(source.load_eastern_plain_terrain_fixture(root));
+        REQUIRE(
+            source.set_terrain_raster_layout(IEnvironmentModel::TerrainRasterLayout::ColumnMajor));
+
+        const auto encoded = runtime::contracts::serialize_native_terrain_resource_closure(source);
+        CHECK_FALSE(encoded.empty());
+        REQUIRE(runtime::contracts::restore_native_terrain_resource_closure(
+            target, std::vector<std::uint8_t>(encoded.begin(), encoded.end())));
+        CHECK(runtime::contracts::serialize_native_terrain_resource_closure(target) == encoded);
+        for (const auto &[x, y] : std::array<std::pair<double, double>, 3>{
+                 {{0.0, 0.0},
+                  {frozen::kOriginXYM[0], frozen::kOriginXYM[1]},
+                  {frozen::kOriginXYM[0] + 500.0, frozen::kOriginXYM[1] - 700.0}}}) {
+            CHECK(target.get_ground_terrain_observation(x, y)[0] ==
+                  doctest::Approx(source.get_ground_terrain_observation(x, y)[0]));
+        }
+
+        auto corrupted = std::vector<std::uint8_t>(encoded.begin(), encoded.end());
+        corrupted.back() ^= 1U;
+        const auto before = target.get_ground_terrain_observation(0.0, 0.0)[0];
+        CHECK_FALSE(runtime::contracts::restore_native_terrain_resource_closure(target, corrupted));
+        CHECK(target.get_ground_terrain_observation(0.0, 0.0)[0] == doctest::Approx(before));
+    }
+
     TEST_CASE(
         "selected terrain transfer reconstructs query partitions instead of persisting caches") {
         using Access = environment::DefaultEnvironmentTestAccess;
@@ -371,6 +400,91 @@ TEST_SUITE("environment_fixture_transactions") {
         REQUIRE(receiver->read_terrain_elevation_region({0, 0, 8, 8}));
         REQUIRE(Access::cached_elevation_partitions(*receiver));
         CHECK(Access::cached_elevation_partitions(*receiver) != cached);
+    }
+
+    TEST_CASE("paired terrain and settings restore validates before one Environment publication") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source;
+        WorldBatchRuntime batch(1);
+        auto &receiver = batch.world_raw_quarantine(0);
+        REQUIRE(source.load_eastern_plain_terrain_fixture(eastern_root().string()));
+        REQUIRE(
+            source.set_terrain_raster_layout(IEnvironmentModel::TerrainRasterLayout::ColumnMajor));
+        source.set_wind(14.0, 47.0, 2.0);
+        source.set_sun_direction(17.0, 25.0);
+        source.set_maritime_state(3.0, 45.0, 7.0);
+        source.set_maritime_thermocline(80.0, 4.0);
+        source.add_zone("retained", 10.0, 20.0, 100.0, 200.0, 45.0,
+                        static_cast<int>(IEnvironmentModel::SurfaceType::Concrete));
+        // Standalone settings never silently drops the resource.
+        CHECK_THROWS((void)runtime::contracts::serialize_native_scenario_settings(source));
+        const auto transfer = Codec::capture_scenario_transfer(source);
+        REQUIRE_FALSE(transfer.terrain.empty());
+        CHECK_FALSE(runtime::contracts::restore_native_scenario_settings(
+            receiver, {transfer.settings.begin(), transfer.settings.end()}));
+        const auto initial = batch.read_terrain_elevation(0, 0.0, 0.0);
+        REQUIRE(Codec::restore_scenario_transfer(receiver, transfer));
+        CHECK_FALSE(batch.terrain_elevation_readout_is_current(initial));
+        CHECK(Codec::capture_scenario_transfer(receiver) == transfer);
+        const auto before = Codec::capture_scenario_transfer(receiver);
+        const auto facts = batch.read_terrain_elevation(0, 0.0, 0.0);
+        SimulationKernelTerrainTestAccess::clear_world_state_mutated(receiver);
+        auto broken = transfer;
+        SUBCASE("missing companion") {
+            broken.terrain.clear();
+        }
+        SUBCASE("truncated companion") {
+            broken.terrain.pop_back();
+        }
+        SUBCASE("changed companion") {
+            broken.terrain.back() ^= 1;
+        }
+        SUBCASE("resource schema must be a string") {
+            auto value = nlohmann::json::parse(broken.settings);
+            value["schema"] = 1;
+            broken.settings = value.dump();
+        }
+        SUBCASE("terrain digest must be a string") {
+            auto value = nlohmann::json::parse(broken.settings);
+            value["terrain_sha256"] = nullptr;
+            broken.settings = value.dump();
+        }
+        SUBCASE("unknown envelope field") {
+            auto value = nlohmann::json::parse(broken.settings);
+            value["unknown"] = true;
+            broken.settings = value.dump();
+        }
+        SUBCASE("invalid settings fail before terrain publication") {
+            auto value = nlohmann::json::parse(broken.settings);
+            value["settings"]["missile_tuning"]["pn_los_rate_source"] = 99;
+            broken.settings = value.dump();
+        }
+        SUBCASE("valid outer digest is not valid owner-defined terrain") {
+            broken.terrain.back() ^= 1;
+            auto value = nlohmann::json::parse(broken.settings);
+            value["terrain_sha256"] = echelon_forge::kernel::sha256_hex(broken.terrain);
+            broken.settings = value.dump();
+        }
+        SUBCASE("recomputed inner and outer hashes do not admit altered fixed geometry") {
+            const auto body = broken.terrain.find("terrain-closure.v1");
+            REQUIRE(body != std::string::npos);
+            const auto old_digest =
+                echelon_forge::kernel::sha256_hex(std::string_view(broken.terrain).substr(body));
+            const auto digest_position = broken.terrain.find(old_digest);
+            REQUIRE(digest_position < body);
+            broken.terrain.back() ^= 1;
+            broken.terrain.replace(
+                digest_position, old_digest.size(),
+                echelon_forge::kernel::sha256_hex(std::string_view(broken.terrain).substr(body)));
+            auto value = nlohmann::json::parse(broken.settings);
+            value["terrain_sha256"] = echelon_forge::kernel::sha256_hex(broken.terrain);
+            broken.settings = value.dump();
+        }
+        CHECK_FALSE(Codec::restore_scenario_transfer(receiver, broken));
+        CHECK(Codec::capture_scenario_transfer(receiver) == before);
+        CHECK(batch.terrain_elevation_readout_is_current(facts));
+        CHECK_FALSE(SimulationKernelTerrainTestAccess::world_state_mutated(receiver));
+        CHECK(Codec::capture_scenario_transfer(source) == transfer);
     }
 
     TEST_CASE("held overlay history never grants a standalone restore or a different population") {
@@ -434,6 +548,21 @@ TEST_SUITE("environment_fixture_transactions") {
         REQUIRE(environment::export_eastern_plain_terrain_closure(*receiver, &current,
                                                                   Scope::WorldHistory));
         CHECK(current.payload == held.payload);
+    }
+
+    TEST_CASE("unsupported overlays reject paired capture and receiver publication") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source;
+        SimulationKernel receiver;
+        REQUIRE(source.load_eastern_plain_terrain_fixture(eastern_root().string()));
+        const auto transfer = Codec::capture_scenario_transfer(source);
+        REQUIRE(receiver.load_eastern_plain_terrain_fixture(eastern_root().string()));
+        REQUIRE(receiver.load_eastern_plain_field_overlay(eastern_root().string()));
+        const auto before = observe(receiver);
+        SimulationKernelTerrainTestAccess::clear_world_state_mutated(receiver);
+        CHECK_THROWS((void)Codec::capture_scenario_transfer(receiver));
+        CHECK_FALSE(Codec::restore_scenario_transfer(receiver, transfer));
+        check_same_state(before, receiver);
     }
 
     TEST_CASE("native field readout scopes storage conversions and existing ground consumers") {

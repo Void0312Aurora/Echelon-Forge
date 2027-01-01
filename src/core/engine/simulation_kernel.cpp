@@ -209,6 +209,12 @@ bool SimulationKernel::load_unit_definitions(const std::string &path, std::strin
 void SimulationKernel::set_missile_tuning(const MissileTuning &tuning) {
     auto composition_lock = acquire_composition_operation();
     ensure_active("set_missile_tuning");
+    validate_missile_tuning(tuning);
+    missile_tuning_ = tuning;
+    world_state_mutated_ = true;
+}
+
+void SimulationKernel::validate_missile_tuning(const MissileTuning &tuning) {
     if (tuning.pn_los_rate_source < -1 ||
         tuning.pn_los_rate_source > static_cast<int>(MissilePnLosRateSource::WorldLosHistory)) {
         throw std::invalid_argument("pn_los_rate_source must be -1, 0, or 1");
@@ -235,8 +241,6 @@ void SimulationKernel::set_missile_tuning(const MissileTuning &tuning) {
         (tuning.target_tracker_gamma < 0.0 || tuning.target_tracker_gamma > 1.0)) {
         throw std::invalid_argument("target_tracker_gamma must be in [0, 1]");
     }
-    missile_tuning_ = tuning;
-    world_state_mutated_ = true;
 }
 
 bool SimulationKernel::has_unfinished_native_pipeline() const {

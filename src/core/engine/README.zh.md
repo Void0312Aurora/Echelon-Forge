@@ -45,6 +45,12 @@
 
 `SimulationKernel` 为了兼容 Python 绑定和现有测试仍保留较宽 public API。新的 C++ 调用点如果只需要 command/tasking 写入或读取，应优先使用窄命令 surface。
 
+## 原生场景及资源迁移
+
+`NativeWorldStateCodec::capture_scenario_transfer` 在内核操作锁内将设置与选定的 Eastern
+地形配对。独立设置不接受已加载的资源，独立场景配对和仅地形路径不接受叠加层。
+原生分支和检查点入口仍使用独立设置路径，不会通过丢弃已加载的地形来生成子实例。
+
 ## 依赖方向
 
 本层可以依赖 `systems/`、`models/`、`components/`、`content/` 和 `core/interfaces`。它不依赖 `runtime/facade` 或 `interfaces/python`。
