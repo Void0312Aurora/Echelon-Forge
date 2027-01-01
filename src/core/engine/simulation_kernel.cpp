@@ -879,6 +879,18 @@ SimulationKernel::ConstWorldLease SimulationKernel::acquire_world_lease() const 
     return ConstWorldLease(std::move(composition_lock), ecs);
 }
 
+bool SimulationKernel::owns_reference_physics_state(std::uint64_t entity_id) const {
+    auto lock = acquire_composition_operation();
+    ensure_active("owns_reference_physics_state");
+    // Never resolve profile-specific type IDs in a default Flecs world.
+    if (execution_profile_ != runtime::systems::BuiltinExecutionProfile::MechanismReferenceV1)
+        return false;
+    namespace reference = runtime::mechanisms::reference_physics;
+    const auto entity = ecs.entity(entity_id);
+    return entity.is_valid() &&
+           (entity.has<reference::ThermalModel>() || entity.has<reference::MotionModel>());
+}
+
 std::optional<runtime::mechanisms::reference_physics::RoomTemperatureReadout>
 SimulationKernel::capture_room_temperature_readout(const WorldEntityRef &ref) const {
     auto operation_lock = acquire_composition_operation();

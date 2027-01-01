@@ -27,6 +27,18 @@ namespace {
 using ForkStatus = RuntimeNativeBranchForkStatus;
 using runtime::facade::testing::RuntimeFacadeTestAccess;
 const std::string kDigest(64, 'a');
+// Register the test-only type locally. Flecs caches C++ type IDs across
+// worlds; an ad hoc ID from the default world can alias a reference model.
+void add_unreflected_state(flecs::world &world, flecs::entity entity) {
+    ecs_component_desc_t desc{};
+    desc.entity = world.entity("UnreflectedPublicationState").id();
+    desc.type.size = sizeof(double);
+    desc.type.alignment = alignof(double);
+    const auto component = ecs_component_init(world.c_ptr(), &desc);
+    REQUIRE(component == desc.entity);
+    const double value = 1.0;
+    ecs_set_id(world.c_ptr(), entity.id(), component, sizeof(value), &value);
+}
 
 RuntimeNativeBranchForkResult checked_fork(RuntimeFacade &facade, std::size_t world_index,
                                            const RuntimeNativeSnapshotExpectation &expected) {
@@ -128,7 +140,10 @@ TEST_SUITE("NativeSnapshotExpectation") {
         const auto world = reference.runtime_world_ref();
         CHECK(world.well_formed());
         CHECK(reference.runtime_world_ref_is_current(world));
-        CHECK_THROWS((void)reference.native_snapshot_expectation());
+        const auto snapshot = reference.native_snapshot_expectation();
+        reference.step_batch();
+        CHECK(reference.runtime_world_ref_is_current(world));
+        CHECK_FALSE(reference.validate_native_snapshot_expectation(0, snapshot).current());
         RuntimeFacade facade(2);
         const auto before = facade.runtime_world_ref();
         RuntimeWorldLayoutRequest layout;
@@ -177,8 +192,8 @@ TEST_SUITE("NativeSnapshotExpectation") {
             1, std::string(
                    runtime::contracts::generated::kMechanismReferenceResolvedExecutionPlanJson));
         const auto rejected = reference.validate_native_snapshot_expectation(0, fresh);
-        CHECK(rejected.status == CheckStatus::SourceRejected);
-        CHECK(rejected.diagnostic == "reference_physics.native_state_transfer_not_admitted");
+        CHECK(rejected.status == CheckStatus::WrongOwner);
+        CHECK_FALSE(rejected.diagnostic.empty());
         facade.reset_batch();
         CHECK(facade.validate_native_snapshot_expectation(0, fresh).status ==
               CheckStatus::RetiredExpectation);
@@ -1069,38 +1084,47 @@ TEST_SUITE("NativeSnapshotExpectation") {
     }
 
     TEST_CASE("hidden SimObjects cannot disappear from an otherwise current native branch") {
-        for (const auto tag : {EcsDisabled, EcsPrefab}) {
-            RuntimeFacade facade(1);
-            auto &source =
-                RuntimeFacadeTestAccess::world_batch_runtime(facade).world_raw_quarantine(0);
-            {
-                auto lease = source.acquire_world_lease();
-                lease.world().entity("local_only").add(tag);
+        for (const bool reference : {false, true}) {
+            for (const auto tag : {EcsDisabled, EcsPrefab}) {
+                CAPTURE(reference);
+                CAPTURE(tag);
+                RuntimeFacade facade =
+                    reference
+                        ? RuntimeFacade(
+                              1, std::string(runtime::contracts::generated::
+                                                 kMechanismReferenceResolvedExecutionPlanJson))
+                        : RuntimeFacade(1);
+                auto &source =
+                    RuntimeFacadeTestAccess::world_batch_runtime(facade).world_raw_quarantine(0);
+                {
+                    auto lease = source.acquire_world_lease();
+                    lease.world().entity("local_only").add(tag);
+                }
+                const auto expected = facade.native_snapshot_expectation();
+                REQUIRE(checked_fork(facade, 0, expected).status == ForkStatus::Forked);
+                std::uint64_t hidden = 0;
+                {
+                    auto lease = source.acquire_world_lease();
+                    hidden = lease.world().entity("not_disposable").add<SimObject>().add(tag).id();
+                }
+                CHECK_THROWS((void)facade.native_snapshot_expectation());
+                CHECK(facade.validate_native_snapshot_expectation(0, expected).status ==
+                      RuntimeNativeSnapshotCheckStatus::SourceRejected);
+                auto rejected = checked_fork(facade, 0, expected);
+                CHECK(rejected.status == ForkStatus::SourceRejected);
+                CHECK(rejected.branch == nullptr);
+                CHECK_MESSAGE(rejected.diagnostic.find("hidden_sim_object") != std::string::npos,
+                              rejected.diagnostic);
+                {
+                    auto lease = source.acquire_world_lease();
+                    const auto row = lease.world().lookup("not_disposable");
+                    REQUIRE(row.id() == hidden);
+                    CHECK(row.has<SimObject>());
+                    CHECK(row.has(tag));
+                    row.destruct();
+                }
+                CHECK(facade.validate_native_snapshot_expectation(0, expected).current());
             }
-            const auto expected = facade.native_snapshot_expectation();
-            REQUIRE(checked_fork(facade, 0, expected).status == ForkStatus::Forked);
-            std::uint64_t hidden = 0;
-            {
-                auto lease = source.acquire_world_lease();
-                hidden = lease.world().entity("not_disposable").add<SimObject>().add(tag).id();
-            }
-            CHECK_THROWS((void)facade.native_snapshot_expectation());
-            CHECK(facade.validate_native_snapshot_expectation(0, expected).status ==
-                  RuntimeNativeSnapshotCheckStatus::SourceRejected);
-            auto rejected = checked_fork(facade, 0, expected);
-            CHECK(rejected.status == ForkStatus::SourceRejected);
-            CHECK(rejected.branch == nullptr);
-            CHECK_MESSAGE(rejected.diagnostic.find("hidden_sim_object") != std::string::npos,
-                          rejected.diagnostic);
-            {
-                auto lease = source.acquire_world_lease();
-                const auto row = lease.world().lookup("not_disposable");
-                REQUIRE(row.id() == hidden);
-                CHECK(row.has<SimObject>());
-                CHECK(row.has(tag));
-                row.destruct();
-            }
-            CHECK(facade.validate_native_snapshot_expectation(0, expected).current());
         }
     }
 
@@ -1282,10 +1306,18 @@ TEST_SUITE("NativeSnapshotExpectation") {
         RuntimeFacade reference(
             1, std::string(
                    runtime::contracts::generated::kMechanismReferenceResolvedExecutionPlanJson));
+        const auto own = reference.native_snapshot_expectation();
+        CHECK(checked_fork(reference, 0, own).status == ForkStatus::Forked);
+        CHECK(checked_fork(reference, 0, expected).status == ForkStatus::WrongOwner);
+        auto &kernel =
+            RuntimeFacadeTestAccess::world_batch_runtime(reference).world_raw_quarantine(0);
+        auto lease = kernel.acquire_world_lease();
+        add_unreflected_state(lease.world(), lease.world().entity().add<SimObject>());
         CHECK_THROWS((void)reference.native_snapshot_expectation());
-        auto rejected = checked_fork(reference, 0, expected);
+        auto rejected = checked_fork(reference, 0, own);
         CHECK(rejected.status == ForkStatus::SourceRejected);
-        CHECK(rejected.diagnostic == "reference_physics.native_state_transfer_not_admitted");
+        CHECK_MESSAGE(rejected.diagnostic.find("UnreflectedPublicationState") != std::string::npos,
+                      rejected.diagnostic);
         CHECK(rejected.branch == nullptr);
 
         RuntimeFacade moved = std::move(facade);

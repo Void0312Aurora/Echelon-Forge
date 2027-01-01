@@ -103,8 +103,8 @@ struct FailureState {
     bool failed = false;
     std::string reason;
     std::uint64_t failed_entity_id = 0;
-    // Reset clears the high-water mark. Any future reference transfer must
-    // restore it with the native clock, never an unpublished window.
+    // Reset clears the high-water mark. A branch restores it with the native
+    // clock; a prepared but unpublished window is never a checkpoint.
     std::optional<double> last_publication_time_s;
     bool window_open = false;
 };

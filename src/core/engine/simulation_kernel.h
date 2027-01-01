@@ -219,6 +219,8 @@ class SimulationKernel {
                              double vz);
     // Owner preflight and plan consumption share one composition operation.
     flecs::entity spawn_typed_platform_unit(const TypedPlatformSpawnRequest &request);
+    // A closed reference binding has no legacy pose writer or pilot actuator.
+    [[nodiscard]] bool owns_reference_physics_state(std::uint64_t entity_id) const;
 
     // Compatibility/quarantine access for systems and bindings that still require raw Flecs.
     // Rebuild and shutdown are serialized for the lease lifetime, and acquiring any raw-world

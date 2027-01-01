@@ -57,8 +57,10 @@ Dependent stages and the final publisher reject changed configuration, same-inde
 source changes, changed native pose/velocity projections, foreign windows and
 competing contributions. A process-local publication high-water mark prevents a
 second commit at the same native timestamp. Sampling opens a window and only
-successful publication closes it. Reset clears both facts. Native reference snapshots and
-branches remain unsupported. The closed v1 graph/header identities and
+successful publication closes it. Reset clears both facts. The [native world
+codec](../../core/engine/README.md#reference-physics-publication) carries the
+committed mark with the clock and reinitializes scratch; an open or failed window
+is not a checkpoint. The closed v1 graph/header identities and
 fixed phase/function mapping are unchanged. Authored `stateful` remains the
 historical workspace annotation; `clock_policy.state_scope`, persistent shards
 and explicit one-window feedback identify actual persistence independently of

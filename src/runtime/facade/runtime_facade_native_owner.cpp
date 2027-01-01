@@ -4,6 +4,7 @@
 #include "runtime/facade/internal/testing/runtime_facade_test_access.h"
 #include "runtime/facade/runtime_facade_internal.h"
 #include "echelon_forge/kernel/hash.h"
+#include "runtime/contracts/composition/mechanism_reference_execution_plan.v1.generated.h"
 #include "runtime/contracts/composition/resolved_execution_plan.v1.generated.h"
 
 #include <algorithm>
@@ -15,6 +16,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -82,16 +84,31 @@ ClonedKernel clone_kernel(SimulationKernel &source, std::uint64_t step) {
     runtime::contracts::NativeLocalEntityIndex original;
     const auto transfer = Codec::capture_transfer(source, step, original);
 
+    // Select from the actual native owner, never from caller-supplied profile
+    // text or the component population (an empty reference world is distinct).
+    using Profile = runtime::composition_contracts::BuiltinExecutionProfile;
+    std::string_view plan;
+    switch (source.execution_profile()) {
+    case Profile::DefaultCompatibility:
+        plan = runtime::contracts::generated::kDefaultResolvedExecutionPlanJson;
+        break;
+    case Profile::MechanismReferenceV1:
+        plan = runtime::contracts::generated::kMechanismReferenceResolvedExecutionPlanJson;
+        break;
+    default:
+        throw std::runtime_error("native child branch has no admitted execution plan");
+    }
     const SimulationKernelCompositionOptions composition_options{
         .domain_mask = source.domain_mask(),
         .phase_policy = source.pipeline_phase_policy(),
     };
-    // The codec only admits the default profile. Preserve its domain and
-    // phase selection and let restore verify the realized execution plan.
-    auto child = std::make_shared<SimulationKernel>(
-        std::string(runtime::contracts::generated::kDefaultResolvedExecutionPlanJson),
-        composition_options);
+    auto child = std::make_shared<SimulationKernel>(std::string(plan), composition_options);
     const auto restored = Codec::restore_transfer(*child, transfer);
+    if (child->execution_profile() != source.execution_profile() ||
+        child->domain_mask() != source.domain_mask() ||
+        child->pipeline_phase_policy() != source.pipeline_phase_policy()) {
+        throw std::runtime_error("native child branch did not reproduce admitted source state");
+    }
 
     // Keys are unique in each codec capture but need not be Flecs paths: a
     // unique descendant keeps its short key, and repeated names are scoped.
@@ -281,7 +298,6 @@ RuntimeFacadeNativeBranch::RuntimeFacadeNativeBranch(RuntimeFacadeNativeBranch &
     default;
 RuntimeFacadeNativeBranch &
 RuntimeFacadeNativeBranch::operator=(RuntimeFacadeNativeBranch &&) noexcept = default;
-RuntimeFacadeNativeBranch::~RuntimeFacadeNativeBranch() = default;
 
 bool RuntimeFacadeNativeBranch::valid() const noexcept {
     return state_ != nullptr && state_->valid && state_->kernel != nullptr;
@@ -423,6 +439,7 @@ bool RuntimeFacadeNativeBranch::step_pilot_actions(
             for (const auto &[entity_id, _action] : translated) {
                 const auto entity = lease.world().entity(entity_id);
                 if (!entity.is_valid() || !entity.is_alive() || !entity.has<SimObject>() ||
+                    state_->kernel->owns_reference_physics_state(entity_id) ||
                     entity.get<Transform>() == nullptr || entity.get<Velocity>() == nullptr) {
                     return false;
                 }

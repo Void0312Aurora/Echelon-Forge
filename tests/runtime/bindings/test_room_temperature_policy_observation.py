@@ -142,6 +142,49 @@ def test_selected_room_readout_enters_existing_admitted_policy_observation():
     assert len(recorder.records) == 2
 
 
+def test_room_publication_observation_and_decision_cadences_are_independent_owner_facts():
+    from python.tasking_contracts.common.decision_runtime import (
+        DecisionRuntimeAgent, DecisionRuntimeAgentSpec,
+    )
+
+    runtime, _, (ref,) = _worlds()
+    initial = runtime.read_room_temperature(ref)
+    owner = RoomTemperatureObservationOwner(runtime, runtime.runtime_entity_ref(initial))
+    binding, recorder = _binding(owner)
+    spec = DecisionRuntimeAgentSpec(
+        "room-recorder", binding.policy.policy_id, "laboratory", "room-record-reader",
+        decision_period_s=0.5, authority_scope=binding.policy.action.authority_scope,
+    )
+    agent = DecisionRuntimeAgent(spec, binding)
+    agent.reset()
+    observations, reports = [], []
+    try:
+        for index in range(5):
+            native = runtime.get_agent_observations_batch([ref])[0]
+            current = runtime.read_room_temperature(ref)
+            # Native publication occurs every 0.25 s. This detached observation
+            # consumer refreshes only on alternate publications. Held scheduler
+            # polls use the previous observation without reinterpreting it as
+            # fresh input to a model invocation.
+            if index % 2 == 0:
+                observations.append(current)
+            result = agent.step(observation=observations[-1], clock_s=native.sim_time)
+            reports.append(result.report)
+            assert current.publication_index == index
+            assert current.source_publication_interval_seconds == (None if index == 0 else 0.25)
+            if index:
+                assert not runtime.room_temperature_readout_is_current(initial)
+            runtime.step_batch()
+        assert [r.action_source for r in reports] == ["decided", "held", "decided", "held", "decided"]
+        assert [r.clock_s for r in reports] == [0, 0.25, 0.5, 0.75, 1]
+        assert [context["observation_owner_source"]["publication_index"]
+                for _, context in recorder.records] == [0, 2, 4]
+        assert len(observations) == len(recorder.records) == 3
+        assert runtime.read_room_temperature(ref).publication_index == 5
+    finally:
+        agent.close()
+
+
 def test_selected_room_view_rejects_unissued_wrong_and_recreated_inputs():
     runtime, setup, (ref, other_ref) = _worlds(2)
     initial = runtime.read_room_temperature(ref)

@@ -119,6 +119,19 @@ World、随机流、时钟、场景及事件历史一起处理。接收方必须
 恢复时按接收端的行解析槽位，新记录器独立持有列表。完整重导出一致后才能发布。
 这个同构建值不是持久日志，不扩充独立 ECS 载荷，也不授予权限。见[编解码测试](../../tests/test_native_world_state_codec.cpp)。
 
+## Reference Physics 发布状态的延续
+
+`native_reference_physics_transfer.cpp` 是原生 World codec 在 `MechanismReferenceV1`
+下使用的内部扩展，空世界也区分 profile。`reference_physics.publication.v1` 仅用于
+同一构建。模型 owner 在两端重新准入图、绑定和参数原始字节；已选择的编译房间产物
+只对应独立固定且逐字节相同的内建包，不重开资源路径。捕获还核对实际运行系数和完整实体集合。
+
+热模型保留开尔文温度、发布序号和上次时间间隔；运动模型保留发布序号，复用经核对
+与发布状态相同的 ENU 位置和速度。接收端在替换 World 前校验，重建空工作区，同时
+恢复最近发布时间、Flecs 累计帧数和下一步步长；配套时钟必须一致。重置清零时间，
+保留累计帧数。未发布窗口、故障、不完整实体、竞争写入者和异构 profile 均在准入时
+报错。任意组件图、手工重放时钟写入和跨构建导入仍各有独立边界。
+
 ## 依赖方向
 
 本层可以依赖 `systems/`、`models/`、`components/`、`content/` 和 `core/interfaces`。它不依赖 `runtime/facade` 或 `interfaces/python`。

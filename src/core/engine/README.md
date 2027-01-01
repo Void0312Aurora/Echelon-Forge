@@ -157,6 +157,25 @@ A complete re-export must match before publication. This same-build value is
 not a durable log, an extension of the standalone ECS payload or a grant.
 See the [codec tests](../../tests/test_native_world_state_codec.cpp).
 
+### Reference Physics publication
+
+The native world codec selects `native_reference_physics_transfer.cpp` only for
+`MechanismReferenceV1`, including an empty World. `reference_physics.publication.v1`
+is an internal same-build encoding. The model owner re-admits the exact graph,
+binding and original parameter bytes on both sides. The optional compiled room
+selection resolves only to the independently pinned, byte-identical built-in
+package. No resource path is reopened. Capture also compares the running
+coefficients with the lowered values and checks the full body population.
+
+Thermal feedback carries kelvin, publication index and the previous interval;
+motion carries its index and uses the checked, equal native ENU projections.
+Restore stages these facts before replacing the World, installs fresh scratch,
+and restores the publication high-water time, cumulative Flecs frames and next
+step together. The separate clock payload must match. Episode reset clears the
+time, not the cumulative frame counter. An open window, failed owner, incomplete
+body, competing writer or foreign profile fails admission. This does not admit
+arbitrary component graphs, manual replay-clock writes or cross-build imports.
+
 ## Dependency Direction
 
 This layer may depend on `systems/`, `models/`, `components/`, `content/`, and `core/interfaces`. It does not depend on `runtime/facade` or `interfaces/python`.

@@ -258,9 +258,8 @@ def test_result_scoped_resource_record_replacement_requires_new_native_and_roste
 
 
 def test_actual_checkpoint_history_restores_only_into_explicitly_replaced_and_reset_member():
-    # The separate default-compatible native branch supports checkpointing;
-    # the ordinary-room reference profile above does not acquire transfer
-    # admission from this independent integration path.
+    # This separate default-compatible branch exercises record replacement,
+    # independent of the ordinary-room owner's own native transfer checks.
     branch, source, source_owner = _branch_record()
     world = _selection(branch)
     checkpoint = capture_world_record_checkpoint(world, source)
