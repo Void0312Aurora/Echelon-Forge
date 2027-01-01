@@ -2,6 +2,13 @@
 
 ## Owner and consumer
 
+The CPU `RuntimeFacade.admit_unit_catalog(UnitCatalogRequest)` selects one complete
+content population before any target World has mutated. The actual consumer is
+the existing native `DefaultUnitFactory`, reached through the existing backend
+content operation and `WorldBatchRuntime`. The no-RL
+`FacadeBatchBackend(catalog_request=..., setup_factory=...)` can select this route
+instead of `database_path`.
+
 `content::read_unit_catalog` reads an explicit local inventory. It returns an
 immutable `UnitCatalogSnapshot` containing the exact input bytes and the parsed
 unit definitions. It does not load a World or change the legacy directory loader.
@@ -93,4 +100,14 @@ reset/step/setup and legacy loading into a selected factory fail. Select a fresh
 pristine runtime for a new catalog. Legacy file/directory loading retains its
 previous semantics when strict selection has not been chosen.
 
-This is a native batch operation. It does not change facade or World transfer support.
+Public facade expectations and forks still reject selected catalogs. Admission
+and native World history do not by themselves change that boundary.
+
+## Shipped adopter and verification
+
+[The airbase manifest](../../../examples/config/native_airbase_catalog.v1.json)
+selects only the existing
+[Generic_Airbase definition](../../../examples/config/database/facilities/generic_airbase.json).
+The [binding tests](../../../tests/runtime/bindings/test_unit_catalog_admission.py)
+exercise that manifest, failure isolation, source removal, reset, growth and
+the neutral batch provider.

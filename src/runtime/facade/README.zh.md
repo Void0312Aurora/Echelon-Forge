@@ -27,6 +27,13 @@ ground movement、sensing、fires、damage 或 full ground runtime 已可用。
 - 在 `*_types.h` 或 facade public header 中直接 include `core/engine/*`。
 - 通过 facade 命名或 capability flag 宣称仍 held 的 ground-domain runtime 行为。
 
+## 单位定义
+
+设置前可用 `admit_unit_catalog(UnitCatalogRequest)` 为 CPU 批次选择完整的
+[单位目录](../../../docs/systems/content/unit_catalog_admission.md)。调用方应检查
+`result.admitted()`。拒绝时原有定义表保持不变，其他后端返回 `UnsupportedBackend`。
+这不为已选目录开放公共快照或分支接口。
+
 ## 生产共享边界
 
 生产扩展经 `RuntimeFacade` 及其现有的 owned `RuntimeFacadeNativeBranch`
