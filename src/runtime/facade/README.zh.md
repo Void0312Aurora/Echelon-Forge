@@ -167,6 +167,10 @@ facts 不变，记录器变化也可使预期失效。接收端重新导出一�
 不比较本地句柄，也不证明当前所有权。该值仅适用于同构建同进程，不是持久文件格式。
 调用方须与分支操作一样串行调用。
 
+仅有一个 World 时可用 `capture_single_world(expected, entity_ids)` 和
+`RuntimeFacade.restore_single_world(checkpoint)`。二者复用批量操作，恢复返回新门面和
+有序本地 ID。与实时预期不同，已保存的检查点可在源端重置或销毁后继续恢复。
+
 ## Owner-scoped State source readout
 
 Ordinary-room temperature 与 effective terrain elevation readout 共用内部

@@ -509,6 +509,32 @@ RuntimeFacade::restore_world_batch(const RuntimeNativeWorldCheckpoint &checkpoin
     return {std::move(receiver), std::move(refs)};
 }
 
+RuntimeNativeWorldCheckpoint
+RuntimeFacade::capture_single_world(const RuntimeNativeSnapshotExpectation &expected,
+                                    const std::vector<std::uint64_t> &entity_ids) {
+    if (!runtime_ || world_count() != 1) {
+        throw std::invalid_argument("native checkpoint requires one certified World");
+    }
+    std::vector<WorldEntityRef> refs;
+    refs.reserve(entity_ids.size());
+    for (const auto id : entity_ids)
+        refs.push_back({.world_index = 0, .entity_id = id});
+    return capture_world_batch({expected}, refs);
+}
+
+RuntimeRestoredWorld
+RuntimeFacade::restore_single_world(const RuntimeNativeWorldCheckpoint &checkpoint) {
+    if (checkpoint.world_count() != 1) {
+        throw std::invalid_argument("single-World restore requires exactly one World");
+    }
+    auto restored = restore_world_batch(checkpoint);
+    std::vector<std::uint64_t> ids;
+    ids.reserve(restored.refs.size());
+    for (const auto &ref : restored.refs)
+        ids.push_back(ref.entity_id);
+    return {std::move(restored.facade), std::move(ids)};
+}
+
 RuntimeNativeSnapshotCheckResult RuntimeFacade::validate_native_snapshot_expectation(
     std::size_t world_index, const RuntimeNativeSnapshotExpectation &expected) const {
     if (!runtime_) {

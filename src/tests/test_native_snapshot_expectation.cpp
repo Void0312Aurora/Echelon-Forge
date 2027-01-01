@@ -195,6 +195,72 @@ TEST_SUITE("NativeSnapshotExpectation") {
               CheckStatus::SourceRejected);
     }
 
+    TEST_CASE("held overlay history invalidates the expectation but not the elevation readout") {
+        using CheckStatus = RuntimeNativeSnapshotCheckStatus;
+        RuntimeFacade facade(1);
+        BatchWorldSetupRequest setup;
+        setup.seeds = {729};
+        setup.time_steps = {0.125};
+        WorldSpawnRequest spawn{};
+        spawn.type_name = "Aircraft";
+        spawn.entity_name = "HistoryPilot";
+        spawn.z = 3000;
+        spawn.vx = 150;
+        setup.spawn_requests = {spawn};
+        const auto ids = facade.apply_world_setup(setup).entity_ids;
+        REQUIRE(ids.size() == 1);
+        auto &source = RuntimeFacadeTestAccess::world_batch_runtime(facade).world_raw_quarantine(0);
+        const auto root = std::filesystem::path(EF_SOURCE_ROOT) /
+                          "tests/scenario/fixtures/environment_substrate/arnis_bundle_v1/"
+                          "eastern_plain_infantry_phase1";
+        REQUIRE(source.load_eastern_plain_terrain_fixture(root.string()));
+        const auto raster = facade.native_snapshot_expectation();
+        const auto terrain = facade.read_terrain_elevation(0, 0, 0);
+        const auto plain = facade.capture_single_world(raster, ids);
+        REQUIRE(source.load_eastern_plain_field_overlay(root.string()));
+        CHECK(facade.terrain_elevation_readout_is_current(terrain));
+        CHECK(facade.validate_native_snapshot_expectation(0, raster).status ==
+              CheckStatus::StaleState);
+        CHECK(checked_fork(facade, 0, raster).status == ForkStatus::StaleState);
+        CHECK_THROWS((void)facade.capture_single_world(raster, ids));
+        const auto expected = facade.native_snapshot_expectation();
+        const auto saved = facade.capture_single_world(expected, ids);
+        CHECK_FALSE(saved.same_state_as(plain));
+        const auto field = source.get_ground_field_semantic_observation(-600, -300);
+        REQUIRE(field[0] == 1.0);
+        auto result = facade.fork_native_branch_if_current(0, expected, kDigest, 4);
+        REQUIRE(result.status == ForkStatus::Forked);
+        REQUIRE(result.branch);
+        auto &child = RuntimeFacadeTestAccess::native_branch_kernel(*result.branch);
+        CHECK(child.get_ground_field_semantic_observation(-600, -300) == field);
+        auto nested = result.branch->checkpoint();
+        REQUIRE(nested);
+        CHECK(RuntimeFacadeTestAccess::native_branch_kernel(*nested)
+                  .get_ground_field_semantic_observation(-600, -300) == field);
+        auto [receiver, mapped] = RuntimeFacade::restore_single_world(saved);
+        CHECK_FALSE(receiver.terrain_elevation_readout_is_current(terrain));
+        auto &fresh =
+            RuntimeFacadeTestAccess::world_batch_runtime(receiver).world_raw_quarantine(0);
+        CHECK(fresh.get_ground_field_semantic_observation(-600, -300) == field);
+        for (int i = 0; i < 3; ++i) {
+            facade.step_batch();
+            receiver.step_batch();
+            REQUIRE(result.branch->step_pilot_actions({}));
+            CHECK(facade.native_snapshot_facts() == result.branch->snapshot_facts());
+            CHECK(facade.capture_single_world(facade.native_snapshot_expectation(), ids)
+                      .same_state_as(receiver.capture_single_world(
+                          receiver.native_snapshot_expectation(), mapped)));
+            CHECK(fresh.get_ground_field_semantic_observation(-600, -300) == field);
+        }
+        REQUIRE(source.load_eastern_plain_terrain_fixture(root.string()));
+        CHECK(source.get_ground_field_semantic_observation(-600, -300)[0] == 0.0);
+        CHECK(fresh.get_ground_field_semantic_observation(-600, -300) == field);
+        auto [plain_receiver, ignored] = RuntimeFacade::restore_single_world(plain);
+        CHECK(RuntimeFacadeTestAccess::world_batch_runtime(plain_receiver)
+                  .world_raw_quarantine(0)
+                  .get_ground_field_semantic_observation(-600, -300)[0] == 0.0);
+    }
+
     TEST_CASE("selected metric terrain branches retain full native future and independent epochs") {
         using Codec = runtime::contracts::NativeWorldStateCodec;
         using CheckStatus = RuntimeNativeSnapshotCheckStatus;
@@ -343,6 +409,109 @@ TEST_SUITE("NativeSnapshotExpectation") {
         CHECK(runtime::contracts::serialize_native_scenario_settings(kernel) == settings);
     }
 
+    TEST_CASE("event history preserves nested evidence and receiver-side causal lookups") {
+        RuntimeFacade facade(1);
+        auto &source = RuntimeFacadeTestAccess::world_batch_runtime(facade).world_raw_quarantine(0);
+        BatchWorldSetupRequest setup;
+        WorldSpawnRequest spawn{};
+        spawn.type_name = "Aircraft";
+        spawn.entity_name = "EvidenceOwner";
+        spawn.z = 1500;
+        setup.spawn_requests = {spawn};
+        const auto ids = facade.apply_world_setup(setup).entity_ids;
+        REQUIRE(ids.size() == 1);
+        facade.step_batch();
+        const auto id = ids.front();
+        const auto record = [&](double sample) {
+            auto lease = source.acquire_world_lease();
+            auto *store = dynamic_cast<IEngagementEventStore *>(
+                lease.world().get<EngagementEventRecorderRef>()->recorder);
+            REQUIRE(store);
+            store->clear();
+            const auto root =
+                store->record_legacy_launch_event(0, 0, id, "record", "history", 0, 0.0, 0.0);
+            store->record_nearest_approach_event(
+                {.munition_entity_id = id, .shooter_id = id, .target_id = id});
+            store->record_fuze_evaluation_event({.munition_entity_id = id, .target_id = id});
+            store->record_component_load_event({.munition_entity_id = id, .target_id = id});
+            EngagementEffectsDamageEventRecord effect{};
+            effect.munition_entity_id = id;
+            effect.target_id = id;
+            ComponentResponseRow row{};
+            row.component_name = "nested";
+            row.failure_mode_names = {"a;b", "c"};
+            row.failure_mode_severities = {0.25, sample};
+            effect.effects.component_response_rows.push_back(row);
+            store->record_effects_damage_event(effect);
+            EngagementComponentDamageEventRecord component{};
+            component.chain_id = root;
+            component.target_id = id;
+            component.event.component_name = "retained";
+            const auto damage = store->record_component_damage_event(component);
+            const auto parent = store->record_structural_breakup_event(
+                {.target_id = id, .contributing_component_names = {"retained"}});
+            EngagementLifecycleTransitionEventRecord transition{};
+            transition.parent_event_id = parent;
+            transition.target_id = id;
+            transition.event.wreck_entity.entity_id = id;
+            store->record_lifecycle_transition_event(transition);
+            return damage;
+        };
+        const auto damage = record(0.75);
+        const auto original = facade.native_snapshot_expectation();
+        const auto saved = facade.capture_single_world(original, ids);
+        REQUIRE(record(0.375) == damage);
+        CHECK(original.facts() == facade.native_snapshot_facts());
+        CHECK(checked_fork(facade, 0, original).status == ForkStatus::StaleState);
+        CHECK_FALSE(saved.same_state_as(
+            facade.capture_single_world(facade.native_snapshot_expectation(), ids)));
+        source.reset(17);
+        auto [receiver, mapped] = RuntimeFacade::restore_single_world(saved);
+        REQUIRE(mapped.size() == 1);
+        CHECK(saved.same_state_as(
+            receiver.capture_single_world(receiver.native_snapshot_expectation(), mapped)));
+        EngagementBatchRequest request;
+        request.refs = {{0, mapped.front()}};
+        request.include_track_packets = false;
+        const auto packet = receiver.export_engagement_event_packet(request);
+        REQUIRE(packet.launch_events.size() == 1);
+        REQUIRE(packet.effects_events.size() == 1);
+        REQUIRE(packet.nearest_approach_events.size() == 1);
+        REQUIRE(packet.fuze_evaluation_events.size() == 1);
+        REQUIRE_FALSE(packet.warhead_mechanism_events.empty());
+        REQUIRE_FALSE(packet.spatial_coverage_events.empty());
+        REQUIRE_FALSE(packet.component_load_events.empty());
+        REQUIRE_FALSE(packet.component_damage_events.empty());
+        REQUIRE_FALSE(packet.platform_consequence_events.empty());
+        REQUIRE(packet.structural_breakup_events.size() == 1);
+        REQUIRE(packet.lifecycle_transition_events.size() == 1);
+        REQUIRE(packet.damage_reports.size() == 1);
+        REQUIRE_FALSE(packet.diagnostics_traces.empty());
+        CHECK(packet.damage_reports.front().target.entity_id == mapped.front());
+        CHECK(packet.lifecycle_transition_events.front().wreck_entity.entity_id == mapped.front());
+        CHECK(packet.structural_breakup_events.front().cause_event_id == damage);
+        const auto &nested = packet.effects_events.front().component_response_rows;
+        REQUIRE(nested.size() == 1);
+        CHECK(nested.front().failure_mode_names == std::vector<std::string>{"a;b", "c"});
+        CHECK(nested.front().failure_mode_severities == std::vector<double>{0.25, 0.75});
+        auto &child =
+            RuntimeFacadeTestAccess::world_batch_runtime(receiver).world_raw_quarantine(0);
+        {
+            auto lease = child.acquire_world_lease();
+            auto *recorder = lease.world().get<EngagementEventRecorderRef>()->recorder;
+            recorder->record_structural_breakup_event(
+                {.target_id = mapped.front(), .contributing_component_names = {"retained"}});
+        }
+        const auto continued = receiver.export_engagement_event_packet(request);
+        REQUIRE(continued.structural_breakup_events.size() == 2);
+        const auto &next = continued.structural_breakup_events.back();
+        CHECK(next.cause_event_id == damage);
+        CHECK(next.header.parent_event_id == damage);
+        CHECK(next.header.chain_id == packet.launch_events.front().event_id);
+        CHECK(next.header.source_frame ==
+              packet.structural_breakup_events.front().header.source_frame);
+    }
+
     TEST_CASE("event history invalidates same-step expectations without changing legacy facts") {
         RuntimeFacade facade(1);
         auto &source = RuntimeFacadeTestAccess::world_batch_runtime(facade).world_raw_quarantine(0);
@@ -352,6 +521,7 @@ TEST_SUITE("NativeSnapshotExpectation") {
             id = lease.world().entity("Participant").add<SimObject>().id();
         }
         const auto empty = facade.native_snapshot_expectation();
+        const auto first = facade.capture_single_world(empty, {id});
         const auto publish = [&](const std::string &label, bool pending) {
             auto lease = source.acquire_world_lease();
             auto *binding = lease.world().get<EngagementEventRecorderRef>();
@@ -367,9 +537,13 @@ TEST_SUITE("NativeSnapshotExpectation") {
         const auto recorded = facade.native_snapshot_expectation();
         CHECK(empty.facts() == recorded.facts());
         CHECK(checked_fork(facade, 0, empty).status == ForkStatus::StaleState);
+        CHECK_THROWS((void)facade.capture_single_world(empty, {id}));
+        const auto second = facade.capture_single_world(recorded, {id});
+        CHECK_FALSE(first.same_state_as(second));
         publish("two", false);
         const auto relabelled = facade.native_snapshot_expectation();
         CHECK(checked_fork(facade, 0, recorded).status == ForkStatus::StaleState);
+        CHECK_FALSE(second.same_state_as(facade.capture_single_world(relabelled, {id})));
         publish("two", true);
         const auto linked = facade.native_snapshot_expectation();
         CHECK(checked_fork(facade, 0, relabelled).status == ForkStatus::StaleState);
@@ -377,6 +551,95 @@ TEST_SUITE("NativeSnapshotExpectation") {
         CHECK(facade.validate_native_snapshot_expectation(0, linked).current());
         publish("one", false);
         CHECK(facade.validate_native_snapshot_expectation(0, recorded).current());
+    }
+
+    TEST_CASE("event history remaps live records and continues independently after source reset") {
+        RuntimeFacade facade(1);
+        auto &source = RuntimeFacadeTestAccess::world_batch_runtime(facade).world_raw_quarantine(0);
+        std::uint64_t actor = 0, target = 0, last = 0, pending = 0;
+        {
+            auto lease = source.acquire_world_lease();
+            auto &world = lease.world();
+            // Keep *both* source ids outside the two-slot receiver allocation,
+            // even when logical sorting reverses their creation order.
+            for (int i = 0; i < 7; ++i)
+                world.entity();
+            actor = world.entity("Zulu").add<SimObject>().id();
+            target = world.entity("Alpha").add<SimObject>().id();
+            auto *store = dynamic_cast<IEngagementEventStore *>(
+                world.get<EngagementEventRecorderRef>()->recorder);
+            REQUIRE(store);
+            for (int i = 0; i < 70; ++i) {
+                last = store->record_legacy_launch_event(
+                    0, target, actor, "record-" + std::to_string(i), "test", -1, 0.5, i);
+                if (i == 64) pending = last;
+            }
+            store->set_pending_effects_launch_event_id(pending);
+        }
+        const auto before = facade.native_snapshot_expectation();
+        const auto saved = facade.capture_single_world(before, {actor, target});
+        auto fork = checked_fork(facade, 0, before);
+        REQUIRE(fork.branch);
+        auto child = fork.branch->checkpoint();
+        REQUIRE(child);
+        auto &child_kernel = RuntimeFacadeTestAccess::native_branch_kernel(*child);
+        CHECK(child_kernel.export_recent_engagement_events().launch_events.size() == 64);
+        source.reset(456);
+        REQUIRE(source.export_recent_engagement_events().launch_events.empty());
+        auto [left, ids] = RuntimeFacade::restore_single_world(saved);
+        auto [right, right_ids] = RuntimeFacade::restore_single_world(saved);
+        REQUIRE(ids.size() == 2);
+        REQUIRE(ids.front() != actor);
+        REQUIRE(ids.back() != target);
+        CHECK(saved.same_state_as(
+            left.capture_single_world(left.native_snapshot_expectation(), ids)));
+        auto &kernel = RuntimeFacadeTestAccess::world_batch_runtime(left).world_raw_quarantine(0);
+        auto &sibling = RuntimeFacadeTestAccess::world_batch_runtime(right).world_raw_quarantine(0);
+        const auto restored = kernel.export_recent_engagement_events();
+        REQUIRE(restored.launch_events.size() == 64);
+        REQUIRE(restored.diagnostics_traces.size() == 64);
+        CHECK(restored.launch_events.front().selected_launcher == "record-6");
+        CHECK(restored.launch_events.back().event_id == last);
+        CHECK(restored.launch_events.back().spawned_munition.entity_id == ids[0]);
+        CHECK(restored.diagnostics_traces.back().munition.entity_id == ids[0]);
+        const auto prior = left.native_snapshot_expectation();
+        {
+            auto lease = kernel.acquire_world_lease();
+            auto *recorder = lease.world().get<EngagementEventRecorderRef>()->recorder;
+            EngagementNearestApproachEventRecord record{};
+            record.munition_entity_id = ids[0];
+            record.target_id = ids[1];
+            const auto follow = recorder->record_nearest_approach_event(record);
+            CHECK(follow == last + 2);
+            EngagementEffectsDamageEventRecord effect{};
+            effect.target_id = ids[1];
+            CHECK(recorder->record_effects_damage_event(effect) == follow + 1);
+        }
+        const auto continued = kernel.export_recent_engagement_events();
+        REQUIRE(continued.nearest_approach_events.size() == 1);
+        CHECK(continued.nearest_approach_events.front().header.parent_event_id == last);
+        CHECK(continued.nearest_approach_events.front().header.target.entity_id == ids[1]);
+        CHECK(continued.diagnostics_traces.back().launch_event_id == pending);
+        CHECK_FALSE(left.validate_native_snapshot_expectation(0, prior).current());
+        CHECK(sibling.export_recent_engagement_events().nearest_approach_events.empty());
+        CHECK(saved.same_state_as(
+            right.capture_single_world(right.native_snapshot_expectation(), right_ids)));
+        left.step_batch();
+        auto next = left.capture_single_world(left.native_snapshot_expectation(), ids);
+        auto [continued_child, mapped] = RuntimeFacade::restore_single_world(next);
+        CHECK(next.same_state_as(continued_child.capture_single_world(
+            continued_child.native_snapshot_expectation(), mapped)));
+        auto &later =
+            RuntimeFacadeTestAccess::world_batch_runtime(continued_child).world_raw_quarantine(0);
+        {
+            auto lease = later.acquire_world_lease();
+            lease.world().get<EngagementEventRecorderRef>()->recorder->record_effects_damage_event(
+                {});
+        }
+        const auto twice = later.export_recent_engagement_events();
+        CHECK(twice.diagnostics_traces.back().launch_event_id == 0);
+        REQUIRE(twice.effects_events.size() == 2);
+        CHECK(twice.effects_events.front().target.entity_id == mapped[1]);
     }
 
     TEST_CASE("event history refuses unbound or foreign references before a branch is published") {
@@ -461,6 +724,7 @@ TEST_SUITE("NativeSnapshotExpectation") {
         CHECK_THROWS((void)source.capture_world_batch(expected, {}));
         const auto original = source.capture_world_batch(expected, roster);
         CHECK(original.world_count() == 3);
+        CHECK_THROWS((void)RuntimeFacade::restore_single_world(original));
         CHECK_FALSE(original.same_state_as(
             source.capture_world_batch(expected, {roster[1], roster[0], roster[2]})));
         batch.world_raw_quarantine(2).set_sun_direction(13.0, 42.0);
@@ -489,6 +753,51 @@ TEST_SUITE("NativeSnapshotExpectation") {
         }
         auto [sibling, second] = RuntimeFacade::restore_world_batch(saved);
         CHECK(saved.same_state_as(sibling.capture_world_batch(expectations(sibling), second)));
+    }
+
+    TEST_CASE("single World checkpoints bind the ordered roster and full native history") {
+        RuntimeFacade facade(1), other(1), batch(2);
+        BatchWorldSetupRequest setup;
+        setup.seeds = {37};
+        setup.time_steps = {0.125};
+        WorldSpawnRequest plane{};
+        plane.type_name = "Aircraft";
+        plane.z = 1250;
+        plane.vy = 185;
+        setup.spawn_requests.push_back(plane);
+        plane.x = 150;
+        setup.spawn_requests.push_back(plane);
+        const auto ids = facade.apply_world_setup(setup).entity_ids;
+        REQUIRE(ids.size() == 2);
+        const auto original = facade.native_snapshot_expectation();
+        CHECK_THROWS((void)facade.capture_single_world(other.native_snapshot_expectation(), ids));
+        CHECK_THROWS((void)batch.capture_single_world(batch.native_snapshot_expectation(), ids));
+        CHECK_THROWS((void)facade.capture_single_world(original, {}));
+        CHECK_THROWS((void)facade.capture_single_world(original, {ids[0], ids[0]}));
+        CHECK_THROWS((void)facade.capture_single_world(original, {0}));
+        CHECK_THROWS((void)facade.capture_single_world(original, {ids[0] + 50000}));
+        CHECK(facade.validate_native_snapshot_expectation(0, original).current());
+        const auto history = facade.capture_single_world(original, ids);
+        CHECK_FALSE(history.same_state_as(facade.capture_single_world(original, {ids[1], ids[0]})));
+        auto &source = RuntimeFacadeTestAccess::world_batch_runtime(facade).world_raw_quarantine(0);
+        source.set_sun_direction(17.0, 25.0);
+        CHECK(original.facts() == facade.native_snapshot_facts());
+        CHECK_THROWS((void)facade.capture_single_world(original, ids));
+        const auto updated = facade.capture_single_world(facade.native_snapshot_expectation(), ids);
+        CHECK_FALSE(history.same_state_as(updated));
+        facade.reset_batch();
+        auto [child, mapped] = RuntimeFacade::restore_single_world(updated);
+        REQUIRE(mapped.size() == 2);
+        const auto expected = child.native_snapshot_expectation();
+        CHECK(updated.same_state_as(child.capture_single_world(expected, mapped)));
+        CHECK_FALSE(child.runtime_world_ref_is_current(facade.runtime_world_ref(0)));
+        auto [second, second_ids] = RuntimeFacade::restore_single_world(updated);
+        CHECK_FALSE(second.validate_native_snapshot_expectation(0, expected).current());
+        child.step_batch();
+        CHECK_FALSE(updated.same_state_as(
+            child.capture_single_world(child.native_snapshot_expectation(), mapped)));
+        CHECK(updated.same_state_as(
+            second.capture_single_world(second.native_snapshot_expectation(), second_ids)));
     }
 
     TEST_CASE("native branch maps nested ChildOf observations and writes by transferred identity") {
@@ -536,6 +845,14 @@ TEST_SUITE("NativeSnapshotExpectation") {
         REQUIRE(fork.branch);
         const std::vector<WorldEntityRef> refs{{0, ids[5]}, {0, ids[4]}, {0, ids[6]}, {0, ids[2]},
                                                {0, ids[3]}, {0, ids[0]}, {0, ids[1]}};
+        const auto history = facade.capture_single_world(before, {ids[5], ids[4], ids[0]});
+        auto [receiver, remapped] = RuntimeFacade::restore_single_world(history);
+        REQUIRE(remapped.size() == 3);
+        CHECK(remapped[1] != ids[4]);
+        CHECK(history.same_state_as(
+            receiver.capture_single_world(receiver.native_snapshot_expectation(), remapped)));
+        CHECK(receiver.get_agent_observations_batch({{0, remapped[1]}}).at(0).x ==
+              facade.get_agent_observations_batch({{0, ids[4]}}).at(0).x);
         const auto check = [&](RuntimeFacadeNativeBranch &branch) {
             const auto packet = branch.read_observation_packet(refs);
             const auto parent = facade.get_agent_observations_batch(refs);
@@ -578,6 +895,10 @@ TEST_SUITE("NativeSnapshotExpectation") {
         facade.step_batch();
         REQUIRE(fork.branch->step_pilot_actions({input}));
         REQUIRE(nested.branch->step_pilot_actions({input}));
+        input.entity_id = remapped[1];
+        receiver.set_pilot_actions_batch({input});
+        receiver.step_batch();
+        CHECK(receiver.native_snapshot_facts() == facade.native_snapshot_facts());
         check(*fork.branch);
         check(*nested.branch);
         auto later = nested.branch->checkpoint();

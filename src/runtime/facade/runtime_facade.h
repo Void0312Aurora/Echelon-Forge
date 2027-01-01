@@ -23,6 +23,7 @@
 
 class IWorldBatchBackend;
 struct RuntimeFacadeIdentity;
+struct RuntimeRestoredWorld;
 struct RuntimeRestoredBatch;
 struct WorldBatchVisualBindingCompatibilityScene;
 struct RecentEngagementEvents;
@@ -168,6 +169,13 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
                         const std::vector<WorldEntityRef> &refs);
     [[nodiscard]] static RuntimeRestoredBatch
     restore_world_batch(const RuntimeNativeWorldCheckpoint &checkpoint);
+    // Exact single-World CPU history. The ordered selection is resolved in the
+    // new owner; restore never mutates an existing facade or renews a branch.
+    [[nodiscard]] RuntimeNativeWorldCheckpoint
+    capture_single_world(const RuntimeNativeSnapshotExpectation &expected,
+                         const std::vector<std::uint64_t> &entity_ids);
+    [[nodiscard]] static RuntimeRestoredWorld
+    restore_single_world(const RuntimeNativeWorldCheckpoint &checkpoint);
     [[nodiscard]] RuntimeNativeSnapshotCheckResult
     validate_native_snapshot_expectation(std::size_t world_index,
                                          const RuntimeNativeSnapshotExpectation &expected) const;
@@ -278,6 +286,11 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     // Internal construction identity used to seal composition evidence. It is
     // deliberately absent from the public DTO surface.
     std::shared_ptr<RuntimeFacadeIdentity> identity_;
+};
+
+struct RuntimeRestoredWorld {
+    RuntimeFacade facade;
+    std::vector<std::uint64_t> entity_ids;
 };
 
 struct RuntimeRestoredBatch {
