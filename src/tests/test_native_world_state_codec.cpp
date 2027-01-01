@@ -263,6 +263,37 @@ TEST_SUITE("native_world_state_codec") {
         CHECK(next.get<StableEntitySerial>()->value == last + 1);
     }
 
+    TEST_CASE("fixed-step execution rejects changes in the actual Flecs cadence") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source;
+        const auto baseline = Codec::capture_execution(source);
+        {
+            auto lease = source.acquire_world_lease();
+            lease.world().entity("Active").add<SimObject>().set<ForceAccumulator>({.fx = 123.0});
+        }
+        CHECK(Codec::capture_execution(source) == baseline);
+        auto refuse = [&](auto change) {
+            SimulationKernel changed;
+            {
+                auto lease = changed.acquire_world_lease();
+                const auto node = lease.world().lookup("ClearForces");
+                REQUIRE(node.is_valid());
+                change(lease.world().c_ptr(), node.id());
+            }
+            constexpr auto reason = "native_state_transfer.unsupported_scheduler_cadence";
+            CHECK_THROWS_WITH_AS((void)Codec::capture_execution(changed), reason,
+                                 std::runtime_error);
+        };
+        refuse([](auto *world, auto node) { ecs_set_interval(world, node, 1.0); });
+        refuse([](auto *world, auto node) { ecs_set_rate(world, node, 2, 0); });
+        refuse([](auto *world, auto node) {
+            ecs_set_tick_source(world, node, ecs_set_interval(world, 0, 1.0));
+        });
+        refuse([](auto *world, auto) { ecs_set_time_scale(world, 0.5); });
+        source.step();
+        CHECK(Codec::capture_execution(source) == baseline);
+    }
+
     TEST_CASE(
         "transfer execution covers every registered component population and special column") {
         using Codec = runtime::contracts::NativeWorldStateCodec;
