@@ -1786,6 +1786,21 @@ NativeWorldCapture NativeWorldStateCodec::capture_world(SimulationKernel &kernel
     return capture_world_locked(kernel);
 }
 
+NativeExecutionSelection NativeWorldStateCodec::capture_execution(SimulationKernel &kernel) {
+    auto lock = acquire_snapshot_operation(kernel);
+    if (kernel.exact_stage_trace_frame_active_ || kernel.ecs.is_readonly() ||
+        kernel.ecs.is_deferred()) {
+        throw std::runtime_error("native_state_transfer.uncommitted_pipeline");
+    }
+    kernel.require_transfer_population();
+    auto topology = kernel.cpu_scheduler_topology_digest(nullptr);
+    if (topology != kernel.admitted_scheduler_topology_) {
+        throw std::runtime_error("native_state_transfer.scheduler_topology_mismatch");
+    }
+    return {kernel.resolved_composition_sha256(), kernel.executable_composition_graph_sha256(),
+            std::move(topology), kernel.domain_mask(), kernel.pipeline_phase_policy()};
+}
+
 NativeWorldCapture NativeWorldStateCodec::capture_world_locked(SimulationKernel &kernel) {
     ensure_world_transfer_admitted(kernel.execution_profile_);
     aero_state::require_quiescent(kernel.ecs);

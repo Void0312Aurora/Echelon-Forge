@@ -105,6 +105,14 @@ preflight, before replacing the receiver. Local non-`SimObject` rows, including
 systems and metadata, do not join the transfer just because they carry either
 tag. These checks add no dormant-entity or prefab lifecycle semantics.
 
+`NativeWorldStateCodec::capture_execution` checks the actual CPU pipeline at
+an operation boundary. Its topology must match the scheduler installed by the
+kernel, not a later raw edit. Activity can change without changing topology.
+The same component registration rows identify allowed populations. Singleton
+services must refer to the live owner, and populated value columns must belong
+to `SimObject` tables. This check does not serialize provider pointers or grant
+snapshot support to a new execution profile.
+
 ## Dependency Direction
 
 This layer may depend on `systems/`, `models/`, `components/`, `content/`, and `core/interfaces`. It does not depend on `runtime/facade` or `interfaces/python`.

@@ -493,6 +493,10 @@ class SimulationKernel {
     [[nodiscard]] CompositionOperationLock begin_destructive_setup();
     void reset_for_analytic_setup(unsigned int seed);
     void register_components_and_systems();
+    // Called during construction or with the operation lock held. The optional
+    // report also describes activity, which is not a scheduling contract.
+    [[nodiscard]] std::string cpu_scheduler_topology_digest(std::string *report) const;
+    void require_transfer_population() const;
     flecs::entity materialize_unit(const std::function<flecs::entity()> &spawn);
     [[nodiscard]] IEnvironmentModel *environment_model() const noexcept;
     [[nodiscard]] IUnitFactory *unit_factory() const noexcept;
@@ -511,6 +515,7 @@ class SimulationKernel {
     runtime::systems::PipelinePhasePolicy phase_policy_ =
         runtime::systems::PipelinePhasePolicy::SemanticCausalPhases;
     std::vector<std::pair<std::string, std::string>> installed_system_nodes_;
+    std::string admitted_scheduler_topology_;
     double time_step = kDefaultTimeStepS;
 
     // Deterministic reset-seeded mt19937 stream plus its state-transfer draw position.

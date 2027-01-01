@@ -146,6 +146,9 @@ SimulationKernel::SimulationKernel(
     transfer_reservation.set_name(kTransferReflectionSpawnReservation);
     ensure_state_transfer_component_reflection();
     reset(42); // Default reset
+    // Capture the realized, owner-installed scheduler after kernel defaults
+    // (including the disabled ResupplyLogic), never from a later raw lease.
+    admitted_scheduler_topology_ = cpu_scheduler_topology_digest(nullptr);
     // Constructor initialization establishes generation 1's clean baseline;
     // later explicit resets are truth mutations and close the rebuild barrier.
     world_state_mutated_ = false;
