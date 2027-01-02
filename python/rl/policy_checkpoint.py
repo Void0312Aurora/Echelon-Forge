@@ -861,12 +861,48 @@ def load_sb3_policy(
     return model
 
 
+def initialize_sb3_policy_parameters(
+    model: Any,
+    model_path: str,
+    *,
+    algo: str,
+    device: str,
+    expected_config: Mapping[str, Any] | None = None,
+    resource_selection: SB3CheckpointSelection | SB3CheckpointReceipt | None = None,
+    receipt_sha256: str | None = None,
+) -> None:
+    """Import policy weights from one retained checkpoint, not training history.
+
+    The source uses the same trusted loader and launch compatibility checks as
+    resume. The new run keeps its optimizer, counters, replay and hyperparameters.
+    Partial parameter import retains SB3's existing-only matching semantics, but
+    shape/dtype conflicts are rejected before changing any target parameters.
+    This is initialization, not a model or World continuation operation.
+    """
+    if expected_config is not None and launch_decision_surface_active(expected_config):
+        _check_policy_contract(model.policy, _contract_from_training_config(expected_config).as_dict(), required=True)
+    source = load_sb3_policy(
+        model_path, algo=algo, device=device, expected_config=expected_config,
+        resource_selection=resource_selection, receipt_sha256=receipt_sha256,
+    )
+    parameters = source.policy.state_dict()
+    target = model.policy.state_dict()
+    common = parameters.keys() & target.keys()
+    if not common:
+        raise ValueError("sb3.checkpoint.no_matching_policy_parameters")
+    for name in common:
+        if parameters[name].shape != target[name].shape or parameters[name].dtype != target[name].dtype:
+            raise ValueError(f"sb3.checkpoint.policy_parameter_incompatible: {name}")
+    model.set_parameters({"policy": parameters}, exact_match=False, device=device)
+
+
 __all__ = [
     "LAUNCH_DECISION_CHECKPOINT_SCHEMA_VERSION",
     "LAUNCH_DECISION_SIDECAR_SCHEMA_VERSION",
     "LaunchDecisionMigrationError",
     "build_launch_decision_checkpoint_envelope",
     "inspect_sb3_launch_decision_checkpoint",
+    "initialize_sb3_policy_parameters",
     "launch_decision_surface_active",
     "load_sb3_policy",
     "prepare_sb3_checkpoint",

@@ -48,11 +48,9 @@ from python.training.cooperative_policy_dispatch import (  # noqa: E402
 )
 from python.rl.policy_checkpoint import (  # noqa: E402
     LaunchDecisionMigrationError,
-    launch_decision_surface_active,
-    validate_loaded_sb3_launch_decision_checkpoint,
-    validate_sb3_checkpoint_against_config,
     prepare_sb3_checkpoint,
     load_sb3_policy,
+    initialize_sb3_policy_parameters,
 )
 from python.rl.sb3_checkpoint_resource import SB3CheckpointSelection  # noqa: E402
 from tools.maintenance.artifact_publication import publish_products  # noqa: E402
@@ -67,20 +65,6 @@ def _resolve_test_only_load_path(args: argparse.Namespace, exp_dir: str) -> str 
     if os.path.exists(possible_path):
         return possible_path
     return None
-
-
-def _validate_launch_decision_checkpoint_for_config(
-    checkpoint_path: str,
-    train_config: dict,
-) -> bool:
-    if not launch_decision_surface_active(train_config):
-        return True
-    try:
-        validate_sb3_checkpoint_against_config(checkpoint_path, train_config)
-    except LaunchDecisionMigrationError as exc:
-        print(f"Error: launch-decision checkpoint migration required: {exc}")
-        return False
-    return True
 
 
 def _save_training_checkpoint(
@@ -158,6 +142,12 @@ def _run_training(args, bootstrap) -> int:
         print("Error: --test_only requires --resume_path or a valid existing run directory with final_model.zip")
         return 1
 
+    receipt_pin = getattr(args, "checkpoint_receipt_sha256", None)
+    if receipt_pin is not None:
+        if route_model_paths or (args.test_only and getattr(args, "init_from", None)):
+            raise ValueError("checkpoint receipt requires one outer model, not routed models or unused initialization")
+        if not (test_only_load_path or args.resume_path or getattr(args, "init_from", None)):
+            raise ValueError("checkpoint receipt requires a selected input checkpoint")
     deps = load_training_dependencies()
 
     if agent_layer == "execution":
@@ -192,9 +182,6 @@ def _run_training(args, bootstrap) -> int:
         # Test Mode
         if args.test_only:
             load_path = test_only_load_path
-            if not route_model_paths and not _validate_launch_decision_checkpoint_for_config(load_path, train_config):
-                exit_failure_reason = "training_test_only_validation_failed"
-                return 1
             route_models = {}
             if route_model_paths:
                 for route, path in route_model_paths.items():
@@ -209,13 +196,10 @@ def _run_training(args, bootstrap) -> int:
             else:
                 assert load_path is not None
                 print(f"Loading model for testing: {load_path}")
-                model = algo_cls.load(load_path, env=vec_env)
-            if not route_model_paths:
                 try:
-                    validate_loaded_sb3_launch_decision_checkpoint(
-                        load_path,
-                        model=model,
-                        expected_config=train_config,
+                    model = load_sb3_policy(
+                        load_path, algo=algo_name, env=vec_env, device="auto", expected_config=train_config,
+                        receipt_sha256=receipt_pin,
                     )
                 except LaunchDecisionMigrationError as exc:
                     print(f"Error: loaded launch-decision artifacts are incompatible: {exc}")
@@ -267,16 +251,11 @@ def _run_training(args, bootstrap) -> int:
         apply_policy_kwargs_feature_extractor_classes(hyperparams)
 
         if args.resume_path:
-            if not _validate_launch_decision_checkpoint_for_config(args.resume_path, train_config):
-                exit_failure_reason = "training_resume_validation_failed"
-                return 1
             print(f"Loading Checkpoint: {args.resume_path}")
-            model = algo_cls.load(args.resume_path, env=vec_env, tensorboard_log=log_dir)
             try:
-                validate_loaded_sb3_launch_decision_checkpoint(
-                    args.resume_path,
-                    model=model,
-                    expected_config=train_config,
+                model = load_sb3_policy(
+                    args.resume_path, algo=algo_name, env=vec_env, device="auto",
+                    tensorboard_log=log_dir, expected_config=train_config, receipt_sha256=receipt_pin,
                 )
             except LaunchDecisionMigrationError as exc:
                 print(f"Error: loaded launch-decision artifacts are incompatible: {exc}")
@@ -304,7 +283,10 @@ def _run_training(args, bootstrap) -> int:
                     exit_failure_reason = "training_init_checkpoint_missing"
                     return 1
                 print(f"Initializing Parameters From: {init_path}")
-                model.set_parameters(init_path, exact_match=False, device=hyperparams.get("device", "auto"))
+                initialize_sb3_policy_parameters(
+                    model, init_path, algo=algo_name, device=hyperparams.get("device", "auto"),
+                    expected_config=train_config, receipt_sha256=receipt_pin,
+                )
             elif agent_layer in {"execution", "cooperative_execution"} and not args.no_init_safe_action_bias:
                 apply_safe_action_bias(
                     model, env_settings["action_mode"], train_config=train_config,
