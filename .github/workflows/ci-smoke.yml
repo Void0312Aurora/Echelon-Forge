@@ -862,6 +862,8 @@ jobs:
             tests/training/test_ground_infantry_curriculum_stages.py \
             tests/training/test_ground_infantry_native_probe.py \
             tests/training/test_initial_curriculum_stage.py \
+            tests/training/test_launch_decision_migration.py \
+            tests/training/test_sb3_checkpoint_loading.py \
             tests/training/test_training_input_lock.py \
             tests/training/test_world_model_transforms_and_cli.py
 

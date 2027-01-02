@@ -13,6 +13,7 @@ from copy import deepcopy
 import hashlib
 import io
 import json
+import math
 import os
 import zipfile
 from typing import Any, Mapping
@@ -28,7 +29,7 @@ from python.rl.policy_algo.model_contracts import (
     resolve_launch_decision_contract,
 )
 from python.rl.sb3_checkpoint_resource import (
-    SB3CheckpointReceipt, SB3CheckpointSelection, _SB3CheckpointSnapshot,
+    SB3CheckpointReceipt, SB3CheckpointSelection, _SB3CheckpointSnapshot, _capture_sb3_checkpoint,
     _sidecar_path, _zip_path, receipt_path,
 )
 
@@ -747,10 +748,9 @@ def _validated_launch_pair(
     return metadata, sidecar
 
 
-def _historical_policy_class_override(model_path: str):
-    zip_path = model_path if model_path.endswith(".zip") else f"{model_path}.zip"
+def _historical_policy_class_override(snapshot: _SB3CheckpointSnapshot):
     try:
-        with zipfile.ZipFile(zip_path, "r") as zf:
+        with zipfile.ZipFile(io.BytesIO(snapshot.model.data), "r") as zf:
             data = json.loads(zf.read("data").decode("utf-8"))
             serialized = data.get("policy_class", {})
             if not isinstance(serialized, dict) or ":serialized:" not in serialized:
@@ -777,25 +777,88 @@ def load_sb3_policy(
     device: str,
     env: Any | None = None,
     expected_config: Mapping[str, Any] | None = None,
+    resource_selection: SB3CheckpointSelection | SB3CheckpointReceipt | None = None,
+    receipt_sha256: str | None = None,
+    fallback_on_error: bool = False,
+    tensorboard_log: str | None = None,
 ):
-    """Load a maintained SB3 policy, including historical custom policy classes."""
-    load_path = model_path[:-4] if model_path.endswith(".zip") else model_path
+    """Load the retained exact ZIP/sidecar through the existing trusted SB3 owner.
+
+    Compatibility inspection, historical overrides, each framework attempt and
+    post-load launch manifests consume the same retained bytes, not re-opened
+    paths. Optional independent pins select exact resources without granting
+    executable trust or endpoint rights. No model/optimizer/replay continuation
+    beyond the maintained framework loader is implied. Unpinned callers retain
+    the trusted local-artifact contract; launch loads still require the sidecar.
+    """
     algo_name = str(algo).strip()
-    if expected_config is not None:
-        validate_sb3_checkpoint_against_config(model_path, expected_config)
-    policy_class = _historical_policy_class_override(model_path)
+    receipt = None
+    if receipt_sha256 is not None:
+        if resource_selection is not None:
+            raise ValueError("sb3.checkpoint.conflicting_selections")
+        resource_selection = SB3CheckpointReceipt.read(model_path, sha256=receipt_sha256)
+    if type(resource_selection) is SB3CheckpointReceipt:
+        # Locked workers receive the parent's detached, pinned receipt. Each
+        # actual loader still verifies its own ZIP and sidecar before use.
+        receipt = resource_selection
+        algo_name = receipt.require_load_algorithm(algo_name)
+        resource_selection = receipt.selection
+        # Auto selects the actual producer; never retry a different algorithm.
+        fallback_on_error = False
+    expected_config = None if expected_config is None else deepcopy(expected_config)
+    require_sidecar = expected_config is not None and launch_decision_surface_active(expected_config)
+    try:
+        snapshot = _capture_sb3_checkpoint(
+            model_path, selection=resource_selection, require_sidecar=require_sidecar,
+        )
+    except FileNotFoundError as exc:
+        # Preserve the established actionable training migration error. Explicit
+        # resource selection keeps its ordinary missing-file error instead.
+        if require_sidecar and resource_selection is None:
+            raise LaunchDecisionMigrationError(
+                f"missing launch-decision checkpoint member: {exc.filename}; "
+                "save a maintained compatibility envelope or run a named migration"
+            ) from exc
+        raise
+    sidecar = None
+    if require_sidecar:
+        _, sidecar = _validated_launch_pair(snapshot, expected_config)
+        if receipt is not None and sidecar["source_config_fingerprint"] != receipt.source_config_fingerprint:
+            raise LaunchDecisionMigrationError("sb3.checkpoint.receipt_configuration_mismatch")
+    policy_class = _historical_policy_class_override(snapshot)
     custom_objects = {"policy_class": policy_class} if policy_class is not None else None
+    load_options = {"env": env, "device": device, "custom_objects": custom_objects}
+    if tensorboard_log is not None:
+        load_options["tensorboard_log"] = tensorboard_log
+    model = None
     if algo_name in ("auto", "AdaptiveKLPPO", "PPOAdaptiveKL", "PPO_AdaptiveKL"):
         from python.rl.policy_algo.ppo_adaptive_kl import AdaptiveKLPPO
 
         try:
-            return AdaptiveKLPPO.load(load_path, env=env, device=device, custom_objects=custom_objects)
+            with io.BytesIO(snapshot.model.data) as stream:
+                model = AdaptiveKLPPO.load(stream, **load_options)
         except Exception:
-            if algo_name != "auto":
+            if algo_name != "auto" and not fallback_on_error:
                 raise
-    from stable_baselines3 import PPO
+    if model is None:
+        from stable_baselines3 import PPO
 
-    return PPO.load(load_path, env=env, device=device, custom_objects=custom_objects)
+        with io.BytesIO(snapshot.model.data) as stream:
+            model = PPO.load(stream, **load_options)
+    if receipt is not None and model.num_timesteps != receipt.num_timesteps:
+        raise ValueError("sb3.checkpoint.receipt_steps_mismatch")
+    if sidecar is not None:
+        _check_loaded_launch_model(model, sidecar, require_owner=True)
+    # SB3 restores algorithm attributes, but reconstructs the policy. Only
+    # the producer knows whether it actually applied a warmup schedule: auto
+    # can also load a plain PPO ZIP as AdaptiveKLPPO.
+    if hasattr(model, "_hmoe_applied_progress"):
+        progress = model._hmoe_applied_progress
+        apply_progress = getattr(model.policy, "set_hmoe_training_progress", None)
+        if type(progress) is not float or not math.isfinite(progress) or not callable(apply_progress):
+            raise LaunchDecisionMigrationError("invalid checkpoint HMoE training progress")
+        apply_progress(progress)
+    return model
 
 
 __all__ = [
