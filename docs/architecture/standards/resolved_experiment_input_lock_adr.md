@@ -54,8 +54,9 @@ Aliases with identical canonical facts coalesce in the lock; conflicting digests
 or profiles for one canonical dependency reject instead of overwriting a row.
 The root `ScenarioRef` is semantic JSON even when its `.json` spelling aliases a
 non-`.json` target: its semantic fact and the target-profile dependency fact are
-captured from the same bytes. The lock projection uses these facts
-instead of reopening mutable paths. A `compile_data` source label is diagnostic provenance only and
+captured from the same bytes. The lock projection uses these facts. Freshness
+checks may reread current paths to validate them, never to supply a replacement
+digest for the retained product. A `compile_data` source label is diagnostic provenance only and
 does not mint a file fact; strict projection rejects an inline or label-only root.
 The ordinary selected World bundle path records manifest and consumed product
 snapshots as `resource` occurrences, preserving these same lock digest profiles.

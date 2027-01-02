@@ -34,7 +34,7 @@ ScenarioCompiler 在 owner 读取边界捕获每个 source/import/selected-resou
 occurrence 拼写/角色与 canonical identity 分开保留；同一 canonical target 的一致事实合并投影，
 摘要或 profile 冲突则报错，不覆盖旧行。root `ScenarioRef` 仍表示语义 JSON，即使 `.json`
 别名指向其他后缀；root 语义摘要与 target-profile 依赖摘要都来自同一次实际读取。
-lock 投影使用这些不可变事实，不重新打开可变路径。
+lock 投影使用这些不可变事实。新鲜度检查可重读当前路径以验证选择，但不会用重读结果替换历史产物的摘要。
 普通选定 World bundle 路径将实际 manifest/product snapshot 记录为 `resource` occurrence，
 沿用同一 lock digest profile；独立选择的 bundle raw pin 另存为 scenario provenance，
 资源解释和 native admission 仍由既有 owner 负责。

@@ -95,7 +95,7 @@ from .reward_metadata import (
     SafetyRewardConfig,
     WaypointModeRewardConfig,
 )
-from .service import CompiledScenario, ScenarioCompiler, ScenarioDependency
+from .service import CompiledScenario, ScenarioCompiler, ScenarioDependency, compile_world_bundle_scenario
 from .dependency_facts import ScenarioDependencyFact
 from .waypoint_cache import (
     _compile_normalized_waypoint_templates,
@@ -203,4 +203,5 @@ __all__ = [
     "ScenarioDependency",
     "ScenarioDependencyFact",
     "ScenarioCompiler",
+    "compile_world_bundle_scenario",
 ]

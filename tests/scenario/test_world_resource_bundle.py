@@ -15,7 +15,7 @@ from python.composition.byte_facts import RawFileSnapshot
 from python.composition.declarations import ContentPin, Declaration, DeclarationError, DeclarationKey
 from python.composition.identity import encode_codepoint_finite_json_bytes
 from python.composition.references import ExplicitReference
-from python.scenario.compiler.service import compile_world_bundle_scenario
+from python.scenario.compiler import compile_world_bundle_scenario
 from python.scenario.compiler.world_resource import scenario_data_from_world_bundle
 from python.scenario.environment_substrate import (
     EnvironmentGeneratorEvidenceRef, EnvironmentGeneratorRequest, EnvironmentRegionExtent,
@@ -379,8 +379,7 @@ def test_ordinary_file_scenario_and_lock_project_actual_selected_bundle_reads(tm
     dependencies = project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
     assert set(dependencies) == {path.name, selection["manifest_file"], *selection["payload_files"]}
     assert sum(row.role == "resource" for row in compiled.semantic_dependency_facts) == 1 + len(bundle.products)
-    # Old timestamp caching is unchanged, but retained facts never identify new
-    # path bytes as inputs of the already compiled historical product.
+    # A retained semantic v1 projection is distinct from a new exact selection.
     import os
 
     changed = tmp_path / selection["payload_files"][0]
@@ -393,6 +392,99 @@ def test_ordinary_file_scenario_and_lock_project_actual_selected_bundle_reads(tm
     with pytest.raises(ValueError):
         ScenarioCompiler.compile_path(str(path))
     assert compiled.entity_count == 1
+
+
+@pytest.mark.parametrize("member,reason", [
+    ("manifest", "content_pin_mismatch"), ("payload", "payload_prerequisite_missing"),
+])
+def test_cached_world_selection_requires_the_same_bytes_as_a_cold_read(tmp_path, monkeypatch, member, reason):
+    import os
+
+    from python.experiment.resolved_input_lock import project_compiled_scenario_dependencies
+    from python.scenario.compiler import ScenarioCompiler, service
+
+    selection = _publish(tmp_path, _bundle())
+    monkeypatch.setattr(service, "REPO_ROOT", str(tmp_path))
+    source = tmp_path / "scenario.json"
+    source.write_text(json.dumps({"world_bundle": selection}), encoding="utf-8")
+    compiled = ScenarioCompiler.compile_path(str(source))
+    before = project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+    label = selection["manifest_file"] if member == "manifest" else selection["payload_files"][0]
+    selected = tmp_path / label
+    stamp = selected.stat()
+    original = selected.read_bytes()
+    selected.write_bytes(original + b" ")
+    os.utime(selected, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    assert selected.stat().st_mtime_ns == stamp.st_mtime_ns
+    assert project_compiled_scenario_dependencies(compiled, repo_root=tmp_path) == before
+    with pytest.raises(ValueError, match=reason):
+        ScenarioCompiler.compile_path(str(source))
+    # Failed selection does not evict or relabel the retained product.
+    selected.write_bytes(original)
+    os.utime(selected, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    assert ScenarioCompiler.compile_path(str(source)) is compiled
+    assert compiled.instantiate()["meta"]["world_bundle"]["manifest_pin"] == selection["manifest_pin"]
+    selected.write_bytes(original + b" ")
+    ScenarioCompiler.clear_cache()
+    with pytest.raises(ValueError, match=reason):
+        ScenarioCompiler.compile_path(str(source))
+
+
+@pytest.mark.parametrize("member", ["manifest", "payload"])
+@pytest.mark.parametrize("same_bytes", [False, True])
+@pytest.mark.parametrize("suffix", [".json", ".payload"])
+def test_world_resource_locator_retarget_invalidates_compiler_not_retained_bundle(tmp_path, monkeypatch, member, same_bytes, suffix):
+    import os
+
+    from python.experiment.resolved_input_lock import InputLockError, project_compiled_scenario_dependencies
+    from python.scenario.compiler import ScenarioCompiler, service
+
+    bundle = _bundle()
+    selection = _publish(tmp_path, bundle)
+    label = selection["manifest_file"] if member == "manifest" else selection["payload_files"][0]
+    target = tmp_path / label
+    alternate = tmp_path / ("alternate" + suffix)
+    alternate.write_bytes(target.read_bytes() if same_bytes else b'{}')
+    stamp = target.stat()
+    os.utime(alternate, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    alias = tmp_path / "selected-resource.json"
+    try:
+        alias.symlink_to(target.name)
+    except OSError as exc:
+        pytest.skip(f"file symlinks unavailable: {exc}")
+    if member == "manifest":
+        selection["manifest_file"] = alias.name
+    else:
+        selection["payload_files"][0] = alias.name
+    path = tmp_path / "scenario.json"
+    path.write_text(json.dumps({"world_bundle": selection}), encoding="utf-8")
+    monkeypatch.setattr(service, "REPO_ROOT", str(tmp_path))
+    compiled = ScenarioCompiler.compile_path(str(path))
+    before = compiled.instantiate()
+    fact = next(row for row in compiled.semantic_dependency_facts if row.path == str(alias))
+    assert fact.role == "resource" and fact.canonical_path == str(target)
+    assert compiled.is_fresh()
+    assert alias.is_symlink() and alias.resolve() == target
+    alias.unlink()
+    alias.symlink_to(alternate.name)
+    assert alias.stat().st_mtime_ns == stamp.st_mtime_ns
+    assert not compiled.is_fresh()
+    with pytest.raises(InputLockError, match="scenario_dependencies_stale"):
+        project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+    assert compiled.instantiate() == before
+    # Historical bundles never reopen locators; their selected bytes still work.
+    assert compile_world_bundle_scenario(bundle).entity_count == 1
+    if same_bytes:
+        replacement = ScenarioCompiler.compile_path(str(path))
+        assert replacement is not compiled and replacement.is_fresh()
+        fact = next(row for row in replacement.semantic_dependency_facts if row.path == str(alias))
+        assert fact.canonical_path == str(alternate)
+        assert fact.digest_profile == ("semantic_json" if suffix == ".json" else "raw_bytes")
+    else:
+        with pytest.raises(ValueError):
+            ScenarioCompiler.compile_path(str(path))
+        assert ScenarioCompiler._path_cache[str(path)] is compiled
+    ScenarioCompiler.clear_cache()
 
 
 @pytest.mark.parametrize("change", ["path", "pin", "version", "absent"])

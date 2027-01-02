@@ -71,9 +71,10 @@ source label 不生成文件来源事实。
 
 实际 manifest/payload read 以 `resource` role 记录。Experiment projection 连同 root
 scenario 投影这些已消费事实，保留历史 semantic-JSON/raw-other digest profile；资源包
-raw pin 单独保存在 provenance，不冒充历史 lock profile。既有 timestamp cache 未改变：
-同 mtime 文件变化可保留旧 compiled product，但其事实仍指向旧输入。Fresh compile 再次
-检查 raw pin；没有文件系统 lease。
+raw pin 单独保存在 provenance，不冒充历史 lock profile。每次读取同时保留原路径和解析后的目标。
+查找缓存时复核目标和摘要，修改时间不变也可能使缓存失效。`compile_path` 还会核对
+选定 World 资源的精确字节。只改 JSON 格式可能不影响历史语义摘要，但新选择仍须满足
+原始字节固定值。上述检查不提供文件系统租约。
 
 新 bundle 是显式新选择，保留产品和已 admission 实例不随源文件热更新；失败加载不改
 旧产品。历史读取可不依赖原 source evidence 的可用性，重建仍需要精确输入与支持的

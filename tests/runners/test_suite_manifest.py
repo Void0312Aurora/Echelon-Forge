@@ -97,6 +97,7 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
     required = {
         "tests/experiment/test_matrix_authoring.py",
         "tests/scenario/test_prefab_source_bookkeeping.py",
+        "tests/scenario/test_world_resource_bundle.py",
         "tests/scenario/test_environment_generator_identity_profile.py",
         "tests/scenario/test_serialized_resource_ingestion.py",
         "tests/content/test_module_reference_index.py",

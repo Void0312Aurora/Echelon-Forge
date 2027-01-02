@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Iterable
 
-from python.composition.byte_facts import RawFileSnapshot, matches_raw_bytes, raw_sha256
+from python.composition.byte_facts import RawFileSnapshot, matches_raw_bytes, raw_sha256, read_raw_file_snapshot
 from python.composition.declarations import ContentPin, Declaration, DeclarationError, DeclarationIndex, DeclarationKey
 from python.composition.graph import DependencyEdge, order_dependencies
 from python.composition.identity import encode_codepoint_finite_json_bytes, reject_duplicate_json_pairs
@@ -29,6 +29,7 @@ from python.scenario.environment_substrate.generator import (
 from python.scenario.environment_substrate.manifest import EnvironmentManifest, EnvironmentProjectionProfile
 from python.scenario.environment_substrate.projection_setup import build_world_zone_projection_setup_payload
 from python.scenario.environment_substrate.validation import validate_environment_manifest
+from python.scenario.resource_paths import portable_resource_path, resolve_resource_child
 
 RAW_PROFILE = "raw-file-sha256.v1"
 WORLD_BUNDLE_SCHEMA = "ef.world-resource-bundle.v1"
@@ -632,3 +633,37 @@ def read_compiled_world_bundle(
     bundle = CompiledWorldBundle(definition, expected, manifest, tuple(products), receipt)
     bundle.verify(expected.content_pin)
     return bundle
+
+
+def read_world_bundle_selection(
+    selection: dict[str, Any], *, project_root: str | Path,
+) -> tuple[CompiledWorldBundle, tuple[tuple[str, RawFileSnapshot], ...]]:
+    """Resolve a file selection for Scenario, offline inspection or incremental reuse.
+
+    Preserve each invoked locator alongside its actual read. This does not
+    select a newer publication or reopen any authoring sources.
+    """
+    if not isinstance(selection, dict) or set(selection) != {"manifest_file", "manifest_pin", "key", "payload_files"}:
+        raise ValueError("scenario.world_bundle.invalid_selection")
+    if not isinstance(selection["payload_files"], list):
+        raise ValueError("scenario.world_bundle.invalid_payload_files")
+    reads = []
+    for label in [selection["manifest_file"], *selection["payload_files"]]:
+        if not isinstance(label, str) or not label:
+            raise ValueError("scenario.world_bundle.invalid_locator")
+        portable_resource_path(label)
+        resolved = resolve_resource_child(Path(project_root), label, strict=True)
+        if not resolved.is_file():
+            raise ValueError("scenario.world_bundle.invalid_locator")
+        reads.append((str(Path(project_root) / label), read_raw_file_snapshot(resolved)))
+    pin = selection["manifest_pin"]
+    key = selection["key"]
+    if not isinstance(pin, dict) or set(pin) != {"profile", "digest"}:
+        raise ValueError("scenario.world_bundle.invalid_pin")
+    if not isinstance(key, dict) or set(key) != {"namespace", "local_id", "exact_version"}:
+        raise ValueError("scenario.world_bundle.invalid_key")
+    expected = Declaration(DeclarationKey(**key), "world.compiled_bundle", _OWNER,
+                           content_pin=ContentPin(**pin))
+    snapshots = tuple(snapshot for _path, snapshot in reads)
+    bundle = read_compiled_world_bundle(snapshots[0], snapshots[1:], expected=expected)
+    return bundle, tuple(reads)

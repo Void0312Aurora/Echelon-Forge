@@ -611,13 +611,59 @@ def test_scenario_dependency_change_invalidates_owner_snapshot(tmp_path):
     assert before["scenario.json"]["content_digest"]
     stamp = path.stat()
     path.write_text('{"entities": [], "meta": {"changed": true}}', encoding="utf-8")
-    # The compiler's accepted cache contract is timestamp-based. Consecutive
+    # Exercise changed timestamps separately from same-mtime edits. Consecutive
     # writes may share a filesystem timestamp, so explicitly establish a
     # changed dependency timestamp instead of relying on host clock granularity.
     os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 2_000_000_000))
     assert path.stat().st_mtime_ns != stamp.st_mtime_ns
     with pytest.raises(InputLockError, match="dependencies_stale"):
         project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+
+
+def test_same_mtime_dependency_replacement_invalidates_retained_product(tmp_path):
+    prefab = tmp_path / "prefab.json"
+    prefab.write_text('{"meta": {"label": "A"}}', encoding="utf-8")
+    source = tmp_path / "scenario.json"
+    source.write_text(
+        json.dumps(
+            {
+                "entities": [],
+                "imports": [{"file": str(prefab)}, {"file": str(prefab)}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    compiled = ScenarioCompiler.compile_path(str(source))
+    source_mtime = source.stat().st_mtime_ns
+    prefab_mtime = prefab.stat().st_mtime_ns
+
+    # Keep both selected files at their original timestamps.  The retained
+    # product must still reject a changed source byte/semantic value.
+    source.write_text(
+        json.dumps(
+            {
+                "entities": [{"name": "changed-source"}],
+                "imports": [{"file": str(prefab)}, {"file": str(prefab)}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    os.utime(source, ns=(source.stat().st_atime_ns, source_mtime))
+    os.utime(prefab, ns=(prefab.stat().st_atime_ns, prefab_mtime))
+    assert not compiled.is_fresh()
+    with pytest.raises(InputLockError, match="dependencies_stale"):
+        project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+
+    # Re-admit the replacement, then exercise the repeated-import facts: a
+    # second replacement with the same mtime must invalidate that retained
+    # product as well, without rereading it into the old compiled object.
+    ScenarioCompiler.clear_cache()
+    refreshed = ScenarioCompiler.compile_path(str(source))
+    prefab.write_text('{"meta": {"label": "changed-prefab"}}', encoding="utf-8")
+    os.utime(prefab, ns=(prefab.stat().st_atime_ns, prefab_mtime))
+    assert not refreshed.is_fresh()
+    with pytest.raises(InputLockError, match="dependencies_stale"):
+        project_compiled_scenario_dependencies(refreshed, repo_root=tmp_path)
 
 
 def test_two_policy_implementations_share_owned_air_catalogue_and_native_action():

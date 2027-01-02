@@ -81,6 +81,37 @@ Examples:
 
 ## Top-Level Structure
 
+### Recursive prefab imports
+
+The ordinary [Scenario compiler](../../../python/scenario/compiler/merge.py)
+expands `imports: [{"file": "path/to/prefab.json"}]` at every prefab level.
+Paths retain the existing **project-root-relative** interpretation, not the
+containing prefab's directory. The root's own entities/zones come first, followed
+by each import's own entities/zones and then its children in declared depth-first
+order. Only those existing entity/zone fields are merged; imported environment
+settings, resources, tasking or command fields do not gain new merge semantics.
+
+An active canonical ancestor, including an actually read scenario source, is an
+import cycle and fails before publication. Shared leaves on separate branches
+are legal repeated occurrences, not a cache hit: each is read, validated and
+recorded again. Named entity conflicts still fail; no override or deduplication
+policy is inferred. Empty file entries retain their existing ignored behavior.
+Every nested read contributes its captured semantic/raw dependency fact and
+timestamp observation, so same-mtime leaf replacement invalidates new admission
+and Experiment input-lock projection. Failed recompilation leaves the prior
+detached product unchanged. Expanded output removes import directives and can be
+recompiled without repeated growth. This is ordinary prefab inclusion, not a
+pinned World bundle, general recursive patch/overlay language or live State share.
+
+Freshness also checks that each current source/import locator still resolves to
+the canonical target recorded at its actual read, then checks the retained digest
+profile. Same-mtime symlink retargeting is stale even if the old target remains
+unchanged or the new target has identical bytes. Explicit recompilation selects
+the new target and its profile; historical facts and detached products stay
+unchanged. A different spelling resolving to the same target is not a new file
+identity. This is an observed path/content check, not an inode lease or atomic
+filesystem snapshot.
+
 A maintained scenario file typically contains:
 
 ```json

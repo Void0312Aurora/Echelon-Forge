@@ -75,6 +75,28 @@ Last verified: `2026-08-08`
 
 ## 顶层结构
 
+### 递归 prefab 导入
+
+普通 [Scenario 编译器](../../../python/scenario/compiler/merge.py) 在各层 prefab 展开
+`imports: [{"file": "path/to/prefab.json"}]`。路径仍相对 **project root**，而非包含它的
+prefab 目录。先放根场景自身 entities/zones，再按声明顺序深度优先放每个导入自身的
+entities/zones 及其子导入。仅合并这些既有字段；导入文件中的 environment 设置、资源、
+tasking 或 command 字段不会获得新的合并语义。
+
+当前展开链上的 canonical ancestor（含实际读取的场景源）形成导入环时，在发布前报错。
+不同分支共用叶子是合法的重复 occurrence，每次独立读取、验证和记录，并非缓存命中；
+具名 entity 冲突仍报错，不推断覆盖或去重策略。空 file 项保留既有忽略行为。
+每层读取都保留原 semantic/raw dependency fact 和 timestamp observation；同 mtime 的
+叶子替换也使新 admission 和 Experiment input-lock projection 失效。失败重编译保留旧
+detached product。展开输出移除导入指令，重编译不会重复增长。这是普通 prefab inclusion，
+不是 pinned World bundle、通用递归 patch/overlay 语言或 live State 共享。
+
+Freshness 还先检查当前 source/import locator 仍解析到实际读取时记录的 canonical target，
+再按原 digest profile 验证。符号链接在同 mtime 下转向另一目标，即使旧目标保持原样或
+新目标字节相同，也判为 stale；显式重编译选择新目标及其 profile，不重标旧事实与
+detached product。不同拼写解析到相同目标不构成新文件 identity。这是观测式路径/内容检查，
+不是 inode lease 或原子文件系统 snapshot。
+
 一个维护中的场景文件通常包含：
 
 ```json
