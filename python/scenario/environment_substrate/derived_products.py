@@ -3,13 +3,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable
 
+from python.composition.identity import encode_codepoint_finite_json_bytes
 from python.scenario.normalization import finite_float_or_none
 
 from ._resource_index import _ResourceIndex
 
 from .components import HELD_CAPABILITY_CLAIMS
 from .manifest import EnvironmentManifest, EnvironmentObject
-from .projection import project_manifest_to_world_zone_projection
+from .projection import ProjectedWorldZone, project_manifest_to_world_zone_projection
 from .validation import validate_environment_manifest
 
 
@@ -224,8 +225,14 @@ def _surface_zone_index(
             "environment_substrate_derived_projection_evidence_required",
             "surface_zone_index requires no-dropped-attribute projection evidence",
         )
+    return _surface_index(manifest, projection.zones, projection.evidence.profile_id, projection.evidence.target)
+
+
+def _surface_index(
+    manifest: EnvironmentManifest, zones: tuple[ProjectedWorldZone, ...], profile_id: str, target: str,
+) -> EnvironmentDerivedProduct:
     entries = []
-    for index, zone in enumerate(projection.zones):
+    for index, zone in enumerate(zones):
         entries.append(
             {
                 "index": index,
@@ -248,9 +255,9 @@ def _surface_zone_index(
         source_manifest_id=manifest.manifest_id,
         entries=tuple(entries),
         evidence={
-            "profile_id": projection.evidence.profile_id,
-            "target": projection.evidence.target,
-            "source_object_ids": list(projection.evidence.source_object_ids),
+            "profile_id": profile_id,
+            "target": target,
+            "source_object_ids": [zone.source_object_id for zone in zones],
             "no_runtime_consumer_release": True,
             "no_held_capability_release": True,
         },
@@ -307,6 +314,26 @@ def _occlusion_candidate_index(
             "no_held_capability_release": True,
         },
     )
+
+
+def retained_indexes_match(
+    manifest: EnvironmentManifest, request: EnvironmentDerivedProductRequest,
+    zones: tuple[ProjectedWorldZone, ...], payload: dict[str, Any],
+) -> bool:
+    """Only the two static v1 views are derivable from these retained facts."""
+    if (not request.product_kinds or request.capability_claims or not request.no_held_capability_release
+            or request.contract_version != ENVIRONMENT_SUBSTRATE_DERIVED_PRODUCT_CONTRACT_VERSION):
+        return False
+    products = []
+    for kind in sorted(request.product_kinds):
+        if kind == "surface_zone_index":
+            products.append(_surface_index(manifest, zones, request.source_projection_profile_id, "world_zone_definition"))
+        elif kind == "occlusion_candidate_index":
+            products.append(_occlusion_candidate_index(manifest))
+        else:
+            return False
+    expected = EnvironmentDerivedProductBundle(request, manifest.manifest_id, tuple(products))
+    return encode_codepoint_finite_json_bytes(expected.to_metadata()) == encode_codepoint_finite_json_bytes(payload)
 
 
 def build_environment_derived_products(
@@ -397,4 +424,5 @@ __all__ = [
     "EnvironmentDerivedProductRequest",
     "EnvironmentDerivedProductResult",
     "build_environment_derived_products",
+    "retained_indexes_match",
 ]

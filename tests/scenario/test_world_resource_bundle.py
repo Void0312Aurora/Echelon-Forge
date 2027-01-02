@@ -255,6 +255,47 @@ def test_historical_reader_rejects_consistently_omitted_profile():
         _bundle(tuple(row for row in _resources() if row.declaration.kind != "environment.projection_profile"))
 
 
+@pytest.mark.parametrize("change", ["missing-declaration", "wrong-provenance", "missing-provenance"])
+def test_stored_manifest_rejects_catalog_object_lineage_mismatch(change):
+    resources = _resources()
+    manifest = json.loads(_bundle(resources).product("environment_manifest").snapshot.data)
+    if change == "missing-declaration":
+        manifest["objects"][0]["catalog_ref"] = "catalog:not-selected"
+    elif change == "missing-provenance":
+        del manifest["objects"][0]["provenance"]["catalog_id"]
+    else:
+        manifest["objects"][0]["provenance"]["catalog_id"] = "catalog:other"
+    selected = (_resource("environment", "environment.manifest", manifest), *(
+        row for row in resources if row.declaration.kind != "environment.generator_request"
+    ))
+    with pytest.raises(ValueError, match="catalog_provenance_mismatch"):
+        _bundle(selected)
+
+
+@pytest.mark.parametrize("change", ["unknown-ref", "wrong-provenance", "missing-provenance"])
+def test_historical_reader_checks_retained_object_catalog_lineage(change):
+    bundle = _bundle()
+    metadata = json.loads(bundle.manifest.data)
+    manifest = json.loads(bundle.product("environment_manifest").snapshot.data)
+    obj = manifest["objects"][0]
+    if change == "unknown-ref":
+        obj["catalog_ref"] = "catalog:not-selected"
+    elif change == "wrong-provenance":
+        obj["provenance"]["catalog_id"] = "catalog:other"
+    else:
+        del obj["provenance"]["catalog_id"]
+    payload = RawFileSnapshot(Path("changed-manifest.json"), encode_codepoint_finite_json_bytes(manifest))
+    row = next(row for row in metadata["products"] if row["role"] == "environment_manifest")
+    row["content_pin"] = {"profile": RAW_PROFILE, "digest": payload.sha256}
+    row["size_bytes"] = payload.size
+    publication = RawFileSnapshot(Path("changed-bundle.json"), encode_codepoint_finite_json_bytes(metadata))
+    expected = replace(bundle.declaration, content_pin=ContentPin(RAW_PROFILE, publication.sha256))
+    payloads = [payload if product.role == "environment_manifest" else product.snapshot
+                for product in bundle.products]
+    with pytest.raises(ValueError, match="catalog_provenance_mismatch"):
+        read_compiled_world_bundle(publication, payloads, expected=expected)
+
+
 def test_manifest_generation_cannot_omit_object_source_evidence():
     resources = _resources()
     bundle = _bundle(resources)
@@ -563,3 +604,52 @@ def test_selected_bundle_reaches_real_native_setup_observation_and_independent_s
     finally:
         a.close()
         b.close()
+
+
+@pytest.mark.parametrize(("producer", "invalidated"), [
+    ("_resource_index", {"environment_manifest", "zone_projection", "derived_products"}),
+    ("generator", {"environment_manifest"}),
+    ("projection_setup", {"zone_projection"}),
+    ("projection", {"zone_projection", "derived_products"}),
+    ("derived_products", {"derived_products"}),
+])
+def test_build_recipe_tracks_only_its_actual_owners(monkeypatch, producer, invalidated):
+    from python.scenario import world_resources as owner
+
+    first = _bundle()
+    old = owner._producer_sources
+
+    def changed(selections):
+        pins = old(selections)
+        path = f"scenario/environment_substrate/{producer}.py"
+        assert path in pins
+        pins[path] = "1" * 64
+        return pins
+
+    monkeypatch.setattr(owner, "_producer_sources", changed)
+    second = _bundle(previous=first)
+    assert second.manifest.data == _bundle().manifest.data != first.manifest.data
+    assert {row.role for row in second.products if row is not first.product(row.role)} == invalidated
+    assert all(row.snapshot.data == first.product(row.role).snapshot.data for row in second.products)
+
+
+def test_previous_build_record_is_readable_but_not_a_scoped_recipe_cache_hit():
+    original = _bundle()
+    value = json.loads(original.manifest.data)
+    record = value["build_record"]
+    record["profile"] = "ef.world-build-record.v1"
+    selections = {row["slot"]: row for row in value["sources"]}
+    options = {"environment_manifest": {}, "zone_projection": {"profile_id": original.definition.projection_profile_id},
+               "derived_products": {"profile_id": original.definition.projection_profile_id,
+                                    "kinds": list(original.definition.derived_product_kinds)}}
+    for row in value["products"]:
+        role = row["role"]
+        if role in options:
+            row["recipe_pin"] = _pin(_recipe_pin(role, original.product(role).input_pins, options[role],
+                                                 record["producer_sources"], selections, build_profile=record["profile"]))
+    manifest = RawFileSnapshot(Path("legacy.json"), encode_codepoint_finite_json_bytes(value))
+    expected = replace(original.declaration, content_pin=ContentPin(RAW_PROFILE, manifest.sha256))
+    legacy = read_compiled_world_bundle(manifest, [p.snapshot for p in original.products], expected=expected)
+    migrated = _bundle(previous=legacy)
+    assert migrated.manifest.data == original.manifest.data
+    assert not json.loads(migrated.build_receipt.data)["reused_products"]

@@ -99,6 +99,7 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
         "tests/scenario/test_prefab_source_bookkeeping.py",
         "tests/scenario/test_world_resource_bundle.py",
         "tests/scenario/test_world_group_prefabs.py",
+        "tests/scenario/test_world_prefab_assembly.py",
         "tests/scenario/test_environment_generator_identity_profile.py",
         "tests/scenario/test_serialized_resource_ingestion.py",
         "tests/content/test_module_reference_index.py",

@@ -11,6 +11,7 @@ import json
 from typing import Any
 
 from python.composition.identity import reject_duplicate_json_pairs
+from python.scenario.world_prefabs import OUTPUT_ROOT
 
 from ..world_resources import CompiledWorldBundle, read_world_bundle_selection
 from .merge import _merge_prefab_data
@@ -59,13 +60,16 @@ def _scenario_from_verified_bundle(bundle: CompiledWorldBundle, scenario_data: d
         "manifest_pin": {"profile": declaration.content_pin.profile, "digest": declaration.content_pin.digest},
         "products": [product.to_metadata() for product in bundle.products],
     }
+    assembled = any(product.role == OUTPUT_ROOT for product in bundle.products)
     for product in bundle.products:
-        if product.role.startswith("prefab:"):
+        if product.role.startswith("prefab:") or product.role == OUTPUT_ROOT:
             prefab = json.loads(product.snapshot.data, object_pairs_hook=reject_duplicate_json_pairs)
             if not isinstance(prefab, dict) or not prefab or set(prefab) - {"entities", "zones", "groups"}:
                 raise ValueError("world_bundle.prefab_shape_unsupported")
             validate_scenario_compiler_shape(prefab, source_path=str(product.snapshot.path))
-            _merge_prefab_data(result, prefab)
+            # Validate even a replaced source, but expand only the selected root.
+            if not assembled or product.role == OUTPUT_ROOT:
+                _merge_prefab_data(result, prefab)
     environment = result.setdefault("environment", {})
     if not isinstance(environment, dict):
         raise ValueError("scenario.environment must be an object")
