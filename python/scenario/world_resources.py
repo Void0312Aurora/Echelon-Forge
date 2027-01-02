@@ -916,6 +916,30 @@ def read_compiled_world_bundle(
     return bundle
 
 
+def read_pinned_world_document(path: Path, digest: str) -> dict[str, Any]:
+    """Read one independently selected request or selection; never interpret paths from it here."""
+    if not path.is_file():
+        raise ValueError("world_publication.regular_file_required")
+    snapshot = read_raw_file_snapshot(path)
+    if snapshot.sha256 != digest:
+        raise ValueError("world_publication.pin_mismatch")
+    value = json.loads(snapshot.data, object_pairs_hook=reject_duplicate_json_pairs)
+    if not isinstance(value, dict):
+        raise ValueError("world_publication.object_required")
+    encode_codepoint_finite_json_bytes(value)
+    return value
+
+
+def read_world_publication(
+    root: Path, file: str, sha256: str,
+) -> tuple[CompiledWorldBundle, dict[str, Any]]:
+    """Open one pinned selection and its historical products without consulting sources."""
+    portable_resource_path(file)
+    selection = read_pinned_world_document(resolve_resource_child(root, file, strict=True), sha256)
+    bundle, _ = read_world_bundle_selection(selection, project_root=root)
+    return bundle, selection
+
+
 def read_world_bundle_selection(
     selection: dict[str, Any], *, project_root: str | Path,
 ) -> tuple[CompiledWorldBundle, tuple[tuple[str, RawFileSnapshot], ...]]:

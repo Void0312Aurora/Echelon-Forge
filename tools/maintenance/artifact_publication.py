@@ -154,10 +154,13 @@ def _rollback(
     return failures
 
 
-def publish_products(root: Path, products: Mapping[str, bytes]) -> None:
+def publish_products(root: Path, products: Mapping[str, bytes], *, immutable: bool = False) -> None:
     """Publish preflighted bytes, preserving unrelated files and restoring originals.
 
-    Serialize writers. New files follow the given publication order.
+    With immutable names, reject conflicting existing bytes and reuse exact
+    matches without staging a second copy. As with replacement, the caller
+    must serialize writers. New files follow the given publication order.
+
     Snapshot the selection once and verify the complete staged set before
     installation. Stage in the nearest existing directory (the root itself
     when it exists).
@@ -171,6 +174,15 @@ def publish_products(root: Path, products: Mapping[str, bytes]) -> None:
     root = root.absolute()
     ancestor = _existing_ancestor(root)
     targets = _paths(root, products)
+    if immutable:
+        for name, target in targets.items():
+            if target.exists():
+                if not _matches_file(target, products[name]):
+                    raise ValueError(f"immutable artifact conflicts with existing bytes: {name}")
+                del products[name]
+        if not products:
+            return
+        targets = {name: targets[name] for name in products}
     temporary = Path(tempfile.mkdtemp(prefix=".runtime-artifacts-", dir=ancestor))
     stage = temporary / "stage"
     backup = temporary / "backup"
@@ -197,6 +209,8 @@ def publish_products(root: Path, products: Mapping[str, bytes]) -> None:
                     continue
                 _make_parents(target.parent, created_dirs)
                 if target.exists():
+                    if immutable:
+                        raise FileExistsError(f"immutable artifact changed during publication: {name}")
                     old = backup / name
                     old.parent.mkdir(parents=True, exist_ok=True)
                     os.replace(target, old)

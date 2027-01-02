@@ -74,6 +74,44 @@ Prefab-only 更改复用环境产品；生成请求变化使相关下游失效�
 声明真实。缺失或不兼容显式失败，不自动换版本、下载、重建或返回部分 bundle。
 Native owner 仍独立解释和 admission。
 
+## 本地发布与只读检查
+
+在源码仓库运行[维护命令](../../../tools/maintenance/world_resource_bundle.py)。
+`ROOT` 是 Scenario 读取时使用的项目根目录。`REQUEST_SHA256` 是独立选定的请求文件
+原始字节摘要，不通过目录扫描选择版本。
+
+```sh
+python -B -m tools.maintenance.world_resource_bundle build \
+  --root "$ROOT" --file authoring/build.json --sha256 "$REQUEST_SHA256" --output published
+python -B -m tools.maintenance.world_resource_bundle inspect \
+  --root "$ROOT" --file "$SELECTION_FILE" --sha256 "$SELECTION_SHA256"
+```
+
+请求是字段封闭的 JSON 对象。`definition` 使用 `WorldDefinition.to_metadata()`；
+`inputs` 必须逐一覆盖引用槽位。每项仅含 `path` 和 `owner_ref`，例如某个 prefab 的
+`{"path": "authoring/lead.json", "owner_ref": "my.scenario"}`。路径是根目录下的可移植
+相对文件名，键、类型与原始摘要由引用指定，不能用文件当前内容反推。唯一可选字段
+`previous` 接收上次构建的四字段 `world_bundle` 选择。复用前必须校验旧产物，缺失
+或损坏时不会退回全量构建。需要全量构建时显式省略 `previous`。读取命令不触发构建。
+
+`build` 返回供普通 Scenario 指令使用的 `world_bundle`，供第二条命令使用的
+`selection_file`、`selection_sha256`，以及构建诊断用的 `receipt_file`、`receipt_sha256`。
+回执不是运行时输入。默认发布包括消费所需的全部产品，不含完整创作源，也不授予再分发权。
+加 `--reference-inputs` 时，直接传递的 prefab、组合指令、原生 catalog 和 terrain 文件
+仍依赖选定的外部位置，生成产品始终写入本地。两种形式的定位列表可不同，但 manifest
+摘要相同。搬迁时须保留相对于根目录的布局。
+
+[暂存发布器](../../../tools/maintenance/artifact_publication.py)先安装按摘要命名的载荷、
+清单和回执，最后安装选择文件。已有相同字节不重复暂存或替换；同名异内容则拒绝。调用者
+须串行化写入并保持输入稳定。同步安装错误触发回滚，不提供崩溃恢复或文件系统租约。
+没有可变的“最新版本”指针，消费者显式选择确切版本。
+
+`inspect` 与 Scenario 复用同一受路径约束的读取器。先按保留清单中的对象核对区域顺序、
+几何、表面映射和来源，再核对选定的静态表面索引、遮挡候选索引及其版本、能力标志。
+即使同步改写区域与索引并重新计算所有摘要，也不能覆盖保留对象的语义。这是只读视图，
+不构成原生地形准入、视线或掩体能力授权；摘要也不证明作者身份。
+见[发布与原生消费测试](../../../tests/scenario/test_world_resource_publication.py)。
+
 ## 选定 metric terrain 的真实消费
 
 `terrain`/`terrain_member:` 保留原 descriptor、两个 opaque raster，以及七个 evidence
@@ -202,7 +240,8 @@ dependency。Reference/include 不创建 runtime mutable share。结果 manifest
 `WorldResourceInput`，不安装文件。WorldDefinition 需同时绑定 `environment`
 （`environment.composed_manifest`）与 `environment_lineage`
 （`environment.composition_lineage`）。后者的 local ID 在前者后追加 `/lineage`，
-命名空间、精确版本和 Environment 组合所有者相同。原有 `environment.manifest` 仍只表示
+命名空间、精确版本和 Environment 组合所有者相同。沿用 `world_resource_bundle build`
+的请求格式，分别给出路径、所有者与原始字节摘要。原有 `environment.manifest` 仍只表示
 已存储的清单，不承诺保留其作者侧组合历史。
 
 `ef.environment-composition-lineage.v1` 回执保留原始构建记录、所选来源的键、所有者和摘要、
@@ -212,6 +251,11 @@ v1 必需的生产者名称、补丁路径、单位及替换值，以及类型�
 全部节点，包括共享分支。不会用当前源码比对历史指纹，也不会用未保留的输入重验补丁前提。配方改变但清单字节相同，
 会让 World 清单配方失效；只依赖相同清单字节的下游产品仍可复用。进程内缓存只接受
 编译器实际签发的记录，不能靠重新构造 dataclass 获得复用资格。
+
+仅此类选择的 `inspect` 输出含 `environment_lineage`。普通文件场景和 Experiment 锁
+消费保留的实际字节。历史读取不需要原输入或当前生产者；不重算未保留的中间产物，
+不执行回执，不证明来源所有权或授予分发权。需要重现时仍应另行保留精确源材料。
+沿用 `--reference-inputs` 时，被外部引用的来源回执文件必须仍然可用。
 
 ## 普通 Scenario、Experiment 与生命周期
 
