@@ -74,7 +74,7 @@
 已有回执仍按独立选择的摘要读取，普通保存不查找、不信任同名旧回执。
 
 从可信生产端独立取得摘要，向 `train.py` 的 `--resume_path`、`--init_from` 或
-`--test_only` 的单模型加载传入 `--checkpoint_receipt_sha256 <64 位小写十六进制>`。
+`--test_only`、`evaluate.py` 及 `tools/eval/policy_execution_eval.py` 的单智能体模式传入 `--checkpoint_receipt_sha256 <64 位小写十六进制>`。
 严格路径不在摘要不匹配时回退；`auto` 按回执中的算法加载，
 不尝试其他算法。诊断中止回执不可用于加载。省略选项时保留原有可信路径行为，不自动
 信任同目录回执。更换保存后须另选新摘要；已载入的模型不受原文件替换或失效影响。

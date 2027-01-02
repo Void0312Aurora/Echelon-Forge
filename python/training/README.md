@@ -82,7 +82,8 @@ Existing receipts still require an independent pin; ordinary saves neither disco
 
 Obtain the digest independently from the trusted producer. Supply
 `--checkpoint_receipt_sha256 <64 lowercase hex digits>` alongside `train.py`
-`--resume_path`, `--init_from` or `--test_only` for a single model.
+`--resume_path`, `--init_from` or `--test_only`, or with the single selected
+model in `evaluate.py` or the single-agent mode of `tools/eval/policy_execution_eval.py`.
 No mismatch falls back. `auto` selects the recorded algorithm without trying
 another one. Diagnostic abort receipts cannot be loaded. Omitting this option
 keeps the existing trusted path behavior, never trusting an adjacent receipt by
