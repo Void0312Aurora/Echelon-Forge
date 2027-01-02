@@ -174,7 +174,8 @@ The live representation is intentionally not a
 `room_temperature_snapshot.v1` recording: those labels and revisions are
 recording-local, not native owner identity. Neither the detached readout nor
 the static report is accepted to restore, replace, fork, or admit native
-reference state. No reference native snapshot/restore/fork support is added.
+reference state. The [native branch owner](../../src/core/engine/README.md#reference-physics-publication)
+separately validates and transfers committed state, not the detached readout.
 The display is on-demand, separately from the fixed-step publication cadence.
 
 

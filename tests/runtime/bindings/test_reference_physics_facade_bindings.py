@@ -159,13 +159,19 @@ def _ordinary_room_setup(descriptor: object) -> object:
     return setup
 
 
-def test_room_compiled_definition_artifact_enters_existing_owner(tmp_path: Path) -> None:
+@pytest.mark.parametrize("historical", [False, True])
+def test_room_compiled_definition_artifact_enters_existing_owner(tmp_path: Path, historical, monkeypatch) -> None:
     from tools.maintenance.room_temperature_artifact import (
         PRODUCT, publish_room_artifact, read_verified_room_artifact,
     )
 
-    publish_room_artifact(tmp_path)
-    verified = read_verified_room_artifact(tmp_path)
+    pin = publish_room_artifact(tmp_path)
+    if historical:
+        from tools.maintenance import room_temperature_artifact as artifacts
+        monkeypatch.setattr(artifacts, "_SOURCE_ROOT", tmp_path / "retired")
+        verified = artifacts.read_pinned_room_artifact(tmp_path, expected_receipt_sha256=pin)
+    else:
+        verified = read_verified_room_artifact(tmp_path)
     # Handoff is from detached verified bytes, not a later file reopen.
     (tmp_path / PRODUCT).write_bytes(b"changed after verification")
     authored, descriptor = _ordinary_room_descriptor()
@@ -186,6 +192,33 @@ def test_room_compiled_definition_artifact_enters_existing_owner(tmp_path: Path)
     assert result.admitted and result.materialized and not result.fail_closed
     runtime.step_batch()
     assert runtime.batch_failure_status().healthy
+
+    # The independently admitted compiled selection and exact committed window
+    # must survive a real branch and a second checkpoint without re-reading it.
+    ref = ef_py.WorldEntityRef()
+    ref.world_index = 0
+    ref.entity_id = result.entity_id
+    published = runtime.read_room_temperature(ref)
+    expected = runtime.native_snapshot_expectation(0)
+    fork = runtime.fork_native_branch_if_current(0, expected, "a" * 64, 4)
+    assert fork.status == ef_py.RuntimeNativeBranchForkStatus.Forked, fork.diagnostic
+    branch = fork.take_branch()
+    checkpoint = branch.checkpoint()
+    assert checkpoint is not None
+    assert not checkpoint.runtime_world_ref_is_current(branch.runtime_world_ref())
+    assert runtime.room_temperature_readout_is_current(published)
+    for _ in range(4):
+        before = runtime.native_snapshot_facts(0).state_digest
+        assert branch.step_pilot_actions([])
+        assert checkpoint.step_pilot_actions([])
+        assert runtime.native_snapshot_facts(0).state_digest == before
+        runtime.step_batch()
+        current = runtime.native_snapshot_facts(0)
+        for child in (branch, checkpoint):
+            assert child.snapshot_facts().state_digest == current.state_digest
+            assert child.snapshot_facts().rng_digest == current.rng_digest
+    assert not runtime.room_temperature_readout_is_current(published)
+    assert runtime.read_room_temperature(ref).publication_index == 5
 
     baseline = ef_py.RuntimeFacade(1)
     rejected, = baseline.apply_world_setup(setup).typed_platform_spawn_results

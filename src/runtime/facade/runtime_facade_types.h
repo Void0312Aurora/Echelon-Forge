@@ -184,7 +184,9 @@ class EF_RUNTIME_FACADE_API RuntimeFacadeNativeBranch {
     RuntimeFacadeNativeBranch &operator=(const RuntimeFacadeNativeBranch &) = delete;
     RuntimeFacadeNativeBranch(RuntimeFacadeNativeBranch &&) noexcept;
     RuntimeFacadeNativeBranch &operator=(RuntimeFacadeNativeBranch &&) noexcept;
-    ~RuntimeFacadeNativeBranch();
+    // State is shared/type-erased here: destroying an empty rejected backend
+    // result must not require linking the CPU branch implementation image.
+    ~RuntimeFacadeNativeBranch() = default;
 
     [[nodiscard]] bool valid() const noexcept;
     [[nodiscard]] std::string domain_profile() const;

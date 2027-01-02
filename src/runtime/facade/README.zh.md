@@ -75,7 +75,7 @@ kernel 生命周期 token**中的数值。reset、destructive restore、销毁�
 会使旧值失效；未 reset/移除的 sibling 维持自己的 generation。move 保持原 owner，
 新 branch/checkpoint 即使内容相同也有不同 incarnation。失败的 batch、已停止
 owner、作用域不匹配均拒绝。身份有效不等于 snapshot freshness 或 transfer
-准入，reference world transfer 仍未准入。
+准入。
 
 本阶段 public entity ref 仅支持实际 W2 已准入普通房间。`runtime_entity_ref(readout)`
 必须由原 owner 核验当前发布；entity_id 为完整、携带 generation 的 Flecs allocation
@@ -131,7 +131,7 @@ attempt 不产生已准入 public request/result；获取 provenance 失败也�
 失败 terminal-result owner。若其他 owner 在完成前准入 request，则仍须基于原
 义务解决失败 terminal ownership 及当前性/退休问题，不得沿用此次成功 completion
 资格作为证明。任意 Episode、host-control command、失败/异步/流式/历史结果、通用
-执行准入或 reference-world transfer 仍不受支持。公开 shape 不证明当前性、权限、
+执行准入仍不受支持。公开 shape 不证明当前性、权限、
 发布、迁移或 release ABI。
 
 ## Native snapshot owner 的当前性及恢复闭合
@@ -152,8 +152,14 @@ facts 不变，记录器变化也可使预期失效。接收端重新导出一�
 实体，不用全局名称查找，不同父级下的同名子实体互不混淆。
 
 支持内置定义或已准入的保留目录、Eastern Plain 栅格及已选伴随层。旧式可变定义、未提交
-的执行状态、不支持的组件分布和参考物理配置（包括空 World）仍拒绝迁移。不会转移旧的
+的执行状态和不支持的组件分布仍拒绝迁移。不会转移旧的
 写入权、所有者代次或可变文件路径。Python 的 `take_branch()` 只能取出一次独立子分支。
+
+`MechanismReferenceV1` 的分支沿用源 World 的实际执行配置，即使 World 为空也不会退回
+默认配置。对于房间、加热房间和线性阻力模型，[引擎](../../core/engine/README.zh.md#reference-physics-发布状态的延续)
+重新核对绑定，恢复已提交的反馈和时钟。空动作列表可以推进分支；对参考实体发出的
+驾驶指令在执行前被拒绝，不消耗剩余步数。分支不继承读数的有效性或授权。未提交或故障
+窗口、参考配置与选定单位目录的组合及任意模型图不受支持。
 
 ## 默认 CPU 批量检查点
 

@@ -49,7 +49,8 @@ Thermal 与 motion workspace 都保留采样时的 immutable model/binding、源
 timestamp 和 interval，作为可丢弃的前置事实。依赖 stage 与最终 publisher 拦下配置变化、
 同 index 源值变化、native pose/velocity projection 变化、异窗候选和竞争贡献。
 进程内 publication high-water mark 阻止同 native timestamp 的第二次提交；reset 清除该值。
-采样打开窗口，仅成功发布才会关闭，reset 同时清除此标记。参考物理的原生快照和分支仍未开放。
+采样打开窗口，仅成功发布才会关闭，reset 同时清除此标记。[原生 World codec](../../core/engine/README.zh.md)
+将最近发布时间和时钟一起恢复并重建空工作区；打开或已失败的窗口不是可用检查点。
 Closed v1 graph/header identity 及固定 phase/function mapping 不变；历史 `stateful` workspace
 注解继续保留，实际 persistence 由 `clock_policy.state_scope`、persistent shards 与显式
 one-window feedback 区分，独立于 `per_second` 数值单位。

@@ -8,7 +8,6 @@
 #include "components/systems/data_link.h"
 #include "components/systems/sensor.h"
 #include "components/visual/visual_sensor.h"
-#include "components/physics/reference_physics.h"
 #include "core/engine/simulation_kernel_command_surface.h"
 #include "core/engine/world_batch_setup_helper.h"
 #include "core/engine/world_batch_visual_binding_compatibility_helper.h"
@@ -1010,12 +1009,7 @@ bool WorldBatchRuntime::try_set_entity_kinematics(const WorldEntityRef &ref,
     // barrier. Accepting a legacy write here would change the sampling position
     // while retaining the old model state, then silently overwrite the write.
     // No state replacement protocol is admitted for this bounded package.
-    namespace reference = runtime::mechanisms::reference_physics;
-    // A default world must never implicitly register reference-only C++ types:
-    // their process-global cached ids may name unrelated entities in that world.
-    if (execution_profile_ ==
-            runtime::composition_contracts::BuiltinExecutionProfile::MechanismReferenceV1 &&
-        (entity.has<reference::ThermalModel>() || entity.has<reference::MotionModel>())) {
+    if (world.owns_reference_physics_state(ref.entity_id)) {
         return false;
     }
 

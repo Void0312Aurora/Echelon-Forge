@@ -333,6 +333,8 @@ TEST_SUITE("reference_physics_facade") {
         CHECK(selected.batch_failure_status().healthy);
         CHECK_THROWS_AS(selected.step_batch(), std::runtime_error);
         CHECK_FALSE(selected.batch_failure_status().healthy);
+        CHECK_THROWS((void)selected.native_snapshot_expectation());
+        CHECK_THROWS((void)selected.fork_native_branch(0, std::string(64, 'a'), 1));
         CHECK(selected.batch_failure_status().failure_reason.find("stability contract") !=
               std::string::npos);
         CHECK_THROWS(selected.step_batch());
@@ -342,23 +344,65 @@ TEST_SUITE("reference_physics_facade") {
         check_reference_identity(selected.export_composition_evidence(), 1);
     }
 
-    TEST_CASE("reference snapshots and forks fail closed for empty and populated worlds") {
+    TEST_CASE("reference forks preserve the selected profile and future across checkpoints") {
         RuntimeFacade selected(1, reference_plan());
+        const std::string digest(64, 'a');
         for (bool populated : {false, true}) {
+            std::vector<WorldEntityRef> refs;
             if (populated) {
                 BatchWorldSetupRequest setup;
-                setup.typed_platform_spawn_requests = {drag_request(0)};
+                setup.time_steps = {0.25};
+                setup.wind_assignments = {
+                    {.world_index = 0, .speed_mps = 0.0, .shear_mps_per_km = 0.0}};
+                setup.typed_platform_spawn_requests = {drag_request(0), drag_request(0, 3.5)};
                 const auto spawned = selected.apply_world_setup(setup);
                 CHECK(spawned.entity_ids.empty());
-                REQUIRE(spawned.typed_platform_spawn_results.size() == 1);
-                REQUIRE(spawned.typed_platform_spawn_results.front().materialized);
+                REQUIRE(spawned.typed_platform_spawn_results.size() == 2);
+                for (const auto &body : spawned.typed_platform_spawn_results) {
+                    REQUIRE(body.materialized);
+                    refs.push_back({0, body.entity_id});
+                }
+                selected.step_batch();
             }
-            CHECK_THROWS((void)selected.native_snapshot_facts(0));
-            // A valid request reaches the native clone path, whose expected
-            // admission failure is projected as an empty branch, not a throw.
-            CHECK(selected.fork_native_branch(0, std::string(64, 'a'), 1) == nullptr);
+            const auto expected = selected.native_snapshot_expectation();
+            auto result = selected.fork_native_branch_if_current(0, expected, digest, 6);
+            REQUIRE_MESSAGE(result.branch != nullptr, result.diagnostic);
+            auto &branch = *result.branch;
+            CHECK(branch.snapshot_facts() == expected.facts());
+            CHECK_FALSE(branch.runtime_world_ref_is_current(selected.runtime_world_ref()));
+            if (populated) {
+                WorldPilotActionAssignment unsupported{};
+                unsupported.entity_id = refs.front().entity_id;
+                unsupported.action.active = true;
+                CHECK_FALSE(branch.step_pilot_actions({unsupported}));
+                CHECK(branch.snapshot_facts() == expected.facts());
+            }
+            REQUIRE(branch.step_pilot_actions({}));
+            CHECK(selected.validate_native_snapshot_expectation(0, expected).current());
+            auto checkpoint = branch.checkpoint();
+            REQUIRE(checkpoint != nullptr);
+            selected.step_batch();
+            CHECK(selected.fork_native_branch_if_current(0, expected, digest, 1).status ==
+                  RuntimeNativeBranchForkStatus::StaleState);
+            for (int i = 0; i < 5; ++i) {
+                REQUIRE(branch.step_pilot_actions({}));
+                REQUIRE(checkpoint->step_pilot_actions({}));
+                selected.step_batch();
+                CHECK(branch.snapshot_facts() == selected.native_snapshot_facts());
+                CHECK(checkpoint->snapshot_facts() == selected.native_snapshot_facts());
+                if (populated) {
+                    const auto packet = checkpoint->read_observation_packet(refs);
+                    const auto current = selected.get_agent_observations_batch(refs);
+                    REQUIRE(packet.agent_observations.size() == refs.size());
+                    for (std::size_t j = 0; j < refs.size(); ++j) {
+                        CHECK(packet.agent_observations[j].id == refs[j].entity_id);
+                        CHECK(packet.agent_observations[j].x == current[j].x);
+                        CHECK(packet.agent_observations[j].vx == current[j].vx);
+                    }
+                }
+            }
+            CHECK_FALSE(checkpoint->step_pilot_actions({}));
             CHECK(selected.batch_failure_status().healthy);
-            CHECK_NOTHROW(selected.step_batch());
             check_reference_identity(selected.export_composition_evidence(), 1);
         }
     }

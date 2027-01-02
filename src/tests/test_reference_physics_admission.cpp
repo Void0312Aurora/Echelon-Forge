@@ -4,6 +4,7 @@
 #include "components/physics/dynamics.h"
 #include "components/physics/forces.h"
 #include "components/physics/reference_physics.h"
+#include "core/engine/native_world_state_codec.h"
 #include "core/engine/simulation_kernel.h"
 #include "core/engine/world_batch_runtime.h"
 #include "core/interfaces/unit_factory.h"
@@ -403,6 +404,182 @@ TEST_SUITE("reference_physics_admission") {
         CHECK(first_snapshot.publication_index == 1);
         CHECK(moving.get<reference::MotionState>()->velocity.x == doctest::Approx(4.05));
         CHECK(moving.get<reference::MotionState>()->position.x == doctest::Approx(4.275));
+    }
+
+    TEST_CASE("checkpoint preserves exact authored binding, delayed feedback and native windows") {
+        using namespace runtime::contracts;
+        SimulationKernel source(reference_manifest()), child(reference_manifest());
+        source.step();
+        source.reset(139); // Flecs cumulative frames do not reset with the episode clock.
+        source.set_time_step(0.1);
+        auto descriptor = binding(reference::kRoomGraphId, reference::kRoomGraphSha256,
+                                  R"({"wall_heat_flow":{"conductance_w_per_k":7.50e2}})");
+        descriptor.compiled_definition_artifact = room_artifact();
+        const auto room = source.spawn_typed_platform_unit(request(source, descriptor));
+        room.set_name("Room");
+        auto motion = request(source, binding(reference::kDragGraphId, reference::kDragGraphSha256,
+                                              R"({"motion_integrate":{"mass_kg":12.5}})", "drag"));
+        motion.vx = 5;
+        motion.vy = -2;
+        motion.z = 300;
+        source.spawn_typed_platform_unit(motion).set_name("Drag");
+        source.step();
+        source.step();
+        source.set_time_step(0.125); // New cadence does not rewrite the previous interval.
+        source
+            .spawn_typed_platform_unit(request(
+                source, binding(reference::kHeatedRoomGraphId, reference::kHeatedRoomGraphSha256,
+                                R"({"heater_source":{"power_w":200}})", "heater")))
+            .set_name("NewRoom");
+        const auto snapshot = serialize_native_world_state(source);
+        const auto clock = serialize_native_clock_state(source, 2, 3);
+        const auto rng = serialize_native_rng_state(source);
+        CHECK(snapshot.find("Workspace") == std::string::npos);
+        REQUIRE(restore_native_world_state(child, {snapshot.begin(), snapshot.end()}));
+        REQUIRE(restore_native_clock_state(child, {clock.begin(), clock.end()}));
+        REQUIRE(restore_native_rng_state(child, {rng.begin(), rng.end()}));
+        CHECK(serialize_native_world_state(child) == snapshot);
+        CHECK(serialize_native_clock_state(child, 2, 3) == clock);
+        {
+            auto lease = child.acquire_world_lease();
+            auto &ecs = lease.world();
+            const auto restored = ecs.lookup("Room");
+            REQUIRE(restored.has<reference::ThermalModel>());
+            CHECK(*restored.get<reference::ThermalModel>() == *room.get<reference::ThermalModel>());
+            CHECK(restored.get<reference::ThermalModel>()->source.selected_room_artifact);
+            CHECK(restored.get<reference::ThermalModel>()->source.parameter_overrides_json ==
+                  descriptor.parameter_overrides_json);
+            CHECK(restored.get<reference::ThermalState>()->last_publication_interval_seconds ==
+                  static_cast<double>(0.1f));
+            CHECK(ecs.lookup("NewRoom").get<reference::ThermalState>()->publication_index == 0);
+            CHECK_FALSE(restored.get<reference::ThermalWorkspace>()->sample_ready);
+            CHECK_FALSE(ecs.lookup("Drag").get<reference::MotionWorkspace>()->candidate_ready);
+            CHECK(ecs.get<reference::FailureState>()->last_publication_time_s ==
+                  2.0 * static_cast<double>(0.1f));
+        }
+        for (int i = 0; i < 8; ++i) {
+            const auto unchanged = serialize_native_world_state(source);
+            child.step();
+            CHECK(serialize_native_world_state(source) == unchanged);
+            source.step();
+            CHECK(serialize_native_world_state(child) == serialize_native_world_state(source));
+            CHECK(serialize_native_rng_state(child) == serialize_native_rng_state(source));
+            CHECK(serialize_native_clock_state(child, i + 3, i + 4) ==
+                  serialize_native_clock_state(source, i + 3, i + 4));
+        }
+        // Actual duplicate system entry must fail on the transferred high-water
+        // mark, not because the disposable scratch happened to be empty.
+        REQUIRE(restore_native_world_state(child, {snapshot.begin(), snapshot.end()}));
+        auto lease = child.acquire_world_lease();
+        auto &ecs = lease.world();
+        ecs_run(ecs.c_ptr(), ecs.lookup("EFReferencePublish").id(), 0.125f, nullptr);
+        REQUIRE(ecs.get<reference::FailureState>()->failed);
+        CHECK(ecs.get<reference::FailureState>()->reason.find("already committed") !=
+              std::string::npos);
+        CHECK_THROWS((void)serialize_native_world_state(child));
+        CHECK_THROWS((void)restore_native_world_state(child, {snapshot.begin(), snapshot.end()}));
+        child.reset(9);
+        CHECK_NOTHROW((void)serialize_native_world_state(child));
+    }
+
+    TEST_CASE("episode identity rejects duplicate serials on reference World transfer") {
+        using Codec = runtime::contracts::NativeWorldStateCodec;
+        SimulationKernel source(reference_manifest()), receiver(reference_manifest());
+        const auto room = source.spawn_typed_platform_unit(request(source));
+        room.set_name("Room");
+        auto motion = request(source, binding(reference::kDragGraphId, reference::kDragGraphSha256,
+                                              R"({"motion_integrate":{"mass_kg":12.5}})", "drag"));
+        const auto body = source.spawn_typed_platform_unit(motion);
+        body.set_name("Body");
+        const auto good = Codec::serialize_world(source);
+        auto document = Json::parse(good);
+        auto &rows = document.at("results");
+        REQUIRE(rows.size() == 2);
+        rows.at(1).at("components").at("StableEntitySerial") =
+            rows.at(0).at("components").at("StableEntitySerial");
+        const auto bad = document.dump();
+        const auto epoch = Codec::snapshot_incarnation(receiver);
+        CHECK_FALSE(Codec::restore_world(receiver, {bad.begin(), bad.end()}));
+        CHECK_FALSE(epoch.expired());
+        REQUIRE(Codec::restore_world(receiver, {good.begin(), good.end()}));
+        CHECK(Codec::serialize_world(receiver) == good);
+        body.get_mut<StableEntitySerial>()->value = room.get<StableEntitySerial>()->value;
+        CHECK_THROWS_WITH_AS((void)Codec::serialize_world(source),
+                             "native_state_transfer.invalid_stable_identity", std::runtime_error);
+    }
+
+    TEST_CASE("foreign, incomplete and malformed reference state fails before receiver mutation") {
+        using namespace runtime::contracts;
+        SimulationKernel source(reference_manifest()), target(reference_manifest()), ordinary;
+        source.spawn_typed_platform_unit(request(source));
+        source.step();
+        const auto valid = serialize_native_world_state(source);
+        const auto doc = Json::parse(valid);
+        const auto before = serialize_native_world_state(target);
+        const auto epoch = NativeWorldStateCodec::snapshot_incarnation(target);
+        const auto ordinary_world = serialize_native_world_state(ordinary);
+        CHECK_FALSE(restore_native_world_state(ordinary, {valid.begin(), valid.end()}));
+        CHECK_FALSE(
+            restore_native_world_state(target, {ordinary_world.begin(), ordinary_world.end()}));
+        const auto reject = [&](auto change) {
+            auto bad = doc;
+            change(bad);
+            const auto bytes = bad.dump();
+            CHECK_FALSE(restore_native_world_state(target, {bytes.begin(), bytes.end()}));
+            CHECK_FALSE(epoch.expired());
+            CHECK(serialize_native_world_state(target) == before);
+        };
+        reject([](Json &v) { v.erase("reference_physics"); });
+        reject([](Json &v) { v["reference_physics"]["last_time_s"] = nullptr; });
+        reject([](Json &v) { v["reference_physics"]["frame_count"] = 0; });
+        reject([](Json &v) { v["reference_physics"]["time_step"] = 1e-100; });
+        reject([](Json &v) { v["results"][0].erase("reference_physics"); });
+        reject([](Json &v) { v["results"][0]["components"].erase("Velocity"); });
+        reject([](Json &v) { v["results"][0]["reference_physics"]["interval_s"] = nullptr; });
+        reject([](Json &v) { v["results"][0]["reference_physics"]["interval_s"] = -1; });
+        reject([](Json &v) { v["results"][0]["reference_physics"]["temperature_k"] = -1; });
+        reject([](Json &v) { v["results"][0]["reference_physics"]["publication_index"] = 0; });
+        reject([](Json &v) { v["results"][0]["reference_physics"]["scratch"] = true; });
+        for (const auto *field :
+             {"parameter_overrides_json", "graph_id", "binding_id", "identity_digest",
+              "parameter_overrides_sha256", "graph_identity_digest", "selected_room_artifact"}) {
+            reject([&](Json &v) { v["results"][0]["reference_physics"]["binding"][field] = "x"; });
+        }
+        const auto other_clock = serialize_native_clock_state(target, 0, 1);
+        REQUIRE(restore_native_world_state(target, {valid.begin(), valid.end()}));
+        CHECK(epoch.expired());
+        CHECK_FALSE(restore_native_clock_state(target, {other_clock.begin(), other_clock.end()}));
+        CHECK(serialize_native_world_state(target) == valid);
+    }
+
+    TEST_CASE("transfer fences uncommitted windows, detached components and wrong numeric models") {
+        using namespace runtime::contracts;
+        SimulationKernel source(reference_manifest());
+        const auto room = source.spawn_typed_platform_unit(request(source));
+        const auto before = serialize_native_world_state(source);
+        SUBCASE("model coefficients no longer reproduce the admitted bytes") {
+            room.get_mut<reference::ThermalModel>()->thermal_capacity_j_per_k += 1;
+        }
+        SUBCASE("an orphan model is not a SimObject") {
+            room.remove<SimObject>();
+        }
+        SUBCASE("workspace footprint missing") {
+            room.remove<reference::ThermalWorkspace>();
+        }
+        SUBCASE("motion publication and native pose diverge") {
+            auto moving = source.spawn_typed_platform_unit(
+                request(source, binding(reference::kDragGraphId, reference::kDragGraphSha256)));
+            moving.get_mut<Transform>()->x += 1;
+        }
+        SUBCASE("a prepared window is not a publication") {
+            auto lease = source.acquire_world_lease();
+            auto &ecs = lease.world();
+            ecs_run(ecs.c_ptr(), ecs.lookup("EFReferenceSampleEnvironment").id(), 0.5f, nullptr);
+            CHECK(ecs.get<reference::FailureState>()->window_open);
+            CHECK_FALSE(ecs.get<reference::FailureState>()->failed);
+            CHECK_THROWS((void)restore_native_world_state(source, {before.begin(), before.end()}));
+        }
+        CHECK_THROWS((void)serialize_native_world_state(source));
     }
 
     TEST_CASE("kernel translates late reference failure after Flecs cleanup and reset clears it") {

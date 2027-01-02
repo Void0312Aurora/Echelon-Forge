@@ -855,10 +855,9 @@ class DefaultUnitFactory : public IUnitFactory {
     }
 
     [[nodiscard]] bool has_only_builtin_definitions() const noexcept override {
-        // Native branch rehydration currently reconstructs only the frozen
-        // default profile. Do not silently clone a selected mechanism world
-        // into that default factory or omit its model state.
-        return only_builtin_definitions_ && !reference_physics_enabled_;
+        // The branch constructs the same admitted built-in profile. Neither
+        // legacy overlays nor a selected catalog are built-in definitions.
+        return only_builtin_definitions_;
     }
 
     std::shared_ptr<const HitboxConfig>

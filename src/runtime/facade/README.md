@@ -89,8 +89,7 @@ not reset or removed keeps its own generation. Moving a facade/branch retains
 its owner; a newly created branch/checkpoint has a different incarnation even
 when its copied contents compare equal. Failed batches, stopped owners and
 nonmatching scopes are refused. Identity currentness alone does not establish
-snapshot freshness or transfer admission (reference-world transfer remains
-unadmitted).
+snapshot freshness or transfer admission.
 
 Only the actual W2 admitted ordinary room is supported for public entity
 references in this step. `runtime_entity_ref(readout)` requires the existing
@@ -170,7 +169,7 @@ terminal-result owner. Any future owner admitting requests before completion
 must account for failed terminal ownership and currentness/retirement under
 that obligation, not reuse this successful-completion qualification. Arbitrary
 episodes, host-control commands, unsuccessful/async/streaming/historical
-results, general execution admission and reference-world transfer remain
+results and general execution admission remain
 unsupported. A public shape alone does not prove currentness, authority,
 publication, transfer or a release ABI.
 
@@ -311,8 +310,17 @@ expectation without changing its detached facts.
 - The default CPU profile supports built-ins or an admitted retained catalog and
   the selected Eastern Plain raster with its optional held companion. No live
   writer, source epoch or mutable file path transfers. Legacy mutable definitions,
-  uncommitted execution, unsupported component populations and reference physics
-  (including an empty reference World) still reject transfer.
+  uncommitted execution and unsupported component populations reject transfer.
+
+- The child uses the source's actual built-in execution profile, even for an
+  empty `MechanismReferenceV1` world. For room, heated room and linear drag,
+  [the engine](../../core/engine/README.md#reference-physics-publication) restores
+  committed feedback and clock history after re-admitting each binding. An
+  empty pilot-action list advances the branch. A pilot command targeting a
+  reference body fails preflight without consuming horizon or adding a writer.
+  A readout, grant or stale expectation does not follow the copied body.
+  Open/failed windows, reference + selected unit catalog, arbitrary model
+  graphs and non-reproducible settings remain outside this transfer contract.
 
 ## Default CPU batch checkpoints
 
