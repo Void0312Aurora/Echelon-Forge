@@ -21,7 +21,7 @@ from python.composition.byte_facts import raw_sha256
 from python.composition.declarations import ContentPin
 from python.rl.policy_algo.model_contracts import resolve_launch_decision_contract
 from python.rl.policy_checkpoint import (
-    LaunchDecisionMigrationError,
+    LaunchDecisionMigrationError, initialize_sb3_policy_parameters,
     launch_decision_config_fingerprint, load_sb3_policy,
     write_sb3_launch_decision_sidecar,
 )
@@ -124,6 +124,99 @@ def test_trained_pair_loads_exact_weights_optimizer_and_predictions_with_indepen
         env.close()
 
 
+def test_parameter_initialization_retains_weights_but_not_source_optimizer_or_history(tmp_path, monkeypatch):
+    from python.rl import policy_checkpoint
+
+    torch.set_num_threads(1)
+    env = _TrainingEnv()
+    try:
+        source = PPO("MlpPolicy", env, n_steps=4, batch_size=4, n_epochs=1, seed=17, device="cpu")
+        target = PPO("MlpPolicy", env, n_steps=4, batch_size=4, n_epochs=1, seed=29, device="cpu")
+        source.learn(8)
+        target.learn(4)
+        path = tmp_path / "parameters.zip"
+        source.save(path)
+        selection = SB3CheckpointSelection(_pin(path))
+        optimizer = target.policy.optimizer
+        steps = [state["step"].clone() for state in optimizer.state.values()]
+        moments = [state["exp_avg"].clone() for state in optimizer.state.values()]
+        capture = policy_checkpoint._capture_sb3_checkpoint
+
+        def replace_after_read(*args, **kwargs):
+            retained = capture(*args, **kwargs)
+            path.write_bytes(b"a new release after the single owner read")
+            return retained
+
+        monkeypatch.setattr(policy_checkpoint, "_capture_sb3_checkpoint", replace_after_read)
+        initialize_sb3_policy_parameters(
+            target, str(path), algo="PPO", device="cpu", resource_selection=selection,
+        )
+        assert target.num_timesteps == 4 and source.num_timesteps == 8
+        assert target.policy.optimizer is optimizer
+        assert all(torch.equal(expected, state["step"]) for expected, state in zip(steps, optimizer.state.values()))
+        assert all(torch.equal(expected, state["exp_avg"]) for expected, state in zip(moments, optimizer.state.values()))
+        for name, parameter in source.policy.state_dict().items():
+            actual = target.policy.state_dict()[name]
+            assert torch.equal(parameter, actual)
+            assert parameter.data_ptr() != actual.data_ptr()
+        with pytest.raises(ValueError, match="model_pin_mismatch"):
+            initialize_sb3_policy_parameters(
+                target, str(path), algo="PPO", device="cpu", resource_selection=selection,
+            )
+    finally:
+        env.close()
+
+
+def test_parameter_shape_conflict_rejects_before_any_target_weight_changes(tmp_path):
+    torch.set_num_threads(1)
+    env = _TrainingEnv()
+    try:
+        source = PPO("MlpPolicy", env, n_steps=4, batch_size=4, policy_kwargs={"net_arch": [8]}, device="cpu")
+        target = PPO("MlpPolicy", env, n_steps=4, batch_size=4, policy_kwargs={"net_arch": [16]}, device="cpu")
+        path = tmp_path / "different-architecture.zip"
+        source.save(path)
+        before = {name: value.clone() for name, value in target.policy.state_dict().items()}
+        with pytest.raises(ValueError, match="policy_parameter_incompatible"):
+            initialize_sb3_policy_parameters(target, str(path), algo="PPO", device="cpu")
+        assert all(torch.equal(before[name], value) for name, value in target.policy.state_dict().items())
+        assert not target.policy.optimizer.state
+    finally:
+        env.close()
+
+
+def test_launch_parameter_import_checks_the_selected_pair_before_target_mutation(tmp_path):
+    from python.rl.policy_algo.policies import HierarchicalMoEExecutionPolicy
+    from python.rl.policy_algo.ppo_adaptive_kl import AdaptiveKLPPO
+
+    torch.set_num_threads(1)
+    env, source, path, sidecar, config = _train_pair(tmp_path)
+    try:
+        target = AdaptiveKLPPO(
+            HierarchicalMoEExecutionPolicy, env, n_steps=4, batch_size=4, n_epochs=1,
+            policy_kwargs=config["hyperparameters"]["policy_kwargs"], seed=7, device="cpu",
+        )
+        selected = SB3CheckpointSelection(_pin(path), _pin(sidecar))
+        initialize_sb3_policy_parameters(
+            target, str(path), algo="AdaptiveKLPPO", device="cpu", expected_config=config,
+            resource_selection=selected,
+        )
+        before = {name: value.clone() for name, value in target.policy.state_dict().items()}
+        assert all(torch.equal(before[name], value) for name, value in source.policy.state_dict().items())
+        assert target.num_timesteps == 0 and not target.policy.optimizer.state
+        body = json.loads(sidecar.read_text())
+        body["optimizer_manifest"] = {"wrong": "independently pinned but invalid"}
+        sidecar.write_text(json.dumps(body))
+        with pytest.raises(LaunchDecisionMigrationError, match="optimizer_manifest differs"):
+            initialize_sb3_policy_parameters(
+                target, str(path), algo="AdaptiveKLPPO", device="cpu", expected_config=config,
+                resource_selection=SB3CheckpointSelection(_pin(path), _pin(sidecar)),
+            )
+        assert all(torch.equal(before[name], value) for name, value in target.policy.state_dict().items())
+        assert target.num_timesteps == 0 and not target.policy.optimizer.state
+    finally:
+        env.close()
+
+
 def _configure_training_entry(tmp_path, monkeypatch, *, early_stop=None, init_from=None):
     import train
     from stable_baselines3.common.callbacks import CallbackList, CheckpointCallback
@@ -158,6 +251,42 @@ def _configure_training_entry(tmp_path, monkeypatch, *, early_stop=None, init_fr
         RewardPlateauEarlyStopCallback=RewardPlateauEarlyStopCallback, NonFiniteProbeError=FloatingPointError,
     ))
     return train, vec, config
+
+
+@pytest.mark.parametrize("route", ["init_from", "best_ema"])
+def test_training_entry_initialization_and_best_ema_use_retained_owner(tmp_path, monkeypatch, route):
+    path = tmp_path / "initial.zip"
+    train, vec, _ = _configure_training_entry(
+        tmp_path, monkeypatch, early_stop={"check_every_timesteps": 4} if route == "best_ema" else None,
+        init_from=str(path) if route == "init_from" else None,
+    )
+    PPO("MlpPolicy", vec, n_steps=4, batch_size=4, device="cpu").save(path)
+    seen = []
+    if route == "init_from":
+        actual = train.initialize_sb3_policy_parameters
+
+        def initialize(model, *args, **kwargs):
+            actual(model, *args, **kwargs)
+            assert model.num_timesteps == 0 and not model.policy.optimizer.state
+            path.write_bytes(b"replacement after initialization")
+            seen.append(model)
+
+        monkeypatch.setattr(train, "initialize_sb3_policy_parameters", initialize)
+    else:
+        actual = train.load_sb3_policy
+
+        def load(selected, **kwargs):
+            model = actual(selected, **kwargs)
+            assert Path(selected).name == "best_ema_model.zip"
+            Path(selected).write_bytes(b"replacement after best-EMA owner load")
+            seen.append(model)
+            return model
+
+        monkeypatch.setattr(train, "load_sb3_policy", load)
+    assert train.main() == 0
+    assert len(seen) == 1
+    final = load_sb3_policy(str(tmp_path / "final_model.zip"), algo="PPO", device="cpu")
+    assert final.num_timesteps == (8 if route == "init_from" else seen[0].num_timesteps)
 
 
 @pytest.mark.parametrize("change", ["historical", "removed", "substituted", "disabled"])
@@ -395,6 +524,60 @@ def test_periodic_and_exit_checkpoints_keep_their_own_names_and_cadence(tmp_path
         assert type(strict) is PPO and strict.num_timesteps == steps
 
 
+@pytest.mark.parametrize("pinned", [False, True])
+@pytest.mark.parametrize("test_only", [False, True])
+def test_training_entry_test_and_resume_consume_the_real_retained_loader(tmp_path, monkeypatch, test_only, pinned):
+    import train
+    from stable_baselines3.common.callbacks import CheckpointCallback
+    from stable_baselines3.common.vec_env import DummyVecEnv
+
+    torch.set_num_threads(1)
+    vec = DummyVecEnv([_TrainingEnv])
+    source = PPO("MlpPolicy", vec, n_steps=4, batch_size=4, n_epochs=1, seed=23, device="cpu")
+    source.learn(8)
+    path = tmp_path / "resume.zip"
+    config = {"algo": "PPO", "total_timesteps": 4, "hyperparameters": {}}
+    if pinned:
+        train._save_training_checkpoint(str(path), source, config, save_kind="interrupted")
+    else:
+        source.save(path)
+    args = SimpleNamespace(
+        checkpoint_receipt_sha256=_pin(receipt_path(str(path))).digest if pinned else None,
+        test_only=test_only, resume_path=str(path), init_from=None, nonfinite_probe=False,
+        nonfinite_probe_report=None, nonfinite_probe_history=None, diagnostics=False,
+    )
+    bootstrap = SimpleNamespace(
+        train_config=config, agent_layer="execution", env_settings={}, scenario_path="scene.json",
+        train_cfg_path=str(tmp_path / "config.json"), exp_dir=str(tmp_path), run_name="retained",
+        ckpt_dir=str(tmp_path), log_dir=None, training_seed=23, n_envs=1,
+    )
+    monkeypatch.setattr(train, "build_train_arg_parser", lambda: SimpleNamespace(parse_args=lambda: args))
+    monkeypatch.setattr(train, "prepare_training_bootstrap", lambda _: bootstrap)
+    monkeypatch.setattr(train, "print_training_bootstrap_summary", lambda _: None)
+    monkeypatch.setattr(train, "warn_execution_visual_rollout_memory", lambda _: None)
+    monkeypatch.setattr(train, "load_training_dependencies", lambda: SimpleNamespace(PPO=PPO, CheckpointCallback=CheckpointCallback))
+    monkeypatch.setattr(train, "build_execution_world_batch_vec_env", lambda _: vec)
+    actual_load = train.load_sb3_policy
+    loaded = []
+
+    def load(*args, **kwargs):
+        assert kwargs.get("receipt_sha256") == (_pin(receipt_path(str(path))).digest if pinned else None)
+        model = actual_load(*args, **kwargs)
+        loaded.append(model)
+        # Replace the path after owner publication. Neither inference nor resume
+        # may subsequently consume this replacement as the original checkpoint.
+        path.write_bytes(b"no longer the selected source ZIP")
+        return model
+
+    monkeypatch.setattr(train, "load_sb3_policy", load)
+    assert train.main() == 0
+    assert len(loaded) == 1
+    assert loaded[0].num_timesteps == (8 if test_only else 12)
+    if not test_only:
+        saved = load_sb3_policy(str(tmp_path / "final_model.zip"), algo="PPO", device="cpu")
+        assert saved.num_timesteps == 12
+
+
 @pytest.mark.parametrize("route", ["save", "reload", "explicit"])
 def test_launch_pair_agrees_with_the_effective_policy_including_constructor_defaults(tmp_path, route):
     from python.rl.policy_algo.policies import HierarchicalMoEExecutionPolicy
@@ -442,6 +625,59 @@ def test_launch_pair_agrees_with_the_effective_policy_including_constructor_defa
             assert child.policy.get_launch_decision_owner_contract() == declared
             obs, _ = env.reset()
             assert np.array_equal(child.predict(obs, deterministic=True)[0], source.predict(obs, deterministic=True)[0])
+    finally:
+        env.close()
+
+
+def test_launch_weight_transfer_accepts_new_run_config_but_resume_requires_source_config(tmp_path):
+    from dataclasses import replace
+
+    torch.set_num_threads(1)
+    env, source, path, sidecar, config = _train_pair(tmp_path)
+    try:
+        receiving = dict(config, runtime={"observation_return_mode": "view"})
+        target = type(source)(
+            type(source.policy), env, n_steps=4, batch_size=4, n_epochs=1,
+            policy_kwargs=receiving["hyperparameters"]["policy_kwargs"], seed=23, device="cpu",
+        )
+        receipt = SB3CheckpointReceipt(
+            "final", "AdaptiveKLPPO", source.num_timesteps, launch_decision_config_fingerprint(config),
+            SB3CheckpointSelection(_pin(path), _pin(sidecar)),
+        )
+        options = dict(algo="AdaptiveKLPPO", device="cpu", expected_config=receiving)
+        with pytest.raises(LaunchDecisionMigrationError, match="source configuration"):
+            load_sb3_policy(str(path), resource_selection=receipt, **options)
+        wrong = replace(receipt, source_config_fingerprint=launch_decision_config_fingerprint(receiving))
+        with pytest.raises(LaunchDecisionMigrationError, match="receipt_configuration_mismatch"):
+            initialize_sb3_policy_parameters(target, str(path), resource_selection=wrong, **options)
+
+        initialize_sb3_policy_parameters(target, str(path), resource_selection=receipt, **options)
+        assert all(torch.equal(target.policy.state_dict()[k], v) for k, v in source.policy.state_dict().items())
+        assert target.num_timesteps == 0 and not target.policy.optimizer.state
+    finally:
+        env.close()
+
+
+def test_launch_initialization_requires_the_receivers_own_contract_before_weight_copy(tmp_path):
+    from python.rl.policy_algo.policies import HierarchicalMoEExecutionPolicy
+    from python.rl.policy_algo.ppo_adaptive_kl import AdaptiveKLPPO
+
+    torch.set_num_threads(1)
+    env, source, path, sidecar, config = _train_pair(tmp_path)
+    try:
+        kwargs = dict(config["hyperparameters"]["policy_kwargs"], launch_decision_mode="governed_composed_v1",
+                      hmoe_residual_scale=0.25, hmoe_head_lr_scale=0.35)
+        target = AdaptiveKLPPO(HierarchicalMoEExecutionPolicy, env, n_steps=4, batch_size=4, n_epochs=1,
+                               policy_kwargs=kwargs, seed=23, device="cpu")
+        assert target.policy.get_launch_decision_owner_contract() != source.policy.get_launch_decision_owner_contract()
+        before = {name: tensor.clone() for name, tensor in target.policy.state_dict().items()}
+        assert before.keys() == source.policy.state_dict().keys()
+        with pytest.raises(LaunchDecisionMigrationError, match="policy owner contract"):
+            initialize_sb3_policy_parameters(target, str(path), algo="AdaptiveKLPPO", device="cpu",
+                                             expected_config=config,
+                                             resource_selection=SB3CheckpointSelection(_pin(path), _pin(sidecar)))
+        assert all(torch.equal(before[name], value) for name, value in target.policy.state_dict().items())
+        assert target.num_timesteps == 0 and not target.policy.optimizer.state
     finally:
         env.close()
 
@@ -607,3 +843,28 @@ def test_receipt_last_member_failure_restores_previous_model_sidecar_and_receipt
             assert np.isfinite(current.predict(observation, deterministic=True)[0]).all()
     finally:
         env.close()
+
+
+def test_train_init_from_consumes_receipt_and_rejects_substituted_source(tmp_path, monkeypatch):
+    path = tmp_path / "source.zip"
+    train, vec, config = _configure_training_entry(tmp_path, monkeypatch, init_from=str(path))
+    source = PPO("MlpPolicy", vec, n_steps=4, batch_size=4, n_epochs=1, seed=93, device="cpu")
+    source.learn(4)
+    train._save_training_checkpoint(str(path), source, config, save_kind="final")
+    args = train.build_train_arg_parser().parse_args()
+    args.checkpoint_receipt_sha256 = _pin(receipt_path(str(path))).digest
+    actual = train.initialize_sb3_policy_parameters
+    seen = []
+
+    def initialize(target, *paths, **options):
+        assert options["receipt_sha256"] == args.checkpoint_receipt_sha256
+        actual(target, *paths, **options)
+        assert target.num_timesteps == 0 and not target.policy.optimizer.state
+        assert all(torch.equal(value, target.policy.state_dict()[k]) for k, value in source.policy.state_dict().items())
+        seen.append(True)
+
+    monkeypatch.setattr(train, "initialize_sb3_policy_parameters", initialize)
+    assert train.main() == 0 and seen == [True]
+    path.write_bytes((tmp_path / "final_model.zip").read_bytes())
+    with pytest.raises(ValueError, match="model_pin_mismatch"):
+        load_sb3_policy(str(path), algo="PPO", device="cpu", receipt_sha256=args.checkpoint_receipt_sha256)

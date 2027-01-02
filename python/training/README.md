@@ -80,6 +80,15 @@ Nonfinite aborts retain a diagnostic receipt that cannot be selected for resume.
 explicit handoff can request `<model>.checkpoint.json` via `prepare_sb3_checkpoint(..., save_kind=...)`.
 Existing receipts still require an independent pin; ordinary saves neither discover nor trust stale receipts.
 
+Obtain the digest independently from the trusted producer. Supply
+`--checkpoint_receipt_sha256 <64 lowercase hex digits>` alongside `train.py`
+`--resume_path`, `--init_from` or `--test_only` for a single model.
+No mismatch falls back. `auto` selects the recorded algorithm without trying
+another one. Diagnostic abort receipts cannot be loaded. Omitting this option
+keeps the existing trusted path behavior, never trusting an adjacent receipt by
+discovery. Replacing a save requires selecting its new digest; an already loaded
+model survives file replacement or removal.
+
 For periodic, best-EMA, final, interrupted and nonfinite-probe saves, the
 [SB3 owner](../rl/policy_checkpoint.py) prepares the ZIP in memory, checks
 the required PPO members and archive integrity, and prepares a matching v1
@@ -100,3 +109,25 @@ the final model. A historical best in the same directory is never selected by
 existence alone. `interrupted_model` retains its existing bootstrap behavior;
 `nonfinite_probe_abort_model` remains diagnostic output, not an automatic
 resume source. The standalone sidecar writer still writes **only** metadata.
+
+Test-only, resume and best-EMA re-export model construction delegate to
+`python.rl.policy_checkpoint.load_sb3_policy`: ZIP inspection, required
+launch-sidecar checks, framework loading and loaded manifests consume one
+retained pair rather than re-opening mutable paths. Existing unpinned local
+training remains a trusted-artifact contract, not a release or rights assertion.
+The framework's saved weights/optimizer/counters are distinct from a complete
+environment/World/Agency checkpoint.
+`init_from` uses that retained loader but copies policy parameters only, preserving
+the new run's optimizer, replay, counters, HMoE gate and hyperparameters.
+AdaptiveKLPPO saves the progress last applied to its HMoE policy; the retained
+loader reapplies that value for immediate inference, never guessing from the
+framework counter for historical or plain PPO ZIPs. Launch loads require an
+effective policy contract matching the ZIP, versioned sidecar and configuration.
+State-only validation is distinct from execution. `init_from` also checks the
+receiving launch policy before any weight copy. It rejects matching
+parameter shape/dtype conflicts before mutating the target. The launch owner
+and migration metadata must match. For `init_from`, the source fingerprint
+must agree with a selected receipt, not with unrelated settings of the new run.
+Resume and test-only still check the full configuration when the fingerprint
+is present. None of these
+routes grants artifact trust, release rights or a complete environment restore.

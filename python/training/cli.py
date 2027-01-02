@@ -11,6 +11,13 @@ MISSION_OBS_MODE_CHOICES = list(MISSION_OBS_MODE_NAMES)
 ACTION_MODE_CHOICES = list(ACTION_MODES)
 
 
+def add_checkpoint_receipt_arg(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--checkpoint_receipt_sha256", "--checkpoint-receipt-sha256", default=None,
+        help="Independent SHA-256 of the selected SB3 .checkpoint.json receipt (trusted artifacts only).",
+    )
+
+
 def build_train_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Universal Training Base for CMO")
     parser.add_argument("--scenario", type=str, required=True, help="Path to JSON scenario file")
@@ -66,6 +73,7 @@ def build_train_arg_parser() -> argparse.ArgumentParser:
         help="Action space mode (defaults to train_config env settings).",
     )
     parser.add_argument("--run_name", type=str, default=None, help="Name of the run. If None, uses Timestamp.")
+    add_checkpoint_receipt_arg(parser)
     parser.add_argument("--resume_path", type=str, default=None, help="Path to .zip model to resume training from.")
     parser.add_argument(
         "--init_from",
