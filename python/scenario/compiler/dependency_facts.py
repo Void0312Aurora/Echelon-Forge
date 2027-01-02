@@ -56,22 +56,16 @@ def dependency_fact_matches_current_bytes(
         if require_exact_resources and fact.role == "resource" and fact.digest_profile == "semantic_json":
             if raw_sha256(raw_bytes) != fact.resource_sha256:
                 return False
-        if fact.digest_profile == "raw_bytes":
-            actual_digest = raw_sha256(raw_bytes)
-            semantic_digest = None
-        else:
-            value = json.loads(raw_bytes.decode("utf-8"))
-            actual_digest = semantic_json_digest(value)
-            semantic_digest = actual_digest
-        if actual_digest != fact.content_digest:
-            return False
-        if fact.semantic_content_digest is not None:
-            if semantic_digest is None:
-                value = json.loads(raw_bytes.decode("utf-8"))
-                semantic_digest = semantic_json_digest(value)
-            if semantic_digest != fact.semantic_content_digest:
-                return False
-        return True
+        semantic_digest = None
+        if fact.digest_profile == "semantic_json" or fact.semantic_content_digest is not None:
+            # World readers pass JSON bytes to the decoder (including BOMs);
+            # ordinary Scenario sources and imports require UTF-8 text.
+            value = json.loads(raw_bytes if fact.role == "resource" else raw_bytes.decode("utf-8"))
+            semantic_digest = semantic_json_digest(value)
+        actual_digest = raw_sha256(raw_bytes) if fact.digest_profile == "raw_bytes" else semantic_digest
+        return actual_digest == fact.content_digest and (
+            fact.semantic_content_digest is None or semantic_digest == fact.semantic_content_digest
+        )
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError):
         return False
 

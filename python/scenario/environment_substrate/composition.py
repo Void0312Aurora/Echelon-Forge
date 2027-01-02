@@ -26,6 +26,15 @@ COMPOSITION_OWNER = "python.scenario.environment_substrate.composition"
 COMPOSED_MANIFEST_KIND = "environment.composed_manifest"
 LINEAGE_KIND = "environment.composition_lineage"
 _LINEAGE_PROFILE = "ef.environment-composition-lineage.v1"
+# V1 requires the composition, validation and derivation owners, not a
+# directory listing from the checkout that happens to read a retained record.
+_LINEAGE_V1_PRODUCERS = frozenset({
+    "scenario/normalization.py",
+    *(f"composition/{name}.py" for name in (
+        "byte_facts", "declarations", "diagnostics", "graph", "identity", "references")),
+    *(f"scenario/environment_substrate/{name}.py" for name in (
+        "_resource_index", "components", "composition", "derived_products", "manifest", "projection", "validation")),
+})
 
 
 def _snapshot(name, value):
@@ -198,42 +207,57 @@ def _combine(manifests, node):
     return _snapshot(node.node_id, merged)
 
 
-def _patch(manifest, node):
-    value = manifest.to_metadata()
-    objects = {item["object_id"]: item for item in value["objects"]}
-    writes = []
+def _validate_patch_records(patches):
+    """Check what a patch can express without consulting an input manifest."""
     selected = set()
-    for patch in node.patches:
-        target = (patch.object_id, patch.property_path)
+    for patch in patches:
+        if (not isinstance(patch, dict) or set(patch) != {"object_id", "path", "expected", "replacement", "unit"}
+                or not isinstance(patch["object_id"], str) or not patch["object_id"]
+                or not isinstance(patch["path"], list) or not all(isinstance(part, str) and part for part in patch["path"])):
+            raise ValueError("environment_composition.patch_selection_mismatch")
+        path = patch["path"]
+        target = (patch["object_id"], tuple(path))
         if target in selected:
             raise ValueError("environment_composition.overlapping_patch")
         selected.add(target)
-        item = objects.get(patch.object_id)
-        if item is None:
-            raise ValueError("environment_composition.patch_target_missing")
-        path = patch.property_path
+        replacement = patch["replacement"]
         if len(path) == 2 and path[0] == "geometry" and path[1] in {"x", "y", "width", "length", "heading"}:
-            if item["geometry"]["geometry_type"] != "rect" or patch.unit != ("deg" if path[1] == "heading" else "m"):
+            if patch["unit"] != ("deg" if path[1] == "heading" else "m"):
                 raise ValueError("environment_composition.patch_unit_or_geometry_mismatch")
-            parent, key = item["geometry"]["coordinates"], path[1]
+            if type(replacement) not in (int, float) or (path[1] in {"width", "length"} and replacement <= 0):
+                raise ValueError("environment_composition.patch_value_invalid")
         elif len(path) == 3 and path[0] == "component" and path[2] == "surface":
-            components = [row for row in item["components"] if row["component_id"] == path[1]
-                          and row["family"] == "surface_material"]
-            if len(components) != 1 or patch.unit != "surface_code":
+            if patch["unit"] != "surface_code":
                 raise ValueError("environment_composition.patch_component_mismatch")
-            parent, key = components[0]["attributes"], path[2]
+            if not isinstance(replacement, str) or replacement not in {"Asphalt", "Concrete", "HardPacked", "SoftDirt", "Water"}:
+                raise ValueError("environment_composition.patch_value_invalid")
         else:
             raise ValueError("environment_composition.patch_property_unsupported")
-        expected = json.loads(patch.expected_json)
-        replacement = json.loads(patch.replacement_json)
-        if key not in parent or encode_codepoint_finite_json_bytes(parent[key]) != encode_codepoint_finite_json_bytes(expected):
-            raise ValueError("environment_composition.patch_precondition_failed")
+
+
+def _patch(manifest, node, patches):
+    _validate_patch_records(patches)
+    value = manifest.to_metadata()
+    objects = {item["object_id"]: item for item in value["objects"]}
+    writes = []
+    for patch in patches:
+        item = objects.get(patch["object_id"])
+        if item is None:
+            raise ValueError("environment_composition.patch_target_missing")
+        path = patch["path"]
         if path[0] == "geometry":
-            if type(replacement) not in (int, float) or (key in {"width", "length"} and replacement <= 0):
-                raise ValueError("environment_composition.patch_value_invalid")
-        elif not isinstance(replacement, str) or replacement not in {"Asphalt", "Concrete", "HardPacked", "SoftDirt", "Water"}:
-            raise ValueError("environment_composition.patch_value_invalid")
-        writes.append((parent, key, replacement))
+            if item["geometry"]["geometry_type"] != "rect":
+                raise ValueError("environment_composition.patch_unit_or_geometry_mismatch")
+            parent, key = item["geometry"]["coordinates"], path[1]
+        else:
+            components = [row for row in item["components"] if row["component_id"] == path[1]
+                          and row["family"] == "surface_material"]
+            if len(components) != 1:
+                raise ValueError("environment_composition.patch_component_mismatch")
+            parent, key = components[0]["attributes"], path[2]
+        if key not in parent or encode_codepoint_finite_json_bytes(parent[key]) != encode_codepoint_finite_json_bytes(patch["expected"]):
+            raise ValueError("environment_composition.patch_precondition_failed")
+        writes.append((parent, key, patch["replacement"]))
     # Every precondition passes before any detached candidate write. Neither
     # failures nor successful publication mutate an input or a previous product.
     for parent, key, replacement in writes:
@@ -273,10 +297,8 @@ def compile_environment_composition(root, *, previous=None):
     order = order_dependencies(nodes, edges)
     if not order.valid:
         raise ValueError("environment_composition.build_cycle")
-    owner = Path(__file__).resolve().parent
-    python_root = owner.parents[1]
-    producer_paths = [*owner.glob("*.py"), owner.parent / "normalization.py", *(python_root / "composition").glob("*.py")]
-    source_pins = {path.relative_to(python_root).as_posix(): raw_sha256(path.read_bytes()) for path in sorted(producer_paths)}
+    python_root = Path(__file__).resolve().parents[2]
+    source_pins = {name: raw_sha256((python_root / name).read_bytes()) for name in sorted(_LINEAGE_V1_PRODUCERS)}
     if previous is not None:
         if not isinstance(previous, CompiledEnvironmentComposition):
             raise TypeError("previous environment composition must be an owned compiled product")
@@ -291,14 +313,15 @@ def compile_environment_composition(root, *, previous=None):
             "key": {"namespace": item.declaration.key.namespace, "local_id": item.declaration.key.local_id,
                     "exact_version": item.declaration.key.exact_version}, "owner": item.declaration.owner_ref,
         } for item in node.inputs]
+        patches = [{"object_id": patch.object_id, "path": list(patch.property_path),
+                    "expected": json.loads(patch.expected_json), "replacement": json.loads(patch.replacement_json),
+                    "unit": patch.unit} for patch in node.patches]
         recipe = _snapshot(name + ".recipe", {
             "owner": COMPOSITION_OWNER, "node": name,
             "operation": node.operation, "manifest_id": node.manifest_id, "producer_sources": source_pins,
             "inputs": [{"selection": selection, "sha256": item.sha256} for selection, item in zip(selections, inputs)],
             "replace_object_ids": list(node.replace_object_ids),
-            "patches": [{"object_id": patch.object_id, "path": list(patch.property_path),
-                         "expected": json.loads(patch.expected_json), "replacement": json.loads(patch.replacement_json),
-                         "unit": patch.unit} for patch in node.patches],
+            "patches": patches,
             "profile": node.projection_profile_id, "product_kinds": list(node.product_kinds),
         })
         old = prior.get(name)
@@ -320,7 +343,7 @@ def compile_environment_composition(root, *, previous=None):
                     raise ValueError(result.rejection_reason)
                 derived = _snapshot(name + ".derived", result.bundle.to_metadata())
         elif node.operation == "patch":
-            output = _patch(manifests[0], node)
+            output = _patch(manifests[0], node, patches)
         else:
             output = _combine(manifests, node)
         _manifest(output)
@@ -380,7 +403,7 @@ def verify_composition_lineage(evidence: dict, *, selection: Declaration, manife
              and build["owner"] == COMPOSITION_OWNER and build["no_runtime_admission"] is True
              and isinstance(recipes, list) and recipes and isinstance(build["nodes"], list)
              and len(build["nodes"]) == len(recipes) and isinstance(producers, dict)
-             and "scenario/environment_substrate/composition.py" in producers
+             and _LINEAGE_V1_PRODUCERS <= producers.keys()
              and all(name and _digest(pin) for name, pin in producers.items()))
     outputs, leaves, referenced = {}, {}, set()
     for row, recipe in zip(build["nodes"], recipes):
@@ -397,6 +420,10 @@ def verify_composition_lineage(evidence: dict, *, selection: Declaration, manife
                  and isinstance(op, str) and (_digest(row["derived_sha256"]) if op == "derive" else row["derived_sha256"] is None))
         _validate_operation(op, len(recipe["inputs"]), recipe["manifest_id"], recipe["replace_object_ids"],
                             recipe["patches"], recipe["profile"], recipe["product_kinds"])
+        try:
+            _validate_patch_records(recipe["patches"])
+        except ValueError as exc:
+            raise ValueError("environment_composition.invalid_lineage") from exc
         for item in recipe["inputs"]:
             _require(isinstance(item, dict) and set(item) == {"selection", "sha256"} and _digest(item["sha256"])
                      and isinstance(item["selection"], dict))

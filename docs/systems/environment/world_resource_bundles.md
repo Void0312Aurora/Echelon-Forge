@@ -194,8 +194,10 @@ build record, selected source keys/owners/digests, ordered inputs and operations
 patch preconditions, generator code fingerprints, intermediate output digests
 and normalized World manifest digest. Each recipe commits the common producer
 inventory, stored once. World verification checks the exact publication pair,
-recipe digests, typed edges and prerequisite-first reachable closure including
-shared branches. A changed recipe with equal output invalidates the World
+recipe digests, required v1 producer names, patch paths, units and replacement
+values, and the prerequisite-first closure of typed edges including shared
+branches. It does not compare historical hashes with current source files or
+recheck patch preconditions against unretained inputs. A changed recipe with equal output invalidates the World
 manifest recipe, not consumers of identical verified manifest bytes. Process-local
 cache reuse requires the original issued inventory, not a reconstructed dataclass.
 
