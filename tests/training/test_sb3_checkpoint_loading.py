@@ -883,6 +883,187 @@ def test_trained_resource_drives_actual_world_batch_native_execution_after_sourc
         env.close()
 
 
+@pytest.mark.parametrize("route", ["single", "batched", "replaced-before-worker", "replaced-before-batch",
+                                   "wrong-spaces", "pair", "missing-pin", "replaced-sidecar",
+                                   "receipt:single", "receipt:batched", "receipt:pair", "receipt:replaced-sidecar",
+                                   "receipt:replaced-before-batch", "receipt:conflicting", "receipt:stale",
+                                   "receipt:diagnostic", "receipt:algorithm"])
+def test_locked_frozen_leader_consumes_trained_model_and_rechecks_each_loader(tmp_path, monkeypatch, route):
+    from copy import deepcopy
+    from dataclasses import asdict
+
+    import train
+    from python.env_config import resolve_env_settings
+    from python.experiment.resolved_input_lock import InputLockError
+    from python.rl.policy_algo.policies import HierarchicalMoEExecutionPolicy
+    from python.rl.policy_algo.ppo_adaptive_kl import AdaptiveKLPPO
+    from python.rl.runtime.leader_batched_vec_env import LeaderBatchedVecEnv
+    from python.rl.runtime.world_batch.vec_env import WorldBatchVecEnv
+    from tests.training.test_train_entry_test_only_smoke import SMOKE_TRAIN_CONFIG
+    from tests.training.test_training_input_lock import _file_pin, _leader_factory, _leader_lock, _training_handoff_inputs
+
+    torch.set_num_threads(1)
+    scenario, _ = _training_handoff_inputs(tmp_path, monkeypatch, False)
+    config = deepcopy(SMOKE_TRAIN_CONFIG)
+    policy_kwargs = {"net_arch": {"pi": [16], "vf": [16]}}
+    receipt_mode = route.startswith("receipt:")
+    route = route.removeprefix("receipt:")
+    pair = route in ("pair", "missing-pin", "replaced-sidecar")
+    if pair:
+        scenario.write_text(json.dumps({**json.loads(scenario.read_bytes()), "domain": "air_combat"}))
+        config["env"].update(action_mode="air_combat_hybrid_v1", include_proprio=False)
+        config.update(algo="AdaptiveKLPPO", policy="HierarchicalMoEExecutionPolicy")
+        policy_kwargs.update(hybrid_action_spec="air_combat_hybrid_v1", hybrid_event_head_lr_scale=1.0,
+                             launch_decision_contract_version="launch_decision_owner_v1",
+                             launch_decision_mode="direct_boundary_v1_strict")
+    config["hyperparameters"]["policy_kwargs"] = policy_kwargs
+    path = tmp_path / "leader-execution.zip"
+    source_env = WorldBatchVecEnv(scenario_path=str(scenario), n_envs=1,
+                                  **resolve_env_settings(config, SimpleNamespace()))
+    try:
+        algo = AdaptiveKLPPO if pair else PPO
+        model = algo(HierarchicalMoEExecutionPolicy if pair else "MultiInputPolicy", source_env,
+                     n_steps=2, batch_size=2, n_epochs=1, seed=53, policy_kwargs=policy_kwargs, device="cpu")
+        model.learn(4)
+        kind = "nonfinite_probe_abort" if route == "diagnostic" else "final"
+        produced = train._save_training_checkpoint(str(path), model, config, save_kind=kind)
+    finally:
+        source_env.close()
+    if route == "wrong-spaces":
+        config["env"]["action_mode"] = "takeoff4"
+    execution = tmp_path / "execution.json"
+    execution.write_text(json.dumps(config))
+    pins = {"config_pin": _file_pin(execution), "model_pin": asdict(produced.model_pin)}
+    if pair and route != "missing-pin":
+        pins["sidecar_pin"] = asdict(produced.sidecar_pin)
+    receipt = receipt_path(str(path))
+    if receipt_mode:
+        pins = {"config_pin": _file_pin(execution), "receipt_pin": _file_pin(receipt)}
+        if route == "conflicting":
+            pins["model_pin"] = asdict(produced.model_pin)
+        if route == "stale":
+            receipt.write_bytes(receipt.read_bytes() + b" ")
+    backend = "batched" if route in ("batched", "replaced-before-batch", "pair") else "single"
+    boot, compiled = _leader_lock(tmp_path, scenario, execution, backend=backend, model=path, pins=pins,
+                                  algo=("AdaptiveKLPPO" if route == "algorithm" else "auto")
+                                  if receipt_mode else config["algo"])
+    errors = {"conflicting": "pin_inventory", "stale": "receipt_pin_mismatch",
+              "diagnostic": "diagnostic_only", "algorithm": "receipt_algorithm_mismatch"}
+    if route in errors:
+        with pytest.raises(InputLockError, match=errors[route]):
+            _leader_factory(tmp_path, monkeypatch, boot)
+        return
+
+    def replace():
+        path.write_bytes(b"no longer the admitted model")
+
+    if route == "replaced-before-batch":
+        original = LeaderBatchedVecEnv._build_batch_predictor
+
+        def replace_before_predictor(env):
+            replace()
+            return original(env)
+
+        monkeypatch.setattr(LeaderBatchedVecEnv, "_build_batch_predictor", replace_before_predictor)
+    if route == "missing-pin":
+        with pytest.raises(InputLockError, match="execution_pin_inventory"):
+            _leader_factory(tmp_path, monkeypatch, boot)
+        return
+    if route == "wrong-spaces":
+        with pytest.raises(ValueError, match="selected runtime spaces"):
+            _leader_factory(tmp_path, monkeypatch, boot)
+        return
+    if route == "replaced-sidecar":
+        with pytest.raises(ValueError, match="sidecar_pin_mismatch"):
+            _leader_factory(tmp_path, monkeypatch, boot, after_admission=lambda: (
+                path.with_suffix(".launch_decision.json").write_bytes(b"changed after preflight")
+            ))
+        return
+    if route.startswith("replaced-"):
+        with pytest.raises(ValueError, match="model_pin_mismatch"):
+            _leader_factory(tmp_path, monkeypatch, boot,
+                            after_admission=replace if route == "replaced-before-worker" else None)
+        return
+    env = _leader_factory(tmp_path, monkeypatch, boot, after_admission=receipt.unlink if receipt_mode else None)
+    try:
+        if receipt_mode:
+            assert not receipt.exists()  # Workers receive detached producer facts, not the locator.
+        replace()
+        if pair:
+            path.with_suffix(".launch_decision.json").unlink()
+        execution.unlink()
+        scenario.unlink()
+        env.reset()
+        if backend == "batched":
+            assert env._batch_predictor is not None
+            world = env._shared_execution_group.world_vec
+            loaded = env._batch_predictor.model
+        else:
+            world = env.envs[0].env._exec_runtime.world_vec
+            loaded = env.envs[0].env._exec_policy.model
+        assert world._compiled_scenario is compiled
+        if receipt_mode:
+            assert type(loaded) is type(model) and loaded.num_timesteps == 4
+        for key, value in model.policy.state_dict().items():
+            assert torch.equal(value, loaded.policy.state_dict()[key])
+        _, rewards, _, _ = env.step(np.zeros((boot.n_envs, *env.action_space.shape), dtype=np.float32))
+        assert np.isfinite(rewards).all()
+        assert world.runtime_facade.native_snapshot_facts().step >= 1
+    finally:
+        env.close()
+
+
+def test_leader_training_entry_uses_locked_world_without_an_explicit_backend_flag(tmp_path, monkeypatch):
+    import sys
+    from copy import deepcopy
+
+    import train
+    from python.training import vec_env_factory
+    from python.training.input_lock import admit_training_input_lock
+    from tests.training.test_train_entry_test_only_smoke import SMOKE_TRAIN_CONFIG
+    from tests.training.test_training_input_lock import _file_pin, _lock_handoff_config, _training_handoff_inputs
+
+    scenario, _ = _training_handoff_inputs(tmp_path, monkeypatch, "retained-world")
+    execution = tmp_path / "execution.json"
+    execution.write_text(json.dumps(SMOKE_TRAIN_CONFIG))
+    config = deepcopy(SMOKE_TRAIN_CONFIG)
+    config.pop("env")
+    config.update(agent_layer="leader", runtime={}, leader_env={
+        "execution_train_config": str(execution), "decision_interval_steps": 1,
+    })
+    compiled = _lock_handoff_config(tmp_path, scenario, config, extra_dependencies={
+        "leader_execution": {"config_pin": _file_pin(execution)},
+    })
+    config_path = tmp_path / "leader.json"
+    config_path.write_text(json.dumps(config))
+    monkeypatch.setattr(sys, "argv", ["train.py", "--train_config", str(config_path), "--scenario", str(scenario),
+                                     "--seed", "239", "--run_name", "entry", "--output_base", str(tmp_path)])
+    prepare = train.prepare_training_bootstrap
+    learn = PPO.learn
+    seen = []
+
+    def bootstrap(args):
+        value = prepare(args)
+        value.log_dir = None
+        return value
+
+    def observe(model, *args, **kwargs):
+        leader = model.get_env().envs[0].env
+        assert leader._exec_runtime.world_vec._compiled_scenario is compiled
+        execution.unlink()
+        result = learn(model, *args, **kwargs)
+        seen.append(model.num_timesteps)
+        return result
+
+    monkeypatch.setattr(vec_env_factory, "admit_training_input_lock",
+                        lambda value: admit_training_input_lock(value, repo_root=tmp_path))
+    monkeypatch.setattr(train, "prepare_training_bootstrap", bootstrap)
+    monkeypatch.setattr(PPO, "learn", observe)
+    assert train.main() == 0
+    assert seen == [2]
+    assert load_execution_policy(str(tmp_path / "entry" / "final_model.zip"), algo_name="PPO").num_timesteps == 2
+
+
 def test_receipt_last_member_failure_restores_previous_model_sidecar_and_receipt(tmp_path, monkeypatch):
     import os
     import train

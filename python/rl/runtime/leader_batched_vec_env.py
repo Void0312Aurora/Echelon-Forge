@@ -9,6 +9,7 @@ import torch
 from stable_baselines3.common.vec_env import DummyVecEnv
 
 from python.rl.runtime.simulation_provider import load_execution_policy
+from python.rl.sb3_checkpoint_resource import SB3CheckpointReceipt, SB3CheckpointSelection
 from python.rl.runtime.execution_runtime import unwrap_nested_env
 from .leader_world_batch_runtime import LeaderWorldBatchExecutionRuntimeGroup
 
@@ -27,10 +28,15 @@ class ExecutionBatchPredictor:
         algo_name: str = "auto",
         device: str = "cuda",
         use_autocast: bool = True,
+        resource_selection: SB3CheckpointSelection | SB3CheckpointReceipt | None = None,
+        expected_config: dict[str, Any] | None = None,
     ) -> None:
         self.device = str(device or "cuda")
         self.use_autocast = bool(use_autocast)
-        self.model = load_execution_policy(model_path, algo_name=algo_name, device=self.device)
+        self.model = load_execution_policy(
+            model_path, algo_name=algo_name, device=self.device,
+            resource_selection=resource_selection, expected_config=expected_config,
+        )
         self.policy = self.model.policy
         self.policy.set_training_mode(False)
 
@@ -122,6 +128,8 @@ class LeaderBatchedVecEnv(DummyVecEnv):
         algo_name = getattr(env0, "execution_algo", "auto")
         if not model_path:
             return None
+        selection = getattr(env0, "execution_model_selection", None)
+        config = env0.load_execution_config() if selection is not None else None
         for wrapped_env in self.envs[1:]:
             env = self._leader_env(wrapped_env)
             if str(getattr(env, "execution_backend", "")) != "frozen_model":
@@ -130,8 +138,14 @@ class LeaderBatchedVecEnv(DummyVecEnv):
                 return None
             if getattr(env, "execution_algo", "auto") != algo_name:
                 return None
+            if getattr(env, "execution_model_selection", None) != selection:
+                return None
+            if selection is not None and env.load_execution_config() != config:
+                return None
         return ExecutionBatchPredictor(
             model_path,
+            resource_selection=selection,
+            expected_config=config,
             algo_name=str(algo_name or "auto"),
             device=self.execution_device,
             use_autocast=self.execution_use_autocast,

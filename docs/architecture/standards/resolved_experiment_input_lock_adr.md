@@ -102,7 +102,7 @@ composition authority or telemetry bus is introduced.
 The `execution` and `cooperative_execution` training factories pass the exact
 admitted `CompiledScenario` to `WorldBatchVecEnv` and `CooperativeWorldBatchVecEnv`,
 respectively. Both check source identity and freshness before native construction.
-Setup and slot resets use that selection without
+Setup, slot resets and the initial action bias use that selection without
 recompiling the admitted path.
 Preflight compares canonical targets but compiles the invoked root locator, so
 the compiler can still detect a retargeted alias. An edit between admission and
@@ -216,9 +216,18 @@ Select the projection with `runtime.production_evidence.resolved_input_lock_path
 or the earlier direct `runtime.resolved_input_lock_path`. A sibling evidence
 object does not shadow a direct path. Both paths together, blank or null values
 and non-object evidence are errors. Omission preserves ordinary path selection.
+The [leader factory](../../../python/training/README.md#locked-leader-workers) uses the
+existing owner dependency map for `leader_execution`. It hands the admitted
+scenario and detached execution configuration to each worker. The optional
+shared WorldBatch requires the same admitted compilation across its workers.
+The parent verifies the selected frozen ZIP and any required sidecar before
+launch; each loader checks the pins again on its actual bytes. This does not
+change the v1 lock format or select a checkpoint for the outer learner.
 
-Preflight checks the effective configuration, seed, world count, environment
-settings, scenario path and ScenarioCompiler dependency closure. Root identity and the entire
+For all three factories, preflight checks the effective configuration,
+seed, world count (not flattened slots), environment settings, scenario path
+and ScenarioCompiler dependency closure. Inactive launch translation preserves
+absent keys rather than inserting empty hyperparameter or policy objects. Root identity and the entire
 scenario-family dependency subset must match; unrelated owner references remain
 in the lock without being consumed by this scenario preflight. This is an
 invocation check, not an exclusive lease over later file reads or a guarantee
@@ -226,8 +235,9 @@ that independently recompiling runtime consumers observe no subsequent change.
 Evidence transport paths are
 excluded from the configuration comparison. Rejection here means the current
 invocation does not match the experiment owner's lock; acceptance does not
-establish native execution, completion or comparability. The opt-in native training binding below extends this preflight to the current
-WorldBatch execution owner. Receipt-bound full Air repeat/A-B runs on a CUDA-capable GPU host remain
+establish native execution, completion or comparability. The native training
+recorder described below is historical, not part of the current preflight.
+Receipt-bound full Air repeat/A-B runs on a CUDA-capable GPU host remain
 a separate execution gate.
 
 Historical qualification checkpoint notes (`docs/architecture/work/issues/rfc_qualified_composition_implementation.md`, retired to Git history in PRs `#355`–`#358`) remain recoverable via `git log`. Lifecycle remains proposed; this checkpoint does not establish owner approval or production admission.

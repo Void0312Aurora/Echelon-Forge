@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 import math
 import time
 from numbers import Real
@@ -328,6 +329,8 @@ class LeaderRuntimeFacadeMixin:
         return resolve_execution_env_spec(self)
 
     def load_execution_config(self) -> dict[str, Any]:
+        if getattr(self, "_execution_config", None) is not None:
+            return deepcopy(self._execution_config)
         return load_json_dict(self.execution_train_config)
 
     @staticmethod

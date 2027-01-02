@@ -361,6 +361,14 @@ def build_cooperative_world_batch_vec_env(bootstrap: TrainingBootstrap):
 
 def build_leader_vec_env(bootstrap: TrainingBootstrap):
     """Build the leader-layer vec env via SB3 `make_vec_env` and the resolved backend."""
+    admission = admit_training_input_lock(bootstrap)
+    if bootstrap.runtime_cfg.get("execution_world_batch_runtime", True) is not True:
+        raise ValueError("Leader execution requires execution_world_batch_runtime=True")
+    admitted_inputs = {} if admission is None else {
+        "compiled_scenario": admission.compiled_scenario,
+        "execution_config": admission.leader_execution_config,
+        "execution_model_selection": admission.leader_model_selection,
+    }
     deps = load_training_dependencies()
     train_config = bootstrap.train_config
     runtime_cfg = bootstrap.runtime_cfg
@@ -386,6 +394,7 @@ def build_leader_vec_env(bootstrap: TrainingBootstrap):
         n_envs=n_envs,
         env_kwargs={
             "scenario_path": bootstrap.scenario_path,
+            **admitted_inputs,
             "decision_interval_steps": int(leader_cfg.get("decision_interval_steps", 20)),
             "execution_backend": str(leader_cfg.get("execution_backend", "scripted")),
             "execution_train_config": leader_cfg.get("execution_train_config"),
@@ -405,7 +414,7 @@ def build_leader_vec_env(bootstrap: TrainingBootstrap):
             "approach_gate_distance_m": float(leader_cfg.get("approach_gate_distance_m", 18000.0)),
             "approach_gate_cross_m": float(leader_cfg.get("approach_gate_cross_m", 3500.0)),
             "approach_gate_heading_error_deg": float(leader_cfg.get("approach_gate_heading_error_deg", 85.0)),
-            "execution_world_batch_runtime": bool(runtime_cfg.get("execution_world_batch_runtime", False)),
+            "execution_world_batch_runtime": True,
             "execution_world_batch_threads": runtime_cfg.get("execution_world_batch_threads"),
             "execution_torch_threads": (
                 None if leader_execution_torch_threads is None else int(leader_execution_torch_threads)

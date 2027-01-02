@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from contextlib import ExitStack
+from copy import deepcopy
 import os
 from typing import Any
 
@@ -80,6 +82,9 @@ else:
             execution_world_batch_threads: int | None = None,
             execution_runtime: Any | None = None,
             execution_provider: LeaderExecutionProvider | None = None,
+            compiled_scenario: Any | None = None,
+            execution_config: dict[str, Any] | None = None,
+            execution_model_selection: Any | None = None,
             collect_step_timing: bool = False,
         ):
             super().__init__()
@@ -87,7 +92,12 @@ else:
                 self._execution_provider = execution_provider
             if self._execution_provider is None:
                 raise ValueError("LeaderTrainingEnv requires an explicitly assembled execution provider")
+            if execution_runtime is not None and compiled_scenario is not None:
+                raise ValueError("compiled_scenario cannot replace the scenario of an injected execution runtime")
             self.scenario_path = os.path.abspath(str(scenario_path))
+            self.compiled_scenario = compiled_scenario
+            self._execution_config = deepcopy(execution_config)
+            self.execution_model_selection = execution_model_selection
             self.decision_interval_steps = max(1, int(decision_interval_steps))
             self.execution_backend = str(execution_backend).strip().lower() or "scripted"
             self.execution_train_config = (
@@ -145,7 +155,12 @@ else:
                 if execution_runtime is not None
                 else self._build_execution_runtime()
             )
-            self._exec_policy = self._build_execution_policy()
+            # A rejected checkpoint must not strand the newly constructed native runtime.
+            with ExitStack() as pending:
+                if execution_runtime is None:
+                    pending.callback(self._close_execution_runtime, self._exec_runtime)
+                self._exec_policy = self._build_execution_policy()
+                pending.pop_all()
             tasking_loader = getattr(self.unwrapped, "loader", None)
             # Deferred: profile-dispatch factories stay python.rl-resident (see I24/I27).
             from python.rl.tasking.bridge import (
