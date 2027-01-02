@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import gymnasium as gym
 import numpy as np
@@ -25,7 +26,7 @@ from python.rl.policy_checkpoint import (
     write_sb3_launch_decision_sidecar,
 )
 from python.rl.runtime.simulation_provider import load_execution_policy
-from python.rl.sb3_checkpoint_resource import SB3CheckpointSelection
+from python.rl.sb3_checkpoint_resource import SB3CheckpointReceipt, SB3CheckpointSelection, receipt_path
 
 
 class _TrainingEnv(gym.Env):
@@ -121,6 +122,277 @@ def test_trained_pair_loads_exact_weights_optimizer_and_predictions_with_indepen
         assert any(not torch.equal(value, source.policy.state_dict()[key]) for key, value in original.items())
     finally:
         env.close()
+
+
+def _configure_training_entry(tmp_path, monkeypatch, *, early_stop=None, init_from=None):
+    import train
+    from stable_baselines3.common.callbacks import CallbackList, CheckpointCallback
+    from stable_baselines3.common.vec_env import DummyVecEnv
+    from python.training_callbacks import RewardPlateauEarlyStopCallback
+
+    torch.set_num_threads(1)
+    vec = DummyVecEnv([_TrainingEnv])
+    config = {
+        "algo": "PPO", "policy": "MlpPolicy", "total_timesteps": 8,
+        "hyperparameters": {"n_steps": 4, "batch_size": 4, "n_epochs": 1, "device": "cpu"},
+    }
+    if early_stop is not None:
+        config["early_stop"] = {"enabled": True, "min_timesteps": 0, **early_stop}
+    args = SimpleNamespace(
+        test_only=False, resume_path=None, init_from=init_from,
+        no_init_safe_action_bias=True, nonfinite_probe=False, nonfinite_probe_report=None,
+        nonfinite_probe_history=None, diagnostics=False,
+    )
+    bootstrap = SimpleNamespace(
+        train_config=config, agent_layer="execution", env_settings={}, scenario_path="scene.json",
+        train_cfg_path=str(tmp_path / "config.json"), exp_dir=str(tmp_path), run_name="training",
+        ckpt_dir=str(tmp_path), log_dir=None, training_seed=23, n_envs=1,
+    )
+    monkeypatch.setattr(train, "build_train_arg_parser", lambda: SimpleNamespace(parse_args=lambda: args))
+    monkeypatch.setattr(train, "prepare_training_bootstrap", lambda _: bootstrap)
+    monkeypatch.setattr(train, "print_training_bootstrap_summary", lambda _: None)
+    monkeypatch.setattr(train, "warn_execution_visual_rollout_memory", lambda _: None)
+    monkeypatch.setattr(train, "build_execution_world_batch_vec_env", lambda _: vec)
+    monkeypatch.setattr(train, "load_training_dependencies", lambda: SimpleNamespace(
+        PPO=PPO, CallbackList=CallbackList, CheckpointCallback=CheckpointCallback,
+        RewardPlateauEarlyStopCallback=RewardPlateauEarlyStopCallback, NonFiniteProbeError=FloatingPointError,
+    ))
+    return train, vec, config
+
+
+@pytest.mark.parametrize("change", ["historical", "removed", "substituted", "disabled"])
+def test_best_export_uses_only_this_training_invocations_successful_selection(tmp_path, monkeypatch, change):
+    train, vec, _ = _configure_training_entry(tmp_path, monkeypatch, early_stop={
+        "check_every_timesteps": 100 if change == "historical" else 4,
+        "export_best_as_final": change != "disabled",
+    })
+    best = tmp_path / "best_ema_model.zip"
+    final = tmp_path / "final_model.zip"
+    prior = PPO("MlpPolicy", vec, n_steps=4, batch_size=4, seed=7, device="cpu")
+    prior.save(best)
+    history = best.read_bytes()
+    final.write_bytes(b"previous final")
+    learn = PPO.learn
+
+    def finish(model, *args, **kwargs):
+        result = learn(model, *args, **kwargs)
+        if change == "historical":
+            assert best.read_bytes() == history
+        else:
+            assert best.read_bytes() != history
+            if change == "removed":
+                best.unlink()
+            else:
+                # Another valid same-shape checkpoint, not a corrupt ZIP.
+                best.write_bytes(history)
+        return result
+
+    monkeypatch.setattr(PPO, "learn", finish)
+    if change in {"removed", "substituted"}:
+        with pytest.raises(FileNotFoundError if change == "removed" else ValueError,
+                           match="best_ema_model" if change == "removed" else "model_pin_mismatch"):
+            train.main()
+        assert final.read_bytes() == b"previous final"
+    else:
+        assert train.main() == 0
+        assert load_sb3_policy(str(final), algo="PPO", device="cpu").num_timesteps == 8
+        assert best.read_bytes() == history
+
+
+@pytest.mark.parametrize("spelling", ["parent", "symlink"])
+def test_training_save_accepts_selected_output_directory(tmp_path, monkeypatch, spelling):
+    import train
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    monkeypatch.chdir(workspace)
+    runs = tmp_path / "runs"
+    (runs / "experiment").mkdir(parents=True)
+    output = Path("..") / "runs"
+    if spelling == "symlink":
+        output = workspace / "run-link"
+        output.symlink_to(runs, target_is_directory=True)
+
+    torch.set_num_threads(1)
+    env, model, _, _, config = _train_pair(tmp_path)
+    try:
+        selected = train._save_training_checkpoint(str(output / "experiment" / "final_model"), model, config)
+        saved = runs / "experiment" / "final_model.zip"
+        assert selected == SB3CheckpointSelection(_pin(saved), _pin(saved.with_suffix(".launch_decision.json")))
+    finally:
+        env.close()
+
+
+@pytest.mark.parametrize("route", ["periodic", "best"])
+@pytest.mark.parametrize("fault", ["zip", "sidecar", "install"])
+def test_failed_training_replacement_preserves_both_previous_members(tmp_path, monkeypatch, route, fault):
+    import train
+    import os
+    from stable_baselines3.common.callbacks import CheckpointCallback
+    from python.training_callbacks import RewardPlateauEarlyStopCallback
+
+    torch.set_num_threads(1)
+    env, model, path, sidecar, config = _train_pair(tmp_path)
+    try:
+        saved = tmp_path / ("model_12_steps.zip" if route == "periodic" else "best_ema_model.zip")
+        companion = saved.with_suffix(".launch_decision.json")
+        saved.write_bytes(path.read_bytes())
+        companion.write_bytes(sidecar.read_bytes())
+        previous = SB3CheckpointSelection(_pin(saved), _pin(companion))
+        model.learn(4, reset_num_timesteps=False)
+        deps = SimpleNamespace(CheckpointCallback=CheckpointCallback,
+                               RewardPlateauEarlyStopCallback=RewardPlateauEarlyStopCallback)
+        if route == "periodic":
+            callback = train._build_launch_decision_checkpoint_callback(
+                deps, save_freq=1, save_path=str(tmp_path), train_config=config,
+            )
+            save = callback.on_step
+        else:
+            callback = train._build_reward_plateau_checkpoint_callback(
+                deps, train_config=config, best_model_path=str(saved),
+            )
+            save = callback._save_best_model
+        callback.init_callback(model)
+
+        def fail_after_zip(self, destination, *args, **kwargs):
+            actual_save(self, destination, *args, **kwargs)
+            raise OSError("failed ZIP close")
+
+        def fail_manifest(*args, **kwargs):
+            raise OSError("failed sidecar construction")
+
+        def fail_install(src, dst):
+            if Path(dst) == companion and Path(src).parent.name == "stage":
+                assert _pin(saved) != previous.model_pin
+                raise OSError("failed second member installation")
+            return replace(src, dst)
+
+        actual_save = type(model).save
+        replace = os.replace
+        with monkeypatch.context() as patch:
+            if fault == "zip":
+                patch.setattr(type(model), "save", fail_after_zip)
+            elif fault == "install":
+                patch.setattr(os, "replace", fail_install)
+            else:
+                patch.setattr("python.rl.policy_checkpoint.build_launch_decision_checkpoint_envelope", fail_manifest)
+            with pytest.raises(OSError, match="failed"):
+                save()
+        if route == "best":
+            assert callback.best_selection is None
+        assert SB3CheckpointSelection(_pin(saved), _pin(companion)) == previous
+        assert load_sb3_policy(str(saved), algo="AdaptiveKLPPO", device="cpu", expected_config=config,
+                               resource_selection=previous).num_timesteps == 8
+        save()
+        assert load_sb3_policy(str(saved), algo="AdaptiveKLPPO", device="cpu", expected_config=config).num_timesteps == 12
+        if route == "best":
+            current = callback.best_selection
+            assert current == SB3CheckpointSelection(_pin(saved), _pin(companion))
+            companion.write_bytes(companion.read_bytes() + b"\n")
+            with pytest.raises(ValueError, match="sidecar_pin_mismatch"):
+                load_sb3_policy(str(saved), algo="AdaptiveKLPPO", device="cpu", expected_config=config,
+                                resource_selection=current)
+            callback.on_training_start({}, {})
+            assert callback.best_selection is None
+        assert not list(tmp_path.glob(".runtime-artifacts-*"))
+    finally:
+        env.close()
+
+
+def test_best_ema_producer_writes_required_pair_and_propagates_member_failure(tmp_path, monkeypatch):
+    import train
+    from python.training_callbacks import RewardPlateauEarlyStopCallback
+
+    torch.set_num_threads(1)
+    env, source, _path, _sidecar, config = _train_pair(tmp_path)
+    try:
+        selected = tmp_path / "best_ema_model.zip"
+        callback = train._build_reward_plateau_checkpoint_callback(
+            SimpleNamespace(RewardPlateauEarlyStopCallback=RewardPlateauEarlyStopCallback),
+            train_config=config, best_model_path=str(selected),
+        )
+        callback.init_callback(source)
+        callback._save_best_model()
+        assert not receipt_path(str(selected)).exists()
+        sidecar = selected.with_suffix(".launch_decision.json")
+        loaded = load_sb3_policy(
+            str(selected), algo="AdaptiveKLPPO", device="cpu", expected_config=config,
+            resource_selection=SB3CheckpointSelection(_pin(selected), _pin(sidecar)),
+        )
+        assert loaded.num_timesteps == source.num_timesteps
+        assert sidecar.read_bytes() == _sidecar.read_bytes()
+        first = callback.best_selection
+        assert first == SB3CheckpointSelection(_pin(selected), _pin(sidecar))
+        sidecar.unlink()
+        with pytest.raises(LaunchDecisionMigrationError, match="missing launch-decision"):
+            load_sb3_policy(str(selected), algo="AdaptiveKLPPO", device="cpu", expected_config=config)
+
+        def failed_write(*args, **kwargs):
+            raise OSError("selected checkpoint member write failed")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(source, "save", failed_write)
+            with pytest.raises(OSError, match="member write failed"):
+                callback._save_best_model()
+        with monkeypatch.context() as patch:
+            patch.setattr("python.rl.policy_checkpoint.build_launch_decision_checkpoint_envelope", failed_write)
+            with pytest.raises(OSError, match="member write failed"):
+                callback._save_best_model()
+        assert callback.best_selection == first
+    finally:
+        env.close()
+
+
+@pytest.mark.parametrize("outcome", ["final", "interrupt", "probe"])
+def test_periodic_and_exit_checkpoints_keep_their_own_names_and_cadence(tmp_path, monkeypatch, outcome):
+    train, vec, config = _configure_training_entry(tmp_path, monkeypatch)
+    config["save_freq"] = 3
+    learn = PPO.learn
+    closed = []
+    close = vec.close
+
+    def close_once():
+        closed.append(True)
+        close()
+
+    def finish(model, *args, **kwargs):
+        result = learn(model, *args, **kwargs)
+        if outcome == "interrupt":
+            raise KeyboardInterrupt
+        if outcome == "probe":
+            raise FloatingPointError("injected training probe")
+        return result
+
+    monkeypatch.setattr(PPO, "learn", finish)
+    monkeypatch.setattr(vec, "close", close_once)
+    if outcome == "probe":
+        with pytest.raises(FloatingPointError, match="injected training probe"):
+            train.main()
+    else:
+        assert train.main() == (130 if outcome == "interrupt" else 0)
+    assert closed == [True]
+    exit_name = {"final": "final_model", "interrupt": "interrupted_model", "probe": "nonfinite_probe_abort_model"}[outcome]
+    paths = {p.stem: p for p in tmp_path.glob("*.zip")}
+    assert set(paths) == {"model_3_steps", "model_6_steps", exit_name}
+    assert not list(tmp_path.glob("*.launch_decision.json"))
+    for name, steps in (("model_3_steps", 3), ("model_6_steps", 6), (exit_name, 8)):
+        path = paths[name]
+        receipt = receipt_path(str(path))
+        if outcome == "probe" and name == exit_name:
+            # The diagnostic abort remains explicitly ineligible for resume.
+            pin = _pin(receipt).digest
+            recorded = SB3CheckpointReceipt.read(str(path), sha256=pin)
+            assert recorded.save_kind == "nonfinite_probe_abort" and recorded.num_timesteps == steps
+            assert recorded.algorithm == "PPO" and recorded.selection == SB3CheckpointSelection(_pin(path))
+            with pytest.raises(ValueError, match="diagnostic_only"):
+                load_sb3_policy(str(path), algo="auto", device="cpu", receipt_sha256=pin)
+            assert path.stat().st_size > 0
+            continue
+        assert not receipt.exists()
+        assert load_sb3_policy(str(path), algo="PPO", device="cpu").num_timesteps == steps
+        strict = load_sb3_policy(str(path), algo="PPO", device="cpu",
+                                 resource_selection=SB3CheckpointSelection(_pin(path)))
+        assert type(strict) is PPO and strict.num_timesteps == steps
 
 
 @pytest.mark.parametrize("route", ["save", "reload", "explicit"])
@@ -286,5 +558,52 @@ def test_trained_resource_drives_actual_world_batch_native_execution_after_sourc
             observation, rewards, _, _ = env.step(action)
             assert np.isfinite(rewards).all()
         assert env.runtime_facade.native_snapshot_facts().step >= 4
+    finally:
+        env.close()
+
+
+def test_receipt_last_member_failure_restores_previous_model_sidecar_and_receipt(tmp_path, monkeypatch):
+    import os
+    import train
+
+    torch.set_num_threads(1)
+    env, model, path, sidecar, config = _train_pair(tmp_path)
+    try:
+        name = str(path)
+        receipt = receipt_path(name)
+        selection = train._save_training_checkpoint(name, model, config, save_kind="best_ema")
+        before = tuple(p.read_bytes() for p in (path, sidecar, receipt))
+        pin = _pin(receipt).digest
+        previous = SB3CheckpointReceipt.read(name, sha256=pin)
+        assert previous.save_kind == "best_ema" and previous.selection == selection
+        assert previous.source_config_fingerprint == launch_decision_config_fingerprint(config)
+        model.learn(4, reset_num_timesteps=False)
+        install = os.replace
+
+        def reject_receipt(src, dst):
+            if Path(dst) == receipt and Path(src).parent.name == "stage":
+                assert _pin(path) != selection.model_pin and _pin(sidecar) != selection.sidecar_pin
+                raise OSError("receipt install failed")
+            return install(src, dst)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "replace", reject_receipt)
+            with pytest.raises(OSError, match="receipt install failed"):
+                train._save_training_checkpoint(name, model, config, save_kind="final")
+        assert tuple(p.read_bytes() for p in (path, sidecar, receipt)) == before
+        loaded = load_sb3_policy(name, algo="PPO_AdaptiveKL", device="cpu", expected_config=config, receipt_sha256=pin)
+        assert loaded.num_timesteps == 8
+        train._save_training_checkpoint(name, model, config, save_kind="final")
+        with pytest.raises(ValueError, match="receipt_pin_mismatch"):
+            load_sb3_policy(name, algo="auto", device="cpu", expected_config=config, receipt_sha256=pin)
+        replacement = load_sb3_policy(name, algo="auto", device="cpu", expected_config=config,
+                                      receipt_sha256=_pin(receipt).digest)
+        assert replacement.num_timesteps == 12 and loaded.num_timesteps == 8
+        observation, _ = env.reset()
+        path.unlink()
+        sidecar.unlink()
+        receipt.unlink()
+        for current in (loaded, replacement):
+            assert np.isfinite(current.predict(observation, deterministic=True)[0]).all()
     finally:
         env.close()

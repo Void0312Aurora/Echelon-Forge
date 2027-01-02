@@ -72,3 +72,31 @@ code and the first agent's nominal altitude and speed, including agents from
 imports or World products. This shared prior precedes episode randomization;
 it is neither per-slot state nor a second read of the scene. Standalone path
 calls to `infer_full_action_safe_defaults` still inspect just the root file.
+
+## Checkpoint publication and selection
+
+Periodic, best-EMA, final and interrupted saves write the ZIP and any required launch-decision sidecar.
+Nonfinite aborts retain a diagnostic receipt that cannot be selected for resume. Producers that need an
+explicit handoff can request `<model>.checkpoint.json` via `prepare_sb3_checkpoint(..., save_kind=...)`.
+Existing receipts still require an independent pin; ordinary saves neither discover nor trust stale receipts.
+
+For periodic, best-EMA, final, interrupted and nonfinite-probe saves, the
+[SB3 owner](../rl/policy_checkpoint.py) prepares the ZIP in memory, checks
+the required PPO members and archive integrity, and prepares a matching v1
+sidecar when the launch surface is active. Budget memory for one serialized
+ZIP in addition to the model. The [training entry](../../train.py) uses the
+[staged publisher](../../tools/maintenance/README.md#local-publication-and-replacement)
+under the experiment lock. Preparation failure leaves the destination alone;
+synchronous installation errors trigger rollback. Inspect the reported recovery
+directory if restoration fails. Serialize access: this is not a crash-atomic
+pair or a concurrent-reader guarantee. Model-only saves leave unrelated files,
+including any adjacent sidecar, untouched.
+
+Best-EMA selection starts empty on each `learn`, including resume. Only a
+successful save records the current member pins. If there was no save, or
+`export_best_as_final` is false, export the current model. Otherwise re-open
+that exact selection: missing or replaced members stop export before replacing
+the final model. A historical best in the same directory is never selected by
+existence alone. `interrupted_model` retains its existing bootstrap behavior;
+`nonfinite_probe_abort_model` remains diagnostic output, not an automatic
+resume source. The standalone sidecar writer still writes **only** metadata.
