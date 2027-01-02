@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -15,12 +16,13 @@ from python.composition.byte_facts import RawFileSnapshot
 from python.composition.declarations import ContentPin
 from python.composition.identity import encode_codepoint_finite_json_bytes
 from python.composition.references import ExplicitReference
-from python.scenario.compiler import compile_world_bundle_scenario
+from python.experiment.resolved_input_lock import project_compiled_scenario_dependencies
+from python.scenario.compiler import ScenarioCompiler, compile_world_bundle_scenario, service
 from python.scenario.world_prefabs import ASSEMBLY_KIND, OUTPUT_ROOT
 from python.scenario.world_resources import RAW_PROFILE, compile_world_resources, read_compiled_world_bundle
 from tests.scenario.test_world_group_prefabs import _group
 from tests.scenario.test_world_resource_bundle import (
-    _bundle, _definition, _resource, _resources,
+    _bundle, _catalog_resources, _definition, _publish, _resource, _resources, _terrain_resources,
 )
 
 
@@ -259,13 +261,14 @@ def _anchor():
 
 def test_environment_change_invalidates_real_derived_position_but_retains_other_branch():
     manifest, rect, plan = _anchor()
-    inputs = _resources()[1:]
+    inputs = _catalog_resources()[1:]
     first = _compile((_resource("environment", "environment.manifest", manifest), *inputs), plan)
     rect["geometry"]["coordinates"]["x"] += 15.0
     changed = (_resource("environment", "environment.manifest", manifest), *inputs)
     incremental = _compile(changed, plan, previous=first)
     assert incremental.manifest.data == _compile(changed, plan).manifest.data
     assert incremental.product("assembled:selected") is first.product("assembled:selected")
+    assert incremental.product("unit_catalog") is first.product("unit_catalog")
     assert incremental.product(OUTPUT_ROOT) is not first.product(OUTPUT_ROOT)
     assert "manifest" in dict(incremental.product(OUTPUT_ROOT).input_pins)
     previous = compile_world_bundle_scenario(first).instantiate()
@@ -275,3 +278,49 @@ def test_environment_change_invalidates_real_derived_position_but_retains_other_
     plan["root"]["object_id"] = "absent"
     with pytest.raises(ValueError, match="rectangle_required"):
         _compile(changed, plan, previous=incremental)
+
+
+def test_selected_terrain_catalog_nested_file_lock_and_independent_native_worlds(tmp_path, monkeypatch):
+    import ef_py
+    from python.simulation.facade_batch import FacadeBatchBackend
+
+    _, rectangle, plan = _anchor()
+    bundle = _compile(_terrain_resources(catalog=True), plan)
+    selection = _publish(tmp_path, bundle)
+    monkeypatch.setattr(service, "REPO_ROOT", str(tmp_path))
+    file = tmp_path / "scenario.json"
+    file.write_text(json.dumps({"world_bundle": selection, "scenario_name": "file-instance"}))
+    compiled = ScenarioCompiler.compile_path(str(file))
+    lock = project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+    assert set(lock) == {file.name, selection["manifest_file"], *selection["payload_files"]}
+    other = compile_world_bundle_scenario(bundle, scenario_data={"scenario_name": "direct-instance"})
+    assert compiled.runtime_metadata.meta_config == other.runtime_metadata.meta_config
+    assert compiled.entity_count == other.entity_count == 1
+    left = FacadeBatchBackend(compiled_scenario=compiled)
+    right = FacadeBatchBackend(compiled_scenario=other)
+    try:
+        left.seed(101)
+        right.seed(202)
+        first, second = left.reset(), right.reset()
+        xy = rectangle["geometry"]["coordinates"]
+        for obs in (first.observations[0], second.observations[0]):
+            assert (obs.x, obs.y, obs.z) == pytest.approx((xy["x"], xy["y"], 1200))
+            assert obs.health == 73
+        retained = right.facade.read_terrain_elevation(0, 0, 0)
+        assert not left.facade.terrain_elevation_readout_is_current(retained)
+        index = next(i for i, row in enumerate(bundle.products) if row.role == "assembly:selected")
+        selected = tmp_path / selection["payload_files"][index]
+        stamp = selected.stat()
+        selected.write_text('{"operation":"include","inputs":["prefab:missing"]}')
+        os.utime(selected, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        assert not compiled.is_fresh()
+        with pytest.raises(ValueError, match="payload_prerequisite_missing"):
+            ScenarioCompiler.compile_path(str(file))
+        advanced = left.step({key: ef_py.PilotAction() for key in first.entity_keys})
+        assert advanced.observations[0].sim_time > 0
+        assert right.snapshot().observations[0].sim_time == 0
+        assert right.facade.terrain_elevation_readout_is_current(retained)
+    finally:
+        left.close()
+        right.close()
+        ScenarioCompiler.clear_cache()
