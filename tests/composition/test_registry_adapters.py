@@ -207,6 +207,7 @@ def test_provider_only_operations_preserve_dispatch_with_opaque_inputs(monkeypat
     from unittest.mock import Mock
 
     from python.rl.runtime import simulation_provider
+    from python.rl import policy_checkpoint
 
     wrapper_spec = (object(), {"arg": 2})
     wrapper = Mock(return_value=wrapper_spec)
@@ -219,12 +220,10 @@ def test_provider_only_operations_preserve_dispatch_with_opaque_inputs(monkeypat
         "python.rl.runtime.leader_window_runtime": SimpleNamespace(
             LocalLeaderWindowRuntime=local, WorldBatchLeaderWindowRuntime=batched,
         ),
-        "python.rl.policy_algo.ppo_adaptive_kl": SimpleNamespace(
-            AdaptiveKLPPO=SimpleNamespace(load=model_loader),
-        ),
         "python.rl.runtime.world_batch.adapter": SimpleNamespace(RuntimeFacadeAdapter=adapter),
     }
     monkeypatch.setattr(simulation_provider, "import_module", modules.__getitem__)
+    monkeypatch.setattr(policy_checkpoint, "load_sb3_policy", model_loader)
     config = {"arbitrary": "opaque"}
     assert simulation_provider.resolve_execution_wrapper_spec(config) == wrapper_spec
     wrapper.assert_called_once_with(config)
@@ -236,9 +235,16 @@ def test_provider_only_operations_preserve_dispatch_with_opaque_inputs(monkeypat
     )
     assert simulation_provider.create_leader_window_runtime(selected_env) is batched.return_value
     batched.assert_called_once_with(selected_env)
-    path = str(tmp_path / "opaque.zip")
-    assert simulation_provider.load_execution_policy(path, algo_name="AdaptiveKLPPO") is model_loader.return_value
-    model_loader.assert_called_once_with(path[:-4], device="cpu")
+    selection = object()
+    path = tmp_path / "nested" / ".." / "opaque.zip"
+    assert simulation_provider.load_execution_policy(
+        str(path), algo_name="AdaptiveKLPPO", device="cuda:1", fallback_on_error=True,
+        resource_selection=selection, expected_config=config,
+    ) is model_loader.return_value
+    model_loader.assert_called_once_with(
+        str(tmp_path.resolve() / "opaque.zip"), algo="AdaptiveKLPPO", device="cuda:1", fallback_on_error=True,
+        resource_selection=selection, expected_config=config,
+    )
     assert simulation_provider.create_scenario_runtime_adapter(2, opaque=True) is adapter.return_value
     adapter.assert_called_once_with(2, opaque=True)
 
