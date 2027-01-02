@@ -76,12 +76,12 @@ calls to `infer_full_action_safe_defaults` still inspect just the root file.
 ## Cooperative test and evaluation models
 
 [Route dispatch](cooperative_policy_dispatch.py) resolves `cooperative_execution.policy_models`
-for `train.py --test_only`.
+for both `train.py --test_only` and [cooperative evaluation](../../tools/eval/policy_execution_eval.py).
 Use a mapping from route names to paths or objects, or a list of objects with `route`.
 Each object has one `model_path` (`path` is the legacy alias). Paths are absolute or
 relative to the configuration directory. Spell former working-directory or repository
-fallbacks explicitly.
-Routes and resume (including automatic resume) or `--init_from`
+fallbacks explicitly. Evaluation records the selected ZIP locator without searching again.
+Routes and a shared `--model`, resume (including automatic resume) or `--init_from`
 are mutually exclusive. Synchronized multi-policy training remains unsupported.
 
 Path-only routes are trusted local model-only loads, not pinned releases. For a launch
@@ -104,7 +104,9 @@ Existing receipts still require an independent pin; ordinary saves neither disco
 Obtain the digest independently from the trusted producer. Supply
 `--checkpoint_receipt_sha256 <64 lowercase hex digits>` alongside `train.py`
 `--resume_path`, `--init_from` or `--test_only`, or with the single selected
-model in `evaluate.py` or the single-agent mode of `tools/eval/policy_execution_eval.py`.
+model in `evaluate.py` or `tools/eval/policy_execution_eval.py`. For multiple
+models set `receipt_sha256` on each `policy_models` route instead of raw member
+pins or a shared-model option. Launch routes still need their own `expected_config`.
 No mismatch falls back. `auto` selects the recorded algorithm without trying
 another one. Diagnostic abort receipts cannot be loaded. Omitting this option
 keeps the existing trusted path behavior, never trusting an adjacent receipt by
