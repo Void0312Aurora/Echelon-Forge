@@ -80,6 +80,29 @@ def test_training_accepts_its_own_unchanged_aliased_root_lock(tmp_path, target_n
         assert_training_input_lock(bootstrap, repo_root=tmp_path)
 
 
+@pytest.mark.parametrize("target_name", ["actual.json", "actual.payload"])
+def test_training_admission_retains_the_invoked_root_occurrence(tmp_path, target_name):
+    from python.training.input_lock import admit_training_input_lock
+
+    bootstrap, candidate, _ = _locked_training(tmp_path, root_alias_target=target_name)
+    admission = admit_training_input_lock(bootstrap, repo_root=tmp_path)
+    assert admission.digest == candidate.digest
+    selected = Path(bootstrap.scenario_path)
+    target = tmp_path / target_name
+    fact = admission.compiled_scenario.semantic_dependency_facts[0]
+    assert fact.role == "source" and fact.canonical_path == str(target)
+    assert fact.path == str(selected)
+    assert admission.compiled_scenario is ScenarioCompiler.compile_path(str(selected))
+    alternate = tmp_path / "alternate.json"
+    alternate.write_bytes(target.read_bytes())
+    assert selected.is_symlink() and selected.resolve() == target
+    selected.unlink()
+    selected.symlink_to(alternate.name)
+    assert not admission.compiled_scenario.is_fresh()
+    with pytest.raises(InputLockError, match="training_scenario_dependencies_mismatch"):
+        admit_training_input_lock(bootstrap, repo_root=tmp_path)
+
+
 @pytest.mark.parametrize("change", ["extra", "removed", "root"])
 def test_training_lock_rejects_changed_scenario_closure_or_root(tmp_path, change):
     bootstrap, candidate, _ = _locked_training(tmp_path)
@@ -149,6 +172,20 @@ def test_training_lock_rejects_current_invocation_drift(tmp_path, change, reason
         assert_training_input_lock(bootstrap, repo_root=tmp_path)
 
 
+def test_training_preflight_rejects_same_mtime_import_replacement(tmp_path):
+    bootstrap, _candidate, imported = _locked_training(tmp_path)
+    stamp = imported.stat().st_mtime_ns
+    imported.write_text(
+        json.dumps({"entities": [], "meta": {"label": "same-mtime-replacement"}}),
+        encoding="utf-8",
+    )
+    import os
+
+    os.utime(imported, ns=(imported.stat().st_atime_ns, stamp))
+    with pytest.raises(InputLockError, match="training_scenario_dependencies_mismatch"):
+        assert_training_input_lock(bootstrap, repo_root=tmp_path)
+
+
 def test_training_factory_rejects_changed_lock_before_loading_runtime(tmp_path, monkeypatch):
     from python.training import vec_env_factory
 
@@ -170,6 +207,33 @@ def test_training_factory_rejects_changed_lock_before_loading_runtime(tmp_path, 
 
 def test_training_without_a_lock_keeps_existing_path():
     assert assert_training_input_lock(SimpleNamespace(runtime_cfg={})) is None
+
+
+@pytest.mark.parametrize("location", ["direct", "beside-evidence", "duplicate", "blank", "null", "malformed"])
+def test_lock_transport_is_unambiguous_and_never_silently_disabled(tmp_path, location):
+    bootstrap, candidate, _ = _locked_training(tmp_path)
+    runtime = bootstrap.runtime_cfg
+    key = "resolved_input_lock_path"
+    evidence = runtime["production_evidence"]
+    if location in ("direct", "beside-evidence"):
+        runtime[key] = evidence.pop(key)
+        if location == "direct":
+            del runtime["production_evidence"]
+        else:
+            evidence["run_receipt_path"] = "receipt.json"
+        assert assert_training_input_lock(bootstrap, repo_root=tmp_path) == candidate.digest
+        bootstrap.training_seed += 1
+        with pytest.raises(InputLockError, match="training_seed"):
+            assert_training_input_lock(bootstrap, repo_root=tmp_path)
+        return
+    if location == "duplicate":
+        runtime[key] = "other.json"
+    elif location == "malformed":
+        runtime["production_evidence"] = [evidence]
+    else:
+        evidence[key] = None if location == "null" else ""
+    with pytest.raises(InputLockError, match="training_lock_path"):
+        assert_training_input_lock(bootstrap, repo_root=tmp_path)
 
 
 @pytest.mark.parametrize("edit", [False, True])

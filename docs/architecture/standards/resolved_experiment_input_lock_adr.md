@@ -100,12 +100,11 @@ composition authority or telemetry bus is introduced.
 ## Option comparison and implementation checkpoint
 
 The opted-in execution training factory retains the exact admitted
-`CompiledScenario` and passes it into the actual `WorldBatchVecEnv` owner. That
-owner rejects a stale or mismatched product before native construction and uses
-the admitted product for setup/reset; it never recompiles that admitted path.
-A normal changed-mtime edit between admission and construction therefore rejects
-instead of running new input B under input A's lock. The existing same-mtime
-cache policy is unchanged. This is not a filesystem lease, receipt binding or
+`CompiledScenario` and passes it to `WorldBatchVecEnv`. Preflight compares
+canonical targets but compiles the invoked locator, so retargeting a root alias
+invalidates its recorded occurrence. New admissions check the selected World
+manifest and payload bytes in addition to historical v1 dependency profiles.
+This is not a filesystem lease, receipt binding or
 proof of complete training/World continuation; other runtime entry points do not
 acquire this opt-in admission merely by accepting a scenario path.
 
@@ -204,10 +203,13 @@ comparability or production acceptance.
 
 ### Training invocation preflight
 
-When `runtime.production_evidence.resolved_input_lock_path` is supplied, the
-maintained training factory checks the current effective configuration, seed,
-world count, environment settings, scenario path and ScenarioCompiler dependency
-closure before constructing the execution runtime. Root identity and the entire
+Select the projection with `runtime.production_evidence.resolved_input_lock_path`
+or the earlier direct `runtime.resolved_input_lock_path`. A sibling evidence
+object does not shadow a direct path. Both paths together, blank or null values
+and non-object evidence are errors. Omission preserves ordinary path selection.
+
+Preflight checks the effective configuration, seed, world count, environment
+settings, scenario path and ScenarioCompiler dependency closure. Root identity and the entire
 scenario-family dependency subset must match; unrelated owner references remain
 in the lock without being consumed by this scenario preflight. This is an
 invocation check, not an exclusive lease over later file reads or a guarantee
