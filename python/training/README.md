@@ -67,3 +67,8 @@ terrain and optional metadata only to that World. See the [lock and reset tests]
 
 The lock counts worlds, not policy slots. Both WorldBatch factories pass the
 admitted compilation to the environment. Each slot resets from that selection.
+For new policies, the full and hybrid action heads use the compiled mission
+code and the first agent's nominal altitude and speed, including agents from
+imports or World products. This shared prior precedes episode randomization;
+it is neither per-slot state nor a second read of the scene. Standalone path
+calls to `infer_full_action_safe_defaults` still inspect just the root file.

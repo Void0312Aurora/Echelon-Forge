@@ -70,6 +70,7 @@ from python.scenario.compiler import (
 
 from .adapter import RuntimeFacadeAdapter
 from .common import (
+    InitialAgentConditions,
     bind_batch_scenario_resources,
     copy_obs,
     parse_reward_terms_json,
@@ -249,6 +250,7 @@ class WorldBatchVecEnv(
             )
         )
         self._compiled_scenario = select_batch_scenario(self.scenario_path, compiled_scenario)
+        self.initial_agent_conditions = InitialAgentConditions.from_scenario(self._compiled_scenario)
         declared_domain, declared_phase = extract_declared_scenario_composition_options(
             self._compiled_scenario.merged_scenario_data
         )

@@ -129,6 +129,14 @@ def main() -> int:
     bootstrap = prepare_training_bootstrap(args)
     if bootstrap is None:
         return 1
+    try:
+        return _run_training(args, bootstrap)
+    finally:
+        if getattr(bootstrap, "exp_lock", None) is not None:
+            bootstrap.exp_lock.close()
+
+
+def _run_training(args, bootstrap) -> int:
     train_config = bootstrap.train_config
     agent_layer = bootstrap.agent_layer
     env_settings = bootstrap.env_settings
@@ -302,7 +310,10 @@ def main() -> int:
                 print(f"Initializing Parameters From: {init_path}")
                 model.set_parameters(init_path, exact_match=False, device=hyperparams.get("device", "auto"))
             elif agent_layer in {"execution", "cooperative_execution"} and not args.no_init_safe_action_bias:
-                apply_safe_action_bias(model, env_settings["action_mode"], scenario_path, train_config=train_config)
+                apply_safe_action_bias(
+                    model, env_settings["action_mode"], train_config=train_config,
+                    initial_conditions=vec_env.initial_agent_conditions,
+                )
             elif agent_layer == "leader":
                 apply_leader_action_bias(model)
 
@@ -445,12 +456,8 @@ def main() -> int:
             exit_failure_reason = f"training_exception:{type(exc).__name__}"
         raise
     finally:
-        try:
-            if not training_completed:
-                vec_env.close()
-        finally:
-            if getattr(bootstrap, "exp_lock", None) is not None:
-                bootstrap.exp_lock.close()
+        if not training_completed:
+            vec_env.close()
 
     return 0
 

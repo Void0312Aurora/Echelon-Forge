@@ -24,7 +24,7 @@ from python.scenario.compiler import ScenarioCompiler
 from python.training.input_lock import assert_training_input_lock
 
 
-def _locked_training(tmp_path, *, root_alias_target=None):
+def _locked_training(tmp_path, *, root_alias_target=None, hyperparameters=None):
     imported = tmp_path / "imported.json"
     imported.write_text(json.dumps({"entities": [], "meta": {"label": "original"}}))
     scenario = tmp_path / "scenario.json"
@@ -37,6 +37,8 @@ def _locked_training(tmp_path, *, root_alias_target=None):
         except OSError as exc:
             pytest.skip(f"file symlinks unavailable: {exc}")
     config = {"n_envs": 2, "policy": "MultiInputPolicy", "runtime": {"world_batch_vec_env": True}}
+    if hyperparameters is not None:
+        config["hyperparameters"] = hyperparameters
     registry = ExperimentRegistry()
     registry.register_config_base("base", config)
     registry.register_evaluation_protocol(EvaluationProtocol("smoke", "training preflight"))
@@ -325,6 +327,106 @@ def _lock_handoff_config(tmp_path, scenario, config):
     )
     config["runtime"]["production_evidence"] = {"resolved_input_lock_path": str(projection)}
     return compiled
+
+
+@pytest.mark.parametrize("hyperparameters", [None, {"n_steps": 2}], ids=["hyperparameters", "policy_kwargs"])
+def test_inactive_launch_translation_keeps_locked_config_shape(tmp_path, hyperparameters):
+    from python.training.deps import translate_launch_decision_config
+
+    bootstrap, candidate, _ = _locked_training(tmp_path, hyperparameters=hyperparameters)
+    bootstrap.train_config = translate_launch_decision_config(bootstrap.train_config)
+    assert assert_training_input_lock(bootstrap, repo_root=tmp_path) == candidate.digest
+
+
+@pytest.mark.parametrize("command, altitude, velocity, expected", [
+    (3, 10, [9, 12, 0], (0.95, 1.0, 0.0, 0.0)),
+    (3, 10, [9, 12, 1], (0.60, 0.0, 0.0, 0.0)),
+    (0, 51, [0, 0, 0], (0.60, 0.0, 0.0, 0.0)),
+    (4, 1200, [0, 180, 0], (0.45, 1.0, 1.0, 0.0)),
+])
+def test_nominal_conditions_keep_standalone_action_defaults(tmp_path, command, altitude, velocity, expected):
+    from python.rl.runtime.world_batch.common import InitialAgentConditions
+    from python.training.action_bias import apply_safe_action_bias, infer_full_action_safe_defaults
+    from tests.training.test_train_entry_test_only_smoke import SMOKE_SCENARIO
+
+    data = copy.deepcopy(SMOKE_SCENARIO)
+    data["mission_command"]["command_code"] = command
+    first = data["entities"][0]
+    first.update(pos=[0, 0, altitude], vel=velocity)
+    data["entities"].insert(0, dict(first, name="Other", is_agent=False, pos=[0, 0, 4000]))
+    path = tmp_path / "scene.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    conditions = InitialAgentConditions.from_scenario(ScenarioCompiler.compile_path(str(path)))
+    assert conditions.command_code == command
+    assert conditions.altitude_m == altitude
+    assert conditions.speed_mps == pytest.approx(sum(v * v for v in velocity) ** 0.5)
+    assert infer_full_action_safe_defaults(str(path)) == expected
+    with pytest.raises(ValueError, match="exactly one"):
+        apply_safe_action_bias(None, "full", str(path), initial_conditions=conditions)
+
+
+@pytest.mark.parametrize("layer", ["execution", "cooperative_execution"],
+                         ids=["training-extras-execution", "training-extras-cooperative_execution"])
+@pytest.mark.parametrize("source", ["import", "world", "replaced"])
+def test_training_entry_initializes_ppo_from_its_selected_world(tmp_path, monkeypatch, layer, source):
+    import sys
+
+    pytest.importorskip("torch")
+    sb3 = pytest.importorskip("stable_baselines3")
+    import train
+    from python.training import vec_env_factory
+    from python.training.input_lock import admit_training_input_lock
+    from tests.training.test_train_entry_test_only_smoke import SMOKE_TRAIN_CONFIG
+
+    cooperative = layer == "cooperative_execution"
+    edit = {"import": "same-mtime-import", "world": "retained-world", "replaced": False}[source]
+    scenario, _ = _training_handoff_inputs(tmp_path, monkeypatch, edit, cooperative=cooperative)
+    config = copy.deepcopy(SMOKE_TRAIN_CONFIG)
+    config["agent_layer"] = layer
+    if source != "import":
+        config["hyperparameters"]["policy_kwargs"] = {}
+    compiled = _lock_handoff_config(tmp_path, scenario, config)
+    config_path = tmp_path / "train.json"
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["train.py", "--train_config", str(config_path), "--scenario", str(scenario),
+                                     "--seed", "239", "--run_name", "entry", "--output_base", str(tmp_path)])
+    monkeypatch.setattr(vec_env_factory, "admit_training_input_lock",
+                        lambda value: admit_training_input_lock(value, repo_root=tmp_path))
+    prepare = train.prepare_training_bootstrap
+    init = sb3.PPO.__init__
+    learn = sb3.PPO.learn
+    seen = []
+
+    def bootstrap(args):
+        value = prepare(args)
+        value.log_dir = None  # TensorBoard is not a dependency of this CPU rollout.
+        return value
+
+    def initialize(model, policy, env, **options):
+        assert env._compiled_scenario is compiled
+        assert env.initial_agent_conditions.command_code == 3
+        assert env.initial_agent_conditions.altitude_m == (1400 if cooperative else 1200)
+        if source == "replaced":
+            # The running World has already been admitted. A later selection
+            # would call for a different action bias (landing rather than cruise).
+            changed = json.loads(scenario.read_bytes())
+            changed["mission_command"]["command_code"] = 4
+            scenario.write_text(json.dumps(changed), encoding="utf-8")
+        init(model, policy, env, **options)
+
+    def observe(model, *args, **kwargs):
+        seen.append(model.policy.action_net.bias[3:7].detach().cpu().tolist())
+        result = learn(model, *args, **kwargs)
+        assert model.num_timesteps == (4 if cooperative else 2)
+        return result
+
+    monkeypatch.setattr(train, "prepare_training_bootstrap", bootstrap)
+    monkeypatch.setattr(sb3.PPO, "__init__", initialize)
+    monkeypatch.setattr(sb3.PPO, "learn", observe)
+    assert train.main() == 0
+    assert len(seen) == 1
+    assert seen[0] == pytest.approx([0.60, 0.0, 0.0, 0.0])
+    assert (tmp_path / "entry" / "final_model.zip").is_file()
 
 
 @pytest.mark.parametrize("edit", [False, True, "same-mtime-root", "same-mtime-import",
