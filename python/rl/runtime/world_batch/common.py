@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, NamedTuple
 import json
+import math
 import os
 
 import numpy as np
@@ -32,6 +33,24 @@ def bind_batch_scenario_resources(adapter, compiled: CompiledScenario, database_
         raise RuntimeError(f"failed to load database into RuntimeFacade: {default_database}")
     if compiled.unit_catalog is not None or compiled.terrain_resource is not None:
         adapter.bind_compiled_resources(compiled)
+
+
+class InitialAgentConditions(NamedTuple):
+    """First authored agent, before per-episode randomization; not live World state."""
+
+    command_code: int
+    altitude_m: float
+    speed_mps: float
+
+    @classmethod
+    def from_scenario(cls, scenario: CompiledScenario) -> InitialAgentConditions:
+        metadata = scenario.runtime_metadata
+        agent = next((row for row in metadata.layout_template.spawns if row.is_agent), None)
+        return cls(
+            metadata.mission_command_template.get("command_code", 0),
+            agent.z if agent is not None else 0.0,
+            math.hypot(agent.vx, agent.vy, agent.vz) if agent is not None else 0.0,
+        )
 
 
 def copy_obs(obs: Any) -> Any:
@@ -96,6 +115,7 @@ def observation_timing_snapshot(timing: Any) -> dict[str, float]:
 
 
 __all__ = [
+    "InitialAgentConditions",
     "bind_batch_scenario_resources",
     "copy_obs",
     "copy_obs_batch_item",

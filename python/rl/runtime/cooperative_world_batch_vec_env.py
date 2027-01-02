@@ -84,7 +84,7 @@ from python.rl.runtime.world_batch import (
     observation_timing_snapshot,
     refresh_visual_cache_batch,
 )
-from python.rl.runtime.world_batch.common import bind_batch_scenario_resources, select_batch_scenario
+from python.rl.runtime.world_batch.common import InitialAgentConditions, bind_batch_scenario_resources, select_batch_scenario
 from python.rl.runtime.world_batch.core import CooperativePlugin, resolve_execution_mode
 from python.rl.runtime.world_batch._shared_ops import (
     batch_observation_runtime_base_check,
@@ -203,6 +203,7 @@ class CooperativeWorldBatchVecEnv(VecEnv):
             raise ValueError(f"Unknown step_info_mode: {step_info_mode!r}")
 
         self._compiled_scenario = select_batch_scenario(self.scenario_path, compiled_scenario)
+        self.initial_agent_conditions = InitialAgentConditions.from_scenario(self._compiled_scenario)
         runtime_context = self._compiled_scenario.instantiate_runtime_context()
         self.slots_per_world = int(_count_control_slots(runtime_context))
         if self.slots_per_world <= 0:
