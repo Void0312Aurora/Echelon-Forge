@@ -39,7 +39,8 @@ class CsgTransitController:
                     stations.append((entity_id, math.degrees(math.atan2(dx, dy)) % 360.0,
                                      math.hypot(dx, dy)))
             self.groups.append({"group_id": group["group_id"], "guide_id": guide_id,
-                                "route": transit, "waypoint_index": 0, "stations": stations})
+                                "route": transit, "waypoint_index": 0, "stations": stations,
+                                "stations_initialized": False, "station_commands_sent": False})
 
     def step(self) -> None:
         """Publish one set of orders before the next native fixed step."""
@@ -67,18 +68,27 @@ class CsgTransitController:
                 command.cmd_heading_deg = math.degrees(math.atan2(dx, dy)) % 360.0
                 command.cmd_speed_mps = float(route["speed_mps"])
             self.sim.set_mission_command(guide_id, command)
+            initialized_now = False
+            if group["stations"] and group["station_commands_sent"] and not group["stations_initialized"]:
+                initialized_now = self.sim.set_station_relations([
+                    (entity_id, guide_id, radius, bearing)
+                    for entity_id, bearing, radius in group["stations"]
+                ])
+                group["stations_initialized"] = initialized_now
             for entity_id, bearing, radius in group["stations"]:
                 if not self.sim.is_unit_active(entity_id):
                     raise RuntimeError(f"CSG transit member lost: {entity_id}")
-                station = ef_py.MissionCommand()
-                station.active = True
-                station.command_code = 3
-                station.cmd_heading_deg = command.cmd_heading_deg
-                station.cmd_speed_mps = command.cmd_speed_mps
-                station.reference_entity_id = guide_id
-                station.station_bearing_deg = bearing
-                station.station_radius_m = radius
-                self.sim.set_mission_command(entity_id, station)
+                if not group["station_commands_sent"]:
+                    station = ef_py.MissionCommand()
+                    station.active = True
+                    station.command_code = 3
+                    station.cmd_heading_deg = command.cmd_heading_deg
+                    station.cmd_speed_mps = command.cmd_speed_mps
+                    self.sim.set_mission_command(entity_id, station)
+                elif group["stations_initialized"] and not initialized_now:
+                    # Movement follows the current native relation, not the initial offset.
+                    self.sim.set_command(entity_id, command.cmd_heading_deg, command.cmd_speed_mps, 0.0)
+            group["station_commands_sent"] = True
 
     def report(self) -> list[dict[str, Any]]:
         return [{"group_id": g["group_id"], "waypoint_index": g["waypoint_index"],

@@ -86,9 +86,9 @@ Examples:
 The ordinary [Scenario compiler](../../../python/scenario/compiler/merge.py)
 expands `imports: [{"file": "path/to/prefab.json"}]` at every prefab level.
 Paths retain the existing **project-root-relative** interpretation, not the
-containing prefab's directory. The root's own entities/zones come first, followed
-by each import's own entities/zones and then its children in declared depth-first
-order. Only those existing entity/zone fields are merged; imported environment
+containing prefab's directory. The root's own entities, zones and groups come first, followed
+by each import's own entities, zones and groups and then its children in declared depth-first
+order. Only those fields are merged; imported environment
 settings, resources, tasking or command fields do not gain new merge semantics.
 
 An active canonical ancestor, including an actually read scenario source, is an

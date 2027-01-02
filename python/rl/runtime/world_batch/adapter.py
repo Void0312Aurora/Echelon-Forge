@@ -211,6 +211,13 @@ class _ScenarioLoaderRuntimeProxy:
         if command is None:
             command = ef_py.MissionCommand()
             self._mission_commands[entity_key] = command
+        # Partial writes publish the entire command. A station writer may have
+        # changed or cleared the relation since the last Python order.
+        current, = self._adapter.get_mission_commands_maintained_batch([self._ref(entity_key)])
+        station = current.naval_stationing
+        command.reference_entity_id = station.reference_entity_id
+        command.station_radius_m = station.station_radius_m
+        command.station_bearing_deg = station.station_bearing_deg
         return command
 
     def get_unit_position(self, entity_id: int) -> tuple[float, float, float]:
@@ -290,6 +297,33 @@ class _ScenarioLoaderRuntimeProxy:
             ) from exc
         self._mission_commands[int(entity_id)] = command
         self._adapter.set_mission_commands_maintained_batch([assignment])
+
+    def set_station_relations(self, stations: Sequence[tuple[int, int, float, float]]) -> bool:
+        """Explicit native setup of one exact source set, not a queued order.
+
+        False means the initial movement commands have not yet actually arrived.
+        The native owner prepares/validates the complete station relation before
+        publishing it. Partial command writes read the resulting native station
+        rather than caching the initial relation here.
+        """
+        updates = []
+        for entity_id, reference_id, radius_m, bearing_deg in stations:
+            update = ef_py.StationRelationUpdate()
+            update.entity_id = int(entity_id)
+            update.reference_entity_id = int(reference_id)
+            update.station_radius_m = float(radius_m)
+            update.station_bearing_deg = float(bearing_deg)
+            updates.append(update)
+        facade = self._adapter.facade
+        commands = self._adapter.get_mission_commands_maintained_batch([
+            self._ref(update.entity_id) for update in updates
+        ])
+        if any(not command.shared_core.active for command in commands):
+            return False
+        current = facade.read_station_relations(self._world_index, [u.entity_id for u in updates])
+        writer = facade.bind_station_relation_writer("scenario.csg.station_setup", current)
+        facade.commit_station_relations(writer, updates)
+        return True
 
     def set_task_order(self, entity_id: int, order: Any) -> None:
         try:

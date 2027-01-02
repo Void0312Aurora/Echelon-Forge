@@ -14,12 +14,25 @@ objectives, a universal World compiler, or a change to #558's frozen migration.
 The current population is explicitly selected local-ENU/metre/degree Environment
 manifests or the existing `deterministic_fixture_generator@g0-k.20260606`, exact
 catalogs and projection profiles, source/evidence byte references, plus optional
-ordinary scenario prefabs (`entities` and/or `zones` only). There is no implicit
+ordinary scenario prefabs (`entities`, `zones` and/or `groups`). There is no implicit
 catalog discovery, executable resource code, generalized generator dispatch or
 automatic promotion from research. Prefab interpretation stays in the existing
 Scenario compiler. The room-temperature compiled mechanism remains a distinct
 mechanism resource; including its bytes as an unused bundle member would not
 establish a second World domain adopter.
+
+Selected `groups` stay unchanged in the retained prefab. The same merge owner
+collects root/import/World-prefab occurrences before the existing CSG owner
+expands their entities, station geometry and embarked inventory. Group/member
+identity, frame/anchor, referenced order-of-battle existence, generated entity
+collisions and transit constraints retain that owner's checks; none is silently
+overlaid. The ordinary compiler records CSG source references as existence-only
+prerequisites, not exact research-content evidence. Environment projection and
+CSG expansion remain independent owners; the native transit controller separately
+admits actual station Relations after spawn/command delivery. A group declaration
+is not a command, active relation or Agency grant. Prefab `imports`, environment
+overrides and arbitrary metadata are still rejected by the strict bundle consumer;
+ordinary file imports retain their existing recursive occurrence/read facts.
 
 Environment surface zones reach the maintained native setup path. Metadata-only
 buildings and nonauthoritative derived indexes retain their existing limits:
