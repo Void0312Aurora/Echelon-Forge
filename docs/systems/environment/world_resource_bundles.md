@@ -50,6 +50,7 @@ slots and explicit units/frame and projection selection. Slots are:
 | Slot | Selected kind / purpose |
 | --- | --- |
 | `environment` | `environment.manifest` or `environment.generator_request` |
+| `environment` + `environment_lineage` | `environment.composed_manifest` with its `environment.composition_lineage` receipt |
 | `catalog:<catalog-id>` | `environment.catalog`; every referenced catalog must be present |
 | `profile:<profile-id>` | `environment.projection_profile` |
 | `source:<source-or-evidence-label>` | `world.source_evidence`; exact inventory of declared generation evidence |
@@ -142,6 +143,62 @@ do not rerun external generators, prove arbitrary producer claims or grant nativ
 admission. [Behavior tests](../../../tests/scenario/test_world_prefab_assembly.py)
 cover incremental reuse, nested ordering and inconsistent intermediate products.
 
+## Recursive Environment composition
+
+The internal authoring owner
+[`environment_substrate.composition`](../../../python/scenario/environment_substrate/composition.py)
+accepts exact `EnvironmentManifestSource` selections and finite typed
+`EnvironmentCompositionNode` DAGs. It extends the existing Environment producer,
+not Runtime/Kernel admission or a general graph interpreter:
+
+- `reference` / `include` retain the selected immutable manifest bytes.
+- `compose` combines disjoint object identities only, with identical frame,
+  extent, generation/seed, registries, profiles and capability semantics.
+- `overlay` replaces only the explicitly enumerated overlapping object IDs.
+  Missing/stale/extra conflict targets fail; there is no load-order fallback.
+- `patch` requires an exact existing object/property and expected value. The
+  selected contract admits rectangle coordinates (`m`/`deg`) and the existing
+  `surface_material.surface` attribute (`surface_code`), not arbitrary dictionary
+  edits, identity rewriting, new behavior or provenance replacement.
+- `derive` calls the existing static derived-product owner with an explicit
+  profile and product kinds. Held capabilities remain rejected.
+
+Inputs and previous products are immutable; all candidate preparation precedes
+the returned publication. Per-node recipes include exact typed source selection,
+input pins, producer-source closure and options. A changed branch invalidates
+its downstream nodes while verified unrelated products remain identical objects;
+clean/incremental output records agree. Duplicate node/source identities and
+build cycles fail. Relationship payload is retained but **not** a validated
+Relation owner, nor a build dependency. Reference/include do not create mutable
+runtime shares. The result's manifest feeds `WorldResourceInput` and the existing
+World bundle producer, ScenarioCompiler and native setup unchanged. The in-process
+authoring plan is not a persisted graph format, external ABI or hot-reload API.
+
+This slice is deliberately conservative: differing seeds/generators/extents need
+an explicit reconciliation decision, not fabricated combined provenance. It does
+not establish generic recursive operations across a second resource domain.
+
+### Preserving a composed selection in a World publication
+
+`publish_composed_environment(compiled, key=...)` explicitly issues two immutable
+`WorldResourceInput` values. Bind both in the WorldDefinition: `environment`
+(`environment.composed_manifest`) and `environment_lineage`
+(`environment.composition_lineage`). The second key appends `/lineage` to the
+first local ID in the same namespace and exact version. Both belong to the
+Environment composition owner. This does not install files.
+The pre-existing `environment.manifest` kind still means a stored manifest alone;
+it does not imply that an authoring graph or its history was retained.
+
+The `ef.environment-composition-lineage.v1` receipt retains the original
+build record, selected source keys/owners/digests, ordered inputs and operations,
+patch preconditions, generator code fingerprints, intermediate output digests
+and normalized World manifest digest. Each recipe commits the common producer
+inventory, stored once. World verification checks the exact publication pair,
+recipe digests, typed edges and prerequisite-first reachable closure including
+shared branches. A changed recipe with equal output invalidates the World
+manifest recipe, not consumers of identical verified manifest bytes. Process-local
+cache reuse requires the original issued inventory, not a reconstructed dataclass.
+
 ## Ordinary Scenario and Experiment path
 
 A file-backed scenario may select a published bundle as follows. All locators
@@ -211,8 +268,7 @@ The generator's old direct API remains supported with no profiles by default;
 existing fixtures are unchanged. Its additive `projection_profiles` keyword
 lets explicitly selected catalogs reference validated profiles during generation.
 
-This does not implement all five proposed composition operators, arbitrary
-recursive World definitions, a second admitted native raster/content family,
+These closed operations do not implement arbitrary recursive World definitions, a second admitted native raster/content family,
 semantic retile/multi-parent State identities, generalized Dynamics scheduling,
 or full managed-state transfer. Those original objective/owner decisions remain
 open, not implicitly N/A and not established by this bundle's tests. #636's SDK
