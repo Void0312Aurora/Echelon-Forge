@@ -15,7 +15,7 @@ The current population is explicitly selected local-ENU/metre/degree Environment
 manifests or the existing `deterministic_fixture_generator@g0-k.20260606`, exact
 catalogs and projection profiles, source/evidence byte references, plus optional
 ordinary scenario prefabs (`entities`, `zones` and/or `groups`), a native unit
-catalog. There is no implicit
+catalog and a pinned Eastern metric terrain selection. There is no implicit
 catalog discovery, executable resource code, generalized generator dispatch or
 automatic promotion from research. Prefab interpretation stays in the existing
 Scenario compiler. The room-temperature compiled mechanism remains a distinct
@@ -37,7 +37,7 @@ ordinary file imports retain their existing recursive occurrence/read facts.
 
 Environment surface zones reach the maintained native setup path. Metadata-only
 buildings and nonauthoritative derived indexes retain their existing limits:
-no new building collision, LOS, cover, raster import or mutable topology is
+no new building collision, LOS, cover, general raster import or mutable topology is
 admitted. Frozen Eastern rasters keep their independent exact-population owner.
 The bundle does not expand native snapshot/transfer support.
 
@@ -58,6 +58,10 @@ slots and explicit units/frame and projection selection. Slots are:
 | `assembly:<id>` | `scenario.prefab_assembly.v1`; the selected root is `assembly:root` |
 | `prefab:<owner-label>` | `scenario.prefab`; selected bytes retained without re-encoding |
 | `unit_catalog` | `content.unit_catalog_manifest`; at most one exact catalog/version |
+| `terrain_overlay` | `environment.held_field_overlay`; optional `native.environment` selection `eastern_plain.field_overlay@1`, requires `terrain` |
+| `ground_acceptance` | Optional `ground.field_acceptance`, owner `ground.fixture`, `eastern_plain.field_acceptance@1`. Requires the selected terrain and overlay. |
+| `terrain` | `environment.metric_terrain_descriptor`; only `eastern_plain.metric_terrain@1` |
+| `terrain_member:<relative-path>` | `environment.metric_terrain_member`; exact native terrain file closure |
 | `unit_member:<relative-path>` | `content.unit_definitions` or `content.vulnerability_evidence`; exact complete manifest member inventory |
 
 `compile_world_resources(definition, resources, previous=None)` resolves these
@@ -103,6 +107,48 @@ claim that a transformation was honestly performed. Native setup still performs
 its own interpretation and admission. Resource absence or incompatibility fails
 explicitly; no substitute version, download, silent regeneration or partial
 bundle is returned.
+
+## Selected metric terrain consumer
+
+The optional `terrain`/`terrain_member:` selections retain the original descriptor,
+two opaque raster files and seven required evidence files (ten files in total).
+`environment_substrate.terrain_resource.SelectedTerrainResource` checks the fixed
+Environment owner table, not descriptor-selected geometry, file names or parsers.
+Only `terrain_overlay` adds an eleventh file, `field_overlay.json`, using a
+separate pinned transport profile. No preview/report or implicit layer is read. Missing/extra/aliased
+members, another version/pin or changed bytes fail both build and historical read.
+The `read(root)` helper reads only the explicit root, once. Historical bundles need
+none of those original locators. Adding this selection leaves unaffected
+Environment products reusable, with clean/incremental manifest parity.
+
+ScenarioCompiler retains canonical base64 transport for opaque bytes and an
+immutable `CompiledScenario.terrain_resource`. Ordinary bundle occurrence/read
+facts include binary payloads: actual JSON retains the existing JSON profile;
+non-JSON payloads use raw-byte facts even when a locator ends in `.json`.
+This transport encoding is not raster conversion, refinement or a new source.
+Explicit non-flat terrain, a geodetic anchor or world-yaw randomization conflicts
+with this fixed local frame and fails before setup. No reprojection is inferred.
+
+The explicitly admitting `FacadeBatchBackend` first performs ordinary native
+setup, then materializes retained terrain bytes in an operation-private directory
+and calls `RuntimeFacade.admit_terrain_resource` with each World's fresh owner-issued
+elevation precondition. Native Environment independently checks the complete
+frozen closure and remains the sole decoder/publisher. Temporary locators are
+removed after success or failure; reset re-admits the retained selection and
+independent backends retain separate mutable Worlds. A failed admission leaves
+that reset unready, not a claimed batch transaction/rollback. Native Environment
+owns the admitted in-memory raster after these files vanish. The complete native
+snapshot/fork/checkpoint owner pairs settings with that selected terrain closure,
+binds its digest, privately prepares the receiver and independently re-exports the
+restored child before publication. The selected catalog may coexist in this
+closure. Standalone settings still reject loaded rasters. A pinned Eastern metadata layer follows complete native history only. Alternate populations remain explicit failures. Receiver epochs and
+writer authority remain independent, and no temporary locator is reopened.
+Detached layouts, injected setup appliers and targets without explicit terrain
+admission fail rather than dropping the Field.
+
+This establishes an actual metric-resource World/Scenario/native consumer. It is
+not another logical metric Field, general raster import, a Ground runtime, AMR,
+cross-domain reconstruction or full UAA family reconciliation.
 
 ## Independent native content domain
 

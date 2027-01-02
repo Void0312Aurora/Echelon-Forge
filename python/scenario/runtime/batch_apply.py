@@ -355,6 +355,14 @@ def _load_compiled_scenario_for_setup_target(
         if not callable(require_catalog):
             raise ValueError("setup target does not admit compiled unit catalogs")
         require_catalog(compiled_scenario.unit_catalog)
+    terrain = compiled_scenario.terrain_resource
+    if terrain is not None:
+        require_terrain = getattr(facade_setup_target, "require_compiled_terrain_resource", None)
+        if (not callable(require_terrain)
+                or not callable(getattr(facade_setup_target, "apply_compiled_terrain_resource", None))
+                or compiled_scenario.runtime_metadata is None or setup_payload_apply is not None):
+            raise ValueError("setup target does not admit compiled metric terrain")
+        require_terrain(terrain, randomization_overrides)
 
     world_count = int(facade_setup_target.world_count())
     normalized_seeds = normalize_world_setup_seeds(seeds, world_count)
@@ -363,7 +371,7 @@ def _load_compiled_scenario_for_setup_target(
 
     runtime_metadata = getattr(compiled_scenario, "runtime_metadata", None)
     if runtime_metadata is not None:
-        return _load_compiled_scenario_batch_direct(
+        applied = _load_compiled_scenario_batch_direct(
             facade_setup_target,
             compiled_scenario,
             normalized_seeds=normalized_seeds,
@@ -371,6 +379,9 @@ def _load_compiled_scenario_for_setup_target(
             apply_buffer=apply_buffer,
             setup_payload_apply=setup_payload_apply,
         )
+        if terrain is not None:
+            facade_setup_target.apply_compiled_terrain_resource(terrain)
+        return applied
 
     layouts: list[ScenarioWorldLayout] = []
     for seed in normalized_seeds:

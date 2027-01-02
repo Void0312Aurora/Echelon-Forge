@@ -50,6 +50,11 @@ def _scenario_from_verified_bundle(bundle: CompiledWorldBundle, scenario_data: d
     if not isinstance(base, dict):
         raise TypeError("scenario_data must be a dict")
     result = copy.deepcopy(base)
+    terrain = bundle.terrain
+    if terrain is not None:
+        if "terrain_resource" in result:
+            raise ValueError("scenario.world_bundle.terrain_conflict")
+        result["terrain_resource"] = terrain.to_metadata()
     catalog = bundle.unit_catalog
     if catalog is not None:
         if "unit_catalog_resource" in result:
