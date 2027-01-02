@@ -127,6 +127,14 @@ read an already published product; rebuilding needs exact selected inputs and
 the supported current producer. No distributed acquisition/cache, ownership
 lease, generic state codec or cross-owner rollback service is introduced.
 
+### Compiled templates and instance isolation
+
+A path-cache hit checks the derived runtime template as well as the merged
+Scenario. Editing a cached route, spawn, reward or native objective invalidates
+the cached selection without changing the historical input digest. Each loader
+gets separate writable objective and shaping values. Runtime copies detach nested
+values; the lightweight batch context still omits the full layout.
+
 ## Evidence and remaining objectives
 
 `tests/scenario/test_world_resource_bundle.py` covers exact selection, historical

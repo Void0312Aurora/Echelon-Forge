@@ -16,7 +16,7 @@ from python.runtime_bootstrap import ensure_repo_imports
 ensure_repo_imports()
 
 import ef_py # noqa: E402
-from gym_envs.scenario_loader import ScenarioLoader # noqa: E402
+from python.rl.runtime.simulation_provider import create_scenario_runtime_adapter # noqa: E402
 from python.scenario.compiler import ( # noqa: E402
   CompiledScenario,
   DEFAULT_TERRAIN_TYPE,
@@ -84,6 +84,53 @@ def test_compiled_scenario_detects_mutated_semantic_snapshot_and_rebuilds_cached
   assert second.merged_scenario_data["entities"][0]["pos"] == raw["entities"][0]["pos"]
   second.merged_scenario_data["entities"][0]["pos"][0] = math.nan
   assert not second.is_fresh()
+
+
+def test_derived_template_edits_invalidate_the_cache_without_changing_source_identity(tmp_path):
+  source = tmp_path / "derived.json"
+  raw = _sample_scenario()
+  raw["objectives"] = [{"type": "conditional", "reward": 9, "conditions": [{"property": "speed", "value": 5}]}]
+  source.write_text(json.dumps(raw), encoding="utf-8")
+  compiled = ScenarioCompiler.compile_path(str(source))
+  for change in (
+      lambda m: m.layout_template.spawns[0].randomization.update({"heading_range": [80, 90]}),
+      lambda m: m.layout_template.env_randomization.update({"world_yaw_range": [45, 45]}),
+      lambda m: m.mission_command_template.update({"command_code": 1}),
+      lambda m: m.meta_config.update({"tag": "unselected"}),
+      lambda m: m.waypoint_mode_configs.clear(),
+      lambda m: setattr(m.compiled_conditional_objectives[0], "reward_bonus", 99),
+      lambda m: setattr(m.compiled_conditional_objectives[0], "conditions", []),
+      lambda m: setattr(m.objective_shaping_cfg, "ground_track_power", 7),
+  ):
+    prior = compiled
+    change(prior.runtime_metadata)
+    assert not prior.is_fresh()
+    compiled = ScenarioCompiler.compile_path(str(source))
+    assert compiled is not prior and compiled.semantic_digest == prior.semantic_digest
+    assert compiled.is_fresh() and ScenarioCompiler.compile_path(str(source)) is compiled
+
+
+def test_runtime_instances_detach_nested_inputs_without_expanding_lightweight_context():
+  raw = _sample_scenario()
+  raw["entities"][0]["pos"] = tuple(raw["entities"][0]["pos"])
+  raw["entities"][0]["randomization"] = {"heading_range": [10, 20]}
+  raw["task_order"] = {"routing": {"targets": ["left"]}}
+  raw["mission_command"]["randomization"] = {"target_speed_range": [80, 90]}
+  raw["meta"] = {"publication": {"versions": [1]}}
+  compiled = ScenarioCompiler.compile_data(raw)
+  before = compiled.instantiate()
+  full = compiled.instantiate_runtime()
+  small = compiled.instantiate_runtime_context()
+  assert isinstance(full["entities"][0]["pos"], list)
+  assert "wind" not in small["environment"] and "entities" not in small
+  full["environment"]["wind"]["speed_mps"] = 33
+  full["entities"][0]["randomization"]["heading_range"].clear()
+  full["meta"]["publication"]["versions"].append(2)
+  full["task_order"]["routing"]["targets"].append("right")
+  small["mission_command"]["randomization"]["target_speed_range"].clear()
+  assert small["task_order"]["routing"]["targets"] == ["left"]
+  assert full["mission_command"]["randomization"]["target_speed_range"] == [80, 90]
+  assert compiled.instantiate() == before and compiled.is_fresh()
 
 
 def test_compiled_scenario_semantic_identity_is_independent_of_mapping_order():
@@ -448,16 +495,17 @@ class ScenarioCompilerTests(unittest.TestCase):
   def test_loader_can_load_compiled_scenario(self) -> None:
     compiled = ScenarioCompiler.compile_path(self._scenario_path)
 
-    sim = ef_py.SimulationKernel()
-    sim.load_database("examples/config/database")
+    runtime = create_scenario_runtime_adapter(1)
+    self.assertTrue(runtime.load_database("examples/config/database"))
 
-    loader = ScenarioLoader(sim)
+    loader = runtime.make_scenario_loader(0)
     agent_id = loader.load_compiled_scenario(compiled, seed=0)
 
     self.assertIsNotNone(agent_id)
     self.assertIs(loader._compiled_scenario, compiled)
     self.assertEqual(loader._scenario_source_path, os.path.abspath(self._scenario_path))
     self.assertGreater(len(loader.ils_beacons), 0)
+    self.assertGreater(runtime.get_agent_observation(0, int(agent_id)).health, 0)
 
   def test_runtime_metadata_precompiles_static_runtime_config(self) -> None:
     compiled = ScenarioCompiler.compile_path(self._scenario_path)

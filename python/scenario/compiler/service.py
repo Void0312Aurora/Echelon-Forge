@@ -4,7 +4,7 @@ import atexit
 import hashlib
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -78,6 +78,7 @@ class CompiledScenario:
     entity_count: int
     semantic_digest: str = ""
     semantic_dependency_facts: tuple[ScenarioDependencyFact, ...] = ()
+    _template_digest: str = field(default="", repr=False, compare=False)
 
     @property
     def imported_files(self) -> tuple[str, ...]:
@@ -109,7 +110,9 @@ class CompiledScenario:
             try:
                 if _scenario_semantic_digest(self.merged_scenario_data) != self.semantic_digest:
                     return False
-            except (TypeError, ValueError):
+                if self.runtime_metadata.template_digest() != self._template_digest:
+                    return False
+            except (AttributeError, TypeError, ValueError, RecursionError):
                 return False
         # Group OOB references are provenance prerequisites, not imported
         # semantic content. Revalidate existence without hashing their contents.
@@ -313,6 +316,7 @@ class ScenarioCompiler:
             scenario_name=scenario_name,
             merged_scenario_data=merged,
             runtime_metadata=runtime_metadata,
+            _template_digest=runtime_metadata.template_digest(),
             dependencies=tuple(dependencies),
             warnings=warnings,
             zone_count=len(zones),

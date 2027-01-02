@@ -79,6 +79,12 @@ raw pin 单独保存在 provenance，不冒充历史 lock profile。既有 times
 旧产品。历史读取可不依赖原 source evidence 的可用性，重建仍需要精确输入与支持的
 producer。不新增 distributed acquisition/cache、lease、通用 state codec 或跨 owner rollback。
 
+### 编译模板与实例隔离
+
+命中路径缓存时，编译器同时检查派生运行模板和合并后的场景。修改缓存内的航路、
+生成配置、奖励或原生目标会使缓存失效，不改变已记录的输入摘要。每个加载器拥有
+独立的目标和奖励塑形值。运行时副本隔离嵌套值，轻量批次上下文仍省略完整布局。
+
 ## 证据与未完成目标
 
 `tests/scenario/test_world_resource_bundle.py` 覆盖独立选择、历史 relocation、错误 pin/

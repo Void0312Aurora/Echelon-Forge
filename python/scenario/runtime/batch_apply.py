@@ -9,7 +9,7 @@ import numpy as np
 
 from python.scenario.compiler import (
     CompiledScenario,
-    _clone_runtime_mission_command,
+    _clone_scenario_value,
     materialize_runtime_waypoint_cache,
 )
 
@@ -66,7 +66,7 @@ def _prepare_compiled_batch_world_context(
 
     compiled_template = runtime_metadata.layout_template
     scenario_data = compiled_scenario.instantiate_runtime_context()
-    scenario_data["mission_command"] = _clone_runtime_mission_command(runtime_metadata.mission_command_template)
+    scenario_data["mission_command"] = _clone_scenario_value(runtime_metadata.mission_command_template)
     rng = np.random.RandomState(int(seed) & 0xFFFFFFFF)
 
     env_rand = dict(compiled_template.env_randomization)

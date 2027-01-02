@@ -18,7 +18,7 @@ class CsgTransitController:
     def __init__(self, loader: Any) -> None:
         self.sim = loader.sim
         self.groups: list[dict[str, Any]] = []
-        groups = loader._compiled_runtime_metadata.meta_config.get("csg", {}).get("groups", [])
+        groups = loader._compiled_meta_cfg.get("csg", {}).get("groups", [])
         for group in groups:
             transit = group.get("transit")
             if transit is None:

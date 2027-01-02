@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from .clone import _clone_runtime_mission_command, _clone_scenario_value
+from .clone import _clone_scenario_value
 from .common import (
     _canonical_recovery_approach_name,
     _coerce_nonnegative_int,
@@ -33,7 +33,7 @@ def _normalize_runtime_mission_command(
         }
 
     task_cfg = task_cfg if isinstance(task_cfg, dict) else {}
-    normalized = _clone_runtime_mission_command(cmd)
+    normalized = _clone_scenario_value(cmd)
     normalized["command_code"] = _coerce_nonnegative_int(normalized.get("command_code", 0), 0)
     normalized["target_heading"] = _finite_float(normalized.get("target_heading", 0.0))
     normalized["target_altitude"] = _finite_float(normalized.get("target_altitude", 0.0))
@@ -245,10 +245,10 @@ def _compile_normalized_waypoint_templates(
         if not isinstance(template, list) or not template:
             compiled.append(tuple())
             continue
-        temp_cmd = _clone_runtime_mission_command(mission_cmd_template)
-        temp_cmd["waypoints"] = _clone_scenario_value(template)
-        normalized = _normalize_runtime_waypoints(temp_cmd)
-        compiled.append(tuple(_clone_scenario_value(normalized)))
+        # Normalization reads its input and creates fresh rows. Copying all
+        # sibling templates for each route would make compilation quadratic.
+        normalized = _normalize_runtime_waypoints({**mission_cmd_template, "waypoints": template})
+        compiled.append(tuple(normalized))
     return tuple(compiled)
 
 
