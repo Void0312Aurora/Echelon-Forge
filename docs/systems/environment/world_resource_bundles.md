@@ -115,10 +115,12 @@ The compiler records each actual manifest/payload read with role `resource`.
 Existing Experiment dependency projection includes these facts and the root
 scenario, preserving the historical semantic-JSON/raw-other lock profiles. The
 bundle's raw-byte selection is separate and retained in scenario provenance;
-the lock does not silently rename historical digest profiles. The existing
-timestamp cache contract is unchanged: same-mtime path edits can retain an older
-compiled product, whose captured facts still identify that older input. A fresh
-compile checks the selected raw pins again; no filesystem lease is claimed.
+the lock does not silently rename historical digest profiles. Each occurrence
+retains its locator and resolved target. A cache lookup rechecks both the target
+and the captured digest, so even a same-mtime replacement can invalidate a hit.
+`compile_path` also checks the exact bytes of selected World resources. A JSON
+formatting change can preserve a historical semantic digest but fail the raw
+pin on fresh selection. These checks do not create a filesystem lease.
 
 Explicitly loading a new bundle creates a new selection. Retained bundles and
 admitted native instances do not hot-reload source edits. Failed new selections
