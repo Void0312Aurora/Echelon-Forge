@@ -268,13 +268,20 @@ def _training_handoff_inputs(tmp_path, monkeypatch, edit, *, cooperative=False):
         selected = tmp_path / "prefab.json"
         selected.write_text(json.dumps({"entities": data.pop("entities")}), encoding="utf-8")
         data["imports"] = [{"file": str(selected)}]
-    elif edit in ("same-mtime-manifest", "same-mtime-payload", "retained-world"):
+    elif edit in ("same-mtime-manifest", "same-mtime-payload", "retained-world", "native-resources"):
         from python.scenario.compiler import service
         from tests.scenario.test_world_resource_bundle import _bundle, _publish, _replace_input, _resources
 
         monkeypatch.setattr(service, "REPO_ROOT", str(tmp_path))
         entities = data.pop("entities")
-        resources = _resources()
+        if edit == "native-resources":
+            from tests.scenario.test_world_resource_bundle import _terrain_resources
+
+            resources = _terrain_resources(catalog=True, overlay=True)
+            for entity in entities:
+                entity["type"] = "SelectedAircraft"
+        else:
+            resources = _resources()
         if cooperative:
             resources = _replace_input(resources, "scenario.prefab", lambda row: row.update(entities=entities))
         selection = _publish(tmp_path, _bundle(resources))
@@ -289,7 +296,7 @@ def _replace_training_input(selected, edit):
     import os
 
     stamp = selected.stat()
-    if edit in ("same-mtime-manifest", "same-mtime-payload", "retained-world"):
+    if edit in ("same-mtime-manifest", "same-mtime-payload", "retained-world", "native-resources"):
         selected.write_bytes(selected.read_bytes() + b" ")
     else:
         changed = json.loads(selected.read_bytes())
@@ -335,6 +342,11 @@ def test_cooperative_factory_hands_admitted_compilation_to_both_slots(tmp_path, 
 
 
 @pytest.mark.parametrize("cooperative", [False, True])
+def test_locked_native_catalog_terrain_overlay_reach_training_resets(tmp_path, monkeypatch, cooperative):
+    _check_native_handoff(tmp_path, monkeypatch, "native-resources", False, cooperative=cooperative)
+
+
+@pytest.mark.parametrize("cooperative", [False, True])
 def test_locked_native_handoff_rejects_mutation_of_compiled_layout_only(tmp_path, monkeypatch, cooperative):
     _check_native_handoff(tmp_path, monkeypatch, "derived-layout", False, cooperative=cooperative)
 
@@ -352,9 +364,9 @@ def _check_native_handoff(tmp_path, monkeypatch, edit, training_extras, *, coope
     from tests.training.test_train_entry_test_only_smoke import SMOKE_TRAIN_CONFIG
 
     scenario, selected = _training_handoff_inputs(tmp_path, monkeypatch, edit, cooperative=cooperative)
-    edit_before_construction = edit not in (False, "retained-world")
+    edit_before_construction = edit not in (False, "retained-world", "native-resources")
     config = copy.deepcopy(SMOKE_TRAIN_CONFIG)
-    worlds = 1
+    worlds = 2 if edit == "native-resources" else 1
     config["n_envs"] = worlds
     factory = vec_env_factory.build_execution_world_batch_vec_env
     if cooperative:
@@ -404,6 +416,46 @@ def _check_native_handoff(tmp_path, monkeypatch, edit, training_extras, *, coope
                 1400.0 if cooperative else 1200.0
             )
 
+        if edit == "native-resources":
+            import struct
+            import ef_py
+            import numpy as np
+            from python.scenario.environment_substrate import _eastern_plain_fixture_data as frozen
+
+            facade = env.runtime_facade
+            raster = dict(compiled.terrain_resource.members)["expected/rasters/elevation.f32le"].data
+            x, y = frozen.ORIGIN_XY_M
+            height = struct.unpack_from("<f", raster)[0]
+            for index, handle in enumerate(handles):
+                ref = ef_py.WorldEntityRef()
+                ref.world_index = index // (2 if cooperative else 1)
+                ref.entity_id = handle.entity_id
+                assert facade.get_agent_observations_batch([ref])[0].health == 73
+                assert facade.read_terrain_elevation(ref.world_index, x, y).elevation_m == height
+            left = facade.read_terrain_elevation(0, x, y)
+            right = facade.read_terrain_elevation(1, x, y)
+            reset_one = env._reset_world if cooperative else env._reset_single_world
+            reset_one(0, 177)
+            assert not facade.terrain_elevation_readout_is_current(left)
+            assert facade.read_terrain_elevation(0, x, y).elevation_m == height
+            assert facade.terrain_elevation_readout_is_current(right)
+            with pytest.raises(ValueError, match="cannot replace bound resources"):
+                env._runtime_adapter.load_database("absent")
+            # A rejected later slot must not reset an earlier healthy sibling.
+            worlds_in_order = env._worlds if cooperative else env._handles
+            prior = facade.runtime_world_ref(0)
+            worlds_in_order[1].randomization_overrides["world_yaw_range"] = [90, 90]
+            with pytest.raises(ValueError, match="world_rotation_unsupported"):
+                env.reset()
+            assert facade.runtime_world_ref_is_current(prior)
+            assert facade.terrain_elevation_readout_is_current(right)
+            assert env.projection_requires_reset
+            worlds_in_order[1].randomization_overrides.pop("world_yaw_range")
+            env.reset()
+            actions = np.zeros((env.num_envs, *env.action_space.shape), dtype=np.float32)
+            env.step(actions)
+            assert facade.batch_failure_status().healthy
+
     monkeypatch.setattr(vec_env_factory, "admit_training_input_lock", admission)
     monkeypatch.setattr(vec_env_factory, "load_training_dependencies", dependencies)
     if edit_before_construction:
@@ -417,7 +469,7 @@ def _check_native_handoff(tmp_path, monkeypatch, edit, training_extras, *, coope
             assert env._compiled_scenario is admitted[0].compiled_scenario is compiled
             check_reset(env)
             _replace_training_input(selected, edit)
-            with pytest.raises(ValueError, match=("payload_prerequisite_missing" if edit == "retained-world"
+            with pytest.raises(ValueError, match=("payload_prerequisite_missing" if edit in ("retained-world", "native-resources")
                                                   else "training_scenario_dependencies_mismatch")):
                 admit_training_input_lock(bootstrap, repo_root=tmp_path)
             # Failure to admit a new invocation must not replace the running one.
@@ -451,3 +503,25 @@ def test_maintained_air_matrix_lock_matches_its_actual_training_inputs(tmp_path)
         env_settings=resolve_env_settings(config, SimpleNamespace()),
     )
     assert assert_training_input_lock(bootstrap) == candidate.digest
+
+
+@pytest.mark.parametrize("cooperative", [False, True])
+def test_selected_catalog_never_uses_explicit_ambient_database(tmp_path, monkeypatch, cooperative):
+    from python.rl.runtime.cooperative_world_batch_vec_env import CooperativeWorldBatchVecEnv
+    from python.rl.runtime.world_batch.vec_env import WorldBatchVecEnv
+    from tests.scenario.test_world_resource_bundle import _bundle, _catalog_resources, _publish, _replace_input
+    from tests.support.multi_agent_scenarios import _cooperative_cruise_scenario
+    from python.scenario.compiler import service
+
+    monkeypatch.setattr(service, "REPO_ROOT", str(tmp_path))
+    scenario = tmp_path / "selected.json"
+    data = _cooperative_cruise_scenario()
+    entities = data.pop("entities")
+    for entity in entities:
+        entity["type"] = "SelectedAircraft"
+    resources = _replace_input(_catalog_resources(), "scenario.prefab", lambda row: row.update(entities=entities))
+    data["world_bundle"] = _publish(tmp_path, _bundle(resources))
+    scenario.write_text(json.dumps(data), encoding="utf-8")
+    factory = CooperativeWorldBatchVecEnv if cooperative else WorldBatchVecEnv
+    with pytest.raises(ValueError, match="conflicts with explicit database_path"):
+        factory(scenario_path=str(scenario), n_envs=1, database_path="absent")

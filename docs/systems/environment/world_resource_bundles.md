@@ -238,6 +238,16 @@ writer authority remain independent, and no temporary locator is reopened.
 Detached layouts, injected setup appliers and targets without explicit terrain
 admission fail rather than dropping the Field.
 
+`WorldBatchVecEnv` and `CooperativeWorldBatchVecEnv` consume the same compiled
+selection admitted by the training lock. A selected unit catalog conflicts with
+an explicit `database_path` and suppresses default database discovery. Without
+a catalog the existing database path remains in use. The native factory admits
+the selected catalog before spawn. Batch, individual and automatic resets use
+retained terrain and optional metadata. Resetting one World does not republish
+its siblings' terrain. Full reset checks all rotation overrides before mutating
+any World. A native failure after setup starts still fences reset, not a
+cross-World rollback. Detached layouts acquire no resource authority.
+
 This establishes an actual metric-resource World/Scenario/native consumer. It is
 not another logical metric Field, general raster import, a Ground runtime, AMR,
 cross-domain reconstruction or full UAA family reconciliation.
@@ -436,12 +446,17 @@ The compiler records each actual manifest/payload read with role `resource`.
 Existing Experiment dependency projection includes these facts and the root
 scenario, preserving the historical semantic-JSON/raw-other lock profiles. The
 bundle's raw-byte selection is separate and retained in scenario provenance;
-the lock does not silently rename historical digest profiles. Each occurrence
-retains its locator and resolved target. A cache lookup rechecks both the target
-and the captured digest, so even a same-mtime replacement can invalidate a hit.
-`compile_path` also checks the exact bytes of selected World resources. A JSON
-formatting change can preserve a historical semantic digest but fail the raw
-pin on fresh selection. These checks do not create a filesystem lease.
+the lock does not silently rename historical digest profiles. Resource facts
+retain the original occurrence locator as well as the resolved read target.
+Compiler freshness checks that binding and the captured semantic/raw digest;
+same-mtime retargeting invalidates new admission without relabelling old facts.
+For a new `compile_path` selection, even a cache hit requires the original raw
+digest of every selected manifest and payload. A stale entry triggers ordinary
+confined admission, with the same pin checks as a cold read. Failure leaves the
+retained product intact. Training checks these exact resource facts again during
+preflight and before native construction. JSON-only formatting changes can
+remain equal under the historical semantic lock profile while failing all three
+selection checks. No inode/filesystem lease or atomic read/check is claimed.
 
 Explicitly loading a new bundle creates a new selection. Retained bundles and
 admitted native instances do not hot-reload source edits. Failed new selections
@@ -452,11 +467,19 @@ lease, generic state codec or cross-owner rollback service is introduced.
 
 ### Compiled templates and instance isolation
 
-A path-cache hit checks the derived runtime template as well as the merged
-Scenario. Editing a cached route, spawn, reward or native objective invalidates
-the cached selection without changing the historical input digest. Each loader
-gets separate writable objective and shaping values. Runtime copies detach nested
-values; the lightweight batch context still omits the full layout.
+A path-cache hit and an admitted training handoff check the derived runtime
+template as well as the merged Scenario. A modified spawn or wind randomization,
+route, reward or conditional objective invalidates that cached selection even
+if every input file is unchanged. A fresh path selection can compile again;
+a worker with an already admitted selection rejects drift instead of substituting
+a new product. This in-process check is not part of the persisted input-lock
+format. It neither reopens source files when instantiating retained data nor
+makes an issued object a permanent lease.
+
+The full runtime copy detaches all nested values, including resource metadata.
+The batch context still omits the full layout and payloads but detaches the
+fields it keeps. Loaders own their writable objective and shaping values;
+changing one World’s route or rewards cannot change the template or a sibling.
 
 ## Evidence and remaining objectives
 

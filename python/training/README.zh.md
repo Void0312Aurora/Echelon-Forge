@@ -57,5 +57,9 @@
 这里要传完整投影而非原生载荷。旧式 `runtime.resolved_input_lock_path` 仍可单独使用。
 启用时只填一个非空路径；关闭时省略两个键。空值、重复声明或格式错误的证据对象都会中止构造。
 
+[World 资源消费](../../docs/systems/environment/world_resource_bundles.zh.md)也适用于执行和协同执行两条训练路线。
+锁定目录与显式 `database_path` 冲突；逐世界重置只给选中的世界重新装载已保留的栅格和可选元数据。
+见 [输入锁与实际重置用例](../../tests/training/test_training_input_lock.py)。
+
 锁中的数量是世界数，而非策略槽位数。两种 WorldBatch 工厂都将准入的编译产物交给环境，
 所有槽位重置时仍使用这一选择。

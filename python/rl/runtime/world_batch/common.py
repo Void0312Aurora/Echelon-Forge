@@ -23,6 +23,17 @@ def select_batch_scenario(scenario_path: str, admitted: CompiledScenario | None)
     return admitted
 
 
+def bind_batch_scenario_resources(adapter, compiled: CompiledScenario, database_path, default_database: str) -> None:
+    """Respect explicit catalog selection, independently of terrain admission."""
+    if compiled.unit_catalog is not None:
+        if database_path is not None:
+            raise ValueError("WorldBatch compiled unit catalog conflicts with explicit database_path")
+    elif not adapter.load_database(default_database):
+        raise RuntimeError(f"failed to load database into RuntimeFacade: {default_database}")
+    if compiled.unit_catalog is not None or compiled.terrain_resource is not None:
+        adapter.bind_compiled_resources(compiled)
+
+
 def copy_obs(obs: Any) -> Any:
     if isinstance(obs, dict):
         return {key: copy_obs(value) for key, value in obs.items()}
@@ -85,6 +96,7 @@ def observation_timing_snapshot(timing: Any) -> dict[str, float]:
 
 
 __all__ = [
+    "bind_batch_scenario_resources",
     "copy_obs",
     "copy_obs_batch_item",
     "observation_timing_snapshot",
