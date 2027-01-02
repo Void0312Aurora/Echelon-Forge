@@ -18,7 +18,7 @@ class CsgTransitController:
     def __init__(self, loader: Any) -> None:
         self.sim = loader.sim
         self.groups: list[dict[str, Any]] = []
-        groups = loader._compiled_runtime_metadata.meta_config.get("csg", {}).get("groups", [])
+        groups = loader._compiled_meta_cfg.get("csg", {}).get("groups", [])
         for group in groups:
             transit = group.get("transit")
             if transit is None:
@@ -86,8 +86,7 @@ class CsgTransitController:
                     station.cmd_speed_mps = command.cmd_speed_mps
                     self.sim.set_mission_command(entity_id, station)
                 elif group["stations_initialized"] and not initialized_now:
-                    # The existing per-entity command cache preserves the
-                    # independently admitted station relation across route turns.
+                    # Movement follows the current native relation, not the initial offset.
                     self.sim.set_command(entity_id, command.cmd_heading_deg, command.cmd_speed_mps, 0.0)
             group["station_commands_sent"] = True
 

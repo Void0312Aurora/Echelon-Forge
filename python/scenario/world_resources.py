@@ -129,7 +129,7 @@ def _product_producers(role: str, generated: bool) -> frozenset[str]:
     """
     if role.startswith("assembled:"):
         return _SHARED_PRODUCERS | {"scenario/world_prefabs.py"}
-    modules = {"components", "manifest", "validation"}
+    modules = {"_resource_index", "components", "manifest", "validation"}
     if role == "environment_manifest":
         modules.add("catalog")
         if generated:
