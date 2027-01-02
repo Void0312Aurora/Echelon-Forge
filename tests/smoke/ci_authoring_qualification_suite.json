@@ -5,6 +5,7 @@
     "tests/experiment/test_resolved_input_lock.py",
     "tests/experiment/test_input_lock_artifacts.py",
     "tests/training/test_training_input_lock.py",
+    "tests/training/test_sb3_checkpoint_resources.py",
     "tests/experiment/test_experiment_definition.py",
     "tests/architecture/governance/test_dto_schema_freshness.py",
     "tests/architecture/governance/test_experiment_matrix_freshness.py",

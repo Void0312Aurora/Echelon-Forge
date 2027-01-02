@@ -109,6 +109,7 @@ def test_authoring_qualification_selects_maintained_owner_checks_on_both_platfor
         "tests/tools/test_resource_confinement_owners.py",
         "tests/tools/test_verified_resource_snapshot.py",
         "tests/training/test_ground_fixture_resources.py",
+        "tests/training/test_sb3_checkpoint_resources.py",
         "tests/scenario/test_eastern_plain_owner_data.py",
         "tests/scenario/test_eastern_plain_infantry_fixture.py",
         "tests/training/test_ground_overlay_source_digest.py",
