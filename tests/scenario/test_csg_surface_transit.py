@@ -14,11 +14,40 @@ from python.runtime_bootstrap import ensure_repo_imports, resolve_repo_path
 
 ensure_repo_imports()
 
-from python.scenario.compiler import validate_group_composition
+from python.scenario.compiler import ScenarioCompiler, validate_group_composition
 from python.rl.runtime.csg_replay import capture_csg_replay, iter_csg_spectator_frames
+from python.rl.runtime.simulation_provider import create_scenario_runtime_adapter
+from python.scenario.runtime.csg_transit import CsgTransitController
 
 
 SCENARIOS = ["csg_s1_ford_vs_fujian_named_v1", "csg_s1_ford_mirror_v1"]
+
+
+def test_transit_route_is_local_to_each_world_sharing_a_compiled_scenario():
+    import ef_py
+
+    path = resolve_repo_path("scenarios", "naval", "csg", f"{SCENARIOS[1]}.json")
+    compiled = ScenarioCompiler.compile_path(path)
+    adapter = create_scenario_runtime_adapter(2)
+    assert adapter.load_database(resolve_repo_path("examples", "config", "database"))
+    controllers = []
+    for index in range(2):
+        loader = adapter.make_scenario_loader(index)
+        assert loader.load_compiled_scenario(compiled, seed=20261008) is None
+        controllers.append(CsgTransitController(loader))
+
+    first, second = controllers
+    template = compiled.runtime_metadata.meta_config["csg"]["groups"][0]["transit"]
+    speed = template["speed_mps"]
+    first.groups[0]["route"]["speed_mps"] = speed + 1
+    assert second.groups[0]["route"]["speed_mps"] == template["speed_mps"] == speed
+    assert compiled.is_fresh()
+    second.step()
+    adapter.step_batch()
+    guide = ef_py.WorldEntityRef()
+    guide.world_index, guide.entity_id = 1, second.groups[0]["guide_id"]
+    command, = adapter.get_mission_commands_maintained_batch([guide])
+    assert command.shared_core.active and command.shared_core.cmd_speed_mps == pytest.approx(speed)
 
 
 @pytest.mark.parametrize("stem", SCENARIOS)
