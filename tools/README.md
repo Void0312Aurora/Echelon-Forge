@@ -8,7 +8,7 @@
 - **`tools/architecture/`** — Source-only Python, C++ include-direction, and CMake target dependency scanners and layer policy (`python -m tools.architecture.dependency_policy`). These stdlib scanners observe the source graph against the accepted owner policy; evaluated CMake, compiler/include, and link evidence are separate qualifications.
 - **`tools/eval/`** — Maintained policy & scripted evaluators (`eval_task.py`, `policy_execution_eval.py`, `naval_station_policy_eval.py`); depends on `tools/cli_args.py` / `tools/io_utils.py` and never imports `tools/diagnostics/`.
 - **`tools/diagnostics/`** — Unified benchmark CLI (`benchmark.py`), scripted air/EW demos, cooperative & flight trajectory diagnostics, fire-timing/credit-head probes, and Arma bridge stub; never imports `tools/eval/`. See [diagnostics/README.md](diagnostics/README.md).
-- **`tools/benchmarks/`** — Standalone facade construction/step overhead benchmark (`benchmark_reference_physics.py`) for the bounded reference-physics profile.
+- **`tools/benchmarks/`** — Standalone facade construction/step overhead benchmark (`benchmark_reference_physics.py`) for the bounded reference-physics profile. After timing, it qualifies bound graphs against the same facade’s selected catalog and per-World pipeline order. Heated-room reports distinguish the parent and projected child.
 - **`tools/runners/`** — Maintained test, contract, replay, and coverage runners:
   - `run_pytest_suite.py` — Thin runner for checked-in pytest selections such as `ci_smoke_suite.json`; supports directory, file, and node-ID entries.
   - `run_scenario_contract.py` — Runs JSON contract specs and `ci_contract_suite.json`.

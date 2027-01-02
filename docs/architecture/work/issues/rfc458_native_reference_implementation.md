@@ -237,11 +237,13 @@ scratch through typed packets/read snapshots; sampling resets entity-local
 workspace at `reference_step_reset`. The failure latch is diagnostic control
 state, not another business publisher. Heated-room projects its exact pinned room
 child after static heater folding, not a seventh runtime system or an executed
-parent graph. The binding test obtains detached native catalog DTOs from a
-zero-world batch and realized order from a separately executing facade with the
-same admitted profile; it does not claim that both share one world instance.
-The six fresh binding tests include native catalog freshness and realized-order
-checks; advisory clock declarations alone still prove neither.
+parent graph. The binding test and [benchmark](../../../../tools/benchmarks/benchmark_reference_physics.py)
+read both the selected catalog and each World's realized order from the same
+stepped `RuntimeFacade`. The projector checks the read shards, same-window
+paths, delayed feedback, barriers, latency and failure evidence for each bound
+graph. Outside the timed loop the benchmark records the authored and projected
+identities separately. Empty Worlds qualify no graph by registration alone.
+The raw zero-world catalog only tests the metadata boundary.
 
 Source tests compare 16 fixed steps with changing wind after seed-42 reset,
 reversed entity allocation and fresh-kernel construction, keyed by binding rather

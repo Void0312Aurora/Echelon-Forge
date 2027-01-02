@@ -186,10 +186,11 @@ native-system pipeline order。它 pin closed graph 并检查 owner/packet/publi
 business state/projection write；五个非 publisher 用 typed packet/read snapshot 描述 scratch，
 采样在 `reference_step_reset` 重置 entity-local workspace。failure latch 是 diagnostic control
 state，不是另一个 business publisher。heated-room 在静态折叠 heater 后仅投影精确 pinned
-room child，不虚构第七个 runtime system 或已执行的 parent graph。binding test 从 zero-world
-batch 获取 detached native catalog DTO，再从相同已准入 profile 的独立执行 facade 获取
-realized order；不宣称二者共享同一个 world instance。六项新 binding test 包括 native catalog
-freshness 与 realized-order 检查；advisory clock 声明本身仍不证明二者。
+room child，不虚构第七个 runtime system 或已执行的 parent graph。绑定测试和[基准](../../../../tools/benchmarks/benchmark_reference_physics.py)
+从同一已步进的 `RuntimeFacade` 读取所选清单和逐 World 实际流水线顺序。对每个已准入
+绑定的图，投影器核对读分片、同窗口依赖边、延迟反馈、屏障、时延和失败证据。基准在
+计时外分别记录原图与投影图的身份；空 World 不凭注册信息获得图资格。零 World 的
+原始目录仅用于验证元数据边界。
 
 源码测试在 seed-42 reset、反序 entity allocation 和 fresh kernel 下比较逐步变风的 16 个
 fixed step，按 binding 而非 numeric entity ID 对齐，精确比较 published thermal/motion
