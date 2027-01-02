@@ -346,6 +346,9 @@ def _load_compiled_scenario_for_setup_target(
 ) -> list[AppliedScenarioWorld]:
     if not isinstance(compiled_scenario, CompiledScenario):
         raise TypeError("compiled_scenario must be a CompiledScenario")
+    require_selection = getattr(facade_setup_target, "require_compiled_selection", None)
+    if callable(require_selection):
+        require_selection(compiled_scenario)
     if compiled_scenario.unit_catalog is not None:
         # The catalog belongs to the admitting factory. A legacy applier can
         # route the spawn payload to a different native population.

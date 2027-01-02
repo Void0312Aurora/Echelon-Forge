@@ -466,7 +466,11 @@ def build_compiled_world_layout(
     randomization_overrides: dict[str, Any] | None = None,
     use_compiled_template: bool = False,
 ) -> ScenarioWorldLayout:
-    scenario_data = compiled_scenario.instantiate_runtime()
+    return _build_runtime_layout(compiled_scenario, compiled_scenario.instantiate_runtime(), seed,
+                                 randomization_overrides, use_compiled_template)
+
+
+def _build_runtime_layout(compiled_scenario, scenario_data, seed, randomization_overrides, use_compiled_template):
     runtime_metadata = getattr(compiled_scenario, "runtime_metadata", None)
     compiled_template = None
     if runtime_metadata is not None:
@@ -483,7 +487,34 @@ def build_compiled_world_layout(
     )
 
 
+def apply_selected_compiled_world(
+    target, compiled_scenario: CompiledScenario, *, world_index: int, seed: int,
+    randomization_overrides: dict[str, Any] | None = None,
+) -> AppliedScenarioWorld:
+    """Single-slot reset, including auto-reset, not a detached layout API.
+
+    Resource transport stays with the bound owner. Do not fan a multi-megabyte
+    base64 terrain payload out to individual agent contexts or rediscover it.
+    """
+    target.require_compiled_selection(compiled_scenario)
+    if compiled_scenario.runtime_metadata is None or not 0 <= world_index < target.world_count():
+        raise ValueError("compiled World requires runtime metadata and an existing World index")
+    catalog, terrain = compiled_scenario.unit_catalog, compiled_scenario.terrain_resource
+    if catalog is None and terrain is None:
+        raise ValueError("compiled World requires an explicit resource selection")
+    data = compiled_scenario.instantiate_runtime()
+    if catalog is not None:
+        target.require_compiled_unit_catalog(catalog)
+        data.pop("unit_catalog_resource")
+    if terrain is not None:
+        target.require_compiled_terrain_resource(terrain, randomization_overrides)
+        data.pop("terrain_resource")
+    layout = _build_runtime_layout(compiled_scenario, data, seed, randomization_overrides, False)
+    return target.apply_selected_world_layout(world_index, layout, compiled_scenario)
+
+
 __all__ = [
+    "apply_selected_compiled_world",
     "apply_world_layout_to_kernel",
     "build_compiled_world_layout",
     "prepare_scenario_world_layout",

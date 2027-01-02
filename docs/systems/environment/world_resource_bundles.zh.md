@@ -178,6 +178,12 @@ authority 各自独立，不重新打开临时 locator。
 Detached layout、注入 setup applier、尚未显式接纳
 terrain 的 target均在静默丢弃 Field 前失败。
 
+训练锁准入的同一编译产物可交给 `WorldBatchVecEnv` 和 `CooperativeWorldBatchVecEnv`。
+显式选择单位目录时禁止同时给出 `database_path`，也不再打开缺省数据库。没有目录选择时保留原数据库路径。
+原生工厂在生成前准入目录。批量、逐世界和自动重置均使用保留的栅格与可选元数据层，
+只重置一个 World 时不重装其他 World 的地形。批量重置在修改任一 World 前检查全部旋转覆盖；
+已开始的原生装载失败仍按环境的重置失败处理，不承诺跨 World 回滚。分离布局不获得资源准入权。
+
 这是实际 metric-resource World/Scenario/native consumer，不代表另一逻辑 metric Field、
 任意 raster import、Ground runtime、AMR、跨域 reconstruction 或全部 UAA 资源族已闭合。
 
@@ -308,10 +314,12 @@ source label 不生成文件来源事实。
 
 实际 manifest/payload read 以 `resource` role 记录。Experiment projection 连同 root
 scenario 投影这些已消费事实，保留历史 semantic-JSON/raw-other digest profile；资源包
-raw pin 单独保存在 provenance，不冒充历史 lock profile。每次读取同时保留原路径和解析后的目标。
-查找缓存时复核目标和摘要，修改时间不变也可能使缓存失效。`compile_path` 还会核对
-选定 World 资源的精确字节。只改 JSON 格式可能不影响历史语义摘要，但新选择仍须满足
-原始字节固定值。上述检查不提供文件系统租约。
+raw pin 单独保存在 provenance，不冒充历史 lock profile。Resource facts 同时保留原
+occurrence locator 与实际解析读取目标。Compiler freshness 检查这项绑定及原 semantic/raw
+digest；同 mtime 的重新指向也使新 admission 失效，不重标旧事实。`compile_path` 新选择即使
+命中缓存，也要逐项核对清单和载荷的原始字节摘要。缓存失效后重新走与冷读相同的路径约束和原始
+字节校验，失败时保留旧产物。训练预检和原生构造前也会再次核对这些资源。只改 JSON 空白可以
+保持历史语义锁相等，却使上述三处精确选择失效。这里不保证文件系统租约或原子读取与检查。
 
 新 bundle 是显式新选择，保留产品和已 admission 实例不随源文件热更新；失败加载不改
 旧产品。历史读取可不依赖原 source evidence 的可用性，重建仍需要精确输入与支持的
@@ -319,9 +327,14 @@ producer。不新增 distributed acquisition/cache、lease、通用 state codec 
 
 ### 编译模板与实例隔离
 
-命中路径缓存时，编译器同时检查派生运行模板和合并后的场景。修改缓存内的航路、
-生成配置、奖励或原生目标会使缓存失效，不改变已记录的输入摘要。每个加载器拥有
-独立的目标和奖励塑形值。运行时副本隔离嵌套值，轻量批次上下文仍省略完整布局。
+路径缓存命中和已准入训练输入的交接同时检查合并后的 Scenario 与派生运行时模板。即使输入文件
+都没变，修改生成位置或风场的随机化配置、航路、奖励或条件目标也会使缓存选择失效。新的路径
+选择可以重新编译；已获准的工作进程遇到变化时拒绝构造，不能悄悄换成新产品。这是进程内检查，
+不修改持久化输入锁格式。实例化已保留的数据不因此重开源文件，签发的对象也不是永久有效的租约。
+
+完整运行时副本隔离所有嵌套值，包括资源元数据。批量上下文仍省略完整布局与资源载荷，但独立
+持有所保留的字段。每个加载器分别拥有可写的条件目标和奖励塑形配置；修改一个 World 的航路或
+奖励不会连带改变模板或其他 World。
 
 ## 证据与未完成目标
 

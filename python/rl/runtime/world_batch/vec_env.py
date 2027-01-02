@@ -59,6 +59,7 @@ from python.rl.support.sb3_vec_env_compat import (
 from python.tasking_contracts.common.bridge_views import resolve_loader_time_step
 from python.scenario.runtime import (
     BatchWorldApplyBuffer,
+    apply_selected_compiled_world,
     build_compiled_world_layout,
     load_compiled_scenario_for_setup_target,
 )
@@ -69,6 +70,7 @@ from python.scenario.compiler import (
 
 from .adapter import RuntimeFacadeAdapter
 from .common import (
+    bind_batch_scenario_resources,
     copy_obs,
     parse_reward_terms_json,
     select_batch_scenario,
@@ -266,8 +268,7 @@ class WorldBatchVecEnv(
         self._worker_threads = None if worker_threads is None else max(0, int(worker_threads))
         if self._worker_threads is not None:
             self._runtime_adapter.set_worker_threads(int(self._worker_threads))
-        if not bool(self._runtime_adapter.load_database(self._db_path)):
-            raise RuntimeError(f"failed to load database into RuntimeFacade: {self._db_path}")
+        bind_batch_scenario_resources(self._runtime_adapter, self._compiled_scenario, database_path, self._db_path)
 
         self.action_space = make_action_space(self.action_mode)
         self.max_contacts = 10
@@ -576,14 +577,23 @@ class WorldBatchVecEnv(
         seed_i = self._normalize_seed(seed)
         handle = self._handles[env_idx]
         layout_t0 = time.perf_counter() if self.collect_step_timing else 0.0
-        layout = build_compiled_world_layout(
-            self._compiled_scenario,
-            seed=seed_i,
-            randomization_overrides=dict(handle.randomization_overrides) or None,
-        )
-        layout_build_ms = (time.perf_counter() - layout_t0) * 1000.0 if self.collect_step_timing else 0.0
-        apply_t0 = time.perf_counter() if self.collect_step_timing else 0.0
-        applied_world = self._runtime_adapter.apply_world_layout(int(env_idx), layout)
+        if self._compiled_scenario.unit_catalog is not None or self._compiled_scenario.terrain_resource is not None:
+            layout_build_ms = 0.0  # Bound layout and native admission form a single reset operation.
+            apply_t0 = layout_t0
+            applied_world = apply_selected_compiled_world(
+                self._runtime_adapter, self._compiled_scenario, world_index=int(env_idx),
+                seed=seed_i,
+                randomization_overrides=dict(handle.randomization_overrides) or None,
+            )
+        else:
+            layout = build_compiled_world_layout(
+                self._compiled_scenario,
+                seed=seed_i,
+                randomization_overrides=dict(handle.randomization_overrides) or None,
+            )
+            layout_build_ms = (time.perf_counter() - layout_t0) * 1000.0 if self.collect_step_timing else 0.0
+            apply_t0 = time.perf_counter() if self.collect_step_timing else 0.0
+            applied_world = self._runtime_adapter.apply_world_layout(int(env_idx), layout)
         kernel_apply_ms = (time.perf_counter() - apply_t0) * 1000.0 if self.collect_step_timing else 0.0
         initial_truth = None
         initial_inst = None
@@ -979,6 +989,8 @@ class WorldBatchVecEnv(
         # not a recovery boundary: first ask the native owner for an explicit
         # generation reset. A terminal unfinished pipeline remains fenced;
         # recovery requires a replacement host rather than an in-process reset.
+        if self._compiled_scenario.terrain_resource is not None or self._compiled_scenario.unit_catalog is not None:
+            self._runtime_adapter.preflight_resource_reset(self._compiled_scenario, self._handles)
         failure_status = self._runtime_adapter.batch_failure_status()
         if not failure_status.healthy:
             if failure_status.requires_host_recreate:

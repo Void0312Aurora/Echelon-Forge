@@ -84,7 +84,7 @@ from python.rl.runtime.world_batch import (
     observation_timing_snapshot,
     refresh_visual_cache_batch,
 )
-from python.rl.runtime.world_batch.common import select_batch_scenario
+from python.rl.runtime.world_batch.common import bind_batch_scenario_resources, select_batch_scenario
 from python.rl.runtime.world_batch.core import CooperativePlugin, resolve_execution_mode
 from python.rl.runtime.world_batch._shared_ops import (
     batch_observation_runtime_base_check,
@@ -103,7 +103,7 @@ from python.scenario.compiler import (
     CompiledScenario,
     extract_declared_scenario_composition_options,
 )
-from python.scenario.runtime import build_compiled_world_layout
+from python.scenario.runtime import apply_selected_compiled_world, build_compiled_world_layout
 
 
 _copy_obs = copy_obs
@@ -232,8 +232,7 @@ class CooperativeWorldBatchVecEnv(VecEnv):
         self._worker_threads = None if worker_threads is None else max(0, int(worker_threads))
         if self._worker_threads is not None:
             self._runtime_adapter.set_worker_threads(int(self._worker_threads))
-        if not bool(self._runtime_adapter.load_database(self._db_path)):
-            raise RuntimeError(f"failed to load database into RuntimeFacade: {self._db_path}")
+        bind_batch_scenario_resources(self._runtime_adapter, self._compiled_scenario, database_path, self._db_path)
 
         self.action_space = make_action_space(self.action_mode)
         self.max_contacts = 10
@@ -810,14 +809,23 @@ class CooperativeWorldBatchVecEnv(VecEnv):
         normalized_seed = self._normalize_seed(seed)
         world = self._worlds[int(world_index)]
         layout_t0 = time.perf_counter() if self.collect_step_timing else 0.0
-        layout = build_compiled_world_layout(
-            self._compiled_scenario,
-            seed=normalized_seed,
-            randomization_overrides=dict(world.randomization_overrides) or None,
-        )
-        layout_build_ms = (time.perf_counter() - layout_t0) * 1000.0 if self.collect_step_timing else 0.0
-        apply_t0 = time.perf_counter() if self.collect_step_timing else 0.0
-        applied_world = self._runtime_adapter.apply_world_layout(int(world_index), layout)
+        if self._compiled_scenario.unit_catalog is not None or self._compiled_scenario.terrain_resource is not None:
+            layout_build_ms = 0.0  # Bound layout and native admission form a single reset operation.
+            apply_t0 = layout_t0
+            applied_world = apply_selected_compiled_world(
+                self._runtime_adapter, self._compiled_scenario, world_index=int(world_index),
+                seed=normalized_seed,
+                randomization_overrides=dict(world.randomization_overrides) or None,
+            )
+        else:
+            layout = build_compiled_world_layout(
+                self._compiled_scenario,
+                seed=normalized_seed,
+                randomization_overrides=dict(world.randomization_overrides) or None,
+            )
+            layout_build_ms = (time.perf_counter() - layout_t0) * 1000.0 if self.collect_step_timing else 0.0
+            apply_t0 = time.perf_counter() if self.collect_step_timing else 0.0
+            applied_world = self._runtime_adapter.apply_world_layout(int(world_index), layout)
         kernel_apply_ms = (time.perf_counter() - apply_t0) * 1000.0 if self.collect_step_timing else 0.0
         active_roster = list(getattr(applied_world, "active_roster", []) or [])
         control_roster = [
@@ -988,6 +996,8 @@ class CooperativeWorldBatchVecEnv(VecEnv):
             for world_index in range(self.world_count)
         ]
 
+        if self._compiled_scenario.terrain_resource is not None or self._compiled_scenario.unit_catalog is not None:
+            self._runtime_adapter.preflight_resource_reset(self._compiled_scenario, self._worlds)
         failure_status = self._runtime_adapter.batch_failure_status()
         if not failure_status.healthy:
             if failure_status.requires_host_recreate:

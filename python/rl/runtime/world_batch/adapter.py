@@ -11,6 +11,7 @@ from gym_envs.scenario_loader import ScenarioLoader
 from python.scenario.runtime import AppliedScenarioWorld
 from python.scenario.runtime import BatchWorldApplyBuffer
 from python.scenario.runtime import resolve_active_controllable_roster
+from python.scenario.runtime.world_setup import admit_compiled_terrain, admit_compiled_unit_catalog
 from python.scenario.runtime.world_setup import apply_runtime_world_layout_request_maintained
 from python.scenario.runtime.world_setup import apply_world_setup_request_maintained
 from python.scenario.runtime.world_setup import build_batch_world_setup_request
@@ -395,6 +396,8 @@ class RuntimeFacadeAdapter:
         pipeline_phase_policy: str | None = None,
     ):
         self._world_count = int(world_count)
+        self._resource_scenario = None
+        self._resource_facade = None
         if not hasattr(ef_py, "RuntimeFacade"):
             raise RuntimeError("RuntimeFacadeAdapter requires ef_py.RuntimeFacade bindings")
         if domain_profile is None and pipeline_phase_policy is None:
@@ -725,7 +728,62 @@ class RuntimeFacadeAdapter:
         return int(self._batch_target().effective_worker_threads())
 
     def load_database(self, path: str) -> bool:
+        if self._resource_scenario is not None:
+            raise ValueError("WorldBatch database cannot replace bound resources")
         return bool(self._batch_target().load_database(path))
+
+    def bind_compiled_resources(self, compiled) -> None:
+        """Select the already compiled immutable inputs once, before spawning."""
+        if self._resource_scenario is not None or self._world_layouts:
+            raise ValueError("WorldBatch compiled resources require a fresh adapter")
+        if compiled.unit_catalog is None and compiled.terrain_resource is None:
+            raise ValueError("WorldBatch compiled resources require an explicit selection")
+        if compiled.unit_catalog is not None:
+            admit_compiled_unit_catalog(self.facade, compiled.unit_catalog)
+        self._resource_scenario = compiled
+        self._resource_facade = self.facade
+
+    def require_compiled_selection(self, compiled) -> None:
+        if self._resource_scenario is not None and (
+            self._resource_scenario is not compiled or self.facade is not self._resource_facade
+        ):
+            raise ValueError("WorldBatch bound scenario or facade changed")
+
+    def require_compiled_unit_catalog(self, catalog) -> None:
+        if (self._resource_scenario is None or self._resource_facade is not self.facade
+                or self._resource_scenario.unit_catalog is not catalog):
+            raise ValueError("WorldBatch does not admit this compiled unit catalog")
+
+    def require_compiled_terrain_resource(self, terrain, overrides=None) -> None:
+        from python.scenario.environment_substrate.terrain_resource import validate_terrain_scenario_context
+
+        if (self._resource_scenario is None or self._resource_facade is not self.facade
+                or self._resource_scenario.terrain_resource is not terrain):
+            raise ValueError("WorldBatch does not admit this compiled metric terrain")
+        validate_terrain_scenario_context(self._resource_scenario.merged_scenario_data.get("environment", {}), overrides)
+
+    def preflight_resource_reset(self, compiled, worlds) -> None:
+        """Reject incompatible frame overrides before changing any sibling World."""
+        self.require_compiled_selection(compiled)
+        if compiled.terrain_resource is not None:
+            for world in worlds:
+                self.require_compiled_terrain_resource(compiled.terrain_resource, world.randomization_overrides)
+
+    def apply_compiled_terrain_resource(self, terrain) -> None:
+        self.require_compiled_terrain_resource(terrain)
+        admit_compiled_terrain(self.facade, terrain, range(self._world_count))
+
+    def apply_selected_world_layout(self, world_index, layout, compiled):
+        self.require_compiled_selection(compiled)
+        if self._resource_scenario is None:
+            raise ValueError("WorldBatch resources were not selected")
+        request = self._build_runtime_world_layout_request(world_index, layout)
+        self._world_layouts.pop(world_index, None)
+        self._world_time_steps.pop(world_index, None)
+        result = self._apply_runtime_world_layout_request(request)
+        if compiled.terrain_resource is not None:
+            admit_compiled_terrain(self.facade, compiled.terrain_resource, (world_index,))
+        return self._materialize_applied_world(world_index, layout, list(result.entity_ids))
 
     def _build_runtime_world_layout_request(self, world_index: int, layout: Any):
         apply_buffer = BatchWorldApplyBuffer(1)
@@ -776,6 +834,8 @@ class RuntimeFacadeAdapter:
         return applied_world
 
     def apply_world_layout(self, world_index: int, layout: Any):
+        if self._resource_scenario is not None:
+            raise ValueError("WorldBatch bound resources require a compiled World reset")
         request = self._build_runtime_world_layout_request(int(world_index), layout)
         result = self._apply_runtime_world_layout_request(request)
         return self._materialize_applied_world(

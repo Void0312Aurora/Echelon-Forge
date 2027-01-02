@@ -60,5 +60,10 @@ not the native payload. The older `runtime.resolved_input_lock_path` works as
 an alternative. Supply exactly one nonempty path or omit both keys. An empty
 path, malformed evidence object or duplicate declaration stops construction.
 
+[World resource consumption](../../docs/systems/environment/world_resource_bundles.md)
+also applies to execution and cooperative execution training. A selected catalog
+conflicts with an explicit `database_path`. Individual resets re-admit retained
+terrain and optional metadata only to that World. See the [lock and reset tests](../../tests/training/test_training_input_lock.py).
+
 The lock counts worlds, not policy slots. Both WorldBatch factories pass the
 admitted compilation to the environment. Each slot resets from that selection.
