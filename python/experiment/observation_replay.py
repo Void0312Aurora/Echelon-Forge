@@ -103,6 +103,9 @@ OBSERVATION_PROVENANCE_FIELDS = (
 _UINT64_MAX = (1 << 64) - 1
 _IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9_]*\Z")
 _DECIMAL = r"(?:0|[1-9][0-9]*)"
+_BINDING_VERSION = re.compile(
+    r"binding:([1-9][0-9]{0,19}):publication:([1-9][0-9]{0,19}):native_step:(0|[1-9][0-9]{0,19})"
+)
 _SCOPED_VERSION = re.compile(rf"branch:([A-Za-z0-9][A-Za-z0-9_.-]{{0,127}}):({_DECIMAL})\Z")
 
 
@@ -157,6 +160,18 @@ def _validate_transport(provenance: object, version: int) -> None:
     elif source_version == f"branch:{version}":
         if packet_id == f"obs:facade-native-branch:{version}":
             return
+    elif source_version.startswith("binding:"):
+        matched = _BINDING_VERSION.fullmatch(source_version)
+        if matched is not None:
+            generation, publication, step = matched.groups()
+            # Repeated publications need not advance the physical clock.
+            if (
+                int(generation) <= _UINT64_MAX
+                and int(step) <= _UINT64_MAX
+                and publication == str(version)
+                and packet_id == f"obs:binding:{generation}:{publication}"
+            ):
+                return
     else:
         matched = _SCOPED_VERSION.fullmatch(source_version)
         if matched is not None:
