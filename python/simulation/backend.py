@@ -77,6 +77,7 @@ class LeaderExecutionProvider(Protocol):
     def load_execution_policy(
         self, model_path: str, algo_name: str = "auto", device: str = "cpu",
         fallback_on_error: bool = False,
+        *, resource_selection: Any = None, expected_config: Mapping[str, Any] | None = None,
     ) -> Any: ...
 
 

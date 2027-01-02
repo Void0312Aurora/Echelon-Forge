@@ -37,28 +37,16 @@ Its positioning is not to replace the algorithm, policy, or vec-env logic in `py
   - Vec-env backend selection (`resolve_vec_env_spec`) and per-agent-layer vec-env construction/runtime-summary printing for `train.py`.
 - [curriculum.py](curriculum.py) owns initial curriculum admission; [input_lock.py](input_lock.py) checks opted-in frozen experiment inputs before runtime construction.
 
-## Boundary
-
-Stage-0 curriculum overrides are admitted before the initial environment reset.
-Missing override fields are optional; authored dictionaries (including an empty
-randomization dictionary that clears overrides) must apply successfully. Invalid
-values, unsupported methods and partial application abort startup and close the
-environment and experiment lock. Successful admission is recorded in the run's
-`curriculum_stage0.json`; it records settings accepted by the environment setters,
-not a claim that a subsequent episode has already executed those settings.
-
-- This is the place for training entry argument parsing, experiment directory management, runtime bootstrap, and entry-side orchestration (dependency loading, action-bias initialization, vec-env construction wiring).
-- Algorithm, policy, and vec-env *implementations* stay in `python/rl/`; this package only selects, constructs, and summarizes them for the entry. Do not duplicate those implementations here.
-- `train.py` enforces the fail-closed `runtime.world_batch_vec_env=true` check for maintained execution configs.
-
 ## Selecting a training scenario
 
-For `execution` or `cooperative_execution`, set
+For `execution`, `cooperative_execution` or `leader`, set
 `runtime.production_evidence.resolved_input_lock_path` to the canonical
 [Experiment projection](../../docs/architecture/standards/resolved_experiment_input_lock_adr.md#training-invocation-preflight),
 not the native payload. The older `runtime.resolved_input_lock_path` works as
 an alternative. Supply exactly one nonempty path or omit both keys. An empty
 path, malformed evidence object or duplicate declaration stops construction.
+The leader factory uses WorldBatch by default. Explicitly disabling
+`runtime.execution_world_batch_runtime` is an error: the raw fallback was retired.
 
 [World resource consumption](../../docs/systems/environment/world_resource_bundles.md)
 also applies to execution and cooperative execution training. A selected catalog
@@ -72,6 +60,36 @@ code and the first agent's nominal altitude and speed, including agents from
 imports or World products. This shared prior precedes episode randomization;
 it is neither per-slot state nor a second read of the scene. Standalone path
 calls to `infer_full_action_safe_defaults` still inspect just the root file.
+
+### Locked leader workers
+
+Keep `leader_env.execution_train_config` and `execution_model_path` in the
+training config. Add the following pins to **`input_lock.dependencies.leader_execution`**
+alongside the compiler's scenario dependencies when building the projection.
+Each pin has `profile` equal to `raw-file-sha256.v1` and `digest` equal to
+64 lowercase hexadecimal digits. Use the trusted producer's selection, not
+a digest computed from an unverified replacement at load time.
+
+| Member | Required exactly when |
+| --- | --- |
+| `config_pin` | An execution training config file is selected. Otherwise use the built-in defaults. |
+| `model_pin` | The backend is `frozen_model`. Use the ZIP pin returned by `prepare_sb3_checkpoint`. |
+| `sidecar_pin` | That frozen model's execution config activates the launch-decision contract. Use the corresponding sidecar pin. |
+
+For `frozen_model`, a `receipt_pin` in the same raw-pin format may **replace**
+`model_pin` and `sidecar_pin` together, never supplement them. A selected
+execution config still needs `config_pin`. The parent verifies the receipt
+and its members, then hands the detached receipt to the workers. Both the
+individual and batched predictors verify their own ZIP and sidecar against
+those facts. This selects the frozen executor, not the outer learner.
+
+Omit the dependency if no files are selected. Missing or unused pins fail
+admission. The parent decodes one verified config and checks the checkpoint
+files before starting workers. Workers receive that config and the compiled
+scenario, not a second lookup by path. Each actual model loader, including
+batched inference, verifies its own retained bytes. Reset does not refresh the
+selection; start a new invocation to select a replacement. Pins do not confer
+permission to deserialize a model or restore a training session.
 
 ## Cooperative test and evaluation models
 
@@ -93,6 +111,20 @@ byte selection, add `model_pin` and, for launch, `sidecar_pin`, each an object w
 The coordinator validates the declarations first; the existing SB3 owner verifies and
 loads each pair separately. There is no cross-route filesystem transaction. The path-only
 projection raises for enriched declarations rather than losing their checks.
+
+## Boundary
+
+Stage-0 curriculum overrides are admitted before the initial environment reset.
+Missing override fields are optional; authored dictionaries (including an empty
+randomization dictionary that clears overrides) must apply successfully. Invalid
+values, unsupported methods and partial application abort startup and close the
+environment and experiment lock. Successful admission is recorded in the run's
+`curriculum_stage0.json`; it records settings accepted by the environment setters,
+not a claim that a subsequent episode has already executed those settings.
+
+- This is the place for training entry argument parsing, experiment directory management, runtime bootstrap, and entry-side orchestration (dependency loading, action-bias initialization, vec-env construction wiring).
+- Algorithm, policy, and vec-env *implementations* stay in `python/rl/`; this package only selects, constructs, and summarizes them for the entry. Do not duplicate those implementations here.
+- `train.py` enforces the fail-closed `runtime.world_batch_vec_env=true` check for maintained execution configs.
 
 ## Checkpoint publication and selection
 

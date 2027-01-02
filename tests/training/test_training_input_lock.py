@@ -238,18 +238,20 @@ def test_lock_transport_is_unambiguous_and_never_silently_disabled(tmp_path, loc
         assert_training_input_lock(bootstrap, repo_root=tmp_path)
 
 
-def test_cooperative_factory_never_skips_declared_input_lock(tmp_path, monkeypatch):
+@pytest.mark.parametrize("layer", ["cooperative_execution", "leader"])
+def test_other_training_factories_never_skip_declared_input_locks(tmp_path, monkeypatch, layer):
     from python.training import vec_env_factory
     from python.training.input_lock import admit_training_input_lock
 
     bootstrap, _, _ = _locked_training(tmp_path)
-    bootstrap.agent_layer = "cooperative_execution"
+    bootstrap.agent_layer = layer
     bootstrap.training_seed += 1
     monkeypatch.setattr(vec_env_factory, "admit_training_input_lock",
                         lambda value: admit_training_input_lock(value, repo_root=tmp_path))
     monkeypatch.setattr(vec_env_factory, "load_training_dependencies",
                         lambda: pytest.fail("factory ignored the declared input lock"))
-    factory = vec_env_factory.build_cooperative_world_batch_vec_env
+    factory = (vec_env_factory.build_cooperative_world_batch_vec_env if layer == "cooperative_execution"
+               else vec_env_factory.build_leader_vec_env)
     with pytest.raises(InputLockError, match="training_seed"):
         factory(bootstrap)
 
@@ -679,6 +681,93 @@ def test_leader_admission_checks_only_selected_execution_dependencies(tmp_path, 
         model.unlink()
     with pytest.raises(InputLockError, match="input_lock.training_leader_"):
         assert_training_input_lock(boot, repo_root=tmp_path)
+
+
+def _leader_factory(tmp_path, monkeypatch, boot, *, after_admission=None):
+    from python.training import vec_env_factory
+    from python.training.bootstrap import _load_leader_runtime_classes
+    from python.training.input_lock import admit_training_input_lock
+
+    boot.leader_env_cls, boot.leader_batched_vec_env_cls = _load_leader_runtime_classes("leader")
+
+    def admit(value):
+        admission = admit_training_input_lock(value, repo_root=tmp_path)
+        ScenarioCompiler.clear_cache()
+        if after_admission is not None:
+            after_admission()
+        return admission
+
+    monkeypatch.setattr(vec_env_factory, "admit_training_input_lock", admit)
+    return vec_env_factory.build_leader_vec_env(boot)
+
+
+@pytest.mark.parametrize("backend", ["single", "subprocess", "shared-memory", "batched"],
+                         ids=lambda mode: "training-extras-" + mode)
+def test_leader_workers_consume_admitted_inputs_through_native_step(tmp_path, monkeypatch, backend):
+    pytest.importorskip("torch")
+    pytest.importorskip("stable_baselines3")
+    import numpy as np
+    from tests.training.test_train_entry_test_only_smoke import SMOKE_TRAIN_CONFIG
+
+    scenario, selected = _training_handoff_inputs(tmp_path, monkeypatch, "same-mtime-import")
+    execution = tmp_path / "execution.json"
+    execution.write_text(json.dumps(SMOKE_TRAIN_CONFIG))
+    boot, compiled = _leader_lock(tmp_path, scenario, execution, backend=backend)
+    env = _leader_factory(tmp_path, monkeypatch, boot, after_admission=lambda: execution.write_text("not JSON"))
+    try:
+        assert env.num_envs == boot.n_envs
+        returned = env.env_method("load_execution_config")
+        assert returned == [SMOKE_TRAIN_CONFIG] * boot.n_envs
+        returned[0]["env"].clear()
+        assert env.env_method("load_execution_config") == [SMOKE_TRAIN_CONFIG] * boot.n_envs
+        if backend in ("subprocess", "shared-memory"):
+            assert len({p.pid for p in env.processes if p.is_alive()}) == 2
+            assert all(row.semantic_digest == compiled.semantic_digest for row in env.get_attr("compiled_scenario"))
+        else:
+            world = (env.envs[0].env._exec_runtime.world_vec if backend == "single"
+                     else env._shared_execution_group.world_vec)
+            assert world._compiled_scenario is compiled
+            if backend == "batched":
+                from python.rl.runtime.leader_world_batch_runtime import LeaderWorldBatchExecutionRuntimeGroup
+
+                other = env.envs[1].env
+                other.compiled_scenario = None
+                supported, reason = LeaderWorldBatchExecutionRuntimeGroup.compatibility_report(env.envs)
+                assert not supported and "admitted scenario" in reason
+                other.compiled_scenario = compiled
+        _replace_training_input(selected, "same-mtime-import")
+        env.reset()
+        if backend in ("single", "batched"):
+            for handle in world._handles:
+                assert handle.loader._compiled_scenario is compiled
+                assert handle.loader.sim.get_unit_position(handle.entity_id)[2] == pytest.approx(1200.0)
+        _, reward, _, _ = env.step(np.zeros((boot.n_envs, *env.action_space.shape), dtype=np.float32))
+        assert np.isfinite(reward).all()
+        assert all(action is not None for action in env.get_attr("_last_exec_action"))
+        with pytest.raises(InputLockError, match="training_scenario_dependencies_mismatch"):
+            assert_training_input_lock(boot, repo_root=tmp_path)
+    finally:
+        env.close()
+
+
+@pytest.mark.parametrize("edit", ["same-mtime-import", "same-mtime-payload"], ids=lambda name: "training-extras-" + name)
+def test_leader_rechecks_admitted_scenario_before_worker_construction(tmp_path, monkeypatch, edit):
+    pytest.importorskip("torch")
+    pytest.importorskip("stable_baselines3")
+    scenario, selected = _training_handoff_inputs(tmp_path, monkeypatch, edit)
+    boot, _ = _leader_lock(tmp_path, scenario, None)
+    with pytest.raises(ValueError, match="admitted compiled_scenario is stale"):
+        _leader_factory(tmp_path, monkeypatch, boot, after_admission=lambda: _replace_training_input(selected, edit))
+
+
+@pytest.mark.parametrize("value", [False, "false", 0, None])
+def test_leader_rejects_retired_or_ambiguous_execution_runtime_before_worker_start(monkeypatch, value):
+    from python.training import vec_env_factory
+
+    boot = SimpleNamespace(runtime_cfg={"execution_world_batch_runtime": value})
+    monkeypatch.setattr(vec_env_factory, "load_training_dependencies", lambda: pytest.fail("started workers"))
+    with pytest.raises(ValueError, match="execution_world_batch_runtime=True"):
+        vec_env_factory.build_leader_vec_env(boot)
 
 
 @pytest.mark.parametrize("cooperative", [False, True])

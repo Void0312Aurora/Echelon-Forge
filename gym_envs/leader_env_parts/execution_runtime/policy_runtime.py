@@ -33,9 +33,11 @@ def build_execution_runtime(env: Any):
             "Leader execution requires execution_world_batch_runtime=True; "
             "raw UniversalEnv fallback has been removed"
         )
+    compiled = getattr(env, "compiled_scenario", None)
     return env._execution_provider.create_single_execution_runtime(
         backend_id="world_batch",
         scenario_path=env.scenario_path,
+        **({"compiled_scenario": compiled} if compiled is not None else {}),
         env_settings=env_settings,
         wrapper_class=wrapper_class,
         wrapper_kwargs=wrapper_kwargs,
@@ -68,11 +70,20 @@ def build_execution_policy(env: Any):
     if env.execution_backend == "frozen_model":
         if not env.execution_model_path:
             raise ValueError("LeaderTrainingEnv execution_backend='frozen_model' requires execution_model_path")
+        selection = getattr(env, "execution_model_selection", None)
+        selected = {} if selection is None else {
+            "resource_selection": selection, "expected_config": env.load_execution_config(),
+        }
         model = env._execution_provider.load_execution_policy(
             env.execution_model_path,
             algo_name=env.execution_algo,
+            **selected,
             device=env.execution_device,
         )
+        if selection is not None:
+            target = env._exec_runtime.policy_env
+            if model.observation_space != target.observation_space or model.action_space != target.action_space:
+                raise ValueError("leader execution checkpoint does not match the selected runtime spaces")
         return FrozenExecutionPolicyAdapter(
             model,
             device=env.execution_device,
