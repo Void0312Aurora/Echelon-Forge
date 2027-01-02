@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import math
 import os
+from pathlib import Path
 
 from python.runtime_bootstrap import configure_repo_imports
 
@@ -47,14 +48,14 @@ from python.training.cooperative_policy_dispatch import (  # noqa: E402
 )
 from python.rl.policy_checkpoint import (  # noqa: E402
     LaunchDecisionMigrationError,
-    launch_decision_config_fingerprint,
     launch_decision_surface_active,
     validate_loaded_sb3_launch_decision_checkpoint,
     validate_sb3_checkpoint_against_config,
-    write_sb3_launch_decision_sidecar,
+    prepare_sb3_checkpoint,
     load_sb3_policy,
 )
-from python.rl.policy_algo.model_contracts import resolve_launch_decision_contract  # noqa: E402
+from python.rl.sb3_checkpoint_resource import SB3CheckpointSelection  # noqa: E402
+from tools.maintenance.artifact_publication import publish_products  # noqa: E402
 
 __all__ = ["main"]
 
@@ -82,23 +83,14 @@ def _validate_launch_decision_checkpoint_for_config(
     return True
 
 
-def _launch_decision_contract_for_config(train_config: dict):
-    if not launch_decision_surface_active(train_config):
-        return None
-    return resolve_launch_decision_contract(train_config)
-
-
-def _write_launch_decision_sidecar(model_path: str, model, train_config: dict) -> None:
-    contract = _launch_decision_contract_for_config(train_config)
-    if contract is None:
-        return
-    write_sb3_launch_decision_sidecar(
-        model_path,
-        model=model,
-        owner_contract=contract,
-        source_config_fingerprint=launch_decision_config_fingerprint(train_config),
-        migration=train_config.get("launch_decision_migration"),
+def _save_training_checkpoint(
+    model_path: str, model, train_config: dict, *, save_kind: str | None = None,
+) -> SB3CheckpointSelection:
+    products, selection = prepare_sb3_checkpoint(
+        model_path, model=model, train_config=train_config, save_kind=save_kind,
     )
+    publish_products(Path(model_path).parent, products)
+    return selection
 
 
 def _build_launch_decision_checkpoint_callback(deps, *, save_freq: int, save_path: str, train_config: dict):
@@ -106,19 +98,23 @@ def _build_launch_decision_checkpoint_callback(deps, *, save_freq: int, save_pat
 
     class _LaunchDecisionCheckpointCallback(deps.CheckpointCallback):
         def _on_step(self) -> bool:
-            result = super()._on_step()
-            if result and self.n_calls % self.save_freq == 0:
-                checkpoint_path = os.path.join(
-                    self.save_path,
-                    f"{self.name_prefix}_{self.num_timesteps}_steps",
-                )
-                _write_launch_decision_sidecar(checkpoint_path, self.model, train_config)
-            return result
+            # SB3's default hook writes directly to the destination. Keep its
+            # cadence and filename, but install the selected members together.
+            if self.n_calls % self.save_freq == 0:
+                _save_training_checkpoint(self._checkpoint_path(extension="zip"), self.model, train_config)
+            return True
 
     return _LaunchDecisionCheckpointCallback(
         save_freq=save_freq,
         save_path=save_path,
         name_prefix="model",
+    )
+
+
+def _build_reward_plateau_checkpoint_callback(deps, *, train_config: dict, **options):
+    """Best-EMA output has the same required sidecar as periodic/final saves."""
+    return deps.RewardPlateauEarlyStopCallback(
+        **options, save_checkpoint=lambda path, model: _save_training_checkpoint(path, model, train_config),
     )
 
 
@@ -394,18 +390,19 @@ def _run_training(args, bootstrap) -> int:
 
         early_stop_cfg = train_config.get("early_stop", {}) if isinstance(train_config.get("early_stop", {}), dict) else {}
         best_ema_ckpt = os.path.join(ckpt_dir, "best_ema_model.zip")
+        plateau = None
         if bool(early_stop_cfg.get("enabled", False)):
-            callbacks.append(
-                deps.RewardPlateauEarlyStopCallback(
-                    min_timesteps=int(early_stop_cfg.get("min_timesteps", 200_000)),
-                    check_every_timesteps=int(early_stop_cfg.get("check_every_timesteps", 20_000)),
-                    patience_checks=int(early_stop_cfg.get("patience_checks", 6)),
-                    min_improvement=float(early_stop_cfg.get("min_improvement", 0.5)),
-                    ema_alpha=float(early_stop_cfg.get("ema_alpha", 0.05)),
-                    best_model_path=os.path.join(ckpt_dir, "best_ema_model"),
-                    verbose=1,
-                )
+            plateau = _build_reward_plateau_checkpoint_callback(
+                deps, train_config=train_config,
+                min_timesteps=int(early_stop_cfg.get("min_timesteps", 200_000)),
+                check_every_timesteps=int(early_stop_cfg.get("check_every_timesteps", 20_000)),
+                patience_checks=int(early_stop_cfg.get("patience_checks", 6)),
+                min_improvement=float(early_stop_cfg.get("min_improvement", 0.5)),
+                ema_alpha=float(early_stop_cfg.get("ema_alpha", 0.05)),
+                best_model_path=best_ema_ckpt,
+                verbose=1,
             )
+            callbacks.append(plateau)
 
         callback = deps.CallbackList(callbacks) if len(callbacks) > 1 else checkpoint_callback
 
@@ -415,18 +412,17 @@ def _run_training(args, bootstrap) -> int:
             model.learn(total_timesteps=total_timesteps, callback=callback, reset_num_timesteps=(not args.resume_path))
 
             final_path = os.path.join(exp_dir, "final_model")
-            export_best = bool(early_stop_cfg.get("enabled", False)) and bool(
-                early_stop_cfg.get("export_best_as_final", True)
-            )
-            if export_best and os.path.exists(best_ema_ckpt):
+            final_model = model
+            best = plateau.best_selection if plateau is not None else None
+            if best is not None and early_stop_cfg.get("export_best_as_final", True):
                 print(f"Saving final model from best EMA checkpoint: {best_ema_ckpt}")
-                best_model = algo_cls.load(best_ema_ckpt, env=vec_env, tensorboard_log=log_dir)
-                best_model.save(final_path)
-                _write_launch_decision_sidecar(final_path, best_model, train_config)
+                final_model = load_sb3_policy(
+                    best_ema_ckpt, algo=algo_name, env=vec_env, device="auto",
+                    tensorboard_log=log_dir, expected_config=train_config, resource_selection=best,
+                )
             else:
                 print(f"Saving final model to {final_path}")
-                model.save(final_path)
-                _write_launch_decision_sidecar(final_path, model, train_config)
+            _save_training_checkpoint(final_path, final_model, train_config)
             print("Training Complete.")
             vec_env.close()
             training_completed = True
@@ -434,8 +430,7 @@ def _run_training(args, bootstrap) -> int:
             print("\nTraining Interrupted by User!")
             save_path = os.path.join(ckpt_dir, "interrupted_model")
             print(f"Saving emergency checkpoint to {save_path}...")
-            model.save(save_path)
-            _write_launch_decision_sidecar(save_path, model, train_config)
+            _save_training_checkpoint(save_path, model, train_config)
             print("Done.")
             exit_failure_reason = "training_interrupted"
             return 130
@@ -446,8 +441,7 @@ def _run_training(args, bootstrap) -> int:
                 print(f"Non-finite probe report written to {report_path}")
             save_path = os.path.join(ckpt_dir, "nonfinite_probe_abort_model")
             print(f"Saving abort checkpoint to {save_path}...")
-            model.save(save_path)
-            _write_launch_decision_sidecar(save_path, model, train_config)
+            _save_training_checkpoint(save_path, model, train_config, save_kind="nonfinite_probe_abort")
             print("Done.")
             exit_failure_reason = "training_nonfinite_probe_abort"
             raise
