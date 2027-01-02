@@ -77,6 +77,9 @@ def _definition(resources):
             "environment.catalog": "catalog:" + value.get("catalog_id", ""),
             "world.source_evidence": "source:" + declaration.key.local_id,
             "scenario.prefab": "prefab:" + declaration.key.local_id,
+            "content.unit_catalog_manifest": "unit_catalog",
+            "content.unit_definitions": "unit_member:" + declaration.key.local_id,
+            "content.vulnerability_evidence": "unit_member:" + declaration.key.local_id,
         }[declaration.kind]
         refs.append(ExplicitReference(key, slot, declaration.key, declaration.kind, declaration.content_pin))
     return WorldDefinition(key, tuple(refs), "terrain-rect-surface-v1")
@@ -605,6 +608,286 @@ def test_selected_bundle_reaches_real_native_setup_observation_and_independent_s
     finally:
         a.close()
         b.close()
+
+
+def _catalog_resources(*, units=None, name="engineering.catalog", member_path="definitions/selected.json"):
+    if units is None:
+        units = [{"name": "SelectedAircraft", "type": "Aircraft", "sensor_ref": "SelectedSensor",
+                  "health": {"current_hp": 73, "max_hp": 73}},
+                 {"name": "SelectedSensor", "type": "Sensor", "sensor": {"max_range": 12345}}]
+    member = _resource(member_path, "content.unit_definitions", {"units": units})
+    catalog = _resource(name, "content.unit_catalog_manifest", {
+        "schema_version": "echelon_forge.unit_catalog.v1", "catalog_id": name, "exact_version": "1",
+        "members": [{"path": member_path, "kind": "unit_definitions",
+                     "content_pin": {"profile": RAW_PROFILE, "digest": member.snapshot.sha256}}],
+    })
+    base = _replace_input(_resources(), "scenario.prefab", lambda value: value["entities"][0].update(type="SelectedAircraft"))
+    return (*base, catalog, member)
+
+
+def test_second_domain_catalog_retains_exact_closure_and_reuses_unaffected_environment():
+    first = _bundle(_catalog_resources())
+    changed = _catalog_resources(units=[{"name": "SelectedAircraft", "type": "Aircraft"}])
+    incremental = _bundle(changed, first)
+    clean = _bundle(changed)
+    assert incremental.manifest.data == clean.manifest.data
+    assert incremental.product("unit_catalog").snapshot.data != first.product("unit_catalog").snapshot.data
+    for role in ("environment_manifest", "zone_projection", "derived_products", "prefab:aircraft"):
+        assert incremental.product(role) is first.product(role)
+    unchanged = _bundle(changed, incremental)
+    assert all(a is b for a, b in zip(unchanged.products, incremental.products))
+    compiled = compile_world_bundle_scenario(incremental)
+    assert compiled.unit_catalog.manifest.data == incremental.product("unit_catalog").snapshot.data
+    assert compiled.unit_catalog.members[0].snapshot.data == incremental.product("unit_member:definitions/selected.json").snapshot.data
+    recompiled = type(compiled)
+    from python.scenario.compiler import ScenarioCompiler
+
+    assert isinstance(ScenarioCompiler.compile_data(compiled.instantiate()), recompiled)
+    assert ScenarioCompiler.compile_data(compiled.instantiate()).unit_catalog.to_metadata() == compiled.unit_catalog.to_metadata()
+
+
+@pytest.mark.parametrize("change", ["missing", "extra", "wrong-kind", "wrong-pin", "orphan", "duplicate-path",
+                                    "case-alias", "traversal", "dot-alias", "version", "manifest-identity"])
+def test_catalog_product_requires_exact_typed_closed_member_selection(change):
+    resources = list(_catalog_resources())
+    manifest = json.loads(resources[-2].snapshot.data)
+    if change == "missing":
+        resources.pop()
+    elif change == "extra":
+        resources.append(_resource("extra.json", "content.unit_definitions", {"units": []}))
+    elif change == "wrong-kind":
+        resources[-1] = _resource(resources[-1].declaration.key.local_id, "content.vulnerability_evidence", resources[-1].snapshot.data)
+    elif change == "orphan":
+        resources.pop(-2)
+    else:
+        if change == "wrong-pin":
+            manifest["members"][0]["content_pin"]["digest"] = "0" * 64
+        elif change in ("duplicate-path", "case-alias"):
+            other = dict(manifest["members"][0])
+            if change == "case-alias":
+                other["path"] = other["path"].upper()
+                resources.append(_resource(other["path"], "content.unit_definitions", resources[-1].snapshot.data))
+            manifest["members"].append(other)
+        elif change in ("traversal", "dot-alias"):
+            path = "../outside.json" if change == "traversal" else "definitions/./selected.json"
+            manifest["members"][0]["path"] = path
+            resources[-1] = _resource(path, "content.unit_definitions", resources[-1].snapshot.data)
+        elif change == "version":
+            manifest["exact_version"] = "2"
+        else:
+            manifest["catalog_id"] = "not-selected"
+        index = next(i for i, row in enumerate(resources) if row.declaration.kind == "content.unit_catalog_manifest")
+        resources[index] = _resource("engineering.catalog", "content.unit_catalog_manifest", manifest)
+    with pytest.raises(ValueError):
+        _bundle(resources)
+
+
+def test_historical_catalog_closure_survives_locator_removal_and_private_materialization(tmp_path):
+    bundle = _bundle(_catalog_resources(member_path="manifest.json"))
+    loaded = read_compiled_world_bundle(
+        RawFileSnapshot(tmp_path / "gone", bundle.manifest.data),
+        [RawFileSnapshot(tmp_path / str(i), row.snapshot.data) for i, row in enumerate(bundle.products)],
+        expected=bundle.declaration,
+    )
+    selected = compile_world_bundle_scenario(loaded).unit_catalog
+    with selected.materialized_manifest() as left, selected.materialized_manifest() as right:
+        assert left != right and left.name != "manifest.json"
+        assert left.read_bytes() == selected.manifest.data
+        assert (left.parent / "manifest.json").read_bytes() == selected.members[0].snapshot.data
+    assert not left.parent.exists() and not right.parent.exists()
+    with pytest.raises(RuntimeError, match="intentional"):
+        with selected.materialized_manifest() as failed:
+            raise RuntimeError("intentional consumer failure")
+    assert not failed.parent.exists()
+
+
+def test_file_backed_catalog_bundle_lock_and_native_instances_consume_retained_population(tmp_path, monkeypatch):
+    import ef_py
+    from python.experiment.definition import ConfigComposition, EvaluationProtocol, Experiment, ExperimentRegistry, ScenarioRef, SeedSpec
+    from python.experiment.resolved_input_lock import build_resolved_input_lock, project_compiled_scenario_dependencies
+    from python.scenario.compiler import ScenarioCompiler, service
+    from python.simulation.facade_batch import FacadeBatchBackend
+
+    bundle = _bundle(_catalog_resources())
+    selection = _publish(tmp_path, bundle)
+    monkeypatch.setattr(service, "REPO_ROOT", str(tmp_path))
+    scenario = tmp_path / "scenario.json"
+    scenario.write_text(json.dumps({"scenario_name": "catalog-world", "world_bundle": selection}))
+    compiled = ScenarioCompiler.compile_path(str(scenario))
+    lock = project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+    assert set(lock) == {scenario.name, selection["manifest_file"], *selection["payload_files"]}
+    registry = ExperimentRegistry()
+    registry.register_config_base("catalog_world", {"n_envs": 2})
+    registry.register_evaluation_protocol(EvaluationProtocol("smoke", "bounded native setup"))
+    experiment = Experiment("catalog_world", ScenarioRef(scenario.name), ConfigComposition("catalog_world", {}), SeedSpec((101, 202)), "smoke")
+    resolved = build_resolved_input_lock(experiment, registry, repo_root=tmp_path, compiled_scenario=compiled)
+    assert resolved.as_dict()["input_lock"]["dependencies"] == lock
+    a = FacadeBatchBackend(scenario_path=str(scenario), world_count=2)
+    # Neither source removal nor constructor sibling creates shared mutable state.
+    for label in (selection["manifest_file"], *selection["payload_files"]):
+        (tmp_path / label).unlink()
+    b = FacadeBatchBackend(compiled_scenario=compiled)
+    try:
+        left, right = a.reset(), b.reset()
+        assert len(left.entity_keys) == 2 and len(right.entity_keys) == 1
+        assert all(float(obs.health) == 73 for obs in (*left.observations, *right.observations))
+        assert all(float(obs.sim_time) == 0 for obs in (*left.observations, *right.observations))
+        assert not a.facade.runtime_world_ref_is_current(b.facade.runtime_world_ref(0))
+        advanced = a.step({key: ef_py.PilotAction() for key in left.entity_keys})
+        assert all(float(obs.sim_time) > 0 for obs in advanced.observations)
+        assert float(b.snapshot().observations[0].sim_time) == 0
+        assert all(float(obs.sim_time) == 0 for obs in a.reset().observations)
+        # The selected unique aircraft type actually materialized in each World.
+        assert all(len(obs.contacts) == 0 for obs in a.snapshot().observations)
+        expected = a.facade.native_snapshot_expectation(0)
+        fork = a.facade.fork_native_branch_if_current(0, expected, "a" * 64, 8)
+        assert fork.status == ef_py.RuntimeNativeBranchForkStatus.Forked, fork.diagnostic
+        child = fork.take_branch()
+        assert child.step_pilot_actions([])
+        assert a.facade.validate_native_snapshot_expectation(0, expected).current()
+        a.close()
+        assert len(b.reset().entity_keys) == 1
+    finally:
+        a.close()
+        b.close()
+
+
+@pytest.mark.parametrize("units", [
+    [{"name": "SelectedAircraft", "type": "Aircraft", "engine_ref": "MissingEngine"}],
+    [{"name": "SelectedAircraft", "type": "Aircraft", "engine_ref": "Sensor"}, {"name": "Sensor", "type": "Sensor"}],
+    [{"name": "SelectedAircraft", "type": "Aircraft", "embarked_air_ops": {"helo_unit_name": "SelectedAircraft"}}],
+])
+def test_second_domain_semantic_admission_stays_native_and_failed_new_instance_keeps_old(units):
+    from python.simulation.facade_batch import FacadeBatchBackend
+
+    original = compile_world_bundle_scenario(_bundle(_catalog_resources()))
+    backend = FacadeBatchBackend(compiled_scenario=original)
+    try:
+        before = backend.reset()
+        malformed = compile_world_bundle_scenario(_bundle(_catalog_resources(units=units)))
+        with pytest.raises(ValueError, match="compiled catalog rejected"):
+            FacadeBatchBackend(compiled_scenario=malformed)
+        assert backend.snapshot().entity_keys == before.entity_keys
+        assert float(backend.snapshot().observations[0].sim_time) == 0
+    finally:
+        backend.close()
+
+
+def test_compiled_catalog_conflicts_and_nonadmitting_setup_target_fail_before_mutation():
+    from python.scenario.runtime import build_compiled_world_layout, load_compiled_scenario_for_setup_target
+    from python.simulation.facade_batch import FacadeBatchBackend
+
+    compiled = compile_world_bundle_scenario(_bundle(_catalog_resources()))
+    with pytest.raises(ValueError, match="exactly one"):
+        FacadeBatchBackend(database_path="ambient", compiled_scenario=compiled)
+    with pytest.raises(ValueError, match="compiled scenario setup"):
+        FacadeBatchBackend(compiled_scenario=compiled, setup_factory=lambda _: None)
+    with pytest.raises(ValueError, match="does not admit"):
+        load_compiled_scenario_for_setup_target(object(), compiled, seeds=[1])
+    with pytest.raises(ValueError, match="detached layout"):
+        build_compiled_world_layout(compiled, seed=1)
+    backend = FacadeBatchBackend(compiled_scenario=compiled)
+    try:
+        selected = compile_world_bundle_scenario(_bundle(_catalog_resources(name="other.catalog")))
+        ref = backend.facade.runtime_world_ref(0)
+        with pytest.raises(ValueError, match="selection mismatch"):
+            load_compiled_scenario_for_setup_target(backend, selected, seeds=[1])
+        assert backend.facade.runtime_world_ref_is_current(ref)
+        assert len(backend.reset().entity_keys) == 1
+    finally:
+        backend.close()
+
+
+@pytest.mark.parametrize("source", ["bundle-path", "plain-path", "plain-compiled"])
+def test_setup_factory_cannot_shadow_an_explicit_scenario(tmp_path, monkeypatch, source):
+    from python.scenario.compiler import ScenarioCompiler, service
+    from python.simulation.facade_batch import FacadeBatchBackend
+    from tests.runtime.bindings.test_unit_catalog_admission import _catalog, _setup
+
+    monkeypatch.setattr(service, "REPO_ROOT", str(tmp_path))
+    scenario = tmp_path / "scenario.json"
+    data = ({"world_bundle": _publish(tmp_path, _bundle(_catalog_resources()))}
+            if source == "bundle-path" else {"entities": []})
+    scenario.write_text(json.dumps(data), encoding="utf-8")
+    recipe = ({"compiled_scenario": ScenarioCompiler.compile_path(str(scenario))}
+              if source == "plain-compiled" else {"scenario_path": str(scenario)})
+    # A standalone factory may select its own population. It must not silently
+    # replace the authored recipe, even if both catalogs have the same name.
+    request, _ = _catalog(tmp_path / "alternative", [{"name": "SelectedAircraft", "type": "Aircraft",
+                                                     "health": {"current_hp": 41, "max_hp": 41}}])
+    calls = []
+
+    def factory(seeds):
+        calls.append(seeds)
+        return _setup(len(seeds))
+
+    with pytest.raises(ValueError, match="setup_factory.*scenario"):
+        FacadeBatchBackend(catalog_request=request, setup_factory=factory, **recipe)
+    assert not calls
+    standalone = FacadeBatchBackend(catalog_request=request, setup_factory=factory)
+    try:
+        assert standalone.reset().observations[0].health == 41
+        assert len(calls) == 1
+    finally:
+        standalone.close()
+    if source == "bundle-path":
+        selected = FacadeBatchBackend(**recipe)
+        try:
+            assert selected.reset().observations[0].health == 73
+        finally:
+            selected.close()
+
+
+def test_compiled_catalog_setup_rejects_legacy_applier_before_either_world_changes():
+    from python.scenario.runtime.batch_apply import _load_compiled_scenario_for_setup_target
+    from python.scenario.runtime.world_setup import apply_world_setup_payload_maintained
+    from python.simulation.facade_batch import FacadeBatchBackend
+
+    compiled = compile_world_bundle_scenario(_bundle(_catalog_resources()))
+    alternate = compile_world_bundle_scenario(_bundle(_catalog_resources(units=[{
+        "name": "SelectedAircraft", "type": "Aircraft", "health": {"current_hp": 41, "max_hp": 41},
+    }])))
+    selected = FacadeBatchBackend(compiled_scenario=compiled)
+    sibling = FacadeBatchBackend(compiled_scenario=alternate)
+    calls = []
+
+    def legacy_applier(target, **payload):
+        calls.append(target)
+        return apply_world_setup_payload_maintained(sibling, **payload)
+
+    try:
+        assert selected.reset().observations[0].health == 73
+        assert sibling.reset().observations[0].health == 41
+        refs = [owner.facade.runtime_world_ref(0) for owner in (selected, sibling)]
+        with pytest.raises(ValueError, match="compiled unit catalog"):
+            _load_compiled_scenario_for_setup_target(selected, compiled, seeds=[7], setup_payload_apply=legacy_applier)
+        assert not calls
+        assert selected.facade.runtime_world_ref_is_current(refs[0])
+        assert sibling.facade.runtime_world_ref_is_current(refs[1])
+        assert selected.snapshot().observations[0].health == 73
+        assert sibling.snapshot().observations[0].health == 41
+    finally:
+        sibling.close()
+        selected.close()
+
+
+@pytest.mark.parametrize("part", ["manifest", "member", "pin", "key", "unknown"])
+def test_retained_catalog_transport_rejects_malformed_or_resealed_envelope(part):
+    from python.scenario.unit_catalog_resource import SelectedUnitCatalog
+
+    data = compile_world_bundle_scenario(_bundle(_catalog_resources())).unit_catalog.to_metadata()
+    if part == "manifest":
+        data["manifest_utf8"] = 17
+    elif part == "member":
+        data["members"][0]["utf8"] = 17
+    elif part == "pin":
+        data["members"][0]["utf8"] += " "
+    elif part == "key":
+        data["key"]["exact_version"] = "wrong"
+    else:
+        data["unknown"] = True
+    with pytest.raises(ValueError):
+        SelectedUnitCatalog.from_metadata(data)
 
 
 @pytest.mark.parametrize(("producer", "invalidated"), [

@@ -1,13 +1,13 @@
 """Pinned World authoring products; no runtime owner, store or second resolver.
 
 This owner composes the existing Environment Substrate producer with explicitly
-selected scenario prefabs. Instance-specific Scenario compilation lives
+selected scenario prefabs and retained native unit-catalog transport. Instance-specific Scenario compilation lives
 in ``compiler.world_resource``. All retained payloads are immutable snapshots.
 """
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -36,6 +36,7 @@ from python.scenario.environment_substrate.projection_setup import (
 )
 from python.scenario.environment_substrate.validation import validate_environment_manifest
 from python.scenario.resource_paths import portable_resource_path, resolve_resource_child
+from python.scenario.unit_catalog_resource import CATALOG_KIND, MEMBER_KINDS, SelectedUnitCatalog, UnitCatalogMember
 from python.scenario.world_prefabs import ASSEMBLY_KIND, PrefabStep, assemble_prefab, prefab_steps
 
 RAW_PROFILE = "raw-file-sha256.v1"
@@ -43,6 +44,7 @@ WORLD_BUNDLE_SCHEMA = "ef.world-resource-bundle.v1"
 WORLD_DEFINITION_SCHEMA = "ef.world-definition.v1"
 _OWNER = "python.scenario.world_resources"
 _ENV_KINDS = ("environment.manifest", "environment.generator_request", COMPOSED_MANIFEST_KIND)
+_RETAINED_SELECTIONS = frozenset({"unit_catalog", "environment_lineage"})
 _PHASES = (
     ("Resolve", "python.composition.references.bind_references"),
     ("Import", "python.composition.byte_facts.RawFileSnapshot"),
@@ -153,6 +155,8 @@ def _producer_inventory(selections) -> set[str]:
         paths.add("scenario/world_prefabs.py")
     if "environment_lineage" in selections:
         paths.add(_ENV_PATH + "composition.py")
+    if "unit_catalog" in selections:
+        paths.update(("scenario/unit_catalog_resource.py", "scenario/resource_paths.py"))
     return paths
 
 
@@ -212,7 +216,7 @@ class WorldDefinition:
     """Reusable authoring selection, not a Scenario or a live World.
 
     Exact references use finite owner slots: environment, prefab:ID, catalog:ID,
-    profile:ID, source:ID, and optional assembly:ID steps.
+    profile:ID, source:ID, optional assembly:ID steps and native unit_catalog/unit_member:PATH.
     Source prerequisites are evidence, not execution.
     """
 
@@ -255,6 +259,10 @@ class WorldDefinition:
                 allowed = ("environment.projection_profile",)
             elif ref.slot.startswith("source:"):
                 allowed = ("world.source_evidence",)
+            elif ref.slot == "unit_catalog":
+                allowed = (CATALOG_KIND,)
+            elif ref.slot.startswith("unit_member:"):
+                allowed = tuple(MEMBER_KINDS.values())
             else:
                 raise ValueError("world_definition.slot_unsupported")
             if ref.expected_kind not in allowed:
@@ -347,9 +355,14 @@ class CompiledWorldBundle:
     manifest: RawFileSnapshot
     products: tuple[WorldResourceProduct, ...]
     build_receipt: RawFileSnapshot
+    # Immutable views of this product tuple. A replaced bundle rebuilds them.
+    unit_catalog: SelectedUnitCatalog | None = field(init=False, compare=False, repr=False)
+
     def __post_init__(self) -> None:
         WorldResourceInput(self.declaration, self.manifest)
         object.__setattr__(self, "products", tuple(self.products))
+        selected = {row.role: row for row in self.products}
+        object.__setattr__(self, "unit_catalog", _unit_catalog_from_resources(selected))
 
     def product(self, role: str) -> WorldResourceProduct:
         matches = [row for row in self.products if row.role == role]
@@ -393,7 +406,7 @@ class CompiledWorldBundle:
             **{slot: ASSEMBLY_KIND for slot in recipes},
             **{step.role: "scenario.prefab" for step in steps},
             **{ref.slot: ref.expected_kind for ref in self.definition.references
-               if ref.slot == "environment_lineage"},
+               if ref.slot in _RETAINED_SELECTIONS or ref.slot.startswith("unit_member:")},
         }
         if {row.role for row in self.products} != set(expected_roles) or len(self.products) != len(expected_roles):
             raise ValueError("world_bundle.product_roles_mismatch")
@@ -590,6 +603,21 @@ def _resolve(definition: WorldDefinition, resources: tuple[WorldResourceInput, .
     return {row.slot: by_key[row.target.key] for row in report.bindings.references}
 
 
+def _unit_catalog_from_resources(selected: dict) -> SelectedUnitCatalog | None:
+    manifest = selected.get("unit_catalog")
+    members = [(slot.removeprefix("unit_member:"), resource) for slot, resource in selected.items()
+               if slot.startswith("unit_member:")]
+    if manifest is None:
+        if members:
+            raise ValueError("world_resource.unit_catalog_required")
+        return None
+    result = SelectedUnitCatalog(manifest.declaration, manifest.snapshot, tuple(
+        UnitCatalogMember(path, next((kind for kind, value in MEMBER_KINDS.items() if value == resource.declaration.kind), ""),
+                          resource.snapshot) for path, resource in members
+    ))
+    return result
+
+
 def _producer_sources(selections) -> dict[str, str]:
     """Hash only selected owners; historical readers never reopen these paths."""
     root = Path(__file__).resolve().parent.parent
@@ -605,13 +633,14 @@ def compile_world_resources(
     """Run the finite Environment owners and package exact typed outputs.
 
     Pure Environment and prefab assembly products support incremental reuse;
-    prefab sources are exact passthrough selections. Recipe pins include
+    prefab sources and catalog/member bytes are exact passthrough selections. Recipe pins include
     owner profile, exact inputs and relevant options. Nothing executes callbacks
     from resources. Build dependencies are not domain relationship edges.
     """
     selected = _resolve(definition, tuple(resources))
     recipes = {slot: _json(resource.snapshot) for slot, resource in selected.items() if slot.startswith("assembly:")}
     steps = prefab_steps(recipes, {slot for slot in selected if slot.startswith("prefab:")})
+    _unit_catalog_from_resources(selected)
     if previous is not None:
         previous.verify(previous.declaration.content_pin)
     reused: list[str] = []
@@ -737,8 +766,8 @@ def compile_world_resources(
     product("derived_products", "environment.derived_products", projected_inputs,
             {"profile_id": definition.projection_profile_id, "kinds": list(definition.derived_product_kinds)}, make_derived)
     for slot, resource in selected.items():
-        if slot.startswith(("prefab:", "assembly:")) or slot == "environment_lineage":
-            # Preserve selected bytes; ScenarioCompiler owns interpretation.
+        if slot.startswith(("prefab:", "assembly:", "unit_member:")) or slot in _RETAINED_SELECTIONS:
+            # Preserve selected bytes; ScenarioCompiler/native Content own interpretation.
             old = prior.get(slot)
             if old is not None and old.declaration == resource.declaration and old.snapshot.data == resource.snapshot.data:
                 products.append(old)
