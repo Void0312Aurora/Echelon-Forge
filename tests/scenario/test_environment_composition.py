@@ -264,9 +264,19 @@ def test_composition_recipe_change_preserves_only_compatible_world_products(popu
     assert "environment_lineage" in dict(incremental.product("environment_manifest").input_pins)
 
 
-@pytest.mark.parametrize("change", ["omitted", "owner", "root", "version", "leaf", "edge", "cycle", "unreachable", "output"])
+@pytest.mark.parametrize("change", [
+    "omitted", "owner", "root", "version", "leaf", "edge", "cycle", "unreachable", "output", "producer", "patch_unit",
+])
 def test_independently_repinned_invalid_lineage_refused_before_reuse(population, change):
-    composed = _composed(population)
+    if change == "patch_unit":
+        item = population["objects"][0]
+        patch = Patch(item["object_id"], ("geometry", "x"),
+                      encode_codepoint_finite_json_bytes(item["geometry"]["coordinates"]["x"]), b"17.0", "m")
+        composed = compile_environment_composition(Node(
+            "patched", "patch", (_source("source", population),), manifest_id="region", patches=(patch,),
+        ))
+    else:
+        composed = _composed(population)
     previous = _compiled_world(composed)
     primary, proof, *other = _selected_inputs(composed)
     data = json.loads(proof.snapshot.data)
@@ -280,6 +290,10 @@ def test_independently_repinned_invalid_lineage_refused_before_reuse(population,
         data["build"]["root"] = "east"
     elif change == "version":
         data["key"]["exact_version"] = "2"
+    elif change == "producer":
+        del data["producer_sources"]["scenario/environment_substrate/validation.py"]
+    elif change == "patch_unit":
+        data["recipes"][0]["patches"][0]["unit"] = "km"
     elif change == "output":
         data["normalized_manifest_sha256"] = "b" * 64
     else:
@@ -293,15 +307,17 @@ def test_independently_repinned_invalid_lineage_refused_before_reuse(population,
             node["inputs"][0] = node["inputs"][1]
         else:
             node["inputs"][0]["selection"]["node"] = "joined"
-        # Recompute the internal digest too: an exact receipt is not proof of a legal DAG.
-        full = {**node, "producer_sources": data["producer_sources"]}
-        data["build"]["nodes"][index]["recipe_sha256"] = _source("recipe", full).snapshot.sha256
+    # Reissue all affected recipe digests, including changes to the shared producer map.
+    for row, recipe in zip(data["build"]["nodes"], data["recipes"]):
+        full = {**recipe, "producer_sources": data["producer_sources"]}
+        row["recipe_sha256"] = _source("recipe", full).snapshot.sha256
     snapshot = _source("changed", data).snapshot
     altered = WorldResourceInput(replace(proof.declaration, content_pin=ContentPin("raw-file-sha256.v1", snapshot.sha256)),
                                  snapshot)
     resources = (primary, altered, *other)
-    with pytest.raises(ValueError, match="invalid_lineage"):
-        compile_world_resources(_definition(resources), resources, previous=previous)
+    for prior in (None, previous):
+        with pytest.raises(ValueError, match="invalid_lineage"):
+            compile_world_resources(_definition(resources), resources, previous=prior)
     assert compile_world_bundle_scenario(previous).zone_count == 1
 
 

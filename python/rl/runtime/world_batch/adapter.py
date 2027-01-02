@@ -212,6 +212,13 @@ class _ScenarioLoaderRuntimeProxy:
         if command is None:
             command = ef_py.MissionCommand()
             self._mission_commands[entity_key] = command
+        # Partial writes publish the entire command. A station writer may have
+        # changed or cleared the relation since the last Python order.
+        current, = self._adapter.get_mission_commands_maintained_batch([self._ref(entity_key)])
+        station = current.naval_stationing
+        command.reference_entity_id = station.reference_entity_id
+        command.station_radius_m = station.station_radius_m
+        command.station_bearing_deg = station.station_bearing_deg
         return command
 
     def get_unit_position(self, entity_id: int) -> tuple[float, float, float]:
@@ -297,8 +304,8 @@ class _ScenarioLoaderRuntimeProxy:
 
         False means the initial movement commands have not yet actually arrived.
         The native owner prepares/validates the complete station relation before
-        publishing it. Other command fields and private Python command shells
-        are preserved; shells change only after successful native publication.
+        publishing it. Partial command writes read the resulting native station
+        rather than caching the initial relation here.
         """
         updates = []
         for entity_id, reference_id, radius_m, bearing_deg in stations:
@@ -317,11 +324,6 @@ class _ScenarioLoaderRuntimeProxy:
         current = facade.read_station_relations(self._world_index, [u.entity_id for u in updates])
         writer = facade.bind_station_relation_writer("scenario.csg.station_setup", current)
         facade.commit_station_relations(writer, updates)
-        for update in updates:
-            shell = self._mission_command_shell(update.entity_id)
-            shell.reference_entity_id = update.reference_entity_id
-            shell.station_radius_m = update.station_radius_m
-            shell.station_bearing_deg = update.station_bearing_deg
         return True
 
     def set_task_order(self, entity_id: int, order: Any) -> None:

@@ -444,6 +444,26 @@ def test_ordinary_file_scenario_and_lock_project_actual_selected_bundle_reads(tm
     assert compiled.entity_count == 1
 
 
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16"])
+def test_pinned_prefab_json_bytes_remain_fresh_for_cache_and_input_lock(tmp_path, monkeypatch, encoding):
+    from python.experiment.resolved_input_lock import project_compiled_scenario_dependencies
+    from python.scenario.compiler import ScenarioCompiler, service
+
+    *others, prefab = _resources()
+    payload = prefab.snapshot.data.decode("utf-8").encode(encoding)
+    encoded = _resource("aircraft", "scenario.prefab", payload)
+    selection = _publish(tmp_path, _bundle((*others, encoded)))
+    monkeypatch.setattr(service, "REPO_ROOT", str(tmp_path))
+    source = tmp_path / "scenario.json"
+    source.write_text(json.dumps({"world_bundle": selection}), encoding="utf-8")
+    compiled = ScenarioCompiler.compile_path(str(source))
+    assert compiled.entity_count == compiled.zone_count == 1
+    assert compiled.is_fresh() and compiled.is_fresh(require_exact_resources=True)
+    assert ScenarioCompiler.compile_path(str(source)) is compiled
+    facts = project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+    assert set(facts) == {source.name, selection["manifest_file"], *selection["payload_files"]}
+
+
 @pytest.mark.parametrize("member,reason", [
     ("manifest", "content_pin_mismatch"), ("payload", "payload_prerequisite_missing"),
 ])
@@ -1110,6 +1130,7 @@ def test_metric_terrain_failed_native_read_cleans_private_files_and_preserves_si
 
 
 @pytest.mark.parametrize(("producer", "invalidated"), [
+    ("_resource_index", {"environment_manifest", "zone_projection", "derived_products"}),
     ("generator", {"environment_manifest"}),
     ("projection_setup", {"zone_projection"}),
     ("projection", {"zone_projection", "derived_products"}),
