@@ -169,3 +169,14 @@ this adapter and does not require live-produced artifact publication. The
 artifact route supplies no P4 validity, live authority, facade/engine artifact
 cutover, installed ABI/wire/storage support or cross-release compatibility
 guarantee.
+
+### Exact-evaluation applicability
+
+`admit_fidelity_profile_request` checks a CPU baseline and comparison budget only.
+`P0-P10 semantic lifecycle`, `observation_packet` and `diagnostics_trace` constrain
+event/snapshot identity, the observation envelope and numerical payload, and
+structured ancestry respectively. Unknown, duplicate or out-of-scope evidence
+fails. Neither prose nor `validation_gate` proves model validity. The live
+`RuntimeFacade.admit_fidelity_request` also requires a healthy batch, realized
+certified Worlds, matching backend and the selected profile's committed export
+stage. It does not switch models, grant observation rights or select rendering detail.

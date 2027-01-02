@@ -833,3 +833,84 @@ def test_runtime_window_coordinator_records_hold_last_and_interpolate_evidence_w
   )
   result = _compile_and_run(source)
   assert result.returncode == 0, result.stderr + result.stdout
+
+
+def test_runtime_window_requires_selected_unique_writers_before_any_callback() -> None:
+  source = textwrap.dedent(
+    r"""
+    #include "runtime/facade/runtime_window_coordinator.h"
+
+    int main() {
+      using namespace runtime::scheduler;
+      using Profile = runtime::composition_contracts::BuiltinExecutionProfile;
+      using Catalog = std::vector<StageNodeManifest>;
+      Catalog selected;
+      for (const auto *node : enumerate_maintained_stage_node_manifests(Profile::MechanismReferenceV1)) {
+        selected.push_back(*node);
+      }
+      RuntimeWindowRequest request{};
+      request.window_id = "window:selected-owners";
+      request.source_time_s = 1.0;
+      RuntimeWindowActionRequest action{};
+      action.source_layer = "policy";
+      action.input_snapshot_version = "obs:1";
+      action.action_intent.source_id = "policy:test";
+      action.action_intent.target.world_index = request.world_id;
+      action.action_intent.target.entity_id = 17;
+      action.action_intent.action_family = "direct_control";
+      action.action_intent.effective_time_s = 1.0;
+      action.action_intent.valid_until_s = 1.5;
+      action.action_intent.merge_policy = "last_write_wins";
+      action.action_intent.has_pilot_action = true;
+      request.action_requests.push_back(action);
+      unsigned calls = 0;
+      RuntimeWindowCoordinatorCallbacks callbacks{};
+      callbacks.apply_inputs = [&](const auto &, const auto &) { ++calls; };
+      callbacks.step_window = [&]() { ++calls; };
+      callbacks.export_observation_packet = [&](const auto &) { ++calls; return ObservationBatchPacket{}; };
+      const auto refused = [&](const Catalog &catalog) {
+        try {
+          (void)execute_runtime_window(request, callbacks, catalog);
+        } catch (const std::invalid_argument &) {
+          return calls == 0;
+        }
+        return false;
+      };
+      if (!refused({})) return 1;
+      for (const auto *spec : enumerate_selected_slice_strict_clock_domain_manifests()) {
+        Catalog changed = selected;
+        const auto *writer = selected_window_writer(changed, spec->node_id);
+        if (!writer || writer == spec) return 2;
+        const auto offset = writer - changed.data();
+        changed.erase(changed.begin() + offset);
+        if (!refused(changed)) return 3;
+        changed = selected;
+        changed.push_back(*spec);
+        if (!refused(changed)) return 4;
+        changed.back().node_id = "unrelated.publisher";
+        if (!refused(changed)) return 5;
+        changed = selected;
+        changed[offset].clock_domain = "caller.clock";
+        if (!refused(changed)) return 6;
+        changed = selected;
+        changed[offset].read_state_shards.clear();
+        if (!refused(changed)) return 7;
+        changed = selected;
+        changed[offset].write_commit_policy = std::string(kWriteCommitPolicyDiagnosticOnly);
+        if (!refused(changed)) return 8;
+      }
+      // Six native reference stages coexist; they are not strictly scheduled
+      // a second time by the facade. Catalog order is not execution order.
+      std::reverse(selected.begin(), selected.end());
+      callbacks.export_observation_packet = {};
+      const auto result = execute_runtime_window(request, callbacks, selected);
+      if (calls != 2 || result.injected_inputs.size() != 1 || result.executed_nodes.size() != 3 ||
+          result.executed_nodes[0].node_id != "fire_control_launch.v1" ||
+          result.executed_nodes[1].node_id != "effects_damage.v1" ||
+          result.executed_nodes[2].node_id != "observation_export.v1") return 9;
+      return 0;
+    }
+    """
+  )
+  result = _compile_and_run(source)
+  assert result.returncode == 0, result.stderr + result.stdout

@@ -165,6 +165,13 @@ RuntimeFacade::admit_backend_request(const RuntimeBackendRequest &request) const
         backend_contract_request_from_facade(request), availability));
 }
 
+std::vector<runtime::scheduler::StageNodeManifest>
+RuntimeFacade::maintained_stage_node_manifests() const {
+    if (!runtime_ || !batch_failure_status().healthy || !export_composition_evidence().available)
+        return {};
+    return runtime_->maintained_stage_node_manifests();
+}
+
 RuntimeFidelityAdmission
 RuntimeFacade::admit_fidelity_request(const RuntimeFidelityRequest &request) const {
     RuntimeFidelityRequest normalized = request;
@@ -172,52 +179,47 @@ RuntimeFacade::admit_fidelity_request(const RuntimeFidelityRequest &request) con
         normalized.provider_family = std::string(kRuntimeFidelityProviderFamilyNone);
     }
 
-    const runtime::fidelity::FidelityProfileAdmissionResult contract_result =
-        runtime::fidelity::admit_fidelity_profile_request(
-            fidelity_contract_request_from_facade(normalized));
-    RuntimeFidelityAdmission admission =
-        runtime_fidelity_admission_from_contract(normalized, contract_result);
-
-    if (!contract_result.admitted) {
-        return admission;
+    const auto claim = fidelity_contract_request_from_facade(normalized);
+    const auto contract = runtime::fidelity::admit_fidelity_profile_request(claim);
+    if (!contract.admitted) {
+        return runtime_fidelity_admission_from_contract(normalized, contract);
     }
-
-    if (normalized.provider_family == kRuntimeFidelityProviderFamilyNone) {
-        admission.selected_provider_family = std::string(kRuntimeFidelityProviderFamilyNone);
-        if (find_stage_node_manifest(kObservationExportNodeId) != nullptr) {
-            admission.selected_stage_node_id = std::string(kObservationExportNodeId);
+    const auto reject = [&](std::string_view reason, std::string error) {
+        return runtime_fidelity_admission_from_contract(
+            normalized,
+            runtime::fidelity::reject_fidelity_request(claim, reason, std::move(error)));
+    };
+    // Diagnostics require a healthy batch. Ask the failed-closed owner first;
+    // a failed or moved-from facade must not dereference an absent runtime.
+    if (runtime_) {
+        const auto health = batch_failure_status();
+        if (!health.healthy) {
+            return reject("fidelity_profile_requires_healthy_batch", health.failure_reason);
         }
-        return admission;
+    }
+    const auto realized = export_composition_evidence();
+    if (!realized.available) {
+        return reject("fidelity_profile_requires_realized_composition", realized.error_code);
+    }
+    const auto &backend = realized.evidence.backend;
+    if (backend.provider_id != runtime::backend_provider::kBuiltinFlecsCpuProviderId ||
+        backend.backend_profile_id != contract.backend_profile_id ||
+        !runtime::parity::contains_value(backend.admitted_capabilities,
+                                         runtime::backend_provider::kCpuExactCapabilityId)) {
+        return reject("fidelity_profile_backend_incompatible", backend.provider_id);
     }
 
-    if (normalized.provider_family == kRuntimeFidelityProviderFamilyReferenceCpu) {
-        admission.selected_provider_family =
-            std::string(kRuntimeFidelityProviderFamilyReferenceCpu);
-        if (find_stage_node_manifest(kObservationExportNodeId) != nullptr) {
-            admission.selected_stage_node_id = std::string(kObservationExportNodeId);
-        }
-        return admission;
+    // Read the same already certified backend's catalog. Do not derive a
+    // second profile selection from an id, or fall back to the default seed.
+    const auto *node = runtime::scheduler::selected_window_writer(
+        runtime_->maintained_stage_node_manifests(), kObservationExportNodeId);
+    if (!node || !runtime::scheduler::supports_exact_observation_export(*node)) {
+        return reject("fidelity_profile_export_incompatible",
+                      std::string(kObservationExportNodeId));
     }
-
-    admission.admitted = false;
-    admission.baseline_exact_evaluation = false;
-    admission.selected_provider_family = std::string(kRuntimeFidelityProviderFamilyNone);
-    admission.selected_stage_node_id.clear();
-    if (normalized.provider_family == "resident" ||
-        normalized.provider_family == "resident_state") {
-        admission.rejection_reason =
-            std::string(runtime::fidelity::kFidelityProfileRejectionResidentState);
-    } else if (normalized.provider_family == "shadow") {
-        admission.rejection_reason =
-            std::string(runtime::fidelity::kFidelityProfileRejectionShadowCompare);
-    } else {
-        admission.rejection_reason =
-            std::string(runtime::fidelity::kFidelityProfileRejectionExactGpu);
-    }
-    if (admission.errors.empty()) {
-        admission.errors.push_back(
-            "requested provider_family is not maintained by the facade-owned baseline");
-    }
+    auto admission = runtime_fidelity_admission_from_contract(normalized, contract);
+    admission.selected_provider_family = normalized.provider_family;
+    admission.selected_stage_node_id = node->node_id;
     return admission;
 }
 

@@ -193,6 +193,103 @@ class RuntimeFacadeCoreTests(unittest.TestCase):
     self.assertEqual(int(terrain.world_index), 0)
     self.assertEqual(str(terrain.terrain_type), "flat")
 
+  def test_live_window_requires_a_certified_realized_world_before_injection(self) -> None:
+    request = ef_py.RuntimeWindowRequest()
+    request.export_engagement = request.export_diagnostics = False
+    facade = ef_py.RuntimeFacade(0)
+    with self.assertRaisesRegex(ValueError, "realized Worlds"):
+      facade.run_window(request)
+
+    development = ef_py.RuntimeFacade.create_development_composition(
+      1, domain_profile="core,ground", pipeline_phase_policy="legacy",
+    )
+    facade.resize(2)
+
+    def setup_pilot(owner):
+      setup = ef_py.BatchWorldSetupRequest()
+      spawn = ef_py.WorldSpawnRequest()
+      spawn.type_name, spawn.entity_name, spawn.z = "Aircraft", "WindowPilot", 1000.0
+      setup.spawn_requests = [spawn]
+      entity, = owner.apply_world_setup(setup).entity_ids
+      ref = ef_py.WorldEntityRef()
+      ref.entity_id = entity
+      observation = ef_py.ObservationBatchRequest()
+      observation.refs = [ref]
+      observation.include_agent_observations = True
+      action = ef_py.RuntimeWindowActionRequest()
+      action.source_layer, action.input_snapshot_version = "policy", "obs:0"
+      intent = action.action_intent
+      intent.source_id, intent.action_family = "pilot", "direct_control"
+      intent.target.entity_id, intent.merge_policy = entity, "last_write_wins"
+      intent.has_pilot_action, intent.pilot_action.throttle = True, 0.37
+      return ref, observation, action
+
+    ref, observation, action = setup_pilot(development)
+    request.observation_request, request.action_requests = observation, [action]
+    with self.assertRaisesRegex(RuntimeError, "certified facade"):
+      development.run_window(request)
+    self.assertEqual(development.get_agent_observations_batch([ref])[0].sim_time, 0.0)
+
+    ref, observation, action = setup_pilot(facade)
+    request.observation_request, request.action_requests = observation, [action]
+    before = facade.native_snapshot_expectation(0)
+    request.world_id = 2
+    with self.assertRaisesRegex(ValueError, "realized Worlds"):
+      facade.run_window(request)
+    request.world_id = 0
+    ref.world_index = 2
+    observation.refs = [ref]
+    request.observation_request = observation
+    with self.assertRaisesRegex(ValueError, "realized Worlds"):
+      facade.run_window(request)
+    missing = ef_py.EngagementEntityRef()
+    missing.world_index, missing.entity_id = 2, ref.entity_id
+    engagement = ef_py.EngagementBatchRequest()
+    engagement.refs = [missing]
+    request.engagement_request = engagement
+    request.export_observation, request.export_diagnostics = False, True
+    with self.assertRaisesRegex(ValueError, "realized Worlds"):
+      facade.run_window(request)
+    request.export_observation, request.export_diagnostics = True, False
+    self.assertTrue(facade.validate_native_snapshot_expectation(0, before).current())
+    self.assertEqual(facade.native_snapshot_facts(1).step, 0)
+    ref.world_index = 0
+    observation.refs = [ref]
+    request.observation_request = observation
+    result = facade.run_window(request)
+    self.assertEqual(len(result.injected_inputs), 1)
+    self.assertEqual([facade.native_snapshot_facts(i).step for i in range(2)], [1, 1])
+
+  def test_fidelity_scope_rejects_unknown_duplicate_and_unrelated_evidence(self) -> None:
+    from tests.runtime.bindings.event_history_install_probe import exercise_fidelity_admission
+
+    exercise_fidelity_admission()
+
+  def test_fidelity_scope_needs_a_certified_realized_world_before_selecting_an_export(self) -> None:
+    from tests.runtime.bindings.event_history_install_probe import fidelity_request
+
+    request = fidelity_request()
+    empty = ef_py.RuntimeFacade(0)
+    development = ef_py.RuntimeFacade.create_development_composition(
+      1, domain_profile="core,ground", pipeline_phase_policy="legacy",
+    )
+    for facade in (empty, development):
+      with self.subTest(composition=facade.composition_certification_status()):
+        evidence = facade.export_composition_evidence()
+        self.assertFalse(evidence.available)
+        result = facade.admit_fidelity_request(request)
+        self.assertFalse(result.admitted)
+        self.assertFalse(result.baseline_exact_evaluation)
+        self.assertEqual(result.rejection_reason, "fidelity_profile_requires_realized_composition")
+        self.assertIn(evidence.error_code, result.errors)
+        self.assertFalse(result.evidence_refs)
+        self.assertEqual((result.selected_provider_family, result.selected_stage_node_id), ("none", ""))
+    empty.resize(1)
+    self.assertTrue(empty.admit_fidelity_request(request).admitted)
+    request.provider_family = "gpu"
+    self.assertEqual(development.admit_fidelity_request(request).rejection_reason,
+                     "exact_gpu_fidelity_requires_maintained_backend_profile")
+
   def test_runtime_facade_fidelity_admission_admits_reference_baseline(self) -> None:
     facade = ef_py.RuntimeFacade(1)
     request = ef_py.RuntimeFidelityRequest()

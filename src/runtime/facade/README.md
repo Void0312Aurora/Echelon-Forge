@@ -28,6 +28,18 @@ full ground runtime are available.
 - Directly including `core/engine/*` in `*_types.h` or facade public headers.
 - Advertising held ground-domain runtime behavior through facade naming or capability flags.
 
+## Stage selection and fidelity
+
+`maintained_stage_node_manifests()` returns detached copies from the selected
+backend (three default or nine reference entries) only for a healthy batch
+with certified, realized World evidence. Otherwise it returns an empty list.
+These contracts are neither execution receipts nor grants. Before injecting
+inputs, `run_window` selects P7, P9 and P10 from that backend's immutable
+catalog. Each must match its frozen v1 contract and have exclusive publication
+of its shards. The seed constrains compatibility; it never supplies a missing
+backend writer. The six native reference stages do not run a second time in
+the facade. Exact fidelity admission also checks this P10 producer.
+
 ## Unit definitions
 
 Before setup, `admit_unit_catalog(UnitCatalogRequest)` selects a complete

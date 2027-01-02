@@ -275,6 +275,7 @@ void bind_runtime_facade(nb::module_ &m) {
         .def("composition_certification_status", &RuntimeFacade::composition_certification_status)
         .def("batch_failure_status", &RuntimeFacade::batch_failure_status)
         .def("capabilities", &RuntimeFacade::capabilities)
+        .def("maintained_stage_node_manifests", &RuntimeFacade::maintained_stage_node_manifests)
         .def("export_composition_evidence", &RuntimeFacade::export_composition_evidence)
         .def("compare_composition_evidence", &RuntimeFacade::compare_composition_evidence,
              nb::arg("expected"))

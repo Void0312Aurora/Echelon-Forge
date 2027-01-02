@@ -102,3 +102,11 @@ profile 以及不一致的 pin、形状或规范字节。相同独立检查器�
 批准的发布范围仅为仓库内维护文件对。原生 facade 对 public identity DTO 的实际使用不消费
 该适配器，也不要求活动 owner 发布此类产物。产物路径不赋予 P4 有效性、活动权威、
 facade/engine 产物迁移、已安装 ABI/wire/storage 支持或跨版本兼容保证。
+
+### 精确评估的适用范围
+
+`admit_fidelity_profile_request` 仅核对 CPU 基线与比较预算。`P0-P10 semantic lifecycle`、
+`observation_packet`、`diagnostics_trace` 分别约束事件和快照、观测封套及数值、结构化追溯。
+证据不得重复、虚构或超出所选范围；诊断文字和 `validation_gate` 不是模型正确性的证明。
+实际 `RuntimeFacade.admit_fidelity_request` 还要求健康批次、已认证且已实例化的 World、
+匹配的后端和当前实施配置的提交后导出阶段。它不切换模型、不授予观察权限，也不决定渲染精度。
