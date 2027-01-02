@@ -6,11 +6,13 @@ This is a lightweight preflight for the current invocation.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from python.rl.sb3_checkpoint_resource import SB3CheckpointReceipt, SB3CheckpointSelection
     from python.scenario.compiler import CompiledScenario
 
 
@@ -51,10 +53,90 @@ def _execution_config(config: dict[str, Any]) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class TrainingInputAdmission:
-    """Process-local handoff of the exact ScenarioCompiler product admitted."""
+    """The exact scenario and, for leader workers, detached execution inputs."""
 
     digest: str
     compiled_scenario: CompiledScenario
+    leader_execution_config: dict[str, Any] | None = None
+    leader_model_selection: SB3CheckpointSelection | SB3CheckpointReceipt | None = None
+
+
+def _leader_inputs(
+    config: dict[str, Any], dependencies: dict[str, Any],
+) -> tuple[dict[str, Any], SB3CheckpointSelection | SB3CheckpointReceipt | None]:
+    """Bind external execution inputs without reading model bytes as their own pins."""
+    from python.artifact_paths import resolve_artifact_path
+    from python.composition.byte_facts import read_raw_file_snapshot
+    from python.composition.declarations import ContentPin
+    from python.composition.identity import encode_codepoint_finite_json_bytes, reject_duplicate_json_pairs
+    from python.experiment.resolved_input_lock import InputLockError
+    from python.rl.policy_algo.model_contracts import launch_decision_surface_active
+    from python.rl.sb3_checkpoint_resource import SB3CheckpointReceipt, SB3CheckpointSelection
+
+    leader = config.get("leader_env", {})
+    refs = dependencies.get("leader_execution", {})
+    if not isinstance(leader, dict) or not isinstance(refs, dict):
+        raise InputLockError("input_lock.training_leader_inputs_invalid")
+    backend = str(leader.get("execution_backend", "scripted")).strip().lower()
+    if backend not in ("scripted", "frozen_model"):
+        raise InputLockError("input_lock.training_leader_backend_invalid")
+    execution = {}
+    required = set()
+    path = leader.get("execution_train_config")
+    if path is not None:
+        if not isinstance(path, str) or not path.strip():
+            raise InputLockError("input_lock.training_leader_config_path")
+        required.add("config_pin")
+        try:
+            snapshot = read_raw_file_snapshot(Path(path))
+        except OSError as exc:
+            raise InputLockError(f"input_lock.training_leader_config_unavailable: {path}") from exc
+        if refs.get("config_pin") != {"profile": "raw-file-sha256.v1", "digest": snapshot.sha256}:
+            raise InputLockError("input_lock.training_leader_config_pin_mismatch")
+        try:
+            execution = json.loads(snapshot.data.decode("utf-8"), object_pairs_hook=reject_duplicate_json_pairs)
+            encode_codepoint_finite_json_bytes(execution)
+        except ValueError as exc:
+            raise InputLockError("input_lock.training_leader_config_invalid") from exc
+        if not isinstance(execution, dict):
+            raise InputLockError("input_lock.training_leader_config_object_required")
+    if backend == "frozen_model":
+        model_path = leader.get("execution_model_path")
+        if not isinstance(model_path, str) or not model_path.strip():
+            raise InputLockError("input_lock.training_leader_model_path")
+        if "receipt_pin" in refs:
+            required.add("receipt_pin")
+        else:
+            required.add("model_pin")
+            if launch_decision_surface_active(execution):
+                required.add("sidecar_pin")
+    if refs.keys() != required:
+        raise InputLockError("input_lock.training_leader_execution_pin_inventory")
+    selection = None
+    if backend == "frozen_model":
+        # Resolve exactly as the provider does. Receipt and raw-member modes
+        # are mutually exclusive; neither infers trust from adjacent files.
+        resolved = resolve_artifact_path(Path(model_path).absolute()) or model_path
+        try:
+            if "receipt_pin" in required:
+                pin = ContentPin(**refs["receipt_pin"])
+                if pin.profile != "raw-file-sha256.v1":
+                    raise ValueError("sb3.checkpoint.raw_pin_required")
+                selection = SB3CheckpointReceipt.read(str(resolved), sha256=pin.digest)
+                selection.require_load_algorithm(str(leader.get("execution_algo") or "auto").strip())
+                members = selection.selection
+            else:
+                selection = members = SB3CheckpointSelection(
+                    ContentPin(**refs["model_pin"]),
+                    ContentPin(**refs["sidecar_pin"]) if "sidecar_pin" in required else None,
+                )
+        except (TypeError, ValueError, OSError) as exc:
+            raise InputLockError(f"input_lock.training_leader_model_pin_invalid: {exc}") from exc
+        try:
+            members.verify_files(str(resolved), require_sidecar=launch_decision_surface_active(execution))
+        except (OSError, ValueError) as exc:
+            raise InputLockError(f"input_lock.training_leader_model_unavailable: {exc}") from exc
+    return execution, selection
 
 
 def admit_training_input_lock(
@@ -89,7 +171,7 @@ def admit_training_input_lock(
     layer = str(locked_config.get("agent_layer", "execution")).strip().lower() or "execution"
     if getattr(bootstrap, "agent_layer", layer) != layer:
         raise InputLockError("input_lock.training_agent_layer_mismatch")
-    expected_settings = resolve_env_settings(locked_config, SimpleNamespace())
+    expected_settings = None if layer == "leader" else resolve_env_settings(locked_config, SimpleNamespace())
     if bootstrap.env_settings != expected_settings:
         raise InputLockError("input_lock.training_env_settings_mismatch")
 
@@ -110,6 +192,9 @@ def admit_training_input_lock(
         "scenario"
     ].get("content_digest"):
         raise InputLockError("input_lock.training_scenario_content_mismatch")
+    if layer == "leader":
+        execution, selection = _leader_inputs(locked_config, locked["dependencies"])
+        return TrainingInputAdmission(candidate.digest, compiled, execution, selection)
     return TrainingInputAdmission(candidate.digest, compiled)
 
 
