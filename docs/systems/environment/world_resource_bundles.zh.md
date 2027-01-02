@@ -12,7 +12,7 @@ state。它复用既有 Environment Substrate generator、catalog、manifest、p
 
 当前只接纳显式选择的 local-ENU/metre/degree Environment manifest，或既有
 `deterministic_fixture_generator@g0-k.20260606` 请求，以及 exact catalog/profile、
-source/evidence 字节引用和可选普通 prefab（`entities`、`zones`、`groups`）、原生单位目录。没有自动
+source/evidence 字节引用和可选普通 prefab（`entities`、`zones`、`groups`）、原生单位目录及固定的 Eastern metric terrain。没有自动
 catalog discovery、可执行资源、通用 generator dispatch 或 research 自动晋升。
 Prefab 解释仍属 ScenarioCompiler。Room-temperature 是独立 Mechanism 资源，
 将其作为未消费成员塞进 bundle 不构成第二种 World domain adopter。
@@ -23,7 +23,7 @@ Prefab 解释仍属 ScenarioCompiler。Room-temperature 是独立 Mechanism 资�
 包内预制体不允许文件导入、环境覆盖及任意元数据。
 
 Surface zones 进入既有 native setup；metadata-only 建筑、非权威派生索引保留原有
-边界，不新增碰撞、LOS、cover、raster import 或可变 topology。冻结 Eastern raster
+边界，不新增碰撞、LOS、cover、通用 raster import 或可变 topology。冻结 Eastern raster
 仍由原 exact-population owner 管理；bundle 不扩展 native snapshot/transfer。
 
 ## 精确构建与历史读取
@@ -42,6 +42,10 @@ Surface zones 进入既有 native setup；metadata-only 建筑、非权威派生
 - `unit_catalog`：一个 `content.unit_catalog_manifest`，精确 catalog/version；
 - `unit_member:<relative-path>`：`content.unit_definitions` 或
   `content.vulnerability_evidence`，与选定 manifest 的成员 inventory 完全闭合。
+- `terrain`：`environment.metric_terrain_descriptor`，仅 `eastern_plain.metric_terrain@1`；
+- `terrain_overlay`：可选的 `environment.held_field_overlay`，仅接纳 `native.environment` 的 `eastern_plain.field_overlay@1`，必须同时选择 `terrain`。
+- `ground_acceptance`：可选的 `ground.field_acceptance`，仅允许 `ground.fixture` 的 `eastern_plain.field_acceptance@1`，同时要求上述地形和伴随层。
+- `terrain_member:<relative-path>`：`environment.metric_terrain_member`，原 native terrain 精确文件闭包。
 
 `ef.world-build-record.v2` 记录选定的生产者，按产品绑定相关实现文件。生成器变更后，
 若清单字节相同，投影和索引仍可复用。修改索引实现不会重建区域或预制体。旧版 v1
@@ -69,6 +73,39 @@ Prefab-only 更改复用环境产品；生成请求变化使相关下游失效�
 保留字节。历史发布产品无需当前源重新生成；这证明产品 identity，不证明作者的转换
 声明真实。缺失或不兼容显式失败，不自动换版本、下载、重建或返回部分 bundle。
 Native owner 仍独立解释和 admission。
+
+## 选定 metric terrain 的真实消费
+
+`terrain`/`terrain_member:` 保留原 descriptor、两个 opaque raster，以及七个 evidence
+文件（合计十个文件）。`environment_substrate.terrain_resource.SelectedTerrainResource`
+核对既有 Environment owner table，不按 descriptor 字段选择 geometry、文件或 parser，
+不读取 preview/report。仅显式选择 `terrain_overlay` 时，独立传输约定才要求第十一个文件
+`field_overlay.json` 和准确摘要。缺失、额外、别名路径、版本/pin 或字节变化
+均在构建及历史读取阶段失败。`read(root)` 仅一次读取显式 root；历史 bundle 无需原 locator。
+新增该选择保持未变 Environment 产品复用，clean/incremental manifest 相同。
+
+ScenarioCompiler 通过 canonical base64 保留 opaque bytes，并持有不可变
+`CompiledScenario.terrain_resource`。普通 bundle 的 occurrence/read facts 覆盖二进制：
+实际 JSON 保留原 JSON digest profile；非 JSON 即使 locator 以 `.json` 结尾也记录
+raw-byte fact。传输编码不是 raster conversion/refinement，也不是另一来源。
+显式非 flat terrain、geodetic anchor 或 world-yaw randomization 与固定 local frame
+冲突，在 setup 前失败；没有隐式 reprojection。
+
+显式接纳的 `FacadeBatchBackend` 先完成普通 native setup，再将 retained bytes 暂存于
+独立 operation-private 目录，以各 World 新鲜的 owner-issued elevation precondition
+调用原 `RuntimeFacade.admit_terrain_resource`。Native Environment 独立核对全部 frozen
+闭包，继续独占 decoder/publisher。成功或失败均清理临时 locator；reset 重新准入 retained
+选择，独立 backend 保持各自 mutable World。Native admission 失败使该 reset 保持 unready，
+不是跨 World transaction/rollback 承诺。临时文件消失后由 native Environment 保留内存 raster。
+完整 native snapshot/fork/checkpoint owner 将 settings 与 selected terrain closure 配对，绑定
+digest，私下准备接收方并在发布 child 前独立重新导出核对。该闭包可同时包含 selected catalog。
+独立设置仍拒绝已加载栅格。已加载的固定 Eastern 元数据层仅随完整原生历史迁移。其他集合仍显式失败。接收方 epoch、writer
+authority 各自独立，不重新打开临时 locator。
+Detached layout、注入 setup applier、尚未显式接纳
+terrain 的 target均在静默丢弃 Field 前失败。
+
+这是实际 metric-resource World/Scenario/native consumer，不代表另一逻辑 metric Field、
+任意 raster import、Ground runtime、AMR、跨域 reconstruction 或全部 UAA 资源族已闭合。
 
 ## 独立 native content 资源域
 

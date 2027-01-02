@@ -16,6 +16,7 @@ from python.composition.declarations import ContentPin, Declaration, Declaration
 from python.composition.graph import DependencyEdge, order_dependencies
 from python.composition.identity import encode_codepoint_finite_json_bytes, reject_duplicate_json_pairs
 from python.composition.references import ExplicitReference, RequiredSlots, bind_references
+from python.scenario.environment_substrate import _eastern_plain_fixture_data as frozen
 from python.scenario.environment_substrate.catalog import (
     ENVIRONMENT_SUBSTRATE_CATALOG_CONTRACT_VERSION, EnvironmentCatalogDescriptor,
     validate_environment_catalog_admission,
@@ -35,16 +36,21 @@ from python.scenario.environment_substrate.projection_setup import (
     build_world_zone_projection_setup_payload, read_retained_zone_projection,
 )
 from python.scenario.environment_substrate.validation import validate_environment_manifest
+from python.scenario.environment_substrate.terrain_resource import (
+    OVERLAY_KIND, TERRAIN_KIND, TERRAIN_MEMBER_KIND, SelectedTerrainResource,
+)
 from python.scenario.resource_paths import portable_resource_path, resolve_resource_child
 from python.scenario.unit_catalog_resource import CATALOG_KIND, MEMBER_KINDS, SelectedUnitCatalog, UnitCatalogMember
 from python.scenario.world_prefabs import ASSEMBLY_KIND, PrefabStep, assemble_prefab, prefab_steps
 
 RAW_PROFILE = "raw-file-sha256.v1"
+GROUND_ACCEPTANCE_KIND = "ground.field_acceptance"
+GROUND_ACCEPTANCE_PATH = "field_acceptance.json"
 WORLD_BUNDLE_SCHEMA = "ef.world-resource-bundle.v1"
 WORLD_DEFINITION_SCHEMA = "ef.world-definition.v1"
 _OWNER = "python.scenario.world_resources"
 _ENV_KINDS = ("environment.manifest", "environment.generator_request", COMPOSED_MANIFEST_KIND)
-_RETAINED_SELECTIONS = frozenset({"unit_catalog", "environment_lineage"})
+_RETAINED_SELECTIONS = frozenset({"unit_catalog", "terrain", "terrain_overlay", "ground_acceptance", "environment_lineage"})
 _PHASES = (
     ("Resolve", "python.composition.references.bind_references"),
     ("Import", "python.composition.byte_facts.RawFileSnapshot"),
@@ -157,6 +163,9 @@ def _producer_inventory(selections) -> set[str]:
         paths.add(_ENV_PATH + "composition.py")
     if "unit_catalog" in selections:
         paths.update(("scenario/unit_catalog_resource.py", "scenario/resource_paths.py"))
+    if "terrain" in selections:
+        paths.update(("scenario/resource_paths.py", _ENV_PATH + "terrain_resource.py",
+                      _ENV_PATH + "_eastern_plain_fixture_data.py"))
     return paths
 
 
@@ -218,6 +227,8 @@ class WorldDefinition:
     Exact references use finite owner slots: environment, prefab:ID, catalog:ID,
     profile:ID, source:ID, optional assembly:ID steps and native unit_catalog/unit_member:PATH.
     Source prerequisites are evidence, not execution.
+    A separate optional terrain/terrain_member:PATH closure selects only the
+    existing native exact-population metric terrain owner, not arbitrary rasters.
     """
 
     key: DeclarationKey
@@ -263,6 +274,14 @@ class WorldDefinition:
                 allowed = (CATALOG_KIND,)
             elif ref.slot.startswith("unit_member:"):
                 allowed = tuple(MEMBER_KINDS.values())
+            elif ref.slot == "ground_acceptance":
+                allowed = (GROUND_ACCEPTANCE_KIND,)
+            elif ref.slot == "terrain_overlay":
+                allowed = (OVERLAY_KIND,)
+            elif ref.slot == "terrain":
+                allowed = (TERRAIN_KIND,)
+            elif ref.slot.startswith("terrain_member:"):
+                allowed = (TERRAIN_MEMBER_KIND,)
             else:
                 raise ValueError("world_definition.slot_unsupported")
             if ref.expected_kind not in allowed:
@@ -356,12 +375,14 @@ class CompiledWorldBundle:
     products: tuple[WorldResourceProduct, ...]
     build_receipt: RawFileSnapshot
     # Immutable views of this product tuple. A replaced bundle rebuilds them.
+    terrain: SelectedTerrainResource | None = field(init=False, compare=False, repr=False)
     unit_catalog: SelectedUnitCatalog | None = field(init=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         WorldResourceInput(self.declaration, self.manifest)
         object.__setattr__(self, "products", tuple(self.products))
         selected = {row.role: row for row in self.products}
+        object.__setattr__(self, "terrain", _terrain_from_resources(selected))
         object.__setattr__(self, "unit_catalog", _unit_catalog_from_resources(selected))
 
     def product(self, role: str) -> WorldResourceProduct:
@@ -406,7 +427,7 @@ class CompiledWorldBundle:
             **{slot: ASSEMBLY_KIND for slot in recipes},
             **{step.role: "scenario.prefab" for step in steps},
             **{ref.slot: ref.expected_kind for ref in self.definition.references
-               if ref.slot in _RETAINED_SELECTIONS or ref.slot.startswith("unit_member:")},
+               if ref.slot in _RETAINED_SELECTIONS or ref.slot.startswith(("unit_member:", "terrain_member:"))},
         }
         if {row.role for row in self.products} != set(expected_roles) or len(self.products) != len(expected_roles):
             raise ValueError("world_bundle.product_roles_mismatch")
@@ -603,6 +624,36 @@ def _resolve(definition: WorldDefinition, resources: tuple[WorldResourceInput, .
     return {row.slot: by_key[row.target.key] for row in report.bindings.references}
 
 
+def _terrain_from_resources(selected: dict) -> SelectedTerrainResource | None:
+    descriptor = selected.get("terrain")
+    members = tuple((slot.removeprefix("terrain_member:"), resource.snapshot)
+                    for slot, resource in selected.items() if slot.startswith("terrain_member:"))
+    overlay = selected.get("terrain_overlay")
+    # Retain the independent Ground evidence only for the precise fixture it
+    # describes. It is neither a terrain member nor a native execution input.
+    acceptance = selected.get("ground_acceptance")
+    if acceptance is not None:
+        if overlay is None:
+            raise ValueError("world_resource.ground_acceptance_requires_overlay")
+        declaration = acceptance.declaration
+        if (declaration.owner_ref != "ground.fixture" or declaration.kind != GROUND_ACCEPTANCE_KIND
+                or declaration.key.local_id != "eastern_plain.field_acceptance"
+                or declaration.key.exact_version != "1"
+                or (acceptance.snapshot.size, acceptance.snapshot.sha256) != frozen.FIXED_FILES[GROUND_ACCEPTANCE_PATH]):
+            raise ValueError("world_resource.ground_acceptance_selection_unsupported")
+    if descriptor is None:
+        if members or overlay is not None:
+            raise ValueError("world_resource.terrain_descriptor_required")
+        return None
+    if overlay is not None:
+        declaration = overlay.declaration
+        if (declaration.owner_ref != "native.environment" or declaration.kind != OVERLAY_KIND
+                or declaration.key.local_id != "eastern_plain.field_overlay" or declaration.key.exact_version != "1"):
+            raise ValueError("world_resource.terrain_overlay_selection_unsupported")
+    return SelectedTerrainResource(descriptor.declaration, descriptor.snapshot, members,
+                                   overlay.snapshot if overlay is not None else None)
+
+
 def _unit_catalog_from_resources(selected: dict) -> SelectedUnitCatalog | None:
     manifest = selected.get("unit_catalog")
     members = [(slot.removeprefix("unit_member:"), resource) for slot, resource in selected.items()
@@ -641,6 +692,7 @@ def compile_world_resources(
     recipes = {slot: _json(resource.snapshot) for slot, resource in selected.items() if slot.startswith("assembly:")}
     steps = prefab_steps(recipes, {slot for slot in selected if slot.startswith("prefab:")})
     _unit_catalog_from_resources(selected)
+    _terrain_from_resources(selected)
     if previous is not None:
         previous.verify(previous.declaration.content_pin)
     reused: list[str] = []
@@ -766,7 +818,7 @@ def compile_world_resources(
     product("derived_products", "environment.derived_products", projected_inputs,
             {"profile_id": definition.projection_profile_id, "kinds": list(definition.derived_product_kinds)}, make_derived)
     for slot, resource in selected.items():
-        if slot.startswith(("prefab:", "assembly:", "unit_member:")) or slot in _RETAINED_SELECTIONS:
+        if slot.startswith(("prefab:", "assembly:", "unit_member:", "terrain_member:")) or slot in _RETAINED_SELECTIONS:
             # Preserve selected bytes; ScenarioCompiler/native Content own interpretation.
             old = prior.get(slot)
             if old is not None and old.declaration == resource.declaration and old.snapshot.data == resource.snapshot.data:

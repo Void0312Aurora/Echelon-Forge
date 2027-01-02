@@ -52,6 +52,7 @@ from ..environment_substrate.scenario_ingestion import (
 )
 from ..world_resources import CompiledWorldBundle
 from ..unit_catalog_resource import SelectedUnitCatalog
+from ..environment_substrate.terrain_resource import SelectedTerrainResource, validate_terrain_scenario_context
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,7 @@ class CompiledScenario:
     semantic_digest: str = ""
     semantic_dependency_facts: tuple[ScenarioDependencyFact, ...] = ()
     unit_catalog: SelectedUnitCatalog | None = None
+    terrain_resource: SelectedTerrainResource | None = None
     _template_digest: str = field(default="", repr=False, compare=False)
 
     @property
@@ -258,6 +260,10 @@ class ScenarioCompiler:
         merged, resource_reads = ingest_selected_world_bundle(merged, project_root=REPO_ROOT)
         unit_catalog = (SelectedUnitCatalog.from_metadata(merged["unit_catalog_resource"])
                          if "unit_catalog_resource" in merged else None)
+        terrain_resource = (SelectedTerrainResource.from_metadata(merged["terrain_resource"])
+                            if "terrain_resource" in merged else None)
+        if terrain_resource is not None:
+            validate_terrain_scenario_context(merged.get("environment", {}))
         ingestion = ingest_projection_setup_payloads_into_scenario(merged)
         if not ingestion.valid:
             message = ingestion.errors[0] if ingestion.errors else ingestion.rejection_reason
@@ -356,6 +362,7 @@ class ScenarioCompiler:
             semantic_digest=_scenario_semantic_digest(merged),
             semantic_dependency_facts=tuple(semantic_dependency_facts),
             unit_catalog=unit_catalog,
+            terrain_resource=terrain_resource,
         )
 
 

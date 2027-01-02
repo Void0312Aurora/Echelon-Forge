@@ -69,7 +69,8 @@ def _definition(resources):
     refs = []
     for resource in resources:
         declaration = resource.declaration
-        value = json.loads(resource.snapshot.data)
+        value = ({} if declaration.kind == "environment.metric_terrain_member"
+                 else json.loads(resource.snapshot.data))
         slot = {
             "environment.generator_request": "environment", "environment.manifest": "environment",
             "environment.composed_manifest": "environment", "environment.composition_lineage": "environment_lineage",
@@ -80,6 +81,10 @@ def _definition(resources):
             "content.unit_catalog_manifest": "unit_catalog",
             "content.unit_definitions": "unit_member:" + declaration.key.local_id,
             "content.vulnerability_evidence": "unit_member:" + declaration.key.local_id,
+            "environment.metric_terrain_descriptor": "terrain",
+            "environment.held_field_overlay": "terrain_overlay",
+            "ground.field_acceptance": "ground_acceptance",
+            "environment.metric_terrain_member": "terrain_member:" + declaration.key.local_id,
         }[declaration.kind]
         refs.append(ExplicitReference(key, slot, declaration.key, declaration.kind, declaration.content_pin))
     return WorldDefinition(key, tuple(refs), "terrain-rect-surface-v1")
@@ -890,6 +895,240 @@ def test_retained_catalog_transport_rejects_malformed_or_resealed_envelope(part)
         SelectedUnitCatalog.from_metadata(data)
 
 
+def _terrain_resources(*, catalog=False, overlay=False):
+    from python.scenario.environment_substrate.terrain_resource import (
+        TERRAIN_KIND, TERRAIN_MEMBER_KIND, SelectedTerrainResource,
+    )
+
+    root = Path(__file__).parent / "fixtures/environment_substrate/arnis_bundle_v1/eastern_plain_infantry_phase1"
+    terrain = SelectedTerrainResource.read(root, with_overlay=overlay)
+    members = tuple(WorldResourceInput(Declaration(
+        DeclarationKey("world.tests", path, "1"), TERRAIN_MEMBER_KIND, "native.environment",
+        content_pin=ContentPin(RAW_PROFILE, snapshot.sha256),
+    ), snapshot) for path, snapshot in terrain.members)
+    if overlay:
+        members += (WorldResourceInput(Declaration(
+            DeclarationKey("world.tests", "eastern_plain.field_overlay", "1"), "environment.held_field_overlay",
+            "native.environment", content_pin=ContentPin(RAW_PROFILE, terrain.overlay.sha256),
+        ), terrain.overlay),)
+    descriptor = WorldResourceInput(terrain.declaration, terrain.descriptor)
+    assert descriptor.declaration.kind == TERRAIN_KIND
+    return (*(_catalog_resources() if catalog else _resources()), descriptor, *members)
+
+
+def test_metric_terrain_world_closure_historical_and_incremental_parity(tmp_path):
+    from python.scenario.compiler import ScenarioCompiler
+
+    resources = _terrain_resources()
+    bundle = _bundle(resources)
+    # Adding the independently selected terrain leaves the three existing
+    # Environment products untouched and produces exactly the clean publication.
+    previous = _bundle(resources[:len(_resources())])
+    incremental = _bundle(resources, previous)
+    assert incremental.manifest.data == bundle.manifest.data
+    for role in ("environment_manifest", "zone_projection", "derived_products"):
+        assert incremental.product(role) is previous.product(role)
+    payloads = tuple(replace(product.snapshot, path=tmp_path / str(i)) for i, product in enumerate(bundle.products))
+    loaded = read_compiled_world_bundle(replace(bundle.manifest, path=tmp_path / "absent"), payloads,
+                                       expected=bundle.declaration)
+    compiled = compile_world_bundle_scenario(loaded)
+    terrain = compiled.terrain_resource
+    assert terrain.descriptor.data == bundle.product("terrain").snapshot.data
+    assert ScenarioCompiler.compile_data(compiled.instantiate()).terrain_resource.to_metadata() == terrain.to_metadata()
+    with terrain.materialized_root() as a, terrain.materialized_root() as b:
+        assert a != b
+        assert (a / "expected/rasters/elevation.f32le").read_bytes() == (b / "expected/rasters/elevation.f32le").read_bytes()
+    assert not a.exists() and not b.exists()
+
+
+@pytest.mark.parametrize("change", ["missing", "extra", "alias", "corrupt", "version", "pin", "descriptor-missing"])
+def test_metric_terrain_world_selection_rejects_wrong_closed_population(change):
+    resources = list(_terrain_resources())
+    index = next(i for i, row in enumerate(resources) if row.declaration.kind == "environment.metric_terrain_member")
+    row = resources[index]
+    if change == "missing":
+        resources.pop(index)
+    elif change == "descriptor-missing":
+        resources = [row for row in resources if row.declaration.kind != "environment.metric_terrain_descriptor"]
+    elif change in ("alias", "extra"):
+        alias = replace(row, declaration=replace(row.declaration, key=replace(row.declaration.key, local_id="../escape")))
+        if change == "alias":
+            resources[index] = alias
+        else:
+            resources.append(alias)
+    elif change == "corrupt":
+        snapshot = replace(row.snapshot, data=row.snapshot.data + b" ")
+        resources[index] = WorldResourceInput(replace(row.declaration, content_pin=ContentPin(RAW_PROFILE, snapshot.sha256)), snapshot)
+    else:
+        i = next(i for i, row in enumerate(resources) if row.declaration.kind == "environment.metric_terrain_descriptor")
+        row = resources[i]
+        if change == "version":
+            resources[i] = replace(row, declaration=replace(row.declaration, key=replace(row.declaration.key, exact_version="2")))
+        else:
+            snapshot = replace(row.snapshot, data=row.snapshot.data + b" ")
+            resources[i] = WorldResourceInput(replace(row.declaration, content_pin=ContentPin(RAW_PROFILE, snapshot.sha256)), snapshot)
+    with pytest.raises(ValueError, match="terrain"):
+        _bundle(resources)
+
+
+@pytest.mark.parametrize("part", ["unknown", "inventory", "path", "bytes", "encoding", "key", "pin"])
+def test_metric_terrain_retained_transport_is_exact_and_closed(part):
+    from python.scenario.environment_substrate.terrain_resource import SelectedTerrainResource
+
+    value = compile_world_bundle_scenario(_bundle(_terrain_resources())).terrain_resource.to_metadata()
+    if part == "unknown":
+        value["overlay"] = True
+    elif part == "inventory":
+        value["files"].pop()
+    elif part == "path":
+        value["files"][0]["path"] = "../escape"
+    elif part == "bytes":
+        row = value["files"][1]
+        row["base64"] = ("B" if row["base64"][0] == "A" else "A") + row["base64"][1:]
+    elif part == "encoding":
+        value["files"][0]["base64"] = "?" * len(value["files"][0]["base64"])
+    elif part == "key":
+        value["key"]["exact_version"] = "2"
+    else:
+        value["descriptor_pin"]["digest"] = "0" * 64
+    with pytest.raises(ValueError):
+        SelectedTerrainResource.from_metadata(value)
+
+
+@pytest.mark.parametrize("environment", [
+    {"terrain_type": "hill"}, {"geodetic_anchor": {"latitude_deg": 1, "longitude_deg": 2}},
+    {"randomization": {"world_yaw_range": [0, 0]}},
+])
+def test_metric_terrain_scenario_rejects_inferred_frame_transform(environment):
+    bundle = _bundle(_terrain_resources())
+    with pytest.raises(ValueError, match="terrain_resource"):
+        compile_world_bundle_scenario(bundle, scenario_data={"environment": environment})
+
+
+def test_metric_terrain_nonadmitting_targets_and_rotation_overrides_fail_before_setup():
+    from python.scenario.runtime import build_compiled_world_layout, load_compiled_scenario_for_setup_target
+    from python.simulation.facade_batch import FacadeBatchBackend
+
+    compiled = compile_world_bundle_scenario(_bundle(_terrain_resources()))
+    database = str(Path(__file__).resolve().parents[2] / "examples/config/database")
+    with pytest.raises(ValueError, match="does not admit"):
+        load_compiled_scenario_for_setup_target(object(), compiled, seeds=[1])
+    with pytest.raises(ValueError, match="detached layout"):
+        build_compiled_world_layout(compiled, seed=1)
+    with pytest.raises(ValueError, match="compiled scenario setup"):
+        FacadeBatchBackend(database_path=database, compiled_scenario=compiled, setup_factory=lambda _: None)
+    backend = FacadeBatchBackend(database_path=database, compiled_scenario=compiled)
+    try:
+        before = backend.facade.runtime_world_ref(0)
+        with pytest.raises(ValueError, match="world_rotation"):
+            load_compiled_scenario_for_setup_target(backend, compiled, seeds=[1],
+                                                   randomization_overrides={"world_yaw_range": [1, 1]})
+        assert backend.facade.runtime_world_ref_is_current(before)
+        other = FacadeBatchBackend(database_path=database, compiled_scenario=compile_world_bundle_scenario(_bundle()))
+        try:
+            before_other = other.facade.runtime_world_ref(0)
+            with pytest.raises(ValueError, match="selection mismatch"):
+                load_compiled_scenario_for_setup_target(other, compiled, seeds=[1])
+            assert other.facade.runtime_world_ref_is_current(before_other)
+        finally:
+            other.close()
+    finally:
+        backend.close()
+
+
+def test_metric_terrain_file_bundle_lock_native_consumption_and_private_lifetime(tmp_path, monkeypatch):
+    import struct
+    import ef_py
+    from python.experiment.resolved_input_lock import project_compiled_scenario_dependencies
+    from python.scenario.compiler import ScenarioCompiler, service
+    from python.scenario.environment_substrate import _eastern_plain_fixture_data as frozen
+    from python.simulation.facade_batch import FacadeBatchBackend
+
+    bundle = _bundle(_terrain_resources(catalog=True))
+    selection = _publish(tmp_path, bundle)  # opaque raster bytes under .json hints are still raw bytes
+    monkeypatch.setattr(service, "REPO_ROOT", str(tmp_path))
+    scenario = tmp_path / "scenario.json"
+    scenario.write_text(json.dumps({"world_bundle": selection}), encoding="utf-8")
+    compiled = ScenarioCompiler.compile_path(str(scenario))
+    facts = project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
+    assert set(facts) == {scenario.name, selection["manifest_file"], *selection["payload_files"]}
+    assert sum(row.digest_profile == "raw_bytes" for row in compiled.semantic_dependency_facts) == 3
+    a = FacadeBatchBackend(scenario_path=str(scenario), world_count=2)
+    for label in (selection["manifest_file"], *selection["payload_files"]):
+        (tmp_path / label).unlink()
+    b = FacadeBatchBackend(compiled_scenario=compiled)
+    try:
+        left, right = a.reset(), b.reset()
+        samples = ((0, 0), (667, 858), (1334, 1716))
+        raster = dict(compiled.terrain_resource.members)["expected/rasters/elevation.f32le"].data
+        for row, column in samples:
+            x = frozen.ORIGIN_XY_M[0] + column * frozen.STEP_XY_M[0]
+            y = frozen.ORIGIN_XY_M[1] + row * frozen.STEP_XY_M[1]
+            expected = struct.unpack_from("<f", raster, 4 * (row * frozen.SHAPE[1] + column))[0]
+            assert all(a.facade.read_terrain_elevation(i, x, y).elevation_m == expected for i in range(2))
+            assert b.facade.read_terrain_elevation(0, x, y).elevation_m == expected
+        current = b.facade.read_terrain_elevation(0, 0, 0)
+        assert a.facade.set_terrain_raster_layout(0, ef_py.TerrainRasterLayout.ColumnMajor)
+        assert b.facade.terrain_elevation_readout_is_current(current)
+        a.step({key: ef_py.PilotAction() for key in left.entity_keys})
+        assert all(float(obs.sim_time) == 0 for obs in b.snapshot().observations)
+        old = a.facade.read_terrain_elevation(0, 0, 0)
+        a.reset()
+        assert not a.facade.terrain_elevation_readout_is_current(old)
+        assert b.facade.terrain_elevation_readout_is_current(current)
+        # The native composite owner now captures settings and selected terrain
+        # together; original mutable file locators are already gone.
+        expectation = a.facade.native_snapshot_expectation(0)
+        fork = a.facade.fork_native_branch_if_current(0, expectation, "a" * 64, 8)
+        assert fork.status == ef_py.RuntimeNativeBranchForkStatus.Forked, fork.diagnostic
+        child = fork.take_branch()
+        saved = child.checkpoint()
+        nested = saved.fork_native_branch("b" * 64, 4)
+        assert nested.valid()
+        assert child.step_pilot_actions([])
+        assert a.facade.validate_native_snapshot_expectation(0, expectation).current()
+        assert b.facade.terrain_elevation_readout_is_current(current)
+        assert len(right.entity_keys) == 1
+    finally:
+        a.close()
+        b.close()
+
+
+def test_metric_terrain_failed_native_read_cleans_private_files_and_preserves_sibling(monkeypatch):
+    from contextlib import contextmanager
+    from python.scenario.environment_substrate.terrain_resource import SelectedTerrainResource
+    from python.simulation.facade_batch import FacadeBatchBackend
+
+    compiled = compile_world_bundle_scenario(_bundle(_terrain_resources()))
+    database = str(Path(__file__).resolve().parents[2] / "examples/config/database")
+    a = FacadeBatchBackend(database_path=database, compiled_scenario=compiled)
+    b = FacadeBatchBackend(database_path=database, compiled_scenario=compiled)
+    original = SelectedTerrainResource.materialized_root
+    roots = []
+
+    @contextmanager
+    def missing_member(self):
+        with original(self) as root:
+            roots.append(root)
+            (root / "expected/rasters/elevation.f32le").unlink()
+            yield root
+
+    try:
+        before = a.reset()
+        field = a.facade.read_terrain_elevation(0, 0, 0)
+        monkeypatch.setattr(SelectedTerrainResource, "materialized_root", missing_member)
+        with pytest.raises(ValueError, match="rejected by native Environment"):
+            b.reset()
+        assert roots and all(not root.exists() for root in roots)
+        with pytest.raises(RuntimeError, match="reset before use"):
+            b.snapshot()
+        assert a.snapshot().entity_keys == before.entity_keys
+        assert a.facade.terrain_elevation_readout_is_current(field)
+    finally:
+        a.close()
+        b.close()
+
+
 @pytest.mark.parametrize(("producer", "invalidated"), [
     ("_resource_index", {"environment_manifest", "zone_projection", "derived_products"}),
     ("generator", {"environment_manifest"}),
@@ -937,3 +1176,80 @@ def test_previous_build_record_is_readable_but_not_a_scoped_recipe_cache_hit():
     migrated = _bundle(previous=legacy)
     assert migrated.manifest.data == original.manifest.data
     assert not json.loads(migrated.build_receipt.data)["reused_products"]
+
+
+def test_held_overlay_is_explicit_historical_and_admitted_by_actual_batch(tmp_path, monkeypatch):
+    from python.scenario.compiler import ScenarioCompiler, service
+    from python.scenario.environment_substrate.terrain_resource import SelectedTerrainResource
+    from python.simulation.facade_batch import FacadeBatchBackend
+
+    base = _bundle(_terrain_resources(catalog=True))
+    resources = _terrain_resources(catalog=True, overlay=True)
+    selected = _bundle(resources, previous=base)
+    assert selected.manifest.data == _bundle(resources).manifest.data != base.manifest.data
+    assert all(selected.product(p.role) is p for p in base.products)
+    selection = _publish(tmp_path, selected)
+    monkeypatch.setattr(service, "REPO_ROOT", str(tmp_path))
+    compiled = ScenarioCompiler.compile_data({"world_bundle": selection})
+    for path in [selection["manifest_file"], *selection["payload_files"]]:
+        (tmp_path / path).unlink()
+    terrain = compiled.terrain_resource
+    assert terrain.overlay.data == selected.product("terrain_overlay").snapshot.data
+    plain = compile_world_bundle_scenario(base).terrain_resource
+    assert plain.overlay is None
+    for change in ("missing", "wrong_pin", "downgrade"):
+        encoded = terrain.to_metadata()
+        if change == "missing":
+            encoded["files"].pop()
+        elif change == "wrong_pin":
+            encoded["field_overlay_pin"]["digest"] = "0" * 64
+        else:
+            encoded["schema_version"] = plain.to_metadata()["schema_version"]
+        with pytest.raises(ValueError, match="terrain_resource"):
+            SelectedTerrainResource.from_metadata(encoded)
+    backend = FacadeBatchBackend(compiled_scenario=compiled, world_count=2)
+    try:
+        with pytest.raises(ValueError, match="terrain selection mismatch"):
+            backend.require_compiled_terrain_resource(plain)
+        backend.reset()
+        for world in range(2):
+            expected = backend.facade.native_snapshot_expectation(world)
+            fork = backend.facade.fork_native_branch_if_current(world, expected, "c" * 64, 4)
+            child = fork.take_branch()
+            assert child.checkpoint().fork_native_branch("d" * 64, 2).valid()
+            assert child.step_pilot_actions([])
+    finally:
+        backend.close()
+
+
+def _ground_resources(*, overlay=True):
+    from python.scenario.world_resources import GROUND_ACCEPTANCE_KIND, GROUND_ACCEPTANCE_PATH
+
+    root = Path(__file__).parent / "fixtures/environment_substrate/arnis_bundle_v1/eastern_plain_infantry_phase1"
+    path = root / GROUND_ACCEPTANCE_PATH
+    report = RawFileSnapshot(path, path.read_bytes())
+    return (*_terrain_resources(overlay=overlay), WorldResourceInput(Declaration(
+        DeclarationKey("world.tests", "eastern_plain.field_acceptance", "1"),
+        GROUND_ACCEPTANCE_KIND, "ground.fixture", content_pin=ContentPin(RAW_PROFILE, report.sha256),
+    ), report))
+
+
+def test_ground_acceptance_is_independent_retained_evidence_not_a_native_terrain_member():
+    resources = _ground_resources()
+    baseline = _bundle(resources[:-1])
+    selected = _bundle(resources, previous=baseline)
+    assert selected.manifest.data == _bundle(resources).manifest.data != baseline.manifest.data
+    assert all(selected.product(row.role) is row for row in baseline.products)
+    assert selected.product("ground_acceptance").snapshot.data == resources[-1].snapshot.data
+    assert compile_world_bundle_scenario(selected).terrain_resource == compile_world_bundle_scenario(baseline).terrain_resource
+    with pytest.raises(ValueError, match="ground_acceptance_requires_overlay"):
+        _bundle(_ground_resources(overlay=False))
+    report = resources[-1]
+    other = RawFileSnapshot(report.snapshot.path, report.snapshot.data + b" ")
+    for invalid in (
+        replace(report, declaration=replace(report.declaration, owner_ref="native.environment")),
+        replace(report, declaration=replace(report.declaration, content_pin=ContentPin(RAW_PROFILE, other.sha256)),
+                snapshot=other),
+    ):
+        with pytest.raises(ValueError, match="ground_acceptance_selection_unsupported"):
+            _bundle((*resources[:-1], invalid))

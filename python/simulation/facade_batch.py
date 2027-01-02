@@ -54,6 +54,7 @@ class FacadeBatchBackend:
 
             compiled_scenario = ScenarioCompiler.compile_path(str(scenario_path))
         selected_catalog = getattr(compiled_scenario, "unit_catalog", None)
+        selected_terrain = getattr(compiled_scenario, "terrain_resource", None)
         if sum(value is not None for value in (database_path, catalog_request, selected_catalog)) != 1:
             raise ValueError("facade batch requires exactly one database_path, catalog_request or compiled unit catalog")
         if catalog_request is not None and not isinstance(catalog_request, ef_py.UnitCatalogRequest):
@@ -77,6 +78,7 @@ class FacadeBatchBackend:
         self.scenario_path = None if scenario_path is None else str(scenario_path)
         self.compiled_scenario = compiled_scenario
         self._compiled_unit_catalog = selected_catalog
+        self._compiled_terrain_resource = selected_terrain
         self.randomization_overrides = (
             None if randomization_overrides is None else dict(randomization_overrides)
         )
@@ -177,6 +179,32 @@ class FacadeBatchBackend:
         if (selected is None or catalog.declaration != selected.declaration
                 or catalog.manifest.data != selected.manifest.data):
             raise ValueError("facade batch compiled unit catalog selection mismatch")
+
+    def require_compiled_terrain_resource(self, terrain: Any, overrides: Any = None) -> None:
+        """Preflight before reset/spawn; selected bytes are not a native grant."""
+        from python.scenario.environment_substrate.terrain_resource import validate_terrain_scenario_context
+
+        self._require_open()
+        selected = self._compiled_terrain_resource
+        if (selected is None or terrain.declaration != selected.declaration
+                or terrain.descriptor.data != selected.descriptor.data
+                or (terrain.overlay is None) != (selected.overlay is None)
+                or (terrain.overlay is not None and terrain.overlay.data != selected.overlay.data)
+                or tuple((path, snapshot.data) for path, snapshot in terrain.members)
+                != tuple((path, snapshot.data) for path, snapshot in selected.members)):
+            raise ValueError("facade batch compiled metric terrain selection mismatch")
+        validate_terrain_scenario_context(self.compiled_scenario.merged_scenario_data.get("environment", {}), overrides)
+
+    def apply_compiled_terrain_resource(self, terrain: Any) -> None:
+        """After ordinary setup, admit through the real Environment writer.
+
+        This is not a cross-World transaction: a native failure leaves this reset
+        unready. Other backend instances and their Worlds are not touched.
+        """
+        from python.scenario.runtime.world_setup import admit_compiled_terrain
+
+        self.require_compiled_terrain_resource(terrain, self.randomization_overrides)
+        admit_compiled_terrain(self.facade, terrain, range(self._world_count))
 
     def apply_world_setup(self, request: Any) -> Any:
         """Apply a maintained setup request for the scenario materializer."""
