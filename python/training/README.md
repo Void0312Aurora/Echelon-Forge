@@ -73,6 +73,27 @@ imports or World products. This shared prior precedes episode randomization;
 it is neither per-slot state nor a second read of the scene. Standalone path
 calls to `infer_full_action_safe_defaults` still inspect just the root file.
 
+## Cooperative test and evaluation models
+
+[Route dispatch](cooperative_policy_dispatch.py) resolves `cooperative_execution.policy_models`
+for `train.py --test_only`.
+Use a mapping from route names to paths or objects, or a list of objects with `route`.
+Each object has one `model_path` (`path` is the legacy alias). Paths are absolute or
+relative to the configuration directory. Spell former working-directory or repository
+fallbacks explicitly.
+Routes and resume (including automatic resume) or `--init_from`
+are mutually exclusive. Synchronized multi-policy training remains unsupported.
+
+Path-only routes are trusted local model-only loads, not pinned releases. For a launch
+route, supply `expected_config` as the original effective producer configuration,
+including its migration metadata when present. The dispatch file is not that configuration.
+A launch-enabled outer config requires a launch config for each route. For independent
+byte selection, add `model_pin` and, for launch, `sidecar_pin`, each an object with
+`profile` equal to `raw-file-sha256.v1` and the selected lowercase hex `digest`.
+The coordinator validates the declarations first; the existing SB3 owner verifies and
+loads each pair separately. There is no cross-route filesystem transaction. The path-only
+projection raises for enriched declarations rather than losing their checks.
+
 ## Checkpoint publication and selection
 
 Periodic, best-EMA, final and interrupted saves write the ZIP and any required launch-decision sidecar.

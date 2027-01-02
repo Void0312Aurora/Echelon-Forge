@@ -19,6 +19,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - Windows smoke paths do not expose fcntl
     fcntl = None
 
+from python.composition.identity import reject_duplicate_json_pairs
 from python.env_config import resolve_env_settings
 from python.rl.policy_algo.model_contracts import (
     LaunchDecisionConfigProvenance,
@@ -472,6 +473,15 @@ def _prepare_experiment_layout(
     return exp_dir, run_name, ckpt_dir, log_dir, exp_lock
 
 
+def load_training_config(path: str) -> dict[str, Any]:
+    """Decode a training input without silently replacing duplicate route declarations."""
+    with open(path, encoding="utf-8") as handle:
+        config = json.load(handle, object_pairs_hook=reject_duplicate_json_pairs)
+    if not isinstance(config, dict):
+        raise TypeError(f"expected dict JSON at {path!r}")
+    return config
+
+
 def prepare_training_bootstrap(args: argparse.Namespace) -> TrainingBootstrap | None:
     scenario_path = os.path.abspath(args.scenario)
     if not os.path.exists(scenario_path):
@@ -483,8 +493,7 @@ def prepare_training_bootstrap(args: argparse.Namespace) -> TrainingBootstrap | 
         print(f"Error: Training config not found: {train_cfg_path}")
         return None
 
-    with open(train_cfg_path, "r", encoding="utf-8") as f:
-        train_config = json.load(f)
+    train_config = load_training_config(train_cfg_path)
 
     try:
         # Resolve markerless legacy semantics only for an exact C0 config
