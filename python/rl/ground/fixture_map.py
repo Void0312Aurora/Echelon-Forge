@@ -15,7 +15,6 @@ import json
 import math
 from dataclasses import dataclass
 from functools import cached_property
-from pathlib import Path
 from typing import Any, Mapping, NamedTuple, Sequence
 
 import numpy as np
@@ -32,6 +31,9 @@ from .fixture_case_contract import (
 )
 from .fixture_resources import (
     DEFAULT_FIXTURE_DIR,
+    FixtureSource,
+    SelectedGroundFixture,
+    fixture_source,
     FixtureResourceError,
     read_fixture_snapshot,
     read_terrain_snapshots,
@@ -84,22 +86,23 @@ class PredictedBlock(NamedTuple):
     approach_xy_m: Point
 
 
-def _read_json(root: Path, label: str) -> dict[str, Any]:
+def _read_json(root: FixtureSource, label: str) -> dict[str, Any]:
+    location = label if isinstance(root, SelectedGroundFixture) else root / label
     try:
         value = json.loads(read_fixture_snapshot(root, label).data.decode("utf-8"))
     except (FixtureResourceError, UnicodeError, json.JSONDecodeError) as exc:
-        raise FixtureCaseError(f"failed to read {root / label}: {exc}") from exc
+        raise FixtureCaseError(f"failed to read {location}: {exc}") from exc
     if not isinstance(value, dict):
-        raise FixtureCaseError(f"{root / label} must contain an object")
+        raise FixtureCaseError(f"{location} must contain an object")
     return value
 
 
 class ArnisInfantryFixture:
     """Read-only view over the verified eastern-plain infantry fixture."""
 
-    def __init__(self, fixture_dir: str | Path | None = None) -> None:
-        root = Path(fixture_dir) if fixture_dir is not None else DEFAULT_FIXTURE_DIR
-        self.fixture_dir = root
+    def __init__(self, fixture_dir: str | FixtureSource | None = None) -> None:
+        root = fixture_source(fixture_dir)
+        self._fixture_dir = root
         self.field_acceptance = _read_json(root, "field_acceptance.json")
         self.overlay = _read_json(root, "field_overlay.json")
         if self.field_acceptance.get("valid") is not True:
@@ -133,6 +136,11 @@ class ArnisInfantryFixture:
         """Landcover codes the field-acceptance report counts, ascending."""
 
         return tuple(sorted(int(key) for key in self.field_acceptance["landcover"]["class_counts"]))
+
+    @property
+    def fixture_dir(self) -> FixtureSource:
+        """Reuse the actual predictor input, including its World identity."""
+        return self._fixture_dir
 
     # -- grid geometry -------------------------------------------------
 

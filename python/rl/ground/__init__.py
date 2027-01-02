@@ -6,6 +6,7 @@ single-soldier native probe/Gym adapter; the latter remains ``native_probe_only`
 until a reviewed production Ground training owner is admitted.
 """
 
+from .fixture_resources import SelectedGroundFixture
 from .infantry_proxy import (
     GROUND_INFANTRY_ACTION_MODE,
     GROUND_INFANTRY_PROXY_CONTRACT_VERSION,
@@ -34,6 +35,7 @@ from .native_probe import (
 from .native_env import GroundInfantryNativeEnv
 
 __all__ = [
+    "SelectedGroundFixture",
     "GROUND_INFANTRY_ACTION_MODE",
     "GROUND_INFANTRY_PROXY_CONTRACT_VERSION",
     "GroundFieldProxy",
