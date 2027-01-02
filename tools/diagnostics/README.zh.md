@@ -14,6 +14,7 @@
 - `air_ew_seed_matrix.py`、`air_ew_terminal_acceptance.py` — 电子战种子矩阵与终端验收探针。
 - `air_combat_weapon_employment_process_probe.py` — 空战武器运用过程追踪探针。
 - `fire_timing_fault_localization_probe.py` / `event_credit_head_probe.py` — 开火时机与首事件信用头故障定位工具。
+- [terrain_elevation_preview.py](terrain_elevation_preview.py) — 从[固定的 World 资源](../../docs/systems/environment/world_resource_bundles.zh.md)读取原生高程区域，输出只读 SVG；不改写已有文件。
 - `diagnose_cooperative_trajectory.py` / `flight_trajectory_diagnostics.py` — 协同/飞行轨迹回放与导出。
 - `trace_training_nonfinite_source.py` — 协同训练 NaN/Inf 追踪器。
 - `calibration_admission_audit.py`、`launch_decision_learned_firing_matrix.py`、`statistical_trends.py` — 毁伤与发射决策校验辅助工具。

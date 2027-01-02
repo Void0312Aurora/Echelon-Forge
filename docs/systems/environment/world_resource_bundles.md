@@ -122,6 +122,22 @@ python -B -m tools.maintenance.world_resource_bundle inspect \
   --root "$ROOT" --file "$SELECTION_FILE" --sha256 "$SELECTION_SHA256"
 ```
 
+For a selection with `terrain`, the separate [native elevation preview](../../../tools/diagnostics/terrain_elevation_preview.py)
+uses the same selection file and independent pin. It admits only the terrain in
+a private CPU World; it does not spawn entities or advance a Scenario. Color
+shows the maximum per half-open block of original cells. Hover for both extrema.
+Changing the display grid changes the partition, not the simulation resolution,
+observation rights or underlying field. Metadata separates provider, source file
+encoding, signed sampling steps, storage layout and display size. Native elevation
+resolution is unknown (the 10 m figure belongs to landcover), the vertical datum
+is unspecified and uncertainty is not reported.
+
+```sh
+python -B -m tools.diagnostics.terrain_elevation_preview \
+  --root "$ROOT" --file "$SELECTION_FILE" --sha256 "$SELECTION_SHA256" \
+  --columns 128 --rows 100 --output terrain.svg
+```
+
 The request is a closed JSON object. `definition` is `WorldDefinition.to_metadata()`;
 `inputs` maps **every** reference slot to exactly `{"path": "authoring/lead.json",
 "owner_ref": "my.scenario"}` (example for one prefab). Each path is a portable,

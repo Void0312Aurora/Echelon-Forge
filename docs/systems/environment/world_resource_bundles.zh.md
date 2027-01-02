@@ -87,6 +87,18 @@ python -B -m tools.maintenance.world_resource_bundle inspect \
   --root "$ROOT" --file "$SELECTION_FILE" --sha256 "$SELECTION_SHA256"
 ```
 
+有 `terrain` 的选定产品可另用[原生高程预览](../../../tools/diagnostics/terrain_elevation_preview.py)。
+它使用同一选择文件和独立摘要，在单独的 CPU World 中只准入地形，不生成实体、不推进场景。
+颜色表示每个半开源栅格矩形内的最大值，悬停可读最小值与最大值。改变显示网格仅改变分块，
+不重建原场、不改变模拟分辨率或授予观察权限。元数据区分数据提供者、存储格式、带符号的网格间距、
+当前布局和显示行列数。高程源的原生分辨率未知，不能借用地表分类的 10 米；高程基准未指定，误差未报告。
+
+```sh
+python -B -m tools.diagnostics.terrain_elevation_preview \
+  --root "$ROOT" --file "$SELECTION_FILE" --sha256 "$SELECTION_SHA256" \
+  --columns 128 --rows 100 --output terrain.svg
+```
+
 请求是字段封闭的 JSON 对象。`definition` 使用 `WorldDefinition.to_metadata()`；
 `inputs` 必须逐一覆盖引用槽位。每项仅含 `path` 和 `owner_ref`，例如某个 prefab 的
 `{"path": "authoring/lead.json", "owner_ref": "my.scenario"}`。路径是根目录下的可移植

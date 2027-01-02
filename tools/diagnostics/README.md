@@ -14,6 +14,7 @@
 - `air_ew_seed_matrix.py`, `air_ew_terminal_acceptance.py` — Air EW matrix & terminal acceptance probes.
 - `air_combat_weapon_employment_process_probe.py` — Batch=1 air-combat weapon-employment debug trace probe.
 - `fire_timing_fault_localization_probe.py` / `event_credit_head_probe.py` — Unified fire-timing and first-event credit-head fault-localization probes.
+- [terrain_elevation_preview.py](terrain_elevation_preview.py) — Read native elevation regions from a [pinned World selection](../../docs/systems/environment/world_resource_bundles.md) and render a new diagnostic SVG without overwriting files.
 - `diagnose_cooperative_trajectory.py` / `flight_trajectory_diagnostics.py` — Trajectory replay/PNG/JSON diagnostics.
 - `trace_training_nonfinite_source.py` — Cooperative training NaN/Inf tracer.
 - `calibration_admission_audit.py`, `launch_decision_learned_firing_matrix.py`, `statistical_trends.py` — Maintained lethality/calibration audit helpers.
