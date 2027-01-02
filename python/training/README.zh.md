@@ -49,3 +49,13 @@
 - 这里可以放训练入口的参数解析、实验目录管理、运行时 bootstrap，以及入口侧编排（依赖加载、动作偏置初始化、vec-env 构造接线）。
 - 算法、policy、vec-env 的*实现*仍留在 `python/rl/`；本包只负责选择、构造与摘要打印，不要把实现复制进来。
 - `train.py` 对维护中的 execution 配置执行 fail-closed 的 `runtime.world_batch_vec_env=true` 校验。
+
+## 选择训练场景
+
+`execution` 和 `cooperative_execution` 可通过 `runtime.production_evidence.resolved_input_lock_path`
+指定[实验锁投影](../../docs/architecture/standards/resolved_experiment_input_lock_adr.zh.md#方案比较与实现检查点)，
+这里要传完整投影而非原生载荷。旧式 `runtime.resolved_input_lock_path` 仍可单独使用。
+启用时只填一个非空路径；关闭时省略两个键。空值、重复声明或格式错误的证据对象都会中止构造。
+
+锁中的数量是世界数，而非策略槽位数。两种 WorldBatch 工厂都将准入的编译产物交给环境，
+所有槽位重置时仍使用这一选择。

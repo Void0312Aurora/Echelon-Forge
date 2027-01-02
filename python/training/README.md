@@ -50,3 +50,15 @@ not a claim that a subsequent episode has already executed those settings.
 - This is the place for training entry argument parsing, experiment directory management, runtime bootstrap, and entry-side orchestration (dependency loading, action-bias initialization, vec-env construction wiring).
 - Algorithm, policy, and vec-env *implementations* stay in `python/rl/`; this package only selects, constructs, and summarizes them for the entry. Do not duplicate those implementations here.
 - `train.py` enforces the fail-closed `runtime.world_batch_vec_env=true` check for maintained execution configs.
+
+## Selecting a training scenario
+
+For `execution` or `cooperative_execution`, set
+`runtime.production_evidence.resolved_input_lock_path` to the canonical
+[Experiment projection](../../docs/architecture/standards/resolved_experiment_input_lock_adr.md#training-invocation-preflight),
+not the native payload. The older `runtime.resolved_input_lock_path` works as
+an alternative. Supply exactly one nonempty path or omit both keys. An empty
+path, malformed evidence object or duplicate declaration stops construction.
+
+The lock counts worlds, not policy slots. Both WorldBatch factories pass the
+admitted compilation to the environment. Each slot resets from that selection.

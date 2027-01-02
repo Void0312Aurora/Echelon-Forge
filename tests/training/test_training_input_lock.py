@@ -236,38 +236,134 @@ def test_lock_transport_is_unambiguous_and_never_silently_disabled(tmp_path, loc
         assert_training_input_lock(bootstrap, repo_root=tmp_path)
 
 
-@pytest.mark.parametrize("edit", [False, True])
-def test_factory_hands_admitted_compilation_to_actual_native_runtime(tmp_path, monkeypatch, edit):
-    # The real training factory needs the optional training extras. The
-    # lightweight lanes deliberately install only the core test dependencies.
-    pytest.importorskip("torch")
-    pytest.importorskip("stable_baselines3")
-    import os
-
+def test_cooperative_factory_never_skips_declared_input_lock(tmp_path, monkeypatch):
     from python.training import vec_env_factory
     from python.training.input_lock import admit_training_input_lock
-    from tests.training.test_train_entry_test_only_smoke import SMOKE_SCENARIO, SMOKE_TRAIN_CONFIG
 
+    bootstrap, _, _ = _locked_training(tmp_path)
+    bootstrap.agent_layer = "cooperative_execution"
+    bootstrap.training_seed += 1
+    monkeypatch.setattr(vec_env_factory, "admit_training_input_lock",
+                        lambda value: admit_training_input_lock(value, repo_root=tmp_path))
+    monkeypatch.setattr(vec_env_factory, "load_training_dependencies",
+                        lambda: pytest.fail("factory ignored the declared input lock"))
+    factory = vec_env_factory.build_cooperative_world_batch_vec_env
+    with pytest.raises(InputLockError, match="training_seed"):
+        factory(bootstrap)
+
+
+def _training_handoff_inputs(tmp_path, monkeypatch, edit, *, cooperative=False):
+    from tests.training.test_train_entry_test_only_smoke import SMOKE_SCENARIO
+
+    data = copy.deepcopy(SMOKE_SCENARIO)
+    if cooperative:
+        from tests.support.multi_agent_scenarios import _cooperative_cruise_scenario
+
+        pair = _cooperative_cruise_scenario()
+        data["entities"] = pair["entities"]
+        data["cooperative_roster"] = pair["cooperative_roster"]
     scenario = tmp_path / "scenario.json"
-    scenario.write_text(json.dumps(SMOKE_SCENARIO), encoding="utf-8")
-    config = copy.deepcopy(SMOKE_TRAIN_CONFIG)
+    selected = scenario
+    if edit == "same-mtime-import":
+        selected = tmp_path / "prefab.json"
+        selected.write_text(json.dumps({"entities": data.pop("entities")}), encoding="utf-8")
+        data["imports"] = [{"file": str(selected)}]
+    elif edit in ("same-mtime-manifest", "same-mtime-payload", "retained-world"):
+        from python.scenario.compiler import service
+        from tests.scenario.test_world_resource_bundle import _bundle, _publish, _replace_input, _resources
+
+        monkeypatch.setattr(service, "REPO_ROOT", str(tmp_path))
+        entities = data.pop("entities")
+        resources = _resources()
+        if cooperative:
+            resources = _replace_input(resources, "scenario.prefab", lambda row: row.update(entities=entities))
+        selection = _publish(tmp_path, _bundle(resources))
+        data["world_bundle"] = selection
+        selected = tmp_path / (selection["manifest_file"] if edit == "same-mtime-manifest"
+                               else selection["payload_files"][0])
+    scenario.write_text(json.dumps(data), encoding="utf-8")
+    return scenario, selected
+
+
+def _replace_training_input(selected, edit):
+    import os
+
+    stamp = selected.stat()
+    if edit in ("same-mtime-manifest", "same-mtime-payload", "retained-world"):
+        selected.write_bytes(selected.read_bytes() + b" ")
+    else:
+        changed = json.loads(selected.read_bytes())
+        changed["entities"][0]["pos"][2] = 4000.0
+        selected.write_text(json.dumps(changed), encoding="utf-8")
+    mtime = stamp.st_mtime_ns + (1_000_000_000 if edit is True else 0)
+    os.utime(selected, ns=(stamp.st_atime_ns, mtime))
+    assert selected.stat().st_mtime_ns == mtime
+
+
+def _lock_handoff_config(tmp_path, scenario, config):
     registry = ExperimentRegistry()
     registry.register_config_base("base", config)
     registry.register_evaluation_protocol(EvaluationProtocol("smoke", "native owner continuity"))
     experiment = Experiment("training", ScenarioRef(scenario.name), ConfigComposition("base"),
                             SeedSpec((239,)), "smoke")
     compiled = ScenarioCompiler.compile_path(str(scenario))
+    dependencies = project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
     candidate = build_resolved_input_lock(
         experiment, registry, repo_root=tmp_path, compiled_scenario=compiled,
+        dependencies=dependencies,
     )
     projection = tmp_path / "resolved.json"
     write_resolved_input_lock_artifacts(
         candidate, projection_path=projection, native_input_lock_path=tmp_path / "payload.json",
     )
     config["runtime"]["production_evidence"] = {"resolved_input_lock_path": str(projection)}
+    return compiled
+
+
+@pytest.mark.parametrize("edit", [False, True, "same-mtime-root", "same-mtime-import",
+                                  "same-mtime-manifest", "same-mtime-payload", "retained-world"])
+@pytest.mark.parametrize("training_extras", [False, True], ids=["native-core", "training-extras"])
+def test_factory_hands_admitted_compilation_to_actual_native_runtime(tmp_path, monkeypatch, edit, training_extras):
+    _check_native_handoff(tmp_path, monkeypatch, edit, training_extras, cooperative=False)
+
+
+@pytest.mark.parametrize("edit", [False, "same-mtime-root", "same-mtime-import", "same-mtime-manifest",
+                                  "same-mtime-payload", "retained-world"])
+@pytest.mark.parametrize("training_extras", [False, True], ids=["native-core", "training-extras"])
+def test_cooperative_factory_hands_admitted_compilation_to_both_slots(tmp_path, monkeypatch, edit, training_extras):
+    _check_native_handoff(tmp_path, monkeypatch, edit, training_extras, cooperative=True)
+
+
+@pytest.mark.parametrize("cooperative", [False, True])
+def test_locked_native_handoff_rejects_mutation_of_compiled_layout_only(tmp_path, monkeypatch, cooperative):
+    _check_native_handoff(tmp_path, monkeypatch, "derived-layout", False, cooperative=cooperative)
+
+
+def _check_native_handoff(tmp_path, monkeypatch, edit, training_extras, *, cooperative):
+    if training_extras:
+        pytest.importorskip("torch")
+        pytest.importorskip("stable_baselines3")
+
+    from python.training import vec_env_factory
+    from python.training.input_lock import admit_training_input_lock
+    from python.rl.control.wrappers import MultiTimescaleActionWrapper, get_action_wrapper_spec
+    from python.rl.runtime.cooperative_world_batch_vec_env import CooperativeWorldBatchVecEnv
+    from python.rl.runtime.world_batch.vec_env import WorldBatchVecEnv
+    from tests.training.test_train_entry_test_only_smoke import SMOKE_TRAIN_CONFIG
+
+    scenario, selected = _training_handoff_inputs(tmp_path, monkeypatch, edit, cooperative=cooperative)
+    edit_before_construction = edit not in (False, "retained-world")
+    config = copy.deepcopy(SMOKE_TRAIN_CONFIG)
+    worlds = 1
+    config["n_envs"] = worlds
+    factory = vec_env_factory.build_execution_world_batch_vec_env
+    if cooperative:
+        config["agent_layer"] = "cooperative_execution"
+        factory = vec_env_factory.build_cooperative_world_batch_vec_env
+    compiled = _lock_handoff_config(tmp_path, scenario, config)
     bootstrap = SimpleNamespace(
-        train_config=config, runtime_cfg=config["runtime"], scenario_path=str(scenario),
-        training_seed=239, n_envs=1, env_settings=resolve_env_settings(config, SimpleNamespace()),
+        train_config=config, runtime_cfg=config["runtime"], scenario_path=str(scenario), agent_layer=config["agent_layer"],
+        training_seed=239, n_envs=worlds, env_settings=resolve_env_settings(config, SimpleNamespace()),
     )
     admitted = []
 
@@ -276,32 +372,56 @@ def test_factory_hands_admitted_compilation_to_actual_native_runtime(tmp_path, m
         admitted.append(result)
         return result
 
-    original_dependencies = vec_env_factory.load_training_dependencies
+    load_dependencies = vec_env_factory.load_training_dependencies
 
     def dependencies():
-        # The ordinary edit happens after lock admission, before the actual
-        # WorldBatchVecEnv/native owner constructor. No runtime is stubbed.
-        if edit:
-            stamp = scenario.stat()
-            changed = copy.deepcopy(SMOKE_SCENARIO)
-            changed["entities"][0]["pos"][2] = 4000.0
-            scenario.write_text(json.dumps(changed), encoding="utf-8")
-            os.utime(scenario, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 1_000_000_000))
-        return original_dependencies()
+        ScenarioCompiler.clear_cache()  # A second lookup must not mask re-compilation.
+        if edit == "derived-layout":
+            # Neither source bytes nor the merged Scenario changed after admission.
+            before = compiled.instantiate()
+            compiled.runtime_metadata.layout_template.env_randomization["world_yaw_range"] = [45, 45]
+            assert compiled.instantiate() == before
+        elif edit_before_construction:
+            _replace_training_input(selected, edit)
+        if training_extras:
+            return load_dependencies()
+        # Exercise the real environment and wrappers without importing unused
+        # optimizers/models/callbacks from the heavyweight training namespace.
+        return SimpleNamespace(
+            WorldBatchVecEnv=WorldBatchVecEnv,
+            CooperativeWorldBatchVecEnv=CooperativeWorldBatchVecEnv,
+            MultiTimescaleActionWrapper=MultiTimescaleActionWrapper,
+            get_action_wrapper_spec=get_action_wrapper_spec,
+        )
+
+    def check_reset(env):
+        env.reset()
+        handles = env._slots if cooperative else env._handles
+        assert len(handles) == env.num_envs == worlds * (2 if cooperative else 1)
+        for handle in handles:
+            assert handle.loader._compiled_scenario is compiled
+            assert handle.loader.sim.get_unit_position(handle.entity_id)[2] == pytest.approx(
+                1400.0 if cooperative else 1200.0
+            )
 
     monkeypatch.setattr(vec_env_factory, "admit_training_input_lock", admission)
     monkeypatch.setattr(vec_env_factory, "load_training_dependencies", dependencies)
-    if edit:
+    if edit_before_construction:
         with pytest.raises(ValueError, match="admitted compiled_scenario is stale"):
-            vec_env_factory.build_execution_world_batch_vec_env(bootstrap)
+            factory(bootstrap)
         assert admitted[0].compiled_scenario is compiled
     else:
-        env = vec_env_factory.build_execution_world_batch_vec_env(bootstrap)
+        env = factory(bootstrap)
         try:
+            assert len(admitted) == 1
             assert env._compiled_scenario is admitted[0].compiled_scenario is compiled
-            env.reset()
-            assert env._handles[0].loader._compiled_scenario is compiled
-            assert env._handles[0].agent_id is not None
+            check_reset(env)
+            _replace_training_input(selected, edit)
+            with pytest.raises(ValueError, match=("payload_prerequisite_missing" if edit == "retained-world"
+                                                  else "training_scenario_dependencies_mismatch")):
+                admit_training_input_lock(bootstrap, repo_root=tmp_path)
+            # Failure to admit a new invocation must not replace the running one.
+            check_reset(env)
         finally:
             env.close()
 
