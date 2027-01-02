@@ -584,6 +584,15 @@ class AdaptiveKLPPO(
             context=context,
         )
 
+    def _apply_hmoe_training_progress(self) -> None:
+        set_progress = getattr(self.policy, "set_hmoe_training_progress", None)
+        if callable(set_progress):
+            progress = float(self._current_progress_remaining)
+            set_progress(progress)
+            # SB3 serializes algorithm attributes, not this policy's transient
+            # residual gate. Record only a schedule actually applied to it.
+            self._hmoe_applied_progress = progress
+
     def collect_rollouts(
         self,
         env: VecEnv,
@@ -599,9 +608,7 @@ class AdaptiveKLPPO(
             update_index=int(self._n_updates),
         )
         self.policy.set_training_mode(False)
-        set_training_progress = getattr(self.policy, "set_hmoe_training_progress", None)
-        if callable(set_training_progress):
-            set_training_progress(float(self._current_progress_remaining))
+        self._apply_hmoe_training_progress()
 
         n_steps = 0
         rollout_buffer.reset()
@@ -940,9 +947,7 @@ class AdaptiveKLPPO(
                     "so the margin lane cannot widen the shared write set"
                 )
 
-        set_training_progress = getattr(self.policy, "set_hmoe_training_progress", None)
-        if callable(set_training_progress):
-            set_training_progress(float(self._current_progress_remaining))
+        self._apply_hmoe_training_progress()
 
         # Update optimizer learning rate (schedule) then apply adaptive multiplier.
         self._update_learning_rate(self.policy.optimizer)
