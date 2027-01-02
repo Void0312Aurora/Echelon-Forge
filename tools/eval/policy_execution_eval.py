@@ -31,6 +31,7 @@ from tools.eval.sb3_eval_base import (
     make_env_settings,
 )
 from tools.io_utils import load_json_config, write_json_output
+from python.training.cli import add_checkpoint_receipt_arg
 from python.training.cooperative_policy_dispatch import (
     CooperativeRouteLayout,
     CooperativeRoutePolicyDispatcher,
@@ -146,9 +147,22 @@ def _run_single_episode(
     }
 
 
+def _receipt_evidence(args):
+    pin = getattr(args, "checkpoint_receipt_sha256", None)
+    return {"checkpoint_receipt_sha256": pin} if pin is not None else {}
+
+
+def _load_selected_model(args, train_config):
+    pin = getattr(args, "checkpoint_receipt_sha256", None)
+    return load_sb3_policy(
+        os.path.abspath(args.model), algo=str(args.algo), device=str(args.device),
+        expected_config=train_config if pin is not None else None, receipt_sha256=pin,
+    )
+
+
 def _run_single_eval(args: argparse.Namespace) -> int:
     train_config = load_json_config(os.path.abspath(args.train_config))
-    model = load_sb3_policy(os.path.abspath(args.model), algo=str(args.algo), device=str(args.device))
+    model = _load_selected_model(args, train_config)
     env, env_settings = _build_single_env(os.path.abspath(args.scenario), train_config, args)
 
     try:
@@ -176,6 +190,7 @@ def _run_single_eval(args: argparse.Namespace) -> int:
             "mode": "single",
             "scenario": os.path.abspath(args.scenario),
             "train_config": os.path.abspath(args.train_config),
+            **_receipt_evidence(args),
             "model": os.path.abspath(args.model),
             "algo": str(args.algo),
             "episodes": int(args.episodes),
@@ -539,6 +554,7 @@ def _build_mode_parser(mode: str) -> argparse.ArgumentParser:
     parser.add_argument("--mode", default=mode, choices=sorted(VALID_MODES), help="Evaluation mode.")
 
     if mode == "single":
+        add_checkpoint_receipt_arg(parser)
         add_common_sb3_eval_args(
             parser,
             include_runtime_overrides=False,

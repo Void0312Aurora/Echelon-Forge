@@ -13,6 +13,7 @@ import numpy as np
 from python.env_config import ACTION_MODES, resolve_env_settings
 from python.mission_obs_taxonomy import MISSION_OBS_MODE_NAMES
 from python.rl.policy_checkpoint import load_sb3_policy
+from python.training.cli import add_checkpoint_receipt_arg
 from python.rl.control.wrappers import get_action_wrapper_spec
 from tools.cli_args import add_model_load_args, add_probe_run_args
 
@@ -38,6 +39,7 @@ def _build_evaluation_env(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Universal Evaluation for CMO")
+    add_checkpoint_receipt_arg(parser)
     add_probe_run_args(
         parser,
         include=["scenario"],
@@ -169,7 +171,11 @@ def main() -> int:
     # Load Model. `load_sb3_policy` is the maintained single owner for SB3
     # checkpoint loading (algo dispatch + historical policy-class detection).
     try:
-        model = load_sb3_policy(args.model, algo=args.algo, device="auto", env=vec_env)
+        model = load_sb3_policy(
+            args.model, algo=args.algo, device="auto", env=vec_env,
+            expected_config=train_config if args.checkpoint_receipt_sha256 is not None else None,
+            receipt_sha256=args.checkpoint_receipt_sha256,
+        )
     except Exception as e:
         print(f"Error loading model: {e}")
         vec_env.close()

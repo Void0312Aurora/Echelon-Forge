@@ -868,3 +868,40 @@ def test_train_init_from_consumes_receipt_and_rejects_substituted_source(tmp_pat
     path.write_bytes((tmp_path / "final_model.zip").read_bytes())
     with pytest.raises(ValueError, match="model_pin_mismatch"):
         load_sb3_policy(str(path), algo="PPO", device="cpu", receipt_sha256=args.checkpoint_receipt_sha256)
+
+
+def test_independent_receipt_drives_both_single_model_evaluators_on_world_batch(tmp_path, monkeypatch):
+    import sys
+    import evaluate
+    import train
+    from python.env_config import resolve_env_settings
+    from python.rl.runtime.world_batch.vec_env import WorldBatchVecEnv
+    from tests.training.test_train_entry_test_only_smoke import SMOKE_SCENARIO, SMOKE_TRAIN_CONFIG
+    from tools.eval import policy_execution_eval as execution
+
+    torch.set_num_threads(1)
+    scene, config, path = tmp_path / "scene.json", tmp_path / "training.json", tmp_path / "selected.zip"
+    scene.write_text(json.dumps(SMOKE_SCENARIO), encoding="utf8")
+    config.write_text(json.dumps(SMOKE_TRAIN_CONFIG), encoding="utf8")
+    source = WorldBatchVecEnv(scenario_path=str(scene), n_envs=1,
+                              **resolve_env_settings(SMOKE_TRAIN_CONFIG, SimpleNamespace()))
+    try:
+        model = PPO("MultiInputPolicy", source, n_steps=2, batch_size=2, n_epochs=1, device="cpu", seed=35)
+        model.learn(2)
+        train._save_training_checkpoint(str(path), model, SMOKE_TRAIN_CONFIG, save_kind="final")
+    finally:
+        source.close()
+    pin = _pin(receipt_path(str(path))).digest
+    report = tmp_path / "evaluation.json"
+    shared = ["--model", str(path), "--scenario", str(scene), "--train_config", str(config), "--episodes", "1"]
+    args = execution.parse_args(["--mode", "single", *shared, "--device", "cpu", "--max_steps", "2",
+                                 "--checkpoint-receipt-sha256", pin, "--json_out", str(report)])
+    assert execution._run_single_eval(args) == 0
+    measured = json.loads(report.read_bytes())
+    assert measured["checkpoint_receipt_sha256"] == pin and measured["rows"][0]["steps"] > 0
+    monkeypatch.setattr(sys, "argv", ["evaluate.py", *shared, "--checkpoint_receipt_sha256", pin])
+    assert evaluate.main() == 0
+    path.write_bytes(b"substitution at the original path")
+    with pytest.raises(ValueError, match="model_pin_mismatch"):
+        execution._run_single_eval(args)
+    assert evaluate.main() == 1
