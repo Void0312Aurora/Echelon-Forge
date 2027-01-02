@@ -99,11 +99,20 @@ composition authority or telemetry bus is introduced.
 
 ## Option comparison and implementation checkpoint
 
-The opted-in execution training factory retains the exact admitted
-`CompiledScenario` and passes it to `WorldBatchVecEnv`. Preflight compares
-canonical targets but compiles the invoked locator, so retargeting a root alias
-invalidates its recorded occurrence. New admissions check the selected World
-manifest and payload bytes in addition to historical v1 dependency profiles.
+The `execution` and `cooperative_execution` training factories pass the exact
+admitted `CompiledScenario` to `WorldBatchVecEnv` and `CooperativeWorldBatchVecEnv`,
+respectively. Both check source identity and freshness before native construction.
+Setup and slot resets use that selection without
+recompiling the admitted path.
+Preflight compares canonical targets but compiles the invoked root locator, so
+the compiler can still detect a retargeted alias. An edit between admission and
+construction invalidates the handoff if the timestamp or the selected content
+changes. Even with unchanged timestamps, new path selections and training
+admission check the exact bytes of each World manifest and payload in addition
+to v1 dependency freshness. A JSON whitespace edit can preserve the historical
+semantic projection while invalidating the selected World resource. Neither
+the v1 wire format nor existence-only prerequisites change. See the
+[factory handoff cases](../../../tests/training/test_training_input_lock.py).
 This is not a filesystem lease, receipt binding or
 proof of complete training/World continuation; other runtime entry points do not
 acquire this opt-in admission merely by accepting a scenario path.

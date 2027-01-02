@@ -84,6 +84,7 @@ from python.rl.runtime.world_batch import (
     observation_timing_snapshot,
     refresh_visual_cache_batch,
 )
+from python.rl.runtime.world_batch.common import select_batch_scenario
 from python.rl.runtime.world_batch.core import CooperativePlugin, resolve_execution_mode
 from python.rl.runtime.world_batch._shared_ops import (
     batch_observation_runtime_base_check,
@@ -99,7 +100,7 @@ from python.rl.control.wrappers import MultiTimescaleActionController
 from python.rl.tasking.bridge import resolve_tasking_profile, tasking_profile_for_loader
 from python.tasking_contracts.common.bridge_views import resolve_loader_time_step
 from python.scenario.compiler import (
-    ScenarioCompiler,
+    CompiledScenario,
     extract_declared_scenario_composition_options,
 )
 from python.scenario.runtime import build_compiled_world_layout
@@ -154,6 +155,7 @@ class CooperativeWorldBatchVecEnv(VecEnv):
         worker_threads: int | None = None,
         action_wrapper_kwargs: dict[str, Any] | None = None,
         ew_formation_commanders: tuple[str, ...] | None = None,
+        compiled_scenario: CompiledScenario | None = None,
     ) -> None:
         if gym is None:  # pragma: no cover
             raise ModuleNotFoundError(
@@ -200,7 +202,7 @@ class CooperativeWorldBatchVecEnv(VecEnv):
         if self.step_info_mode not in VALID_STEP_INFO_MODES:
             raise ValueError(f"Unknown step_info_mode: {step_info_mode!r}")
 
-        self._compiled_scenario = ScenarioCompiler.compile_path(self.scenario_path)
+        self._compiled_scenario = select_batch_scenario(self.scenario_path, compiled_scenario)
         runtime_context = self._compiled_scenario.instantiate_runtime_context()
         self.slots_per_world = int(_count_control_slots(runtime_context))
         if self.slots_per_world <= 0:

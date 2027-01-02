@@ -2,10 +2,25 @@ from __future__ import annotations
 
 from typing import Any
 import json
+import os
 
 import numpy as np
 
 from python.rl.tasking.bridge import resolve_tasking_profile, tasking_profile_for_loader
+from python.scenario.compiler import CompiledScenario, ScenarioCompiler
+
+
+def select_batch_scenario(scenario_path: str, admitted: CompiledScenario | None) -> CompiledScenario:
+    """Select once, or validate a training handoff without re-entering the path cache."""
+    if admitted is None:
+        return ScenarioCompiler.compile_path(scenario_path)
+    if not isinstance(admitted, CompiledScenario):
+        raise TypeError("compiled_scenario must be a CompiledScenario")
+    if os.path.realpath(admitted.source_path) != os.path.realpath(scenario_path):
+        raise ValueError("compiled_scenario source does not match scenario_path")
+    if not admitted.is_fresh(require_exact_resources=True):
+        raise ValueError("admitted compiled_scenario is stale before runtime construction")
+    return admitted
 
 
 def copy_obs(obs: Any) -> Any:
@@ -74,5 +89,6 @@ __all__ = [
     "copy_obs_batch_item",
     "observation_timing_snapshot",
     "parse_reward_terms_json",
+    "select_batch_scenario",
     "step_info_products_to_info_fields",
 ]

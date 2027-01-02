@@ -308,6 +308,7 @@ def build_execution_world_batch_vec_env(bootstrap: TrainingBootstrap):
 
 def build_cooperative_world_batch_vec_env(bootstrap: TrainingBootstrap):
     """Build the cooperative world-batch vec env with its runtime summary output."""
+    input_admission = admit_training_input_lock(bootstrap)
     deps = load_training_dependencies()
     train_config = bootstrap.train_config
     runtime_cfg = bootstrap.runtime_cfg
@@ -325,6 +326,7 @@ def build_cooperative_world_batch_vec_env(bootstrap: TrainingBootstrap):
     batch_observation_backend = str(runtime_cfg.get("batch_observation_backend", "auto"))
     vec_env = deps.CooperativeWorldBatchVecEnv(
         scenario_path=bootstrap.scenario_path,
+        **({"compiled_scenario": input_admission.compiled_scenario} if input_admission else {}),
         n_envs=n_envs,
         worker_threads=runtime_cfg.get("world_batch_threads"),
         database_path=runtime_cfg.get("database_path"),
