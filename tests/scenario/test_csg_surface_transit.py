@@ -16,9 +16,97 @@ ensure_repo_imports()
 
 from python.scenario.compiler import validate_group_composition
 from python.rl.runtime.csg_replay import capture_csg_replay, iter_csg_spectator_frames
+from python.rl.runtime.simulation_provider import create_scenario_runtime_adapter
+from python.scenario.runtime.csg_transit import CsgTransitController
 
 
 SCENARIOS = ["csg_s1_ford_vs_fujian_named_v1", "csg_s1_ford_mirror_v1"]
+
+
+def test_transit_admits_native_station_population_once_and_preserves_it_through_turns(monkeypatch):
+    adapter = create_scenario_runtime_adapter(1)
+    assert adapter.load_database(resolve_repo_path("examples", "config", "database"))
+    loader = adapter.make_scenario_loader(0)
+    path = resolve_repo_path("scenarios", "naval", "csg", f"{SCENARIOS[1]}.json")
+    assert loader.load_scenario(path, seed=20261008) is None
+    controller = CsgTransitController(loader)
+    assert len(controller.groups) == 2
+    published = []
+    original = loader.sim.set_station_relations
+
+    def publish(stations):
+        admitted = original(stations)
+        if admitted:
+            published.append(tuple(stations))
+        return admitted
+
+    monkeypatch.setattr(loader.sim, "set_station_relations", publish)
+    controller.step()
+    assert not published  # Initial movement orders are still in native transport.
+    loader.sim.step()
+    controller.step()
+    assert len(published) == 2
+    facade = adapter.facade
+    views = [facade.read_station_relations(0, [row[0] for row in stations]) for stations in published]
+    assert all(len(view.edges) > 1 for view in views)
+    assert all(len({edge.reference_entity_id for edge in view.edges}) == 1 for view in views)
+    for group in controller.groups:
+        group["waypoint_index"] = 1  # Exercise the existing route-turn command path.
+    for _ in range(3):
+        controller.step()
+        loader.sim.step()
+    assert len(published) == 2
+    assert all(facade.station_relations_are_current(view) for view in views)
+
+
+def test_station_writer_rejects_incomplete_population_without_mutating_csg_or_sibling():
+    import ef_py
+
+    adapter = create_scenario_runtime_adapter(1)
+    assert adapter.load_database(resolve_repo_path("examples", "config", "database"))
+    loader = adapter.make_scenario_loader(0)
+    path = resolve_repo_path("scenarios", "naval", "csg", f"{SCENARIOS[1]}.json")
+    assert loader.load_scenario(path, seed=20261008) is None
+    controller = CsgTransitController(loader)
+    controller.step()
+    loader.sim.step()
+    controller.step()
+    facade = adapter.facade
+    first, second = controller.groups
+    view = facade.read_station_relations(0, [row[0] for row in first["stations"]])
+    other = facade.read_station_relations(0, [row[0] for row in second["stations"]])
+    writer = facade.bind_station_relation_writer("test.exact.station.population", view)
+    with pytest.raises(ValueError, match="exact source population"):
+        facade.commit_station_relations(writer, [])
+    assert facade.station_relations_are_current(view)
+    assert facade.station_relations_are_current(other)
+    updates = []
+    for edge in view.edges:
+        update = ef_py.StationRelationUpdate()
+        update.entity_id = edge.entity_id
+        update.reference_entity_id = edge.reference_entity_id
+        update.station_radius_m = edge.station_radius_m + 100
+        update.station_bearing_deg = edge.station_bearing_deg
+        updates.append(update)
+    facade.commit_station_relations(writer, updates)
+    assert not facade.station_relations_are_current(view)
+    assert facade.station_relations_are_current(other)
+    with pytest.raises(ValueError, match="retired or foreign"):
+        facade.commit_station_relations(writer, updates)
+    # A reserved source is rejected before workers start. Neither group
+    # changes and the original writer remains usable for the exact population.
+    current = facade.read_station_relations(0, [edge.entity_id for edge in view.edges])
+    reserved = facade.bind_station_relation_writer("test.command.bypass", current)
+    assert reserved.writer_id == "test.command.bypass"
+    with pytest.raises(RuntimeError, match="exclusive relation writer"):
+        loader.sim.set_command(first["stations"][0][0], 0, 5, 0)
+    assert facade.batch_failure_status().healthy
+    assert facade.station_relations_are_current(current)
+    assert facade.station_relations_are_current(other)
+    facade.commit_station_relations(reserved, updates)
+    assert facade.station_relations_are_current(other)
+    loader.sim.step()
+    assert facade.batch_failure_status().healthy
 
 
 @pytest.mark.parametrize("stem", SCENARIOS)

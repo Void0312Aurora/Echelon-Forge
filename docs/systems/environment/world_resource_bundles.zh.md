@@ -12,10 +12,15 @@ state。它复用既有 Environment Substrate generator、catalog、manifest、p
 
 当前只接纳显式选择的 local-ENU/metre/degree Environment manifest，或既有
 `deterministic_fixture_generator@g0-k.20260606` 请求，以及 exact catalog/profile、
-source/evidence 字节引用和可选普通 prefab（仅 `entities`/`zones`）。没有自动
+source/evidence 字节引用和可选普通 prefab（`entities`、`zones`、`groups`）。没有自动
 catalog discovery、可执行资源、通用 generator dispatch 或 research 自动晋升。
 Prefab 解释仍属 ScenarioCompiler。Room-temperature 是独立 Mechanism 资源，
 将其作为未消费成员塞进 bundle 不构成第二种 World domain adopter。
+
+选定的 `groups` 原样保留。场景合并根、普通导入和已选预制体中的编组后，才由既有 CSG
+编译器展开。重复标识、坐标系、编制来源文件的存在性及生成名称冲突仍由原编译器检查。
+编组本身不授予指挥权。初始命令送达后，航行控制器通过原生写入接口提交精确的站位关系。
+包内预制体不允许文件导入、环境覆盖及任意元数据。
 
 Surface zones 进入既有 native setup；metadata-only 建筑、非权威派生索引保留原有
 边界，不新增碰撞、LOS、cover、raster import 或可变 topology。冻结 Eastern raster

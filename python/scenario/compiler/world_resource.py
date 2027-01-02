@@ -62,7 +62,7 @@ def _scenario_from_verified_bundle(bundle: CompiledWorldBundle, scenario_data: d
     for product in bundle.products:
         if product.role.startswith("prefab:"):
             prefab = json.loads(product.snapshot.data, object_pairs_hook=reject_duplicate_json_pairs)
-            if not isinstance(prefab, dict) or not prefab or set(prefab) - {"entities", "zones"}:
+            if not isinstance(prefab, dict) or not prefab or set(prefab) - {"entities", "zones", "groups"}:
                 raise ValueError("world_bundle.prefab_shape_unsupported")
             validate_scenario_compiler_shape(prefab, source_path=str(product.snapshot.path))
             _merge_prefab_data(result, prefab)

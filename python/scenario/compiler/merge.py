@@ -23,12 +23,16 @@ def _merge_prefab_data(target: dict[str, Any], prefab: dict[str, Any]) -> None:
         current_zones.extend(_clone_scenario_value(prefab["zones"]))
         target["environment"]["zones"] = current_zones
 
-    if "entities" in prefab:
-        current_entities = target.get("entities", [])
-        if not isinstance(current_entities, list):
-            current_entities = []
-        current_entities.extend(_clone_scenario_value(prefab["entities"]))
-        target["entities"] = current_entities
+    # Keep authored groups intact until the existing group owner expands the
+    # complete selection. Its duplicate/frame/source and generated-name checks
+    # must see root, imported and retained World-prefab occurrences together.
+    for field in ("entities", "groups"):
+        if field in prefab:
+            current = target.get(field, [])
+            if not isinstance(current, list):
+                current = []
+            current.extend(_clone_scenario_value(prefab[field]))
+            target[field] = current
 
 
 def _compile_merged_scenario_data(
