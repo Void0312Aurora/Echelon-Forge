@@ -12,7 +12,7 @@ from python.scenario.compiler import (
     CompiledScenario,
     CompiledWorldLayoutTemplate,
     DEFAULT_TERRAIN_TYPE,
-    _clone_runtime_mission_command,
+    _clone_scenario_value,
     materialize_runtime_waypoint_cache,
     resolve_environment_geodetic_anchor,
     resolve_environment_terrain_config,
@@ -466,7 +466,7 @@ def build_compiled_world_layout(
     runtime_metadata = getattr(compiled_scenario, "runtime_metadata", None)
     compiled_template = None
     if runtime_metadata is not None:
-        scenario_data["mission_command"] = _clone_runtime_mission_command(runtime_metadata.mission_command_template)
+        scenario_data["mission_command"] = _clone_scenario_value(runtime_metadata.mission_command_template)
         if bool(use_compiled_template):
             compiled_template = runtime_metadata.layout_template
     rng = np.random.RandomState(int(seed) & 0xFFFFFFFF)

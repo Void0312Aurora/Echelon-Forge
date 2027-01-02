@@ -9,7 +9,7 @@ import ef_py
 
 from gym_envs.universal_env_parts.actions import build_pilot_action, normalize_action
 from gym_envs.universal_env_parts.observations import build_universal_observation
-from python.scenario.compiler import _clone_runtime_mission_command
+from python.scenario.compiler import _clone_scenario_value
 from python.scenario.runtime import AppliedScenarioRosterMember, active_roster_world_entity_refs
 
 
@@ -46,7 +46,7 @@ def _slot_from_member(member: AppliedScenarioRosterMember, *, roster_index: int,
         reference_entity_id=None if member.reference_entity_id is None else int(member.reference_entity_id),
         reference_entity_name=None if member.reference_entity_name is None else str(member.reference_entity_name),
         mission_command_overrides=(
-            None if member.mission_command_overrides is None else _clone_runtime_mission_command(member.mission_command_overrides)
+            None if member.mission_command_overrides is None else _clone_scenario_value(member.mission_command_overrides)
         ),
         task_order_overrides=None if member.task_order_overrides is None else dict(member.task_order_overrides),
     )
@@ -203,7 +203,7 @@ class MultiAgentWorldRuntimeView:
                 )
             finally:
                 if isinstance(original_mission_cmd, dict):
-                    self.loader.mission_cmd = _clone_runtime_mission_command(original_mission_cmd)
+                    self.loader.mission_cmd = _clone_scenario_value(original_mission_cmd)
                 else:
                     self.loader.mission_cmd = original_mission_cmd
         return obs_by_entity_id

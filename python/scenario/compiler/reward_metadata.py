@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 from typing import Any
 
 import ef_py
+
+from python.composition.identity import encode_codepoint_finite_json_bytes
 
 from .common import (
     _normalize_waypoint_mode,
@@ -72,6 +75,21 @@ def _objective_shaping_binding_error(exc: Exception) -> RuntimeError:
     ).with_traceback(exc.__traceback__)
 
 
+# One field set for admission, change detection and per-loader copies.
+_SHAPING_FIELDS = (
+    ("runway_cross_penalty_weight", "success_runway_cross_penalty_weight", 0.0),
+    ("runway_cross_deadband_m", "success_runway_cross_deadband_m", 0.0),
+    ("runway_cross_norm_m", "success_runway_cross_norm_m", 20.0),
+    ("runway_cross_power", "success_runway_cross_power", 2.0),
+    ("runway_cross_clip", "success_runway_cross_clip", 0.0),
+    ("ground_track_penalty_weight", "success_ground_track_error_penalty_weight", 0.0),
+    ("ground_track_deadband_deg", "success_ground_track_error_deadband_deg", 0.0),
+    ("ground_track_norm_deg", "success_ground_track_error_norm_deg", 10.0),
+    ("ground_track_power", "success_ground_track_error_power", 2.0),
+    ("ground_track_clip", "success_ground_track_error_clip", 0.0),
+)
+
+
 def _build_objective_shaping_config(
     cfg: dict[str, Any] | None,
     *,
@@ -84,16 +102,8 @@ def _build_objective_shaping_config(
         shaping = ef_py.ObjectiveShapingConfig()
     except Exception as exc:
         raise _objective_shaping_binding_error(exc) from exc
-    shaping.runway_cross_penalty_weight = float(cfg.get("success_runway_cross_penalty_weight", 0.0))
-    shaping.runway_cross_deadband_m = float(cfg.get("success_runway_cross_deadband_m", 0.0))
-    shaping.runway_cross_norm_m = float(cfg.get("success_runway_cross_norm_m", 20.0))
-    shaping.runway_cross_power = float(cfg.get("success_runway_cross_power", 2.0))
-    shaping.runway_cross_clip = float(cfg.get("success_runway_cross_clip", 0.0))
-    shaping.ground_track_penalty_weight = float(cfg.get("success_ground_track_error_penalty_weight", 0.0))
-    shaping.ground_track_deadband_deg = float(cfg.get("success_ground_track_error_deadband_deg", 0.0))
-    shaping.ground_track_norm_deg = float(cfg.get("success_ground_track_error_norm_deg", 10.0))
-    shaping.ground_track_power = float(cfg.get("success_ground_track_error_power", 2.0))
-    shaping.ground_track_clip = float(cfg.get("success_ground_track_error_clip", 0.0))
+    for attr, key, default in _SHAPING_FIELDS:
+        setattr(shaping, attr, float(cfg.get(key, default)))
     return shaping
 
 
@@ -211,6 +221,57 @@ class CompiledScenarioRuntimeMetadata:
     safety_reward_config: SafetyRewardConfig
     lnav_config: LNavRuntimeConfig
     layout_template: CompiledWorldLayoutTemplate
+
+    def instantiate_objectives(self) -> tuple[list[Any], Any]:
+        """Give each loader its own writable native values, never the cached DTOs."""
+        objectives = []
+        for template in self.compiled_conditional_objectives:
+            spec = ef_py.ConditionalObjectiveSpec()
+            spec.reward_bonus = template.reward_bonus
+            # conditions is a native vector of values, copied by its setter.
+            spec.conditions = template.conditions
+            objectives.append(spec)
+        shaping = None
+        if self.objective_shaping_cfg is not None:
+            shaping = ef_py.ObjectiveShapingConfig()
+            for attr, _, _ in _SHAPING_FIELDS:
+                setattr(shaping, attr, getattr(self.objective_shaping_cfg, attr))
+        return objectives, shaping
+
+    def template_digest(self) -> str:
+        """Local cache guard only. Never use as a persisted Scenario or dependency pin."""
+        def code(member):
+            # The same-build binding may expose an integer conversion or
+            # a Python Enum. Never substitute a default for an unknown value.
+            return int(getattr(member, "value", member))
+
+        layout = self.layout_template
+        shaping = self.objective_shaping_cfg
+        # A frozen container can still expose mutable dictionaries and native
+        # values which are not part of merged_scenario_data. Include the exact
+        # projection read by runtime consumers, without re-running compilation.
+        projection = {
+            **vars(self),
+            "layout_template": {
+                **vars(layout),
+                "spawns": [vars(spawn) for spawn in layout.spawns],
+                "zones": [vars(zone) for zone in layout.zones],
+            },
+            "waypoint_mode_configs": {mode: vars(config) for mode, config in self.waypoint_mode_configs.items()},
+            "approach_reward_config": vars(self.approach_reward_config),
+            "safety_reward_config": vars(self.safety_reward_config),
+            "lnav_config": vars(self.lnav_config),
+            "compiled_conditional_objectives": [
+                (spec.reward_bonus, [
+                    (code(cond.property_code), code(cond.op_code), code(cond.target_kind),
+                     cond.target_value, cond.target_scale) for cond in spec.conditions
+                ]) for spec in self.compiled_conditional_objectives
+            ],
+            "objective_shaping_cfg": None if shaping is None else [
+                getattr(shaping, attr) for attr, _, _ in _SHAPING_FIELDS
+            ],
+        }
+        return hashlib.sha256(encode_codepoint_finite_json_bytes(projection)).hexdigest()
 
 
 def _cfg_value_for_waypoint_mode(cfg: dict[str, Any], key: str, mode_value: Any, default: Any = None) -> Any:

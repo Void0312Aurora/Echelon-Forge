@@ -4,7 +4,6 @@ from typing import Any
 
 from python.scenario.compiler import (
     _build_lnav_runtime_config,
-    _clone_runtime_mission_command,
     _clone_scenario_value,
     cache_runtime_waypoint_cache,
     materialize_runtime_waypoint_cache,
@@ -208,7 +207,7 @@ def _canonical_runtime_mission_command_json(
     mission_cmd: dict[str, Any],
     kernel_cmd: Any | None,
 ) -> dict[str, Any]:
-    out = _clone_runtime_mission_command(mission_cmd)
+    out = _clone_scenario_value(mission_cmd)
     if kernel_cmd is None:
         return out
 
@@ -368,7 +367,7 @@ def build_execution_episode_state(loader):
     mission_cmd = mission_command_dict(loader)
     if has_mission_command_dict(loader):
         state.has_mission_command_json = True
-        mission_json = _clone_runtime_mission_command(mission_cmd)
+        mission_json = _clone_scenario_value(mission_cmd)
         try:
             # Deferred: `build_kernel_mission_command` stays python.rl-resident (profile dispatch).
             from python.rl.tasking.bridge import build_kernel_mission_command
@@ -422,7 +421,7 @@ def build_execution_episode_state(loader):
     if isinstance(post_waypoint_transition, dict) and post_waypoint_transition:
         state.has_post_waypoint_transition_json = True
         state.post_waypoint_transition_json = stable_json_dumps(
-            _clone_runtime_mission_command(post_waypoint_transition)
+            _clone_scenario_value(post_waypoint_transition)
         )
     state.mission_phase_name = str(getattr(loader_state, "mission_phase_name", "idle") or "idle")
 

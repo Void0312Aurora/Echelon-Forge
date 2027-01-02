@@ -10,7 +10,7 @@ from python.tasking_contracts.common.mission_defs import (
 from python.tasking_contracts.common.bridge_views import has_mission_command_dict, mission_command_view, resolve_loader_time_step
 from python.scenario.compiler import (
     _build_lnav_runtime_config,
-    _clone_runtime_mission_command,
+    _clone_scenario_value,
     _normalize_runtime_mission_command,
     materialize_runtime_waypoint_cache,
 )
@@ -199,7 +199,7 @@ def activate_post_waypoint_transition(loader, *, sync_to_kernel: bool = True) ->
         return None
 
     cmd_view = mission_command_view(loader)
-    next_cmd = _clone_runtime_mission_command(loader.post_waypoint_transition)
+    next_cmd = _clone_scenario_value(loader.post_waypoint_transition)
     if not isinstance(next_cmd, dict):
         return None
 
