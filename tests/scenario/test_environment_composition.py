@@ -335,3 +335,59 @@ def test_reissued_in_process_cache_cannot_authorize_publication(population):
     with pytest.raises(ValueError, match="previous_product_inventory_mismatch"):
         _selected_inputs(reissued)
     assert compile_environment_composition(node, previous=compiled).products[0] is compiled.products[0]
+
+
+def test_published_composition_retains_derivation_after_source_retirement(tmp_path, population, monkeypatch):
+    import ef_py
+    from python.experiment.resolved_input_lock import project_compiled_scenario_dependencies
+    from python.scenario.compiler import ScenarioCompiler, service
+    from python.scenario.environment_substrate import composition
+    from python.simulation.facade_batch import FacadeBatchBackend
+    from tests.scenario.test_world_prefab_assembly import _anchor
+    from tests.scenario.test_world_resource_bundle import _catalog_resources
+    from tests.scenario.test_world_resource_publication import _build, _request, _save
+    from tools.maintenance.world_resource_bundle import inspect_publication
+
+    _, rectangle, plan = _anchor()
+    left, right = _split(population)
+    combined = Node("region", "compose", (left, right), manifest_id="combined")
+    patch = Patch(rectangle["object_id"], ("geometry", "x"),
+                  encode_codepoint_finite_json_bytes(rectangle["geometry"]["coordinates"]["x"]), b"120.0", "m")
+    moved = Node("moved", "patch", (combined,), manifest_id="edited", patches=(patch,))
+    root = Node("indexed", "derive", (moved,), projection_profile_id="terrain-rect-surface-v1",
+                product_kinds=("surface_zone_index",))
+    result = compile_environment_composition(root)
+    request = _request(tmp_path, _selected_inputs(result, _catalog_resources()), plan=plan)
+    published = _build(tmp_path, request)
+    for source in request["inputs"].values():
+        (tmp_path / source["path"]).unlink()
+    (tmp_path / "request.json").unlink()
+    monkeypatch.setattr(service, "REPO_ROOT", str(tmp_path))
+    monkeypatch.setattr(composition, "compile_environment_composition", lambda *_: pytest.fail("rebuild on read"))
+    monkeypatch.setattr(composition, "_patch", lambda *_: pytest.fail("replayed unretained input"))
+    report = inspect_publication(tmp_path, published["selection_file"], published["selection_sha256"])
+    proof = report["environment_lineage"]
+    assert proof["build"] == json.loads(result.build_record.data)
+    assert [row["operation"] for row in proof["recipes"]] == ["compose", "patch", "derive"]
+    assert proof["recipes"][1]["patches"][0]["replacement"] == 120.0
+    assert [row["sha256"] for row in proof["recipes"][0]["inputs"]] == [left.snapshot.sha256, right.snapshot.sha256]
+    selection = published["world_bundle"]
+    scenario = tmp_path / "scenario.json"
+    _save(scenario, {"world_bundle": selection, "scenario_name": "published composition"})
+    compiled = ScenarioCompiler.compile_path(str(scenario))
+    products = compiled.instantiate()["meta"]["world_bundle"]["products"]
+    receipt = next(row for row in products if row["role"] == "environment_lineage")
+    facts = project_compiled_scenario_dependencies(compiled, repo_root=tmp_path, require_exact_resources=True)
+    assert set(facts) == {scenario.name, selection["manifest_file"], *selection["payload_files"]}
+    lineage_path = next(tmp_path / name for name in facts if receipt["content_pin"]["digest"] in name)
+    backend = FacadeBatchBackend(compiled_scenario=compiled)
+    try:
+        first = backend.reset()
+        assert first.observations[0].x == pytest.approx(120.0)
+        lineage_path.write_bytes(lineage_path.read_bytes() + b" ")
+        with pytest.raises(ValueError):
+            ScenarioCompiler.compile_path(str(scenario))
+        stepped = backend.step({first.entity_keys[0]: ef_py.PilotAction()})
+        assert stepped.observations[0].sim_time > first.observations[0].sim_time
+    finally:
+        backend.close()

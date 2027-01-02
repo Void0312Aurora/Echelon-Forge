@@ -12,6 +12,8 @@
 - [`runtime_composition_artifacts.py`](runtime_composition_artifacts.py) — 唯一按依赖顺序维护 Runtime composition 产物图及显式纯标准库 producer CLI。
   语义 owner 在 [`python/simulation/composition/`](../../python/simulation/composition/) 与
   [`python/runtime_contracts/`](../../python/runtime_contracts/)；CLI 负责仓库读取、产物发布和精确 freshness 检查。
+- [`world_resource_bundle.py`](world_resource_bundle.py) — 按明确请求发布本地 World 选择，或只读检查静态索引，不在读取时重建。
+  见[请求、复用与发布契约](../../docs/systems/environment/world_resource_bundles.zh.md)。
 - [`runtime_identity_artifacts.py`](runtime_identity_artifacts.py) — P3-B 已维护的仓库内分离 v1 身份文件对生产、检查与逐字节相同的暂存再发布；不是活动运行时身份发布器。
   参见 [本地身份交接](../../python/runtime_contracts/README.zh.md#显式选定的不可变分离产物交接)。
 - `generate_runtime_authority_vectors.py`、`generate_launch_decision_fixtures.py` — 独立测试 vector／fixture 生成，不作为其他生产准入路径或第二个 Runtime 产物图。

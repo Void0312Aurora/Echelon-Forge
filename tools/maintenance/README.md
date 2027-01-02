@@ -15,6 +15,9 @@
   [`python/simulation/composition/`](../../python/simulation/composition/) and
   [`python/runtime_contracts/`](../../python/runtime_contracts/); the CLI owns
   repository reads, output publication and exact freshness checks.
+- [`world_resource_bundle.py`](world_resource_bundle.py) — Build an explicit local
+  World selection or inspect its verified static indexes without rebuilding.
+  See the [request, reuse and publication contract](../../docs/systems/environment/world_resource_bundles.md).
 - [`runtime_identity_artifacts.py`](runtime_identity_artifacts.py) — Maintained P3-B repository-local
   detached v1 identity pair producer, checker and byte-identical staged
   republication; not a live runtime identity publisher.

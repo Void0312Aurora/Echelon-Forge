@@ -108,6 +108,54 @@ its own interpretation and admission. Resource absence or incompatibility fails
 explicitly; no substitute version, download, silent regeneration or partial
 bundle is returned.
 
+## Publish and inspect a local selection
+
+Use the [maintenance command](../../../tools/maintenance/world_resource_bundle.py)
+from the checkout. `ROOT` is the project root the Scenario reader will use.
+`REQUEST_SHA256` must be the independently selected raw digest of the request,
+not a digest discovered by scanning a directory.
+
+```sh
+python -B -m tools.maintenance.world_resource_bundle build \
+  --root "$ROOT" --file authoring/build.json --sha256 "$REQUEST_SHA256" --output published
+python -B -m tools.maintenance.world_resource_bundle inspect \
+  --root "$ROOT" --file "$SELECTION_FILE" --sha256 "$SELECTION_SHA256"
+```
+
+The request is a closed JSON object. `definition` is `WorldDefinition.to_metadata()`;
+`inputs` maps **every** reference slot to exactly `{"path": "authoring/lead.json",
+"owner_ref": "my.scenario"}` (example for one prefab). Each path is a portable,
+root-relative file. The reference supplies the key, kind and raw pin, not the
+current file contents. The only optional field, `previous`, takes a complete
+four-field `world_bundle` selection from a prior build. It is verified before
+reuse. A missing or corrupt previous product never means “try a clean build”.
+Omit `previous` explicitly for a clean build. No read command invokes a build.
+
+`build` returns `world_bundle` for the ordinary Scenario directive below,
+`selection_file` and `selection_sha256` for the second command, and `receipt_file`
+and `receipt_sha256` for build diagnostics. The receipt is not a runtime input.
+The default publication includes all **consumed products**, not the authoring
+sources or permission to redistribute them. With `--reference-inputs`, passthrough
+prefabs, assembly instructions and selected native catalog/terrain files instead
+remain external at their selected locations. Generated products are always
+written locally. The two forms can have different locator lists but the same
+manifest pin. Preserve the root-relative layout when relocating a selection.
+
+The [staged publisher](../../../tools/maintenance/artifact_publication.py)
+installs digest-named payloads, manifest and receipt before the selection. An
+identical file is neither staged again nor replaced. A different file at that
+name aborts the operation. Serialize writers and keep inputs stable. Synchronous
+installation errors trigger rollback, not crash recovery or a filesystem lease.
+There is no mutable “latest” pointer. New consumers choose an exact selection.
+
+`inspect` consumes the same confined reader as Scenario. It checks retained zone
+order, geometry, surface mapping and provenance against manifest objects, then
+checks the complete static surface and/or occlusion candidate index including
+version and capability flags. Reissuing both a wrong zone and a matching index
+cannot override the retained object. This is a read-only view, **not** native
+terrain admission, line of sight or cover. A pin is not a claim of authorship.
+See [publication and native consumer tests](../../../tests/scenario/test_world_resource_publication.py).
+
 ## Selected metric terrain consumer
 
 The optional `terrain`/`terrain_member:` selections retain the original descriptor,
@@ -282,7 +330,8 @@ not establish generic recursive operations across a second resource domain.
 (`environment.composed_manifest`) and `environment_lineage`
 (`environment.composition_lineage`). The second key appends `/lineage` to the
 first local ID in the same namespace and exact version. Both belong to the
-Environment composition owner. This does not install files.
+Environment composition owner. This does not install files. Use the ordinary
+`world_resource_bundle build` request with each selected path, owner and raw pin.
 The pre-existing `environment.manifest` kind still means a stored manifest alone;
 it does not imply that an authoring graph or its history was retained.
 
@@ -297,6 +346,14 @@ branches. It does not compare historical hashes with current source files or
 recheck patch preconditions against unretained inputs. A changed recipe with equal output invalidates the World
 manifest recipe, not consumers of identical verified manifest bytes. Process-local
 cache reuse requires the original issued inventory, not a reconstructed dataclass.
+
+`inspect` exposes `environment_lineage` only for this selection. The ordinary
+file Scenario and Experiment lock consume its retained bytes. Historical reads
+need neither the original inputs nor the current producer. They do **not**
+recompute unretained intermediates, execute the receipt, prove source ownership
+or confer distribution rights. Keep the exact source material separately when
+reproduction, rather than reading, is required. The existing `--reference-inputs`
+mode still requires any externally referenced lineage file to remain available.
 
 ## Ordinary Scenario and Experiment path
 
