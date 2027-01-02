@@ -279,6 +279,32 @@ struct ObservationBatchPacket {
 #include "runtime/facade/detail/batch/observation_batch_packet.inc"
 };
 
+// An immutable, process-local publication by the maintained observation owner.
+// The packet is a value, not a World lease, command grant or checkpoint. Only
+// RuntimeFacade can issue one; its currentness is checked by that actual owner.
+// This selected path requires the existing default native snapshot closure.
+class EF_RUNTIME_FACADE_API RuntimeObservationPublication {
+  public:
+    // Value copies remain valid even when passed through std::move. There is no
+    // empty/moved-from receipt state for the read-only accessors to dereference.
+    RuntimeObservationPublication(const RuntimeObservationPublication &) = default;
+    RuntimeObservationPublication &operator=(const RuntimeObservationPublication &) = default;
+    [[nodiscard]] const ObservationBatchPacket &packet() const noexcept;
+    [[nodiscard]] const std::string &configuration_sha256() const noexcept;
+    [[nodiscard]] std::uint64_t binding_generation() const noexcept;
+    [[nodiscard]] std::uint64_t publication_index() const noexcept;
+    [[nodiscard]] std::uint64_t source_step() const noexcept;
+    [[nodiscard]] std::string process_id() const;
+    [[nodiscard]] std::string implementation_id() const;
+
+    struct State;
+
+  private:
+    friend class RuntimeFacade;
+    explicit RuntimeObservationPublication(std::shared_ptr<const State> state) noexcept;
+    std::shared_ptr<const State> state_;
+};
+
 struct EngagementEventPacket {
 #define EF_ENGAGEMENT_EVENT_PACKET_FIELD(type, name, default_value) type name = default_value;
 #include "runtime/facade/detail/batch/engagement_event_packet.inc"

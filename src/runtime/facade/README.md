@@ -40,6 +40,28 @@ of its shards. The seed constrains compatibility; it never supplies a missing
 backend writer. The six native reference stages do not run a second time in
 the facade. Exact fidelity admission also checks this P10 producer.
 
+## Observation publications
+
+`publish_observation_packet(ObservationBatchRequest)` returns an immutable
+`RuntimeObservationPublication` for unique live kinematic entities in one
+certified default CPU World. Choose agent observations, instruments or both.
+The selected P10 writer reads the World between two checks of the same native
+expectation. This costs a full snapshot check, not just a step comparison.
+Reference physics supports forks but not this operation. Detached exports
+through `export_observation_packet` retain their existing behavior.
+
+A successful call advances the publication index, not simulation time.
+Changing the World, ordered selectors or output flags starts a new binding.
+`observation_publication_is_current` checks the latest receipt against the
+same owner, binding and native state. Failed preparation leaves the prior
+receipt in place, but cannot make a changed or failed source current. Moving
+the facade preserves ownership. A reset of a different World does not retire
+this source. Serialize calls; a receipt is not a lease or a checkpoint.
+
+Python returns a detached packet copy. Experiment callers can pass
+`publication_request_factory` to `RuntimeFacadeAgentObservationProvider` to
+check freshness before numeric projection without fallback to detached export.
+
 ## Unit definitions
 
 Before setup, `admit_unit_catalog(UnitCatalogRequest)` selects a complete

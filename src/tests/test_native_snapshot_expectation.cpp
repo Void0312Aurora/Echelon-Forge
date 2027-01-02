@@ -46,6 +46,123 @@ RuntimeNativeBranchForkResult checked_fork(RuntimeFacade &facade, std::size_t wo
 }
 } // namespace
 
+TEST_SUITE("observation_publication") {
+    TEST_CASE("native source, config, and lifecycle owners invalidate actual publications") {
+        RuntimeFacade facade(2);
+        BatchWorldSetupRequest setup;
+        WorldSpawnRequest spawn;
+        spawn.type_name = "Aircraft";
+        spawn.entity_name = "PublicationPilot";
+        spawn.z = 2000;
+        spawn.vx = 150;
+        setup.spawn_requests = {spawn};
+        const auto spawned = facade.apply_world_setup(setup);
+        REQUIRE(spawned.entity_ids.size() == 1);
+        ObservationBatchRequest request;
+        request.refs = {{0, spawned.entity_ids.front()}};
+        auto first = facade.publish_observation_packet(request);
+        const auto moved_receipt = std::move(first);
+        CHECK(moved_receipt.publication_index() == first.publication_index());
+        CHECK(facade.observation_publication_is_current(first));
+        CHECK(first.source_step() == 0);
+        CHECK(first.packet().source_time_s == 0);
+        auto &batch = RuntimeFacadeTestAccess::world_batch_runtime(facade);
+        auto &source = batch.world_raw_quarantine(0);
+        // Changing a different World is not a source or binding mutation.
+        batch.reset_world(1, 91);
+        CHECK(facade.observation_publication_is_current(first));
+        source.set_time_step(0.1);
+        CHECK_FALSE(facade.observation_publication_is_current(first));
+        const auto configured = facade.publish_observation_packet(request);
+        CHECK(configured.binding_generation() == first.binding_generation());
+        CHECK(configured.configuration_sha256() == first.configuration_sha256());
+        CHECK(configured.packet().source_time_s == first.packet().source_time_s);
+        CHECK(facade.observation_publication_is_current(configured));
+        source.set_sun_direction(12, 34);
+        CHECK_FALSE(facade.observation_publication_is_current(configured));
+        const auto current = facade.publish_observation_packet(request);
+        // Full native source validation catches raw supported component writes,
+        // even when neither the facade sequence nor simulation clock advances.
+        {
+            auto lease = source.acquire_world_lease();
+            auto *transform =
+                lease.world().entity(request.refs.front().entity_id).get_mut<Transform>();
+            REQUIRE(transform != nullptr);
+            transform->x += 2.0;
+        }
+        CHECK_FALSE(facade.observation_publication_is_current(current));
+        const auto changed = facade.publish_observation_packet(request);
+        CHECK(changed.packet().agent_observations.front().x == 2.0);
+        RuntimeFacade moved = std::move(facade);
+        CHECK_FALSE(facade.observation_publication_is_current(changed));
+        CHECK(moved.observation_publication_is_current(changed));
+        // Successful destructive restore retires the actual source epoch even
+        // when all of its canonical contents compare equal.
+        const auto bytes = runtime::contracts::serialize_native_world_state(source);
+        REQUIRE(runtime::contracts::restore_native_world_state(
+            source, std::vector<std::uint8_t>(bytes.begin(), bytes.end())));
+        CHECK_FALSE(moved.observation_publication_is_current(changed));
+        // This fixture contains one unit; choose its actual restored handle.
+        // Batch spawn's display label is not a native Flecs name. Neither label
+        // nor detached selector is durable cross-restore entity authority.
+        const auto restored_units = source.get_all_units();
+        REQUIRE(restored_units.size() == 1);
+        request.refs.front().entity_id = restored_units.front().id;
+        const auto restored = moved.publish_observation_packet(request);
+        CHECK(restored.binding_generation() != changed.binding_generation());
+        CHECK(moved.observation_publication_is_current(restored));
+        source.shutdown();
+        CHECK_FALSE(moved.observation_publication_is_current(restored));
+        CHECK_THROWS((void)moved.publish_observation_packet(request));
+        CHECK(restored.packet().agent_observations.front().x == 2.0);
+    }
+
+    TEST_CASE("failed native batch fences publication even for a healthy selected World") {
+        RuntimeFacade facade(2);
+        BatchWorldSetupRequest setup;
+        WorldSpawnRequest spawn;
+        spawn.type_name = "Aircraft";
+        spawn.z = 1500;
+        setup.spawn_requests = {spawn};
+        ObservationBatchRequest request;
+        request.refs = {{0, facade.apply_world_setup(setup).entity_ids.front()}};
+        const auto publication = facade.publish_observation_packet(request);
+        RuntimeWorldLayoutRequest bad;
+        bad.world_index = 1;
+        bad.terrain_type = "qualification.invalid_terrain";
+        CHECK_THROWS(facade.apply_world_layout(bad));
+        CHECK_FALSE(facade.batch_failure_status().healthy);
+        CHECK_FALSE(facade.observation_publication_is_current(publication));
+        CHECK_THROWS((void)facade.publish_observation_packet(request));
+        CHECK(publication.packet().agent_observations.front().z == 1500);
+    }
+
+    TEST_CASE("unsupported source closure never broadens legacy observation export") {
+        RuntimeFacade facade(1);
+        BatchWorldSetupRequest setup;
+        WorldSpawnRequest spawn;
+        spawn.type_name = "Aircraft";
+        spawn.entity_name = "UnqualifiedPublication";
+        spawn.z = 1000;
+        setup.spawn_requests = {spawn};
+        ObservationBatchRequest request;
+        request.refs = {{0, facade.apply_world_setup(setup).entity_ids.front()}};
+        const auto first = facade.publish_observation_packet(request);
+        auto &source = RuntimeFacadeTestAccess::world_batch_runtime(facade).world_raw_quarantine(0);
+        {
+            auto lease = source.acquire_world_lease();
+            // Existing transfer owner rejects an unreflected, future-affecting
+            // component. A publication must not silently omit that dependency.
+            add_unreflected_state(lease.world(),
+                                  lease.world().entity(request.refs.front().entity_id));
+        }
+        CHECK_FALSE(facade.observation_publication_is_current(first));
+        CHECK_THROWS((void)facade.publish_observation_packet(request));
+        CHECK(facade.export_observation_packet(request).agent_observations.size() == 1);
+        CHECK(first.packet().agent_observations.size() == 1);
+    }
+}
+
 TEST_SUITE("NativeSnapshotExpectation") {
     TEST_CASE("public native identity certifies actual owner lifecycle, not copied values") {
         RuntimeFacade facade(2);
@@ -232,7 +349,16 @@ TEST_SUITE("NativeSnapshotExpectation") {
         const auto raster = facade.native_snapshot_expectation();
         const auto terrain = facade.read_terrain_elevation(0, 0, 0);
         const auto plain = facade.capture_single_world(raster, ids);
+        ObservationBatchRequest observations;
+        observations.refs = {{0, ids.front()}};
+        const auto prior = facade.publish_observation_packet(observations);
+        REQUIRE(facade.observation_publication_is_current(prior));
         REQUIRE(source.load_eastern_plain_field_overlay(root.string()));
+        CHECK_FALSE(facade.observation_publication_is_current(prior));
+        const auto current = facade.publish_observation_packet(observations);
+        CHECK(facade.observation_publication_is_current(current));
+        CHECK(current.source_step() == prior.source_step());
+        CHECK(current.publication_index() > prior.publication_index());
         CHECK(facade.terrain_elevation_readout_is_current(terrain));
         CHECK(facade.validate_native_snapshot_expectation(0, raster).status ==
               CheckStatus::StaleState);
@@ -254,6 +380,7 @@ TEST_SUITE("NativeSnapshotExpectation") {
                   .get_ground_field_semantic_observation(-600, -300) == field);
         auto [receiver, mapped] = RuntimeFacade::restore_single_world(saved);
         CHECK_FALSE(receiver.terrain_elevation_readout_is_current(terrain));
+        CHECK_FALSE(receiver.observation_publication_is_current(current));
         auto &fresh =
             RuntimeFacadeTestAccess::world_batch_runtime(receiver).world_raw_quarantine(0);
         CHECK(fresh.get_ground_field_semantic_observation(-600, -300) == field);

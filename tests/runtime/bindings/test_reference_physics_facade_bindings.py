@@ -200,6 +200,13 @@ def test_room_compiled_definition_artifact_enters_existing_owner(tmp_path: Path,
     ref.entity_id = result.entity_id
     published = runtime.read_room_temperature(ref)
     expected = runtime.native_snapshot_expectation(0)
+    # A healthy reference source supports branches but not default CPU publication.
+    request = ef_py.ObservationBatchRequest()
+    request.refs = [ref]
+    request.include_agent_observations = True
+    with pytest.raises(RuntimeError, match="default CPU profile"):
+        runtime.publish_observation_packet(request)
+    assert runtime.validate_native_snapshot_expectation(0, expected).current()
     fork = runtime.fork_native_branch_if_current(0, expected, "a" * 64, 4)
     assert fork.status == ef_py.RuntimeNativeBranchForkStatus.Forked, fork.diagnostic
     branch = fork.take_branch()

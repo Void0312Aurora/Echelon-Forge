@@ -265,6 +265,14 @@ class EF_RUNTIME_FACADE_API RuntimeFacade {
     get_unit_messages_batch(const std::vector<WorldEntityRef> &refs) const;
     ObservationBatchPacket export_observation_packet(const std::vector<WorldEntityRef> &refs) const;
     ObservationBatchPacket export_observation_packet(const ObservationBatchRequest &request) const;
+    // Explicit owner publication, distinct from legacy detached packet export.
+    // One default-native World per request. Caller serializes source/lifecycle
+    // operations. Failed preparation leaves the prior publication untouched;
+    // source mutation still independently makes that prior value stale.
+    [[nodiscard]] RuntimeObservationPublication
+    publish_observation_packet(const ObservationBatchRequest &request);
+    [[nodiscard]] bool
+    observation_publication_is_current(const RuntimeObservationPublication &publication) const;
     TaskingBatchPacket export_tasking_packet(const TaskingBatchRequest &request) const;
     EngagementEventPacket
     export_engagement_event_packet(const EngagementBatchRequest &request) const;
