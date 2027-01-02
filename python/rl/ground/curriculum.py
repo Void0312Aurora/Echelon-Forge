@@ -156,7 +156,9 @@ def _stage_failures(
     return list(dict.fromkeys(failures))
 
 
-def ppo_smoke(case: FixtureCase, *, seed: int, total_timesteps: int) -> dict[str, Any]:
+def ppo_smoke(
+    case: FixtureCase, *, seed: int, total_timesteps: int, fixture: ArnisInfantryFixture | None = None,
+) -> dict[str, Any]:
     """Short SB3 PPO rollout/update on one stage case (pipeline smoke only).
 
     PPO hyperparameters are the repository's ``default_ppo.json`` values,
@@ -179,9 +181,10 @@ def ppo_smoke(case: FixtureCase, *, seed: int, total_timesteps: int) -> dict[str
     hyperparameters["n_epochs"] = 1
     env = GroundInfantryNativeEnv(
         GroundInfantryNativeProbe.from_fixture(
+            fixture_dir=None if fixture is None else fixture.fixture_dir,
             start_xy_m=case.start_xy_m,
             waypoints_xy_m=case.waypoints_xy_m,
-            max_steps=case_step_budget(case, seed=seed),
+            max_steps=case_step_budget(case, seed=seed, fixture=fixture),
         )
     )
     model = PPO(
@@ -226,7 +229,7 @@ def run_stage(
     admitted, rejected = stage_cases(stage_id, config=config, fixture=fixture, cases=cases)
     rows = []
     for case in admitted:
-        rollout = cached_rollout(case, seed=seed, rollouts=rollouts)
+        rollout = cached_rollout(case, seed=seed, rollouts=rollouts, fixture=fixture)
         row = matrix_row(case, rollout)
         row["failures"] = _stage_failures(case, row, stage["acceptance"])
         row["verdict"] = "pass" if not row["failures"] else "fail"
@@ -257,7 +260,7 @@ def run_stage(
         ],
     }
     if ppo_timesteps is not None:
-        report["ppo_smoke"] = ppo_smoke(admitted[0], seed=seed, total_timesteps=ppo_timesteps)
+        report["ppo_smoke"] = ppo_smoke(admitted[0], seed=seed, total_timesteps=ppo_timesteps, fixture=fixture)
     return report
 
 
@@ -266,10 +269,11 @@ def run_curriculum(
     *,
     seed: int,
     config_path: str | Path = DEFAULT_STAGES_PATH,
+    fixture: ArnisInfantryFixture | None = None,
     ppo_timesteps: int | None = None,
 ) -> dict[str, Any]:
     config = load_stage_config(config_path)
-    fixture = ArnisInfantryFixture()
+    fixture = fixture or ArnisInfantryFixture()
     cases = derive_acceptance_cases(fixture, goal_radius_m=CONTRACT_GOAL_RADIUS_M)
     # Stages admit overlapping case subsets; each case is rolled out once.
     rollouts: RolloutCache = {}

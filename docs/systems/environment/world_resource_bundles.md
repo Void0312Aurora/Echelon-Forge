@@ -172,6 +172,34 @@ cannot override the retained object. This is a read-only view, **not** native
 terrain admission, line of sight or cover. A pin is not a claim of authorship.
 See [publication and native consumer tests](../../../tests/scenario/test_world_resource_publication.py).
 
+## Deriving and running Ground cases from the same historical World
+
+Publish the pinned `field_acceptance.json` separately as `ground_acceptance`.
+It is not a twelfth native terrain member, collision geometry, or authorization
+for movement or fires. An older terrain-only bundle never gains a report by
+fallback. The [Ground reader](../../../python/rl/ground/fixture_resources.py)
+uses an independent selection-file digest and retained product bytes; neither
+the authoring directory nor the default test fixture is required.
+
+```python
+from python.rl.ground import GroundFieldProxy, SelectedGroundFixture
+from python.rl.ground.fixture_cases import ArnisInfantryFixture
+from python.rl.ground.curriculum import run_stage
+
+selected = SelectedGroundFixture.read(root, selection_file, sha256=selection_sha256)
+fixture = ArnisInfantryFixture(selected)
+proxy = GroundFieldProxy.from_fixture(selected)
+report = run_stage("S1_flat_waypoint", seed=42, fixture=fixture)
+```
+
+Case derivation, preflight, horizon selection, native execution, replay and
+optional PPO smoke use the same selection. Each native probe reset re-admits
+the terrain and overlay from a private directory. Ground alone reads the
+acceptance report. Caches and replay distinguish World manifest pins even when
+raster and trace bytes match. An explicit legacy fixture directory also follows
+preflight and execution. The probe stays `native_probe_only`; this neither
+replaces production WorldBatch nor selects the unit database or PPO config.
+
 ## Selected metric terrain consumer
 
 The optional `terrain`/`terrain_member:` selections retain the original descriptor,

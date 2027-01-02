@@ -124,6 +124,30 @@ python -B -m tools.diagnostics.terrain_elevation_preview \
 不构成原生地形准入、视线或掩体能力授权；摘要也不证明作者身份。
 见[发布与原生消费测试](../../../tests/scenario/test_world_resource_publication.py)。
 
+## 从同一份历史 World 派生和执行 Ground 用例
+
+将已固定 `field_acceptance.json` 作为 `ground_acceptance` 单独发布。它不是第十二个
+原生地形文件，也不为碰撞、火力或通行规则授予权限。旧地形包不会隐式补选报告。
+[Ground 读取器](../../../python/rl/ground/fixture_resources.py) 使用独立的选择文件摘要，
+只读取已发布的字节；不要求原生成目录或默认测试目录仍然存在。
+
+```python
+from python.rl.ground import GroundFieldProxy, SelectedGroundFixture
+from python.rl.ground.fixture_cases import ArnisInfantryFixture
+from python.rl.ground.curriculum import run_stage
+
+selected = SelectedGroundFixture.read(root, selection_file, sha256=selection_sha256)
+fixture = ArnisInfantryFixture(selected)
+proxy = GroundFieldProxy.from_fixture(selected)
+report = run_stage("S1_flat_waypoint", seed=42, fixture=fixture)
+```
+
+用例派生、预检、步数预算、原生执行、回放和可选的 PPO 管线检查使用同一选择。
+原生探针每次重置独立核对私有目录内的地形和覆盖层；验收报告只供 Ground 读取。
+缓存和回放区分 World 清单摘要，即便两个选择的栅格和轨迹相同。目录模式保留，显式
+目录同样贯穿预检和执行。探针仍是 `native_probe_only`；不替换生产 WorldBatch，
+不接管原生数据库或 PPO 配置。
+
 ## 选定 metric terrain 的真实消费
 
 `terrain`/`terrain_member:` 保留原 descriptor、两个 opaque raster，以及七个 evidence

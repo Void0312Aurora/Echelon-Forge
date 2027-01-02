@@ -28,7 +28,9 @@ from python.scenario.resource_paths import (
     confine_resolved_resource_path,
 )
 
-from .fixture_resources import FixtureResourceError, read_fixture_snapshot, read_terrain_snapshots
+from .fixture_resources import (
+    FixtureResourceError, FixtureSource, SelectedGroundFixture, read_fixture_snapshot, read_terrain_snapshots,
+)
 
 
 GROUND_INFANTRY_ACTION_MODE = "ground_infantry_step_v1"
@@ -393,7 +395,7 @@ class GroundFieldProxy:
     def __init__(
         self,
         *,
-        bundle_root: Path,
+        bundle_root: Path | None,
         overlay: Mapping[str, Any],
         acceptance: Mapping[str, Any],
         elevation: np.ndarray,
@@ -401,7 +403,7 @@ class GroundFieldProxy:
         elevation_metadata: Mapping[str, Any],
         max_speed_mps: float = 1.5,
     ) -> None:
-        self.bundle_root = Path(bundle_root).resolve()
+        self.bundle_root = None if bundle_root is None else Path(bundle_root).resolve()
         self.overlay = thaw_json_value(overlay)
         self.acceptance = thaw_json_value(acceptance)
         self.elevation = elevation
@@ -447,12 +449,15 @@ class GroundFieldProxy:
     @classmethod
     def from_fixture(
         cls,
-        fixture_root: Path,
+        fixture_root: FixtureSource,
         *,
         max_speed_mps: float = 1.5,
     ) -> "GroundFieldProxy":
-        root = Path(fixture_root).expanduser().resolve()
-        bundle_root = root / "expected"
+        if isinstance(fixture_root, SelectedGroundFixture):
+            root, bundle_root = fixture_root, None
+        else:
+            root = Path(fixture_root).expanduser().resolve()
+            bundle_root = root / "expected"
         try:
             overlay = json.loads(read_fixture_snapshot(root, "field_overlay.json").data.decode("utf-8"))
             acceptance = json.loads(read_fixture_snapshot(root, "field_acceptance.json").data.decode("utf-8"))
@@ -479,11 +484,16 @@ class GroundFieldProxy:
         )
 
     @staticmethod
-    def _verify_overlay_source(root: Path, overlay: Mapping[str, Any]) -> None:
+    def _verify_overlay_source(root: FixtureSource, overlay: Mapping[str, Any]) -> None:
         source = overlay.get("source")
         if not isinstance(source, Mapping):
             raise GroundInfantryProxyError("overlay source provenance is required")
         label = str(source.get("path", "")).replace("\\", "/")
+        if isinstance(root, SelectedGroundFixture):
+            snapshot = read_fixture_snapshot(root, "input/" + label)
+            if (snapshot.size, snapshot.sha256) != (source.get("byte_length"), source.get("sha256")):
+                raise GroundInfantryProxyError("overlay source does not match retained provenance")
+            return
         candidates = (root / "input" / label, root / label)
         source_path = next((candidate for candidate in candidates if candidate.is_file()), None)
         if source_path is None:
