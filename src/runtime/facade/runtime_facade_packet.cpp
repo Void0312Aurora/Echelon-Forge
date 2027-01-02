@@ -754,9 +754,27 @@ RuntimeFacade::export_diagnostics_traces(const EngagementBatchRequest &request) 
 }
 
 RuntimeWindowResult RuntimeFacade::run_window(const RuntimeWindowRequest &request) {
-    if (!runtime_) {
-        throw std::logic_error("runtime window requires a live facade");
+    // The profile catalog also exists for development and zero-World batches.
+    // Use the admitted plan and live slot, not a full evidence export per step.
+    if (!runtime_ || !identity_ || !identity_->admitted_composition ||
+        identity_->certification_status !=
+            RuntimeCompositionCertificationStatus::CertifiedMaintained) {
+        throw std::logic_error("runtime window requires a certified facade");
     }
+    const auto count = world_count();
+    const auto missing_world = [count](const auto &ref) { return ref.world_index >= count; };
+    const auto &observations = request.observation_request.refs;
+    const auto &engagements = request.engagement_request.refs;
+    if (request.world_id >= count ||
+        (request.export_observation &&
+         std::any_of(observations.begin(), observations.end(), missing_world)) ||
+        ((request.export_engagement || request.export_diagnostics) &&
+         std::any_of(engagements.begin(), engagements.end(), missing_world))) {
+        throw std::invalid_argument("runtime window requires realized Worlds");
+    }
+    // Resolve the selected World before any callback. Valid batch exports may
+    // still span other Worlds, and the step still advances the whole batch.
+    (void)runtime_world_ref(static_cast<std::size_t>(request.world_id));
     return execute_runtime_window(
         request,
         RuntimeWindowCoordinatorCallbacks{
