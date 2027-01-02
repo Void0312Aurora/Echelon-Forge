@@ -309,7 +309,7 @@ def _replace_training_input(selected, edit):
     assert selected.stat().st_mtime_ns == mtime
 
 
-def _lock_handoff_config(tmp_path, scenario, config):
+def _lock_handoff_config(tmp_path, scenario, config, *, extra_dependencies=None):
     registry = ExperimentRegistry()
     registry.register_config_base("base", config)
     registry.register_evaluation_protocol(EvaluationProtocol("smoke", "native owner continuity"))
@@ -319,7 +319,7 @@ def _lock_handoff_config(tmp_path, scenario, config):
     dependencies = project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
     candidate = build_resolved_input_lock(
         experiment, registry, repo_root=tmp_path, compiled_scenario=compiled,
-        dependencies=dependencies,
+        dependencies={**dependencies, **(extra_dependencies or {})},
     )
     projection = tmp_path / "resolved.json"
     write_resolved_input_lock_artifacts(
@@ -605,6 +605,80 @@ def test_maintained_air_matrix_lock_matches_its_actual_training_inputs(tmp_path)
         env_settings=resolve_env_settings(config, SimpleNamespace()),
     )
     assert assert_training_input_lock(bootstrap) == candidate.digest
+
+
+def _file_pin(path):
+    return {"profile": "raw-file-sha256.v1", "digest": hashlib.sha256(path.read_bytes()).hexdigest()}
+
+
+def _leader_lock(tmp_path, scenario, execution, *, backend="single", model=None, pins=None, algo="PPO"):
+    runtime = {"execution_world_batch_runtime": True, "execution_device": "cpu"}
+    if backend == "shared-memory":
+        runtime["shared_memory_vec_env"] = True
+    if backend == "batched":
+        runtime.update(batched_execution_inference=True, allow_experimental_singleprocess_batched_leader=True,
+                       leader_world_batch_runtime=True)
+    leader = {"decision_interval_steps": 1}
+    resources = {}
+    if execution is not None:
+        leader["execution_train_config"] = str(execution)
+        resources["config_pin"] = _file_pin(execution)
+    if model is not None:
+        leader.update(execution_backend="frozen_model", execution_model_path=str(model), execution_algo=algo)
+        resources["model_pin"] = _file_pin(model)
+    if pins is not None:
+        resources = pins
+    count = 1 if backend == "single" else 2
+    config = {"agent_layer": "leader", "n_envs": count, "runtime": runtime, "leader_env": leader}
+    compiled = _lock_handoff_config(tmp_path, scenario, config, extra_dependencies=(
+        {"leader_execution": resources} if resources else {}
+    ))
+    return SimpleNamespace(
+        train_config=config, runtime_cfg=runtime, scenario_path=str(scenario), agent_layer="leader",
+        training_seed=239, n_envs=count, env_settings=None,
+    ), compiled
+
+
+@pytest.mark.parametrize("case", ["default", "exact", "changed", "missing", "duplicate", "nonobject",
+                                  "nonfinite", "wrong-profile", "unused", "model-missing", "sidecar-unused",
+                                  "unavailable", "model-changed", "model-invalid", "model-unavailable"])
+def test_leader_admission_checks_only_selected_execution_dependencies(tmp_path, case):
+    scenario = tmp_path / "leader.json"
+    scenario.write_text('{"entities": []}')
+    execution = tmp_path / "execution.json"
+    execution.write_text({"duplicate": '{"env": {}, "env": {}}', "nonobject": "[]",
+                          "nonfinite": '{"x": 1e999}'}.get(case, '{"env": {}}'))
+    pins = {"config_pin": _file_pin(execution)}
+    model = None
+    if case == "wrong-profile":
+        pins["config_pin"]["profile"] = "semantic"
+    elif case in ("missing", "default"):
+        pins.clear()
+    elif case == "unused":
+        pins["model_pin"] = _file_pin(execution)
+    elif case.startswith("model-") or case == "sidecar-unused":
+        model = tmp_path / "model.zip"
+        model.write_bytes(b"not for execution")
+        if case != "model-missing":
+            pins["model_pin"] = _file_pin(model)
+        if case == "sidecar-unused":
+            pins["sidecar_pin"] = _file_pin(model)
+        elif case == "model-invalid":
+            pins["model_pin"]["digest"] = "abc"
+    boot, _ = _leader_lock(tmp_path, scenario, None if case == "default" else execution, model=model, pins=pins)
+    if case in ("default", "exact"):
+        assert assert_training_input_lock(boot, repo_root=tmp_path)
+        return
+    if case == "changed":
+        execution.write_text('{"env": {}} ')
+    elif case == "unavailable":
+        execution.unlink()
+    elif case == "model-changed":
+        model.write_bytes(b"another model")
+    elif case == "model-unavailable":
+        model.unlink()
+    with pytest.raises(InputLockError, match="input_lock.training_leader_"):
+        assert_training_input_lock(boot, repo_root=tmp_path)
 
 
 @pytest.mark.parametrize("cooperative", [False, True])
