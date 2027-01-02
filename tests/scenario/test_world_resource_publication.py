@@ -422,3 +422,79 @@ def test_unchanged_publication_needs_no_second_staging_directory(tmp_path, monke
     monkeypatch.setattr(artifact_publication.tempfile, "mkdtemp", lambda **kw: pytest.fail("restaged identical bytes"))
     assert _build(tmp_path, request) == first
     assert _published(tmp_path) == before
+
+
+def test_native_elevation_preview_grid_is_not_a_new_terrain_or_observation(tmp_path):
+    import math
+    import xml.etree.ElementTree as xml
+    import ef_py
+    from python.scenario.environment_substrate import _eastern_plain_fixture_data as frozen
+    from python.simulation.facade_batch import FacadeBatchBackend
+    from tools.diagnostics.terrain_elevation_preview import main, render_elevation_preview
+    from tests.scenario.test_world_resource_bundle import _bundle, _terrain_resources
+
+    resources = _terrain_resources(catalog=True, overlay=True)
+    request = _request(tmp_path, resources)
+    published = _build(tmp_path, request)
+    compiled = compile_world_bundle_scenario(_bundle(resources))
+    terrain = compiled.terrain_resource
+    for item in request["inputs"].values():
+        (tmp_path / item["path"]).unlink()
+    args = ["--root", str(tmp_path), "--file", published["selection_file"], "--sha256", published["selection_sha256"],
+            "--columns", "9", "--rows", "7", "--output", str(tmp_path / "preview.svg")]
+    with pytest.raises(SystemExit):
+        main([*args, "--sha256", "0" * 64])
+    assert not (tmp_path / "preview.svg").exists()
+    main(args)
+    output = (tmp_path / "preview.svg").read_bytes()
+    with pytest.raises(SystemExit):
+        main(args)
+    assert (tmp_path / "preview.svg").read_bytes() == output
+
+    def inspect(svg, shape):
+        root = xml.fromstring(svg)
+        ns = "{http://www.w3.org/2000/svg}"
+        facts = json.loads(root.find(ns + "metadata").text)
+        assert facts["display_shape"] == list(shape)
+        assert facts["grid_shape"] == list(frozen.SHAPE)
+        assert facts["source_resolution_m"] is None and facts["uncertainty"] == "not_reported"
+        assert facts["descriptor_sha256"] == terrain.descriptor.sha256
+        cells = root.find(".//" + ns + "svg").findall(ns + "rect")
+        assert len(cells) == shape[0] * shape[1]
+        assert sum(int(c.get("width")) * int(c.get("height")) for c in cells) == math.prod(frozen.SHAPE)
+        return facts, [c.get("fill") for c in cells]
+
+    offline, colors = inspect(output, (7, 9))
+    assert len(set(colors)) > 1
+    backend = FacadeBatchBackend(compiled_scenario=compiled)
+    try:
+        facade = backend.facade
+        with pytest.raises(ValueError, match="measured_coverage_required"):
+            render_elevation_preview(facade, 0, terrain, columns=9, rows=7)
+        snapshot = backend.reset()
+        request = ef_py.ObservationBatchRequest()
+        ref = ef_py.WorldEntityRef()
+        ref.world_index, ref.entity_id = snapshot.entity_keys[0]
+        request.refs = [ref]
+        request.include_agent_observations = True
+        packet = facade.publish_observation_packet(request)
+        expected = facade.native_snapshot_expectation(0)
+        logical = facade.read_terrain_elevation(0, 0, 0)
+        for rows, columns in ((1, 1), (7, 9), (19, 23)):
+            data, display = inspect(render_elevation_preview(facade, 0, terrain, columns=columns, rows=rows), (rows, columns))
+            assert data["logical_revision"] == logical.source.logical_revision
+            assert (data["minimum_m"], data["maximum_m"]) == (offline["minimum_m"], offline["maximum_m"])
+            if rows == 7:
+                assert display == colors
+            assert facade.observation_publication_is_current(packet)
+            assert facade.terrain_elevation_readout_is_current(logical)
+            assert facade.validate_native_snapshot_expectation(0, expected).current()
+        with pytest.raises(ValueError, match="invalid_display_grid"):
+            render_elevation_preview(facade, 0, terrain, columns=400, rows=400)
+        assert facade.set_terrain_raster_layout(0, ef_py.TerrainRasterLayout.ColumnMajor)
+        permuted, display = inspect(render_elevation_preview(facade, 0, terrain, columns=9, rows=7), (7, 9))
+        assert display == colors
+        assert permuted["logical_revision"] == logical.source.logical_revision
+        assert permuted["representation_revision"] != logical.source.representation_revision
+    finally:
+        backend.close()
