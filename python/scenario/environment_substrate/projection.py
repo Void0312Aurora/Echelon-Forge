@@ -195,6 +195,32 @@ def _rect_zone_from_object(
     )
 
 
+def _projection_profile(manifest: EnvironmentManifest, profile_id: str) -> EnvironmentProjectionProfile | None:
+    return _ResourceIndex(
+        manifest.projection_profiles, kind="projection_profile", id_field="profile_id", first=True,
+    ).get(profile_id)
+
+
+def _project_object(
+    item: EnvironmentObject, profile: EnvironmentProjectionProfile, dropped_attributes: set[str],
+) -> ProjectedWorldZone | EnvironmentProjectionResult:
+    if not _has_projectable_branch(item, profile):
+        return _failure(
+            "environment_substrate_illegal_branch_combination",
+            f"object {item.object_id} is not projectable for {profile.profile_id}",
+        )
+    components = _ResourceIndex(item.components, kind="component", id_field="family")
+    projected = _rect_zone_from_object(item, profile, components)
+    if isinstance(projected, EnvironmentProjectionResult):
+        return projected
+    for family in components.keys():
+        if family not in profile.required_components:
+            dropped_attributes.add(f"{item.object_id}:{family}")
+    for key in item.properties.keys():
+        dropped_attributes.add(f"{item.object_id}:properties.{key}")
+    return projected
+
+
 def project_manifest_to_world_zone_projection(
     manifest: EnvironmentManifest,
     *,
@@ -209,9 +235,7 @@ def project_manifest_to_world_zone_projection(
             errors=validation.errors,
         )
 
-    profile = _ResourceIndex(
-        manifest.projection_profiles, kind="projection_profile", id_field="profile_id", first=True,
-    ).get(profile_id)
+    profile = _projection_profile(manifest, profile_id)
     if profile is None:
         return _failure(
             "environment_substrate_unknown_projection_profile",
@@ -228,21 +252,10 @@ def project_manifest_to_world_zone_projection(
     for item in manifest.objects:
         if profile.profile_id not in item.projection_profile_ids:
             continue
-        if not _has_projectable_branch(item, profile):
-            return _failure(
-                "environment_substrate_illegal_branch_combination",
-                f"object {item.object_id} is not projectable for {profile.profile_id}",
-            )
-        components = _ResourceIndex(item.components, kind="component", id_field="family")
-        projected = _rect_zone_from_object(item, profile, components)
+        projected = _project_object(item, profile, dropped_attributes)
         if isinstance(projected, EnvironmentProjectionResult):
             return projected
         zones.append(projected)
-        for family in components.keys():
-            if family not in profile.required_components:
-                dropped_attributes.add(f"{item.object_id}:{family}")
-        for key in item.properties.keys():
-            dropped_attributes.add(f"{item.object_id}:properties.{key}")
 
     evidence = EnvironmentProjectionEvidence(
         profile_id=profile.profile_id,

@@ -53,6 +53,7 @@ slots and explicit units/frame and projection selection. Slots are:
 | `catalog:<catalog-id>` | `environment.catalog`; every referenced catalog must be present |
 | `profile:<profile-id>` | `environment.projection_profile` |
 | `source:<source-or-evidence-label>` | `world.source_evidence`; exact inventory of declared generation evidence |
+| `assembly:<id>` | `scenario.prefab_assembly.v1`; the selected root is `assembly:root` |
 | `prefab:<owner-label>` | `scenario.prefab`; selected bytes retained without re-encoding |
 
 `compile_world_resources(definition, resources, previous=None)` resolves these
@@ -61,6 +62,14 @@ validation rejects incompatible frame, units, catalogs, profiles, held derived
 capabilities and empty setup projections. It publishes immutable environment
 manifest, zone projection and static derived products, passthrough prefabs, a
 pinned bundle manifest with build record, and a separate per-build reuse receipt.
+`ef.world-build-record.v2` pins the selected producer inventory. Each generated
+recipe includes its own modules and shared identity/compiler code. A generator
+change rebuilds the generated manifest; identical output bytes permit reuse of
+projection and index products. An index implementation edit does not rebuild
+zones or prefabs. Historical v1 records retain the old whole-inventory recipe;
+they are readable but cannot count as v2 cache hits. The reader never hashes
+present-day producer files to validate a historical selection.
+
 The record captures generator/seed/source identities and actual producer-source
 hashes; it is not a whole toolchain/environment lock or proof of physical fidelity.
 Source and license evidence is passive author-supplied content, not rights
@@ -90,6 +99,48 @@ claim that a transformation was honestly performed. Native setup still performs
 its own interpretation and admission. Resource absence or incompatibility fails
 explicitly; no substitute version, download, silent regeneration or partial
 bundle is returned.
+
+## Composing pinned prefabs
+
+Without assembly slots the compiler still merges every selected prefab. Otherwise
+select a [recipe](../../../python/scenario/world_prefabs.py) for each step as a
+`WorldResourceInput` and bind it with an exact `ExplicitReference` in the same
+World definition. For example, with `prefab:lead` and `prefab:wing` already bound,
+these are the **two separate JSON payloads** for `assembly:turn` and `assembly:root`:
+
+```json
+{"operation":"patch","inputs":["prefab:lead"],"entity":"Lead","property":"heading","expected":0,"replacement":75,"unit":"deg"}
+```
+
+```json
+{"operation":"compose","inputs":["assembly:turn","prefab:wing"]}
+```
+
+Inputs name selected slots, never paths. Every leaf and operation must be reachable
+from the root. Cycles, missing inputs, repeated operands and extra fields fail.
+Shared leaves are decoded independently on each edge. Operations run in dependency
+order, while each operation consumes its inputs in the declared order:
+
+- `include` takes one input. `compose` appends two or more disjoint entity lists.
+- `overlay` takes two inputs. `replace_entities` must name exactly the overlapping
+  entities, once each. A replacement occupies its base row. Groups and zones are
+  appended; the existing Scenario owners still check their constraints.
+- `patch` requires one named entity and the exact JSON `expected` value. It can
+  replace a three-number local `pos` in `m` or a numeric `heading` in `deg`.
+- `derive` takes `entity`, `object_id`, `expected` (the local position) and
+  `unit: "m"`. It takes x/y from one selected Environment `rect` and preserves z.
+  This adds the retained manifest dependency; it is not a terrain height sample.
+
+The [World producer](../../../python/scenario/world_resources.py) retains leaves,
+operations and each `assembled:<id>` product. Only `assembled:root` enters the
+ordinary merge; original leaf shapes are still checked. A historical read and an
+incremental reuse check replay each pure v1 operation against retained inputs,
+including intermediate rows, and compare exact encoded output bytes. Reissuing a
+product pin alone does not establish consistency. The projection and derived
+products must identify the selected manifest, profile and request. These checks
+do not rerun external generators, prove arbitrary producer claims or grant native
+admission. [Behavior tests](../../../tests/scenario/test_world_prefab_assembly.py)
+cover incremental reuse, nested ordering and inconsistent intermediate products.
 
 ## Ordinary Scenario and Experiment path
 

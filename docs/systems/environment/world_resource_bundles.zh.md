@@ -36,7 +36,12 @@ Surface zones 进入既有 native setup；metadata-only 建筑、非权威派生
 - `catalog:<catalog-id>`：每个被引用的 `environment.catalog`；
 - `profile:<profile-id>`：`environment.projection_profile`；
 - `source:<label>`：`world.source_evidence`，覆盖全部声明的 generation evidence；
+- `assembly:<id>`：`scenario.prefab_assembly.v1`，选定的根为 `assembly:root`；
 - `prefab:<label>`：`scenario.prefab`，保留选定字节，不重新编码。
+
+`ef.world-build-record.v2` 记录选定的生产者，按产品绑定相关实现文件。生成器变更后，
+若清单字节相同，投影和索引仍可复用。修改索引实现不会重建区域或预制体。旧版 v1
+仍可读取，但不作为 v2 缓存命中；历史读取不依赖当前实现文件。
 
 `compile_world_resources(definition, resources, previous=None)` 复用 Composition
 binding 和领域验证，发布 environment manifest、zone projection、静态 derived products、
@@ -60,6 +65,32 @@ Prefab-only 更改复用环境产品；生成请求变化使相关下游失效�
 保留字节。历史发布产品无需当前源重新生成；这证明产品 identity，不证明作者的转换
 声明真实。缺失或不兼容显式失败，不自动换版本、下载、重建或返回部分 bundle。
 Native owner 仍独立解释和 admission。
+
+## 包内递归组合
+
+没有 `assembly:` 时仍逐个合并选定的 prefab。使用组合时，每一步都是单独的
+`WorldResourceInput`，由同一 WorldDefinition 的 `ExplicitReference` 指定版本和内容。
+[完整 JSON 示例](world_resource_bundles.md#composing-pinned-prefabs)先对 `Lead` 的航向做
+有前提的修改，再与另一个 prefab 顺序组合。
+
+[组合规则](../../../python/scenario/world_prefabs.py)只读取已选择的槽位，不解析路径。
+所有叶子和操作都要从唯一根可达；环、缺失输入、重复操作数与额外字段会报错。
+共享叶子的各分支独立解码，依赖排序决定计算顺序，输入数组顺序决定结果顺序。
+
+- `include` 引入一个输入；`compose` 顺序拼接至少两个实体名互不冲突的输入。
+- `overlay` 接收两个输入，`replace_entities` 须逐一列出全部同名实体且不得重复。
+  替换保留原位置。组和区域只追加，仍由原 Scenario 所有者检查约束。
+- `patch` 要求具名实体的原值与 `expected` 精确一致。只支持三元本地位置 `pos`（`m`）
+  和数值航向 `heading`（`deg`）。
+- `derive` 指定 `entity`、`object_id`、原位置 `expected` 和 `unit: "m"`，按选定
+  Environment 的唯一矩形对象取 x/y 并保留 z。它依赖保留的 manifest，不采样地形高度。
+
+[World 编译器](../../../python/scenario/world_resources.py)保留源、操作及每个 `assembled:<id>`
+产品。仅 `assembled:root` 进入普通合并，原始叶子仍接受形状检查。历史读取和增量复用
+都从包内输入重放每个 v1 纯操作，逐字节核对中间及最终结果；仅重新固定摘要并不足够。
+投影和派生产物还须对应已选 manifest、profile 及请求。验证不重新执行外部生成器，
+也不替代原生准入。[行为测试](../../../tests/scenario/test_world_prefab_assembly.py)覆盖
+增量复用、嵌套顺序和中间产物不一致。
 
 ## 普通 Scenario、Experiment 与生命周期
 
