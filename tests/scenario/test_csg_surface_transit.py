@@ -93,15 +93,20 @@ def test_station_writer_rejects_incomplete_population_without_mutating_csg_or_si
     assert facade.station_relations_are_current(other)
     with pytest.raises(ValueError, match="retired or foreign"):
         facade.commit_station_relations(writer, updates)
-    # The existing parallel batch command owner latches *any* worker failure.
-    # Exercise its bypass rejection last; it requires reset, not a retry against
-    # a deliberately failed-closed batch. Direct kernel retry is tested natively.
+    # A reserved source is rejected before workers start. Neither group
+    # changes and the original writer remains usable for the exact population.
     current = facade.read_station_relations(0, [edge.entity_id for edge in view.edges])
     reserved = facade.bind_station_relation_writer("test.command.bypass", current)
     assert reserved.writer_id == "test.command.bypass"
     with pytest.raises(RuntimeError, match="exclusive relation writer"):
         loader.sim.set_command(first["stations"][0][0], 0, 5, 0)
-    assert not facade.batch_failure_status().healthy
+    assert facade.batch_failure_status().healthy
+    assert facade.station_relations_are_current(current)
+    assert facade.station_relations_are_current(other)
+    facade.commit_station_relations(reserved, updates)
+    assert facade.station_relations_are_current(other)
+    loader.sim.step()
+    assert facade.batch_failure_status().healthy
 
 
 @pytest.mark.parametrize("stem", SCENARIOS)

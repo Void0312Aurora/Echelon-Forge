@@ -96,7 +96,7 @@ from .reward_metadata import (
     WaypointModeRewardConfig,
 )
 from .service import CompiledScenario, ScenarioCompiler, ScenarioDependency, compile_world_bundle_scenario
-from .dependency_facts import ScenarioDependencyFact, dependency_fact_matches_current_bytes
+from .dependency_facts import ScenarioDependencyFact
 from .waypoint_cache import (
     _compile_normalized_waypoint_templates,
     _compile_waypoint_template_route_ref_ids,

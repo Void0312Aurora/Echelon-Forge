@@ -79,8 +79,8 @@ Last verified: `2026-08-08`
 
 普通 [Scenario 编译器](../../../python/scenario/compiler/merge.py) 在各层 prefab 展开
 `imports: [{"file": "path/to/prefab.json"}]`。路径仍相对 **project root**，而非包含它的
-prefab 目录。先放根场景自身 entities/zones，再按声明顺序深度优先放每个导入自身的
-entities/zones 及其子导入。仅合并这些既有字段；导入文件中的 environment 设置、资源、
+prefab 目录。先放根场景自身实体、区域和编组，再按声明顺序深度优先放每个导入自身的
+实体、区域、编组及其子导入。仅合并这些既有字段；导入文件中的 environment 设置、资源、
 tasking 或 command 字段不会获得新的合并语义。
 
 当前展开链上的 canonical ancestor（含实际读取的场景源）形成导入环时，在发布前报错。

@@ -611,7 +611,7 @@ def test_scenario_dependency_change_invalidates_owner_snapshot(tmp_path):
     assert before["scenario.json"]["content_digest"]
     stamp = path.stat()
     path.write_text('{"entities": [], "meta": {"changed": true}}', encoding="utf-8")
-    # The compiler's accepted cache contract is timestamp-based. Consecutive
+    # Exercise changed timestamps separately from same-mtime edits. Consecutive
     # writes may share a filesystem timestamp, so explicitly establish a
     # changed dependency timestamp instead of relying on host clock granularity.
     os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 2_000_000_000))
