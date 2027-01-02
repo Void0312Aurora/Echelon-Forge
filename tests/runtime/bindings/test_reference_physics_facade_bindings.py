@@ -347,7 +347,13 @@ def test_python_closed_plan_selection_survives_zero_world_resize() -> None:
     runtime.resize(2)
     before = runtime.export_composition_evidence()
     assert before.available
+    window = ef_py.RuntimeWindowRequest()
+    window.world_id = 1
+    runtime.run_window(window)
+    assert [runtime.native_snapshot_facts(i).step for i in range(2)] == [1, 1]
     runtime.resize(0)
+    with pytest.raises(ValueError, match="realized Worlds"):
+        runtime.run_window(window)
     runtime.resize(1)
     after = runtime.export_composition_evidence()
     assert after.available

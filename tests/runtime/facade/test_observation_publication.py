@@ -154,6 +154,7 @@ def test_observation_publication_has_independent_owner_world_and_reset_lifetime(
 
 def test_experiment_bridge_consumes_selected_native_publications_with_distinct_provenance():
     from python.experiment.numeric_observation_adapter import read_agent_observation_packet
+    from python.experiment.observation_replay import observation_replay_digest
     from python.experiment.runtime_facade_observation import RuntimeFacadeAgentObservationProvider
 
     facade, refs = _source()
@@ -169,6 +170,13 @@ def test_experiment_bridge_consumes_selected_native_publications_with_distinct_p
         publication_request_factory=request_factory,
     )
     reader = provider.observation_packet_reader()
+
+    legacy = facade.export_observation_packet(refs)
+    expected = observation_replay_digest(legacy, refs[0], agent_id="pilot")
+    for _ in range(2):
+        packet = reader.read_observation_packet(refs)
+        assert packet.provenance.observation_packet_ids[0].startswith("obs:binding:")
+        assert observation_replay_digest(packet, refs[0], agent_id="pilot") == expected
     first = read_agent_observation_packet(reader, refs[0], agent_id="pilot", fields=("z", "speed"))
     second = read_agent_observation_packet(reader, refs[0], agent_id="pilot", fields=("z", "speed"))
     assert first.values.tolist() == second.values.tolist() == [2000.0, 150.0]

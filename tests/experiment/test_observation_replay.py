@@ -253,6 +253,15 @@ def test_invalid_types_or_packet_semantics_fail_closed(target, name, value):
         ("obs:branch:a b:1", "branch:a b:1"),
         ("obs:branch:a:b:1", "branch:a:b:1"),
         ("obs:facade:1", "1"),
+        ("obs:binding:4:1", "binding:5:publication:1:native_step:0"),
+        ("obs:binding:4:2", "binding:4:publication:1:native_step:0"),
+        ("obs:binding:4:2", "binding:4:publication:2:native_step:0"),
+        ("obs:binding:0:1", "binding:0:publication:1:native_step:0"),
+        ("obs:binding:04:1", "binding:04:publication:1:native_step:0"),
+        ("obs:binding:4:1", "binding:4:publication:1:native_step:01"),
+        ("obs:binding:4:1", "binding:4:publication:1:native_step:-1"),
+        ("obs:binding:4:1", f"binding:4:publication:1:native_step:{1 << 64}"),
+        (f"obs:binding:{1 << 64}:1", f"binding:{1 << 64}:publication:1:native_step:0"),
     ],
 )
 def test_malformed_or_inconsistent_transport_tokens_fail_closed(packet_id, version):
