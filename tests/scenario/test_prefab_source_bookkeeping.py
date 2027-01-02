@@ -227,7 +227,8 @@ def test_repointing_locator_to_same_canonical_target_keeps_selection(tmp_path):
     before = project_compiled_scenario_dependencies(compiled, repo_root=tmp_path)
     assert alias.is_symlink() and alias.resolve() == old
     alias.unlink()
-    alias.symlink_to("./" + old.name)
+    alias.symlink_to(os.path.join(os.curdir, old.name))
+    assert alias.resolve(strict=True) == old.resolve(strict=True)
     assert compiled.is_fresh() and ScenarioCompiler.compile_path(str(source)) is compiled
     assert project_compiled_scenario_dependencies(compiled, repo_root=tmp_path) == before
 
