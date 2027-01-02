@@ -10,10 +10,16 @@ world-step loop.
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass
+import os
 from typing import Any, Mapping
 
 import numpy as np
+
+from python.composition.declarations import ContentPin
+from python.rl.policy_algo.model_contracts import launch_decision_surface_active
+from python.rl.sb3_checkpoint_resource import SB3CheckpointSelection, require_receipt_sha256
 
 
 class CooperativePolicyDispatchError(ValueError):
@@ -21,67 +27,107 @@ class CooperativePolicyDispatchError(ValueError):
 
 
 def _route_name(value: Any, context: str) -> str:
-    route = str(value).strip()
+    route = value.strip() if isinstance(value, str) else ""
     if not route:
         raise CooperativePolicyDispatchError(f"{context} must be a non-empty route name")
     return route
 
 
-def _model_path(value: Any, context: str) -> str:
-    if isinstance(value, str):
-        path = value.strip()
-    elif isinstance(value, Mapping):
-        path = str(value.get("model_path", value.get("path", ""))).strip()
-    else:
-        path = ""
-    if not path:
-        raise CooperativePolicyDispatchError(f"{context} must declare model_path")
-    return path
+@dataclass(frozen=True)
+class CooperativePolicyLoad:
+    """Detached loader inputs for one route, not a loaded model or a grant."""
+
+    model_path: str
+    expected_config: dict[str, Any] | None
+    resource_selection: SB3CheckpointSelection | None
+    receipt_sha256: str | None = None
 
 
-def resolve_cooperative_policy_models(train_config: Mapping[str, Any]) -> dict[str, str]:
-    """Resolve optional route-to-model declarations from a train config.
+def _route_pin(value: Any) -> ContentPin:
+    if not isinstance(value, Mapping) or value.keys() != {"profile", "digest"}:
+        raise CooperativePolicyDispatchError("route pin requires profile and digest")
+    return ContentPin(value["profile"], value["digest"])
 
-    The maintained single-policy config remains represented by
-    ``cooperative_execution.policy_route`` and the top-level ``--model``
-    argument.  A multi-policy evaluation config may additionally declare:
 
-    ``cooperative_execution.policy_models`` as either ``{route: path}`` or a
-    list of ``{"route": ..., "model_path": ...}`` objects.  Empty declarations
-    are rejected rather than silently falling back to a shared model.
-    """
+def _policy_load(value: Any, *, route: str, launch: bool, directory: str | None) -> CooperativePolicyLoad:
+    fields = {"model_path": value} if isinstance(value, str) else value
+    if not isinstance(fields, Mapping) or set(fields) - {
+        "model_path", "path", "model_pin", "sidecar_pin", "expected_config", "receipt_sha256",
+    }:
+        raise CooperativePolicyDispatchError(f"invalid policy_models declaration for {route!r}")
+    if ("model_path" in fields) == ("path" in fields):
+        raise CooperativePolicyDispatchError(f"policy_models[{route!r}] requires exactly one model_path or path")
+    path = fields.get("model_path", fields.get("path"))
+    if not isinstance(path, str) or not path.strip():
+        raise CooperativePolicyDispatchError(f"policy_models[{route!r}] requires a non-empty model_path")
+    path = path.strip()
+    if directory is not None:
+        path = os.path.abspath(os.path.join(directory, path))
+        if not path.endswith(".zip"):
+            path += ".zip"
+    # The outer dispatch config is not the config that produced each checkpoint.
+    config = fields.get("expected_config")
+    requires_pair = isinstance(config, dict) and launch_decision_surface_active(config)
+    if (launch or "expected_config" in fields) and not requires_pair:
+        raise CooperativePolicyDispatchError(f"launch route {route!r} requires its producer's expected_config")
+    selection = None
+    if "model_pin" in fields or "sidecar_pin" in fields:
+        if "model_pin" not in fields or requires_pair != ("sidecar_pin" in fields):
+            raise CooperativePolicyDispatchError(f"incomplete or unused checkpoint pins for route {route!r}")
+        try:
+            selection = SB3CheckpointSelection(
+                _route_pin(fields["model_pin"]), _route_pin(fields["sidecar_pin"]) if requires_pair else None,
+            )
+        except (TypeError, ValueError) as exc:
+            raise CooperativePolicyDispatchError(f"invalid checkpoint pins for route {route!r}: {exc}") from exc
+    receipt = None
+    if "receipt_sha256" in fields:
+        if selection is not None:
+            raise CooperativePolicyDispatchError(f"conflicting checkpoint selections for route {route!r}")
+        try:
+            receipt = require_receipt_sha256(fields["receipt_sha256"])
+        except (TypeError, ValueError) as exc:
+            raise CooperativePolicyDispatchError(f"invalid receipt pin for route {route!r}") from exc
+    return CooperativePolicyLoad(path, deepcopy(config), selection, receipt)
 
-    cooperative = train_config.get("cooperative_execution", {})
+
+def resolve_cooperative_policy_loads(
+    train_config: Mapping[str, Any], *, train_config_path: str | None = None,
+) -> dict[str, CooperativePolicyLoad]:
+    """Validate all route declarations before the first SB3 load."""
+    cooperative = train_config.get("cooperative_execution")
     if cooperative is None:
         return {}
     if not isinstance(cooperative, Mapping):
         raise CooperativePolicyDispatchError("cooperative_execution must be an object")
-    raw = cooperative.get("policy_models")
-    if raw is None:
+    if "policy_models" not in cooperative:
         return {}
-    result: dict[str, str] = {}
-    if isinstance(raw, Mapping):
-        items = raw.items()
-        for raw_route, raw_model in items:
-            route = _route_name(raw_route, "cooperative_execution.policy_models route")
-            if route in result:
-                raise CooperativePolicyDispatchError(f"duplicate policy route {route!r}")
-            result[route] = _model_path(raw_model, f"policy_models[{route!r}]")
-        if not result:
-            raise CooperativePolicyDispatchError("policy_models must not be empty")
-        return result
-    if isinstance(raw, list):
-        if not raw:
-            raise CooperativePolicyDispatchError("policy_models must not be empty")
-        for index, item in enumerate(raw):
-            if not isinstance(item, Mapping):
-                raise CooperativePolicyDispatchError(f"policy_models[{index}] must be an object")
-            route = _route_name(item.get("route"), f"policy_models[{index}].route")
-            if route in result:
-                raise CooperativePolicyDispatchError(f"duplicate policy route {route!r}")
-            result[route] = _model_path(item, f"policy_models[{index}]")
-        return result
-    raise CooperativePolicyDispatchError("cooperative_execution.policy_models must be an object or list")
+    raw = cooperative["policy_models"]
+    if not isinstance(raw, (Mapping, list)) or not raw:
+        raise CooperativePolicyDispatchError("policy_models must be a non-empty object or list")
+    directory = os.path.dirname(os.path.abspath(train_config_path)) if train_config_path is not None else None
+    launch = launch_decision_surface_active(train_config)
+    result = {}
+    for name, value in (raw.items() if isinstance(raw, Mapping) else enumerate(raw)):
+        if isinstance(raw, list):
+            if not isinstance(value, Mapping):
+                raise CooperativePolicyDispatchError(f"policy_models[{name}] must be an object")
+            value = dict(value)
+            name = value.pop("route", None)
+        route = _route_name(name, "policy_models route")
+        if route in result:
+            raise CooperativePolicyDispatchError(f"duplicate policy route {route!r}")
+        result[route] = _policy_load(value, route=route, launch=launch, directory=directory)
+    return result
+
+
+def resolve_cooperative_policy_models(train_config: Mapping[str, Any]) -> dict[str, str]:
+    """Legacy path-only projection. Never strip a route's admission requirements."""
+    loads = resolve_cooperative_policy_loads(train_config)
+    if any(item.resource_selection is not None or item.expected_config is not None
+           or item.receipt_sha256 is not None for item in loads.values()):
+        raise CooperativePolicyDispatchError("use resolve_cooperative_policy_loads for selected resources")
+    return {route: item.model_path for route, item in loads.items()}
 
 
 def _slice_observation(observation: Any, indices: list[int]) -> Any:
@@ -236,7 +282,9 @@ class CooperativeRoutePolicyDispatcher:
 
 __all__ = [
     "CooperativePolicyDispatchError",
+    "CooperativePolicyLoad",
     "CooperativeRouteLayout",
     "CooperativeRoutePolicyDispatcher",
+    "resolve_cooperative_policy_loads",
     "resolve_cooperative_policy_models",
 ]

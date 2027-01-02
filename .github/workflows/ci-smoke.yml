@@ -858,6 +858,7 @@ jobs:
           # A broken install must fail here, not turn into skipped tests.
           ./.venv/bin/python -c "import torch, stable_baselines3"
           ./.venv/bin/python -m pytest -q -ra --junitxml=verification-results/training-extras.xml \
+            tests/training/test_cooperative_policy_dispatch.py \
             tests/training/test_entrypoint_exit_status.py \
             tests/training/test_ground_infantry_curriculum_stages.py \
             tests/training/test_ground_infantry_native_probe.py \

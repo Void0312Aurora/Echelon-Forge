@@ -42,9 +42,10 @@ from python.training.vec_env_factory import (  # noqa: E402
     print_test_only_preflight_runtime_summary,
 )
 from python.training.cooperative_policy_dispatch import (  # noqa: E402
+    CooperativePolicyDispatchError,
     CooperativeRouteLayout,
     CooperativeRoutePolicyDispatcher,
-    resolve_cooperative_policy_models,
+    resolve_cooperative_policy_loads,
 )
 from python.rl.policy_checkpoint import (  # noqa: E402
     LaunchDecisionMigrationError,
@@ -131,20 +132,22 @@ def _run_training(args, bootstrap) -> int:
     print_training_bootstrap_summary(bootstrap)
     warn_execution_visual_rollout_memory(bootstrap)
 
-    route_model_paths = (
-        resolve_cooperative_policy_models(train_config)
+    route_loads = (
+        resolve_cooperative_policy_loads(train_config, train_config_path=train_cfg_path)
         if agent_layer == "cooperative_execution"
         else {}
     )
-    test_only_load_path = _resolve_test_only_load_path(args, exp_dir) if args.test_only else None
-    if args.test_only and test_only_load_path is None and not route_model_paths:
+    if route_loads and (args.resume_path or getattr(args, "init_from", None)):
+        raise CooperativePolicyDispatchError("policy_models conflicts with resume or init_from checkpoints")
+    test_only_load_path = _resolve_test_only_load_path(args, exp_dir) if args.test_only and not route_loads else None
+    if args.test_only and test_only_load_path is None and not route_loads:
         print_test_only_preflight_runtime_summary(bootstrap)
         print("Error: --test_only requires --resume_path or a valid existing run directory with final_model.zip")
         return 1
 
     receipt_pin = getattr(args, "checkpoint_receipt_sha256", None)
     if receipt_pin is not None:
-        if route_model_paths or (args.test_only and getattr(args, "init_from", None)):
+        if route_loads or (args.test_only and getattr(args, "init_from", None)):
             raise ValueError("checkpoint receipt requires one outer model, not routed models or unused initialization")
         if not (test_only_load_path or args.resume_path or getattr(args, "init_from", None)):
             raise ValueError("checkpoint receipt requires a selected input checkpoint")
@@ -183,12 +186,12 @@ def _run_training(args, bootstrap) -> int:
         if args.test_only:
             load_path = test_only_load_path
             route_models = {}
-            if route_model_paths:
-                for route, path in route_model_paths.items():
-                    resolved_path = path if os.path.isabs(path) else os.path.join(os.path.dirname(train_cfg_path), path)
-                    print(f"Loading route model for testing: route={route} path={os.path.abspath(resolved_path)}")
+            if route_loads:
+                for route, item in route_loads.items():
+                    print(f"Loading route model for testing: route={route} path={item.model_path}")
                     route_models[route] = load_sb3_policy(
-                        os.path.abspath(resolved_path),
+                        item.model_path, expected_config=item.expected_config, resource_selection=item.resource_selection,
+                        receipt_sha256=item.receipt_sha256,
                         algo=str(algo_name),
                         device=str(train_config.get("hyperparameters", {}).get("device", "auto")),
                     )
@@ -228,7 +231,7 @@ def _run_training(args, bootstrap) -> int:
             return 0
 
         # 4. Training Setup
-        if route_model_paths:
+        if route_loads:
             print(
                 "Error: cooperative_execution.policy_models is currently an inference/test-only route surface; "
                 "synchronized multi-policy PPO training is not admitted by this entrypoint. "
