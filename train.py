@@ -89,7 +89,7 @@ def _save_training_checkpoint(
     products, selection = prepare_sb3_checkpoint(
         model_path, model=model, train_config=train_config, save_kind=save_kind,
     )
-    publish_products(Path(model_path).parent, products)
+    publish_products(Path(model_path).parent.resolve(), products)
     return selection
 
 
