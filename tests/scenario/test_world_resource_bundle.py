@@ -72,6 +72,7 @@ def _definition(resources):
         value = json.loads(resource.snapshot.data)
         slot = {
             "environment.generator_request": "environment", "environment.manifest": "environment",
+            "environment.composed_manifest": "environment", "environment.composition_lineage": "environment_lineage",
             "environment.projection_profile": "profile:" + value.get("profile_id", ""),
             "environment.catalog": "catalog:" + value.get("catalog_id", ""),
             "world.source_evidence": "source:" + declaration.key.local_id,

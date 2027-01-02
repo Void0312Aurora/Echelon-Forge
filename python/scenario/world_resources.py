@@ -20,6 +20,10 @@ from python.scenario.environment_substrate.catalog import (
     ENVIRONMENT_SUBSTRATE_CATALOG_CONTRACT_VERSION, EnvironmentCatalogDescriptor,
     validate_environment_catalog_admission,
 )
+from python.scenario.environment_substrate.composition import (
+    COMPOSED_MANIFEST_KIND, COMPOSITION_OWNER, LINEAGE_KIND, CompiledEnvironmentComposition,
+    publish_composition_lineage, verify_composition_lineage,
+)
 from python.scenario.environment_substrate.derived_products import (
     EnvironmentDerivedProductRequest, build_environment_derived_products, retained_indexes_match,
 )
@@ -38,7 +42,7 @@ RAW_PROFILE = "raw-file-sha256.v1"
 WORLD_BUNDLE_SCHEMA = "ef.world-resource-bundle.v1"
 WORLD_DEFINITION_SCHEMA = "ef.world-definition.v1"
 _OWNER = "python.scenario.world_resources"
-_ENV_KINDS = ("environment.manifest", "environment.generator_request")
+_ENV_KINDS = ("environment.manifest", "environment.generator_request", COMPOSED_MANIFEST_KIND)
 _PHASES = (
     ("Resolve", "python.composition.references.bind_references"),
     ("Import", "python.composition.byte_facts.RawFileSnapshot"),
@@ -147,6 +151,8 @@ def _producer_inventory(selections) -> set[str]:
         "environment_manifest", "zone_projection", "derived_products")))
     if any(slot.startswith("assembly:") for slot in selections):
         paths.add("scenario/world_prefabs.py")
+    if "environment_lineage" in selections:
+        paths.add(_ENV_PATH + "composition.py")
     return paths
 
 
@@ -154,6 +160,8 @@ def _recipe_pin(role, inputs, options, producer_sources, selections, *, build_pr
     if build_profile == _SCOPED_BUILD:
         generated = selections["environment"]["kind"] == "environment.generator_request"
         paths = _product_producers(role, generated)
+        if role == "environment_manifest" and "environment_lineage" in selections:
+            paths = paths | {_ENV_PATH + "composition.py"}
         producer_sources = {path: producer_sources[path] for path in paths}
     recipe = _snapshot("recipe.json", {
         "owner": _OWNER, "profile": WORLD_BUNDLE_SCHEMA,
@@ -179,6 +187,24 @@ class WorldResourceInput:
         if self.declaration.content_pin is None:
             raise ValueError("world_resource.exact_pin_required")
         _require_pin(self.snapshot, self.declaration.content_pin)
+
+
+def publish_composed_environment(
+    compiled: CompiledEnvironmentComposition, *, key: DeclarationKey,
+) -> tuple[WorldResourceInput, WorldResourceInput]:
+    """Explicitly select an authored result and its lineage for World publication.
+
+    This issues immutable inputs, not a file installation or runtime admission.
+    """
+    evidence = publish_composition_lineage(compiled, key)
+    lineage_key = DeclarationKey(key.namespace, key.local_id + "/lineage", key.exact_version)
+
+    def resource(identity, kind, snapshot):
+        pin = ContentPin(RAW_PROFILE, snapshot.sha256)
+        return WorldResourceInput(Declaration(identity, kind, COMPOSITION_OWNER, content_pin=pin), snapshot)
+
+    return (resource(key, COMPOSED_MANIFEST_KIND, compiled.manifest),
+            resource(lineage_key, LINEAGE_KIND, evidence))
 
 
 @dataclass(frozen=True)
@@ -217,6 +243,8 @@ class WorldDefinition:
         for ref in refs:
             if ref.slot == "environment":
                 allowed = _ENV_KINDS
+            elif ref.slot == "environment_lineage":
+                allowed = (LINEAGE_KIND,)
             elif ref.slot.startswith("prefab:") and ref.slot != "prefab:":
                 allowed = ("scenario.prefab",)
             elif ref.slot.startswith("assembly:") and ref.slot != "assembly:":
@@ -231,6 +259,11 @@ class WorldDefinition:
                 raise ValueError("world_definition.slot_unsupported")
             if ref.expected_kind not in allowed:
                 raise ValueError("world_definition.slot_kind_mismatch")
+        composed = next((ref for ref in refs if ref.expected_kind == COMPOSED_MANIFEST_KIND), None)
+        lineage = next((ref for ref in refs if ref.slot == "environment_lineage"), None)
+        if (composed is None) != (lineage is None) or (composed and lineage.target != DeclarationKey(
+                composed.target.namespace, composed.target.local_id + "/lineage", composed.target.exact_version)):
+            raise ValueError("world_definition.composition_lineage_mismatch")
         object.__setattr__(self, "references", tuple(sorted(refs, key=lambda ref: ref.slot)))
         kinds = tuple(self.derived_product_kinds)
         if (not kinds or any(not isinstance(kind, str) or not kind or kind != kind.strip() for kind in kinds)
@@ -359,6 +392,8 @@ class CompiledWorldBundle:
             **{slot: "scenario.prefab" for slot in prefab_slots},
             **{slot: ASSEMBLY_KIND for slot in recipes},
             **{step.role: "scenario.prefab" for step in steps},
+            **{ref.slot: ref.expected_kind for ref in self.definition.references
+               if ref.slot == "environment_lineage"},
         }
         if {row.role for row in self.products} != set(expected_roles) or len(self.products) != len(expected_roles):
             raise ValueError("world_bundle.product_roles_mismatch")
@@ -411,8 +446,19 @@ class CompiledWorldBundle:
             raise ValueError("world_bundle.producer_inventory_mismatch")
         if build_record["phases"] != [{"phase": phase, "owner": owner} for phase, owner in _PHASES]:
             raise ValueError("world_bundle.producer_phases_mismatch")
+        if "environment_lineage" in by_role:
+            if (build_record["profile"] != _SCOPED_BUILD
+                    or by_role["environment_lineage"].declaration.owner_ref != COMPOSITION_OWNER):
+                raise ValueError("world_bundle.composition_owner_mismatch")
+            source = source_by_slot["environment"]
+            verify_composition_lineage(
+                _json(by_role["environment_lineage"].snapshot),
+                selection=Declaration(DeclarationKey(**source["key"]), source["kind"], source["owner_ref"],
+                                      content_pin=ContentPin(**source["pin"])),
+                manifest=by_role["environment_manifest"].snapshot,
+            )
         manifest_inputs = tuple(sorted((ref.slot, ref.expected_content_pin) for ref in self.definition.references
-                                if ref.slot == "environment" or ref.slot.startswith(("source:", "catalog:"))
+                                if ref.slot in ("environment", "environment_lineage") or ref.slot.startswith(("source:", "catalog:"))
                                 or (source_by_slot["environment"]["kind"] == "environment.generator_request"
                                     and ref.slot.startswith("profile:"))))
         projected_inputs = (("manifest", self.product("environment_manifest").declaration.content_pin), *(
@@ -619,7 +665,7 @@ def compile_world_resources(
     if raw_environment.get("coordinate_frame") != definition.coordinate_frame:
         raise ValueError("world_resource.coordinate_frame_mismatch")
     manifest_inputs = tuple((slot, resource.declaration.content_pin) for slot, resource in selected.items()
-                             if slot == "environment" or slot.startswith(("source:", "catalog:")))
+                             if slot in ("environment", "environment_lineage") or slot.startswith(("source:", "catalog:")))
     if environment.declaration.kind == "environment.generator_request":
         # The generator validates object profile references before publication.
         manifest_inputs += tuple((slot, resource.declaration.content_pin) for slot, resource in selected.items()
@@ -691,7 +737,7 @@ def compile_world_resources(
     product("derived_products", "environment.derived_products", projected_inputs,
             {"profile_id": definition.projection_profile_id, "kinds": list(definition.derived_product_kinds)}, make_derived)
     for slot, resource in selected.items():
-        if slot.startswith(("prefab:", "assembly:")):
+        if slot.startswith(("prefab:", "assembly:")) or slot == "environment_lineage":
             # Preserve selected bytes; ScenarioCompiler owns interpretation.
             old = prior.get(slot)
             if old is not None and old.declaration == resource.declaration and old.snapshot.data == resource.snapshot.data:

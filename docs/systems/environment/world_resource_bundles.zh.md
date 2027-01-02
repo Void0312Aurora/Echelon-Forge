@@ -33,6 +33,7 @@ Surface zones 进入既有 native setup；metadata-only 建筑、非权威派生
 `ExplicitReference`、frame/units 和 projection。有限 slot 包括：
 
 - `environment`：`environment.manifest` 或 `environment.generator_request`；
+- `environment` 与 `environment_lineage` 组合：`environment.composed_manifest` 及配对的 `environment.composition_lineage`；
 - `catalog:<catalog-id>`：每个被引用的 `environment.catalog`；
 - `profile:<profile-id>`：`environment.projection_profile`；
 - `source:<label>`：`world.source_evidence`，覆盖全部声明的 generation evidence；
@@ -92,6 +93,50 @@ Native owner 仍独立解释和 admission。
 也不替代原生准入。[行为测试](../../../tests/scenario/test_world_prefab_assembly.py)覆盖
 增量复用、嵌套顺序和中间产物不一致。
 
+## 递归 Environment 组合
+
+内部 authoring owner
+[`environment_substrate.composition`](../../../python/scenario/environment_substrate/composition.py)
+接收 exact `EnvironmentManifestSource` 和有限 typed `EnvironmentCompositionNode` DAG，
+扩展现有 Environment producer，不引入 Runtime/Kernel admission 或通用图解释器。
+
+- `reference`/`include` 保留选定不可变 manifest 字节。
+- `compose` 仅组合无重复 object identity 的资源；frame、extent、generation/seed、
+  registry、profile、capability 语义必须一致。
+- `overlay` 只替换显式列出的重叠 object ID；缺失、额外、过时 conflict target 均失败。
+- `patch` 要求 exact object/property 和 expected value；仅接纳 rectangle 坐标
+  （`m`/`deg`）及既有 `surface_material.surface`（`surface_code`），不开放任意字典、
+  identity、behavior 或 provenance 修改。
+- `derive` 以显式 profile/product kinds 调用既有静态派生 owner；held capability 仍被拦截。
+
+输入和旧产品保持不可变，候选准备成功后才返回新发布。逐节点 recipe 包含 typed source
+selection、input pin、producer 源码闭包与选项；仅改动分支及其下游失效，无关产品复用
+相同对象，clean/incremental output record 一致。重复 node/source identity 与 build cycle
+显式失败。Relationship payload 保留但不构成已验证的 Relation owner，也不作为 build
+dependency。Reference/include 不创建 runtime mutable share。结果 manifest 经
+`WorldResourceInput` 进入原 World bundle producer、ScenarioCompiler 和 native setup。
+进程内计划不是持久图格式、external ABI 或 hot-reload API。
+
+不同 seed/generator/extent 的归并仍需明确 reconciliation，不伪造合成来源；该切片尚未
+证明跨第二资源域的通用递归操作。
+
+### 在 World 发布中保留组合来源
+
+`publish_composed_environment(compiled, key=...)` 显式生成两个不可变的
+`WorldResourceInput`，不安装文件。WorldDefinition 需同时绑定 `environment`
+（`environment.composed_manifest`）与 `environment_lineage`
+（`environment.composition_lineage`）。后者的 local ID 在前者后追加 `/lineage`，
+命名空间、精确版本和 Environment 组合所有者相同。原有 `environment.manifest` 仍只表示
+已存储的清单，不承诺保留其作者侧组合历史。
+
+`ef.environment-composition-lineage.v1` 回执保留原始构建记录、所选来源的键、所有者和摘要、
+有序输入与操作、补丁前提、生产者代码指纹、中间输出摘要和规范化 World 清单摘要。
+公共生产者清单只存一份，每个节点的配方摘要均涵盖它。读取时核对成对选择、配方摘要、
+v1 必需的生产者名称、补丁路径、单位及替换值，以及类型化依赖边和按前置顺序可达的
+全部节点，包括共享分支。不会用当前源码比对历史指纹，也不会用未保留的输入重验补丁前提。配方改变但清单字节相同，
+会让 World 清单配方失效；只依赖相同清单字节的下游产品仍可复用。进程内缓存只接受
+编译器实际签发的记录，不能靠重新构造 dataclass 获得复用资格。
+
 ## 普通 Scenario、Experiment 与生命周期
 
 普通 file-backed Scenario 可使用 `world_bundle`，字段为 `manifest_file`、
@@ -130,7 +175,7 @@ producer。不新增 distributed acquisition/cache、lease、通用 state codec 
 原 generator API 默认不带 profiles，既有 fixture 保持不变；新增 keyword
 `projection_profiles` 用于生成期间验证显式 catalog 的 profile 引用。
 
-五种完整 composition operator、任意递归 World Definition、第二类 native raster/content
+上述有限操作不支持任意递归 World Definition。第二类 native raster/content
 资源 admission、semantic retile/multi-parent State identity、通用 Dynamics 调度和完整
 managed-state transfer 仍是明确未完成的原始目标/owner 决策，不因本测试而成为 N/A。
 #636 SDK 与新分发路线继续独立推进。
