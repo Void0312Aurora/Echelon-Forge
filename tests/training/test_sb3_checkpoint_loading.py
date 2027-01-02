@@ -755,6 +755,91 @@ def test_ordinary_frozen_execution_provider_loads_real_trained_resource(tmp_path
         env.close()
 
 
+@pytest.mark.parametrize("entry", ["train", "eval"])
+@pytest.mark.parametrize("edit", ["none", "model", "sidecar", "config", "receipt", "wrong-receipt"])
+def test_cooperative_routes_consume_the_selected_trained_pair(tmp_path, monkeypatch, entry, edit):
+    import train
+    from tests.training.test_cooperative_policy_dispatch import _EntryEnv
+    from tools.eval import policy_execution_eval as evaluation
+
+    torch.set_num_threads(1)
+    env, source, path, sidecar, expected_config = _train_pair(tmp_path)
+    try:
+        selected = {"model_path": path.name, "model_pin": vars(_pin(path)),
+                    "sidecar_pin": vars(_pin(sidecar)), "expected_config": expected_config}
+        if edit in ("receipt", "wrong-receipt"):
+            train._save_training_checkpoint(str(path), source, expected_config, save_kind="best_ema")
+            selected = {"model_path": path.name, "expected_config": expected_config,
+                        "receipt_sha256": _pin(receipt_path(str(path))).digest if edit == "receipt" else "0" * 64}
+        if edit == "model":
+            selected["model_pin"]["digest"] = "0" * 64
+        elif edit == "sidecar":
+            sidecar.write_bytes(sidecar.read_bytes() + b" ")
+        elif edit == "config":
+            selected["expected_config"] = dict(expected_config, seed=987)
+        config = {"algo": "auto", "hyperparameters": {"device": "cpu"},
+                  "cooperative_execution": {"policy_models": {"leader": selected, "execution": selected}}}
+        cfg = tmp_path / "dispatch.json"
+        cfg.write_text(json.dumps(config), encoding="utf-8")
+        vec = _EntryEnv()
+        obs, _ = env.reset()
+        observation = {k: np.stack([v] * 3) for k, v in obs.items()}
+        expected = np.concatenate([source.predict({k: v[slots] for k, v in observation.items()},
+                                                   deterministic=True)[0] for slots in ([0], [1, 2])])
+        monkeypatch.setattr(vec, "reset", lambda: observation)
+        seen = []
+
+        def load(*args, **kwargs):
+            child = load_sb3_policy(*args, **kwargs)
+            seen.append(child)
+            if len(seen) == 2:
+                path.write_bytes(b"post-load replacement")
+                sidecar.write_text("{}")
+            return child
+
+        if entry == "eval":
+            monkeypatch.setattr(evaluation, "make_env_settings", lambda *a, **kw: {})
+            monkeypatch.setattr(evaluation, "_apply_curriculum_stage", lambda *a: {"stage_index": None})
+            monkeypatch.setattr(evaluation, "_cooperative_action_wrapper_kwargs", lambda _: None)
+            monkeypatch.setattr(evaluation, "create_cooperative_backend", lambda **kw: vec)
+            monkeypatch.setattr(evaluation, "write_json_output", lambda *a, **kw: None)
+            monkeypatch.setattr(evaluation, "load_sb3_policy", load)
+            args = evaluation.parse_args(["--mode", "cooperative", "--scenario", "scene.json",
+                                          "--train_config", str(cfg), "--episodes", "1", "--device", "cpu"])
+
+            def run():
+                return evaluation._run_cooperative_eval(args)
+        else:
+            args = SimpleNamespace(test_only=True, resume_path=None, init_from=None)
+            bootstrap = SimpleNamespace(
+                train_config=config, agent_layer="cooperative_execution", env_settings={},
+                scenario_path="scene.json", train_cfg_path=str(cfg), exp_dir=str(tmp_path), run_name="routes",
+                ckpt_dir=str(tmp_path), log_dir=None, training_seed=1, n_envs=1,
+            )
+            monkeypatch.setattr(train, "build_train_arg_parser", lambda: SimpleNamespace(parse_args=lambda: args))
+            monkeypatch.setattr(train, "prepare_training_bootstrap", lambda _: bootstrap)
+            monkeypatch.setattr(train, "print_training_bootstrap_summary", lambda _: None)
+            monkeypatch.setattr(train, "warn_execution_visual_rollout_memory", lambda _: None)
+            monkeypatch.setattr(train, "load_training_dependencies", lambda: SimpleNamespace(PPO=PPO))
+            monkeypatch.setattr(train, "build_cooperative_world_batch_vec_env", lambda _: vec)
+            monkeypatch.setattr(train, "apply_initial_curriculum_stage", lambda *a, **kw: None)
+            monkeypatch.setattr(train, "load_sb3_policy", load)
+            run = train.main
+        if edit in ("none", "receipt"):
+            assert run() == 0
+            assert vec.step_calls == (1000 if entry == "train" else 1) and vec.closed
+            assert len(seen) == 2 and seen[0].policy is not seen[1].policy
+            np.testing.assert_array_equal(expected, vec.last_actions)
+        else:
+            with pytest.raises(ValueError, match="pin_mismatch|source configuration"):
+                run()
+            assert not seen and not vec.step_calls
+            if entry == "train":
+                assert vec.closed
+    finally:
+        env.close()
+
+
 def test_trained_resource_drives_actual_world_batch_native_execution_after_source_replacement(tmp_path):
     from python.runtime_bootstrap import ensure_repo_imports
 

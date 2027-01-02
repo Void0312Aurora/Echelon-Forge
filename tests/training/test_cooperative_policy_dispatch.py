@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 import unittest
 from types import SimpleNamespace
 
@@ -194,7 +195,7 @@ def test_cooperative_eval_keeps_shared_model_and_supports_route_only_config(tmp_
     for route_models in ({}, {"leader": "leader.zip", "execution": "execution.zip"}):
         env = _EntryEnv()
         config = {"cooperative_execution": {"policy_models": route_models}} if route_models else {}
-        monkeypatch.setattr(evaluation, "load_json_config", lambda _path: config)
+        (tmp_path / "config.json").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.setattr(evaluation, "create_cooperative_backend", lambda **kwargs: env)
         monkeypatch.setattr(
             evaluation, "load_sb3_policy",
@@ -255,6 +256,53 @@ def test_routes_never_silently_skip_an_explicit_empty_expected_config():
     model = {"path": "model.zip", "expected_config": {}}
     with pytest.raises(CooperativePolicyDispatchError, match="expected_config"):
         resolve_cooperative_policy_loads({"cooperative_execution": {"policy_models": {"leader": model}}})
+
+
+@pytest.mark.parametrize("issue", ["conflict", "ambient", "duplicate", "missing-config"])
+def test_eval_preflights_route_identity_and_keeps_the_loaded_locator(tmp_path, monkeypatch, issue):
+    from tools.eval import policy_execution_eval as evaluation
+
+    cfg_dir = tmp_path / "selected"
+    cfg_dir.mkdir()
+    cfg = cfg_dir / "run.json"
+    route_paths = {"leader": "leader.zip", "execution": "execution.zip"}
+    config = {"cooperative_execution": {"policy_models": route_paths}}
+    if issue == "missing-config":
+        config["hyperparameters"] = {"policy_kwargs": {"hybrid_action_spec": "air_combat_hybrid_v1"}}
+    text = json.dumps(config)
+    if issue == "duplicate":
+        text = text.replace('"leader":', '"leader":"other.zip","leader":')
+    cfg.write_text(text, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "leader.zip").write_bytes(b"unselected CWD file")
+    env = _EntryEnv()
+    calls, reports = [], []
+
+    def load(path, **kwargs):
+        calls.append(path)
+        # A second path lookup after publication would report a different model.
+        (cfg_dir / "leader.zip").write_bytes(b"published after lookup")
+        return _FakeModel(1.0)
+
+    monkeypatch.setattr(evaluation, "make_env_settings", lambda *a, **kw: {})
+    monkeypatch.setattr(evaluation, "_apply_curriculum_stage", lambda *a: {"stage_index": None})
+    monkeypatch.setattr(evaluation, "_cooperative_action_wrapper_kwargs", lambda _: None)
+    monkeypatch.setattr(evaluation, "create_cooperative_backend", lambda **kw: env)
+    monkeypatch.setattr(evaluation, "write_json_output", lambda path, payload: reports.append(payload))
+    monkeypatch.setattr(evaluation, "load_sb3_policy", load)
+    argv = ["--mode", "cooperative", "--scenario", "scene.json", "--train_config", str(cfg), "--episodes", "1"]
+    if issue == "conflict":
+        argv += ["--model", "shared.zip"]
+    args = evaluation.parse_args(argv)
+    if issue == "ambient":
+        assert evaluation._run_cooperative_eval(args) == 0
+        assert reports[0]["policy_models"] == dict(zip(route_paths, calls))
+        assert calls == [str(cfg_dir / path) for path in route_paths.values()]
+        assert env.closed and env.step_calls == 1
+    else:
+        with pytest.raises(ValueError, match="duplicate|policy_models|expected_config"):
+            evaluation._run_cooperative_eval(args)
+        assert not calls and env.step_calls == 0
 
 
 @pytest.mark.parametrize("issue", ["resume", "init", "missing-name"])
