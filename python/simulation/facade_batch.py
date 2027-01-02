@@ -41,21 +41,32 @@ class FacadeBatchBackend:
             raise TypeError("facade batch setup_factory must be callable")
         if scenario_path is not None and compiled_scenario is not None:
             raise ValueError("facade batch accepts either scenario_path or compiled_scenario, not both")
+        if setup_factory is not None and (scenario_path is not None or compiled_scenario is not None):
+            raise ValueError("facade batch setup_factory conflicts with file or compiled scenario setup")
         if setup_factory is None and scenario_path is None and compiled_scenario is None:
             raise ValueError(
                 "facade batch requires setup_factory, scenario_path, or compiled_scenario"
             )
         if int(world_count) <= 0 or int(worker_threads) <= 0:
             raise ValueError("facade batch world_count and worker_threads must be positive")
-        if (database_path is None) == (catalog_request is None):
-            raise ValueError("facade batch requires exactly one database_path or catalog_request")
+        if scenario_path is not None:
+            from python.scenario.compiler import ScenarioCompiler
+
+            compiled_scenario = ScenarioCompiler.compile_path(str(scenario_path))
+        selected_catalog = getattr(compiled_scenario, "unit_catalog", None)
+        if sum(value is not None for value in (database_path, catalog_request, selected_catalog)) != 1:
+            raise ValueError("facade batch requires exactly one database_path, catalog_request or compiled unit catalog")
         if catalog_request is not None and not isinstance(catalog_request, ef_py.UnitCatalogRequest):
             raise TypeError("facade batch catalog_request must be a native UnitCatalogRequest")
         config = ef_py.RuntimeBatchConfig()
         config.world_count = int(world_count)
         config.worker_threads = int(worker_threads)
         self.facade = ef_py.RuntimeFacade(config)
-        if catalog_request is not None:
+        if selected_catalog is not None:
+            from python.scenario.runtime.world_setup import admit_compiled_unit_catalog
+
+            admit_compiled_unit_catalog(self.facade, selected_catalog)
+        elif catalog_request is not None:
             admitted = self.facade.admit_unit_catalog(catalog_request)
             if not admitted.admitted():
                 raise ValueError(f"facade batch catalog rejected: {admitted.diagnostic}")
@@ -65,6 +76,7 @@ class FacadeBatchBackend:
         self.setup_factory = setup_factory
         self.scenario_path = None if scenario_path is None else str(scenario_path)
         self.compiled_scenario = compiled_scenario
+        self._compiled_unit_catalog = selected_catalog
         self.randomization_overrides = (
             None if randomization_overrides is None else dict(randomization_overrides)
         )
@@ -117,13 +129,11 @@ class FacadeBatchBackend:
                 (int(spawns[index].world_index), entity_ids[index]) for index in indices
             )
         else:
-            from python.scenario.compiler import ScenarioCompiler
             from python.scenario.runtime import load_compiled_scenario_for_setup_target
 
+            # The constructor selected the product and admitted its content.
+            # Reset must not select a different product from a mutable path.
             compiled = self.compiled_scenario
-            if compiled is None:
-                compiled = ScenarioCompiler.compile_path(str(self.scenario_path))
-                self.compiled_scenario = compiled
             applied_worlds = load_compiled_scenario_for_setup_target(
                 self,
                 compiled,
@@ -159,6 +169,14 @@ class FacadeBatchBackend:
         """Expose provider-neutral world cardinality to scenario materializers."""
 
         return int(self._world_count)
+
+    def require_compiled_unit_catalog(self, catalog: Any) -> None:
+        """Reject setup of a different compiled content population before mutation."""
+        self._require_open()
+        selected = self._compiled_unit_catalog
+        if (selected is None or catalog.declaration != selected.declaration
+                or catalog.manifest.data != selected.manifest.data):
+            raise ValueError("facade batch compiled unit catalog selection mismatch")
 
     def apply_world_setup(self, request: Any) -> Any:
         """Apply a maintained setup request for the scenario materializer."""

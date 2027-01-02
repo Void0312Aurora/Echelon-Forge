@@ -346,6 +346,15 @@ def _load_compiled_scenario_for_setup_target(
 ) -> list[AppliedScenarioWorld]:
     if not isinstance(compiled_scenario, CompiledScenario):
         raise TypeError("compiled_scenario must be a CompiledScenario")
+    if compiled_scenario.unit_catalog is not None:
+        # The catalog belongs to the admitting factory. A legacy applier can
+        # route the spawn payload to a different native population.
+        if setup_payload_apply is not None:
+            raise ValueError("compiled unit catalog requires the admitting setup target, not an injected applier")
+        require_catalog = getattr(facade_setup_target, "require_compiled_unit_catalog", None)
+        if not callable(require_catalog):
+            raise ValueError("setup target does not admit compiled unit catalogs")
+        require_catalog(compiled_scenario.unit_catalog)
 
     world_count = int(facade_setup_target.world_count())
     normalized_seeds = normalize_world_setup_seeds(seeds, world_count)

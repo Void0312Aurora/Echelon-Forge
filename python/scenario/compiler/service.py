@@ -51,6 +51,7 @@ from ..environment_substrate.scenario_ingestion import (
     ingest_projection_setup_payloads_into_scenario,
 )
 from ..world_resources import CompiledWorldBundle
+from ..unit_catalog_resource import SelectedUnitCatalog
 
 
 @dataclass(frozen=True)
@@ -83,6 +84,7 @@ class CompiledScenario:
     entity_count: int
     semantic_digest: str = ""
     semantic_dependency_facts: tuple[ScenarioDependencyFact, ...] = ()
+    unit_catalog: SelectedUnitCatalog | None = None
     _template_digest: str = field(default="", repr=False, compare=False)
 
     @property
@@ -254,6 +256,8 @@ class ScenarioCompiler:
             source_canonical_path=(source_dependency_fact.canonical_path if source_dependency_fact else None),
         )
         merged, resource_reads = ingest_selected_world_bundle(merged, project_root=REPO_ROOT)
+        unit_catalog = (SelectedUnitCatalog.from_metadata(merged["unit_catalog_resource"])
+                         if "unit_catalog_resource" in merged else None)
         ingestion = ingest_projection_setup_payloads_into_scenario(merged)
         if not ingestion.valid:
             message = ingestion.errors[0] if ingestion.errors else ingestion.rejection_reason
@@ -351,6 +355,7 @@ class ScenarioCompiler:
             entity_count=len(entities),
             semantic_digest=_scenario_semantic_digest(merged),
             semantic_dependency_facts=tuple(semantic_dependency_facts),
+            unit_catalog=unit_catalog,
         )
 
 

@@ -14,7 +14,8 @@ objectives, a universal World compiler, or a change to #558's frozen migration.
 The current population is explicitly selected local-ENU/metre/degree Environment
 manifests or the existing `deterministic_fixture_generator@g0-k.20260606`, exact
 catalogs and projection profiles, source/evidence byte references, plus optional
-ordinary scenario prefabs (`entities`, `zones` and/or `groups`). There is no implicit
+ordinary scenario prefabs (`entities`, `zones` and/or `groups`), a native unit
+catalog. There is no implicit
 catalog discovery, executable resource code, generalized generator dispatch or
 automatic promotion from research. Prefab interpretation stays in the existing
 Scenario compiler. The room-temperature compiled mechanism remains a distinct
@@ -56,6 +57,8 @@ slots and explicit units/frame and projection selection. Slots are:
 | `source:<source-or-evidence-label>` | `world.source_evidence`; exact inventory of declared generation evidence |
 | `assembly:<id>` | `scenario.prefab_assembly.v1`; the selected root is `assembly:root` |
 | `prefab:<owner-label>` | `scenario.prefab`; selected bytes retained without re-encoding |
+| `unit_catalog` | `content.unit_catalog_manifest`; at most one exact catalog/version |
+| `unit_member:<relative-path>` | `content.unit_definitions` or `content.vulnerability_evidence`; exact complete manifest member inventory |
 
 `compile_world_resources(definition, resources, previous=None)` resolves these
 references with the existing Composition declaration/binding operations. Owner
@@ -100,6 +103,54 @@ claim that a transformation was honestly performed. Native setup still performs
 its own interpretation and admission. Resource absence or incompatibility fails
 explicitly; no substitute version, download, silent regeneration or partial
 bundle is returned.
+
+## Independent native content domain
+
+The optional `unit_catalog` and `unit_member:<relative-path>` products retain the
+original bytes, declarations and passthrough input pins. The selected manifest's
+`catalog_id`/`exact_version` must agree with its declaration, and every listed
+member must have the selected kind/path/raw pin. Missing, extra, duplicate,
+case-aliasing or file/directory-conflicting members fail. Member paths must be
+portable normalized children. This transport validates the manifest envelope,
+not native unit semantics: `SelectedUnitCatalog` never parses unit definitions,
+supplies ambient definitions, interprets research or grants rights.
+
+Catalog-only edits leave Environment products identical; clean/incremental
+bundles agree. Historical reads retain the selected catalog and members without
+reopening source paths. `ScenarioCompiler` carries their exact UTF-8 bytes in
+`unit_catalog_resource` and as an immutable `CompiledScenario.unit_catalog`,
+including recompilation of detached Scenario data. File-backed bundle reads
+remain ordinary `resource` dependencies for Experiment input locks.
+
+`FacadeBatchBackend(scenario_path=...)` or
+`FacadeBatchBackend(compiled_scenario=...)` selects this catalog instead of an
+explicit `database_path`/`catalog_request`; conflicting selections fail. Before
+any native setup, it materializes the retained bytes into a unique private,
+operation-scoped directory and invokes the existing native
+`RuntimeFacade.admit_unit_catalog`. The native Content/factory owners independently
+validate and prepare the entire population. Temporary locators are removed after
+admission, also on failure; native retained snapshots outlive them. Reset and
+independent instances use separate mutable Worlds/factory caches, and native
+growth retains the selected snapshot. There is no new global cache or locator
+service, hot replacement, implicit download, or second definition interpreter.
+
+Choose exactly one setup recipe: `scenario_path`, `compiled_scenario` or
+`setup_factory`. A factory paired with either scenario input fails before file
+reads or native construction, even for a scenario without a catalog. Callers
+using a standalone factory can still select `database_path` or `catalog_request`.
+A scenario reset uses the retained compilation rather than reopening its path.
+
+Only the setup target that checks the compiled catalog may apply the spawns.
+The legacy injected payload callback could route them to another factory, so
+catalog setup fails before invoking it or changing either World. Detached layouts
+and nonadmitting targets also fail before dropping the
+selection. See the [native population tests](../../../tests/scenario/test_world_resource_bundle.py).
+This is a second actual World bundle
+resource-domain handoff, **not** generic recursive catalog operators, a second
+metric Field or family-wide UAA completion. After admission, the bounded
+[process-local native branch](../content/unit_catalog_admission.md#publication-and-lifetime)
+can retain that same immutable catalog while preparing independent factory/World
+receivers; it does not export a durable/cross-process catalog checkpoint.
 
 ## Composing pinned prefabs
 
@@ -270,7 +321,7 @@ The generator's old direct API remains supported with no profiles by default;
 existing fixtures are unchanged. Its additive `projection_profiles` keyword
 lets explicitly selected catalogs reference validated profiles during generation.
 
-These closed operations do not implement arbitrary recursive World definitions, a second admitted native raster/content family,
+These closed operations do not implement arbitrary recursive World definitions, a second native raster family,
 semantic retile/multi-parent State identities, generalized Dynamics scheduling,
 or full managed-state transfer. Those original objective/owner decisions remain
 open, not implicitly N/A and not established by this bundle's tests. #636's SDK

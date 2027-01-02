@@ -13,6 +13,22 @@ from python.scenario.compiler import (
 )
 
 
+def admit_compiled_unit_catalog(facade: Any, selected_catalog: Any) -> None:
+    """One native factory per facade. Never fall back to an ambient database."""
+    with selected_catalog.materialized_manifest() as manifest:
+        request = ef_py.UnitCatalogRequest()
+        request.manifest_path = str(manifest)
+        request.catalog_id = selected_catalog.declaration.key.local_id
+        request.exact_version = selected_catalog.declaration.key.exact_version
+        pin = ef_py.ResourceContentPin()
+        pin.profile = selected_catalog.declaration.content_pin.profile
+        pin.digest = selected_catalog.declaration.content_pin.digest
+        request.manifest_pin = pin
+        admitted = facade.admit_unit_catalog(request)
+        if not admitted.admitted():
+            raise ValueError(f"facade batch compiled catalog rejected: {admitted.diagnostic}")
+
+
 def normalize_world_setup_seeds(seeds: Any, world_count: int) -> list[int]:
     """Resolve the same empty/base/per-world uint32 modes as native setup."""
     values = [int(seed) & 0xFFFFFFFF for seed in seeds]
@@ -229,6 +245,7 @@ def apply_world_setup_payload_maintained(
 
 
 __all__ = [
+    "admit_compiled_unit_catalog",
     "apply_runtime_world_layout_request_maintained",
     "apply_world_setup_payload_maintained",
     "apply_world_setup_request_maintained",

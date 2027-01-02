@@ -44,6 +44,8 @@ def prepare_scenario_world_layout(
     randomization_overrides: dict[str, Any] | None = None,
     compiled_template: CompiledWorldLayoutTemplate | None = None,
 ) -> ScenarioWorldLayout:
+    if "unit_catalog_resource" in scenario_data:
+        raise ValueError("compiled unit catalogs require an admitting batch setup target, not a detached layout")
     rotate_mission_heading_with_world = False
     world_yaw_deg = 0.0
     world_yaw_origin_x = 0.0

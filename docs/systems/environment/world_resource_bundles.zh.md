@@ -12,7 +12,7 @@ state。它复用既有 Environment Substrate generator、catalog、manifest、p
 
 当前只接纳显式选择的 local-ENU/metre/degree Environment manifest，或既有
 `deterministic_fixture_generator@g0-k.20260606` 请求，以及 exact catalog/profile、
-source/evidence 字节引用和可选普通 prefab（`entities`、`zones`、`groups`）。没有自动
+source/evidence 字节引用和可选普通 prefab（`entities`、`zones`、`groups`）、原生单位目录。没有自动
 catalog discovery、可执行资源、通用 generator dispatch 或 research 自动晋升。
 Prefab 解释仍属 ScenarioCompiler。Room-temperature 是独立 Mechanism 资源，
 将其作为未消费成员塞进 bundle 不构成第二种 World domain adopter。
@@ -39,6 +39,9 @@ Surface zones 进入既有 native setup；metadata-only 建筑、非权威派生
 - `source:<label>`：`world.source_evidence`，覆盖全部声明的 generation evidence；
 - `assembly:<id>`：`scenario.prefab_assembly.v1`，选定的根为 `assembly:root`；
 - `prefab:<label>`：`scenario.prefab`，保留选定字节，不重新编码。
+- `unit_catalog`：一个 `content.unit_catalog_manifest`，精确 catalog/version；
+- `unit_member:<relative-path>`：`content.unit_definitions` 或
+  `content.vulnerability_evidence`，与选定 manifest 的成员 inventory 完全闭合。
 
 `ef.world-build-record.v2` 记录选定的生产者，按产品绑定相关实现文件。生成器变更后，
 若清单字节相同，投影和索引仍可复用。修改索引实现不会重建区域或预制体。旧版 v1
@@ -66,6 +69,42 @@ Prefab-only 更改复用环境产品；生成请求变化使相关下游失效�
 保留字节。历史发布产品无需当前源重新生成；这证明产品 identity，不证明作者的转换
 声明真实。缺失或不兼容显式失败，不自动换版本、下载、重建或返回部分 bundle。
 Native owner 仍独立解释和 admission。
+
+## 独立 native content 资源域
+
+可选 catalog/member product 保留原字节、declaration 与 passthrough input pin。
+Manifest 的 `catalog_id`/`exact_version` 必须与选定 declaration 一致，每个成员的
+kind/path/raw pin 精确闭合。缺失、额外、重复、大小写别名及文件/目录冲突均失败；
+路径须为 normalized portable child。`SelectedUnitCatalog` 只验证传输 envelope，
+不解析 unit definition、不从 ambient factory 补依赖、不解释 research 或授予 rights。
+
+Catalog-only 修改复用相同 Environment product，clean/incremental bundle 一致。
+历史读取保留原 catalog/member，无需再打开源路径。ScenarioCompiler 将 exact UTF-8
+字节作为 `unit_catalog_resource` 和不可变 `CompiledScenario.unit_catalog` 保留，
+detached Scenario 数据重编译也保留该选择。File-backed bundle 仍按普通 `resource`
+依赖进入 Experiment input lock。
+
+`FacadeBatchBackend(scenario_path=...)` 或 `(compiled_scenario=...)` 以该选择替代
+显式 `database_path`/`catalog_request`，冲突显式失败。Native setup 前，在独立、私有、
+operation-scoped 目录暂存 retained bytes，再调用既有 `RuntimeFacade.admit_unit_catalog`。
+Native Content/factory 独立验证并预备完整 population；成功或失败均清理临时 locator，
+成功后的 native snapshot 不依赖其寿命。Reset 与独立实例使用各自 mutable World/cache，
+native growth 使用 retained snapshot。没有新 global cache/locator service、hot replacement、
+隐式下载或第二套 definition interpreter。
+
+`scenario_path`、`compiled_scenario` 和 `setup_factory` 三种装载方式只能选一种。
+即使场景没有单位目录，同时传入工厂与场景也会在读取文件或构造原生后端前报错。
+独立工厂仍可配合 `database_path` 或 `catalog_request` 使用。场景重置复用已选编译产物，
+不会重新从路径选择。
+
+只有核对过编译目录的装载目标才能执行实体生成。旧式载荷回调可能把生成请求转交其他工厂，
+因此目录装载在调用该回调或改变任一 World 之前就会报错。分离的布局和尚未接纳目录的目标
+也会在丢失选择前报错。见[原生目录用例](../../../tests/scenario/test_world_resource_bundle.py)。
+这是第二个实际 World bundle 资源域交接，不代表通用递归
+catalog operator、第二 metric Field 或完整资源族 UAA。准入后的有界
+[进程内 native branch](../content/unit_catalog_admission.md#publication-and-lifetime)
+可保留同一 immutable catalog，准备独立 factory/World receiver；不输出 durable/cross-process
+catalog checkpoint。
 
 ## 包内递归组合
 
@@ -175,7 +214,7 @@ producer。不新增 distributed acquisition/cache、lease、通用 state codec 
 原 generator API 默认不带 profiles，既有 fixture 保持不变；新增 keyword
 `projection_profiles` 用于生成期间验证显式 catalog 的 profile 引用。
 
-上述有限操作不支持任意递归 World Definition。第二类 native raster/content
+上述有限操作不支持任意递归 World Definition。第二类 native raster
 资源 admission、semantic retile/multi-parent State identity、通用 Dynamics 调度和完整
 managed-state transfer 仍是明确未完成的原始目标/owner 决策，不因本测试而成为 N/A。
 #636 SDK 与新分发路线继续独立推进。

@@ -50,6 +50,11 @@ def _scenario_from_verified_bundle(bundle: CompiledWorldBundle, scenario_data: d
     if not isinstance(base, dict):
         raise TypeError("scenario_data must be a dict")
     result = copy.deepcopy(base)
+    catalog = bundle.unit_catalog
+    if catalog is not None:
+        if "unit_catalog_resource" in result:
+            raise ValueError("scenario.world_bundle.unit_catalog_conflict")
+        result["unit_catalog_resource"] = catalog.to_metadata()
     meta = result.setdefault("meta", {})
     if not isinstance(meta, dict) or "world_bundle" in meta:
         raise ValueError("scenario.world_bundle.provenance_conflict")
