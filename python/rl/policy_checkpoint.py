@@ -30,7 +30,7 @@ from python.rl.policy_algo.model_contracts import (
 )
 from python.rl.sb3_checkpoint_resource import (
     SB3CheckpointReceipt, SB3CheckpointSelection, _SB3CheckpointSnapshot, _capture_sb3_checkpoint,
-    _sidecar_path, _zip_path, receipt_path,
+    _digest, _sidecar_path, _zip_path, receipt_path,
 )
 
 
@@ -721,6 +721,7 @@ def validate_sb3_checkpoint_against_config(
 
 def _validated_launch_pair(
     model_path: str | _SB3CheckpointSnapshot, train_config: Mapping[str, Any],
+    *, initialization_target: Any | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Return the same decoded sidecar for configuration and loaded state checks."""
     metadata = inspect_sb3_launch_decision_checkpoint(model_path)
@@ -733,8 +734,14 @@ def _validated_launch_pair(
             f"checkpoint or sidecar owner contract differs from training contract {expected['mode']!r}; "
             "run an explicit checkpoint migration first"
         )
-    expected_fingerprint = launch_decision_config_fingerprint(train_config)
-    if sidecar.get("source_config_fingerprint") not in (None, expected_fingerprint):
+    fingerprint = sidecar["source_config_fingerprint"]
+    if initialization_target is not None:
+        # A new run can change non-owner settings. Its policy, not its entire
+        # training configuration, must match the selected source contract.
+        _check_policy_contract(initialization_target.policy, expected, required=True)
+        if fingerprint is not None and not _digest(fingerprint):
+            raise LaunchDecisionMigrationError("invalid checkpoint sidecar source configuration fingerprint")
+    elif fingerprint is not None and fingerprint != launch_decision_config_fingerprint(train_config):
         raise LaunchDecisionMigrationError(
             "checkpoint sidecar source configuration differs from the requested training configuration; "
             "run an explicit configuration migration first"
@@ -791,6 +798,26 @@ def load_sb3_policy(
     beyond the maintained framework loader is implied. Unpinned callers retain
     the trusted local-artifact contract; launch loads still require the sidecar.
     """
+    return _load_sb3_policy(
+        model_path, algo=algo, device=device, env=env, expected_config=expected_config,
+        resource_selection=resource_selection, receipt_sha256=receipt_sha256,
+        fallback_on_error=fallback_on_error, tensorboard_log=tensorboard_log, initialization_target=None,
+    )
+
+
+def _load_sb3_policy(
+    model_path: str,
+    *,
+    algo: str,
+    device: str,
+    expected_config: Mapping[str, Any] | None,
+    resource_selection: SB3CheckpointSelection | SB3CheckpointReceipt | None,
+    receipt_sha256: str | None,
+    initialization_target: Any | None,
+    env: Any | None = None,
+    fallback_on_error: bool = False,
+    tensorboard_log: str | None = None,
+):
     algo_name = str(algo).strip()
     receipt = None
     if receipt_sha256 is not None:
@@ -822,7 +849,9 @@ def load_sb3_policy(
         raise
     sidecar = None
     if require_sidecar:
-        _, sidecar = _validated_launch_pair(snapshot, expected_config)
+        _, sidecar = _validated_launch_pair(
+            snapshot, expected_config, initialization_target=initialization_target,
+        )
         if receipt is not None and sidecar["source_config_fingerprint"] != receipt.source_config_fingerprint:
             raise LaunchDecisionMigrationError("sb3.checkpoint.receipt_configuration_mismatch")
     policy_class = _historical_policy_class_override(snapshot)
@@ -873,16 +902,15 @@ def initialize_sb3_policy_parameters(
 ) -> None:
     """Import policy weights from one retained checkpoint, not training history.
 
-    The source uses the same trusted loader and launch compatibility checks as
-    resume. The new run keeps its optimizer, counters, replay and hyperparameters.
+    The source uses the same trusted loader as resume. Its config fingerprint
+    describes the source, not the new run. Launch owner and migration must match.
+    The new run keeps its optimizer, counters, replay and hyperparameters.
     Partial parameter import retains SB3's existing-only matching semantics, but
     shape/dtype conflicts are rejected before changing any target parameters.
     This is initialization, not a model or World continuation operation.
     """
-    if expected_config is not None and launch_decision_surface_active(expected_config):
-        _check_policy_contract(model.policy, _contract_from_training_config(expected_config).as_dict(), required=True)
-    source = load_sb3_policy(
-        model_path, algo=algo, device=device, expected_config=expected_config,
+    source = _load_sb3_policy(
+        model_path, algo=algo, device=device, expected_config=expected_config, initialization_target=model,
         resource_selection=resource_selection, receipt_sha256=receipt_sha256,
     )
     parameters = source.policy.state_dict()

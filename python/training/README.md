@@ -181,7 +181,9 @@ framework counter for historical or plain PPO ZIPs. Launch loads require an
 effective policy contract matching the ZIP, versioned sidecar and configuration.
 State-only validation is distinct from execution. `init_from` also checks the
 receiving launch policy before any weight copy. It rejects matching
-parameter shape/dtype conflicts before mutating the target. Launch initialization
-retains the loader's exact owner/config/migration checks; a different launch
-configuration still requires the existing explicit migration. None of these
+parameter shape/dtype conflicts before mutating the target. The launch owner
+and migration metadata must match. For `init_from`, the source fingerprint
+must agree with a selected receipt, not with unrelated settings of the new run.
+Resume and test-only still check the full configuration when the fingerprint
+is present. None of these
 routes grants artifact trust, release rights or a complete environment restore.

@@ -328,6 +328,30 @@ def test_best_export_uses_only_this_training_invocations_successful_selection(tm
         assert best.read_bytes() == history
 
 
+@pytest.mark.parametrize("spelling", ["parent", "symlink"])
+def test_training_save_accepts_selected_output_directory(tmp_path, monkeypatch, spelling):
+    import train
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    monkeypatch.chdir(workspace)
+    runs = tmp_path / "runs"
+    (runs / "experiment").mkdir(parents=True)
+    output = Path("..") / "runs"
+    if spelling == "symlink":
+        output = workspace / "run-link"
+        output.symlink_to(runs, target_is_directory=True)
+
+    torch.set_num_threads(1)
+    env, model, _, _, config = _train_pair(tmp_path)
+    try:
+        selected = train._save_training_checkpoint(str(output / "experiment" / "final_model"), model, config)
+        saved = runs / "experiment" / "final_model.zip"
+        assert selected == SB3CheckpointSelection(_pin(saved), _pin(saved.with_suffix(".launch_decision.json")))
+    finally:
+        env.close()
+
+
 @pytest.mark.parametrize("route", ["periodic", "best"])
 @pytest.mark.parametrize("fault", ["zip", "sidecar", "install"])
 def test_failed_training_replacement_preserves_both_previous_members(tmp_path, monkeypatch, route, fault):
@@ -601,6 +625,35 @@ def test_launch_pair_agrees_with_the_effective_policy_including_constructor_defa
             assert child.policy.get_launch_decision_owner_contract() == declared
             obs, _ = env.reset()
             assert np.array_equal(child.predict(obs, deterministic=True)[0], source.predict(obs, deterministic=True)[0])
+    finally:
+        env.close()
+
+
+def test_launch_weight_transfer_accepts_new_run_config_but_resume_requires_source_config(tmp_path):
+    from dataclasses import replace
+
+    torch.set_num_threads(1)
+    env, source, path, sidecar, config = _train_pair(tmp_path)
+    try:
+        receiving = dict(config, runtime={"observation_return_mode": "view"})
+        target = type(source)(
+            type(source.policy), env, n_steps=4, batch_size=4, n_epochs=1,
+            policy_kwargs=receiving["hyperparameters"]["policy_kwargs"], seed=23, device="cpu",
+        )
+        receipt = SB3CheckpointReceipt(
+            "final", "AdaptiveKLPPO", source.num_timesteps, launch_decision_config_fingerprint(config),
+            SB3CheckpointSelection(_pin(path), _pin(sidecar)),
+        )
+        options = dict(algo="AdaptiveKLPPO", device="cpu", expected_config=receiving)
+        with pytest.raises(LaunchDecisionMigrationError, match="source configuration"):
+            load_sb3_policy(str(path), resource_selection=receipt, **options)
+        wrong = replace(receipt, source_config_fingerprint=launch_decision_config_fingerprint(receiving))
+        with pytest.raises(LaunchDecisionMigrationError, match="receipt_configuration_mismatch"):
+            initialize_sb3_policy_parameters(target, str(path), resource_selection=wrong, **options)
+
+        initialize_sb3_policy_parameters(target, str(path), resource_selection=receipt, **options)
+        assert all(torch.equal(target.policy.state_dict()[k], v) for k, v in source.policy.state_dict().items())
+        assert target.num_timesteps == 0 and not target.policy.optimizer.state
     finally:
         env.close()
 

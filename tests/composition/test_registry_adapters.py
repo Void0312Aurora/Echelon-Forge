@@ -235,11 +235,15 @@ def test_provider_only_operations_preserve_dispatch_with_opaque_inputs(monkeypat
     )
     assert simulation_provider.create_leader_window_runtime(selected_env) is batched.return_value
     batched.assert_called_once_with(selected_env)
-    path = str(tmp_path / "opaque.zip")
-    assert simulation_provider.load_execution_policy(path, algo_name="AdaptiveKLPPO") is model_loader.return_value
+    selection = object()
+    path = tmp_path / "nested" / ".." / "opaque.zip"
+    assert simulation_provider.load_execution_policy(
+        str(path), algo_name="AdaptiveKLPPO", device="cuda:1", fallback_on_error=True,
+        resource_selection=selection, expected_config=config,
+    ) is model_loader.return_value
     model_loader.assert_called_once_with(
-        path, algo="AdaptiveKLPPO", device="cpu", fallback_on_error=False, resource_selection=None,
-        expected_config=None,
+        str(tmp_path.resolve() / "opaque.zip"), algo="AdaptiveKLPPO", device="cuda:1", fallback_on_error=True,
+        resource_selection=selection, expected_config=config,
     )
     assert simulation_provider.create_scenario_runtime_adapter(2, opaque=True) is adapter.return_value
     adapter.assert_called_once_with(2, opaque=True)
